@@ -1,8 +1,12 @@
 
 import React, { useState } from 'react';
+import { useAction } from 'convex/react';
+import { api } from '../../../convex/_generated/api';
 import { User } from '../../types';
 import { useProduct } from '../../contexts/ProductContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { ALL_PROFESSIONAL_TITLES } from '../../utils/professionalIdentity';
+import { normalizeNigerianPhone } from '../../../convex/reminderUtils';
 import FeedbackButton from '../FeedbackButton';
 // ui/ primitives (ADR-0004) — Task 61 reference migration. Every adopted
 // element is a zero-visual-change refactor; equivalence is proven by
@@ -63,8 +67,21 @@ interface ProfileSettingsProps {
 // guidance). Theme/typography live ONLY in Settings → Display.
 const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdateUser }) => {
     const { isLegal } = useProduct();
+    const { bearerToken } = useAuth();
     const toast = useToastFeedback();
+    const sendTestReminder = useAction(api.proactive.sendTestReminder);
     const [userName, setUserName] = useState(currentUser.name);
+    // WhatsApp / Phone number (normalized to E.164 +234...)
+    const [whatsappInput, setWhatsappInput] = useState(
+        currentUser.whatsappNumber || currentUser.phone || ''
+    );
+    const [phoneError, setPhoneError] = useState<string | null>(null);
+    const [channelPrefs, setChannelPrefs] = useState({
+        inApp: currentUser.notificationPreferences?.inApp !== false,
+        email: currentUser.notificationPreferences?.email !== false,
+        whatsapp: currentUser.notificationPreferences?.whatsapp !== false,
+    });
+    const [isSendingTest, setIsSendingTest] = useState(false);
     // PROFESSIONAL TITLE (user feedback 2026-09-12): "the person may
     // describe themselves in a limited number of ways and then other such
     // as Property Manager, Facilities Manager, Property Administrator" —
@@ -79,20 +96,83 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
         completedCpdHours: 0
     });
 
+    const handlePhoneBlur = () => {
+        const trimmed = whatsappInput.trim();
+        if (!trimmed) {
+            setPhoneError(null);
+            return;
+        }
+        const res = normalizeNigerianPhone(trimmed);
+        if (res.valid && res.normalized) {
+            setWhatsappInput(res.normalized);
+            setPhoneError(null);
+        } else {
+            setPhoneError(res.error || 'Invalid phone number.');
+        }
+    };
+
     const handleProfileUpdate = () => {
+        const trimmedPhone = whatsappInput.trim();
+        let normalizedPhone: string | undefined = undefined;
+        if (trimmedPhone) {
+            const res = normalizeNigerianPhone(trimmedPhone);
+            if (!res.valid || !res.normalized) {
+                setPhoneError(res.error || 'Enter a valid Nigerian (+234 / 080...) or E.164 number.');
+                toast.error(res.error || 'Invalid WhatsApp phone number.');
+                return;
+            }
+            normalizedPhone = res.normalized;
+            setWhatsappInput(normalizedPhone);
+            setPhoneError(null);
+        }
+
+        const currentSavedPhone = currentUser.whatsappNumber || currentUser.phone || '';
+        const phoneChanged = (normalizedPhone || '') !== currentSavedPhone;
         const titleChanged =
             titleInput !== (currentUser.professionalTitle || '') ||
             titleCustomInput !== (currentUser.titleCustom || '');
-        if (userName.trim() === currentUser.name && !titleChanged) {
+        if (userName.trim() === currentUser.name && !titleChanged && !phoneChanged) {
             toast.info('No changes to save.');
             return;
         }
         onUpdateUser({
             ...(userName.trim() !== currentUser.name ? { name: userName.trim() } : {}),
+            ...(phoneChanged ? { whatsappNumber: normalizedPhone || '', phone: normalizedPhone || '' } : {}),
             professionalTitle: titleInput || undefined,
             ...(titleInput === 'Other' ? { titleCustom: titleCustomInput } : { titleCustom: undefined }),
         });
         toast.success('Profile updated successfully!');
+    };
+
+    const handleChannelToggle = (channel: 'inApp' | 'email' | 'whatsapp') => {
+        const updated = { ...channelPrefs, [channel]: !channelPrefs[channel] };
+        setChannelPrefs(updated);
+        onUpdateUser({ notificationPreferences: updated });
+        toast.success('Reminder channel preferences saved.');
+    };
+
+    const handleSendTestReminder = async () => {
+        setIsSendingTest(true);
+        try {
+            const res = await sendTestReminder({
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser.email,
+            });
+            const parts: string[] = [];
+            if (res.inApp.enabled) parts.push(`In-App: ${res.inApp.sent ? 'Sent' : res.inApp.error || 'Failed'}`);
+            if (res.email.enabled) parts.push(`Email: ${res.email.sent ? 'Sent' : res.email.error || 'Failed'}`);
+            if (res.whatsapp.enabled) parts.push(`WhatsApp: ${res.whatsapp.sent ? 'Sent' : res.whatsapp.error || 'Failed'}`);
+            const anySent = res.inApp.sent || res.email.sent || res.whatsapp.sent;
+            if (anySent) {
+                toast.success(`Test reminder dispatched (${parts.join(' · ')})`);
+            } else {
+                toast.error(parts.length ? parts.join(' · ') : 'All reminder channels are turned off.');
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to send test reminder.');
+        } finally {
+            setIsSendingTest(false);
+        }
     };
 
     const handleStandardsUpdate = () => {
@@ -129,6 +209,28 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
                             inputClassName="cursor-not-allowed bg-slate-100 dark:bg-zinc-800"
                             hint="Your email is used for logging in and cannot be changed."
                         />
+
+                        <div>
+                            <Input
+                                styleVariant="settings"
+                                autoComplete="tel"
+                                data-lpignore="true"
+                                type="tel"
+                                id="userWhatsappNumber"
+                                label="Phone / WhatsApp Number"
+                                placeholder="08012345678 or +2348012345678"
+                                value={whatsappInput}
+                                onChange={(e) => {
+                                    setWhatsappInput(e.target.value);
+                                    if (phoneError) setPhoneError(null);
+                                }}
+                                onBlur={handlePhoneBlur}
+                                hint={!phoneError ? "Used for 7-day, 3-day, and 1-day court hearing and calendar WhatsApp reminders. Automatically normalized to +234..." : undefined}
+                            />
+                            {phoneError && (
+                                <p className="text-xs text-rose-600 dark:text-rose-400 mt-1 font-medium">{phoneError}</p>
+                            )}
+                        </div>
 
                         {/* Professional title — how you appear in correspondence.
                             NOTE: the hint stays a sibling AFTER the conditional
@@ -169,6 +271,53 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
                         <Button variant="success" size="md" className="w-full py-2.5" onClick={handleProfileUpdate}>
                             Update Profile
                         </Button>
+                    </div>
+                </SettingsCard>
+
+                <SettingsCard title="Reminder Delivery Channels" id="reminder-delivery-channels">
+                    <div className="space-y-4">
+                        <p className="text-xs text-slate-600 dark:text-zinc-400">
+                            Choose how you receive automated 7-day, 3-day, and 1-day reminders for your upcoming court hearings and calendar events (Africa/Lagos WAT).
+                        </p>
+                        <NotificationToggle
+                            label="In-App Notifications"
+                            description="Show court date and calendar reminders inside PracticePro."
+                            isChecked={channelPrefs.inApp}
+                            onToggle={() => handleChannelToggle('inApp')}
+                        />
+                        <NotificationToggle
+                            label="Email Reminders (Brevo)"
+                            description={`Send structured hearing & event summaries to ${currentUser.email}.`}
+                            isChecked={channelPrefs.email}
+                            onToggle={() => handleChannelToggle('email')}
+                        />
+                        <NotificationToggle
+                            label="WhatsApp Reminders (Chakra Chat)"
+                            description={
+                                whatsappInput
+                                    ? `Deliver WhatsApp alerts to ${whatsappInput}.`
+                                    : 'Add your WhatsApp phone number above and save your profile to enable WhatsApp delivery.'
+                            }
+                            isChecked={channelPrefs.whatsapp}
+                            onToggle={() => handleChannelToggle('whatsapp')}
+                        />
+                        <div className={`pt-4 border-t ${BORDER_STANDARD} flex items-center justify-between gap-3`}>
+                            <div className="min-w-0">
+                                <p className="text-sm font-medium text-slate-800 dark:text-white">Test Reminder Delivery</p>
+                                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                                    Verify your enabled In-App, Brevo Email, and WhatsApp channels right now.
+                                </p>
+                            </div>
+                            <Button
+                                variant="primary"
+                                size="md"
+                                disabled={isSendingTest}
+                                onClick={handleSendTestReminder}
+                                className="flex-shrink-0"
+                            >
+                                {isSendingTest ? 'Sending…' : 'Send Test Reminder'}
+                            </Button>
+                        </div>
                     </div>
                 </SettingsCard>
 

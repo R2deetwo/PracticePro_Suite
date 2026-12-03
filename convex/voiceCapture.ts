@@ -2619,6 +2619,75 @@ export const repolish = action({
  * browser-level speech recognition / direct-Gemini path — same Whisper
  * upgrade, same Nigerian-English verbatim prompt, same continuity tail.
  */
+export const ENDORSEMENT_FORMAT_SYSTEM_PROMPT = `You format a Nigerian lawyer's dictated court or file endorsement into a crisp, specific, concise formal file endorsement.
+
+RULES:
+1. Strip ALL conversational filler ("So I have an endorsement for this matter", "um", "uh", "like", "you know", "make a note that").
+2. Preserve EVERY fact, date, name, appearance, ruling, order, and adjournment date verbatim. NEVER invent facts, judges, courts, or dates that were not spoken or supplied in the matter metadata.
+3. Use this exact clean structure (omit a header line only if completely unknown and not supplied):
+MATTER: <Matter title and/or Suit No. if known>
+DATE ATTENDED: <Date attended — use spoken date, or TODAY if the speaker said "today" / implied today's sitting>
+CORAM / COURT: <Judge & Court if spoken or supplied; omit this line if neither is known>
+WHAT TRANSPIRED:
+<Concise, specific summary of appearances, what the matter came up for (e.g. Mention, Hearing, Motion, Ruling), arguments/steps taken, and exact court orders made. 1–4 tight sentences or '- ' bullets if multiple distinct orders.>
+NEXT ADJOURNED DATE: <Next date, time if stated, and purpose (e.g. "15 January 2027 at 09:00 — Hearing"), or "None / Not stated" if no adjournment was mentioned>
+4. Resolve relative dates ("today", "tomorrow", "next Thursday") using TODAY (Lagos, UTC+01:00) provided in the prompt.
+5. Keep Nigerian legal terminology and spellings exact (e.g. Coram, Mention, Struck out, Costs, Rulings, Counsel, Further Mention).
+6. Return ONLY the formatted endorsement text — no markdown code fences, no preamble.`;
+
+export const formatEndorsement = action({
+  args: {
+    rawText: v.string(),
+    matterTitle: v.optional(v.string()),
+    suitNumber: v.optional(v.string()),
+    court: v.optional(v.string()),
+    callerApiKey: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ formattedText: string }> => {
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const allowed = await ctx.runMutation(
+      internal.securityHelpers.consumeRateLimit,
+      { key: `voice_polish:${auth.userId}`, maxRequests: 20 }
+    );
+    if (!allowed) throw new Error("Rate limit exceeded. Please wait a moment and try again.");
+
+    const trimmed = args.rawText.trim();
+    if (!trimmed) return { formattedText: "" };
+
+    const gemini = await resolveGeminiKey(ctx, auth.user, args.callerApiKey);
+    if (!gemini) {
+      return { formattedText: trimmed };
+    }
+
+    const nowDate = new Date();
+    const lagosDateISO = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Lagos",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(nowDate);
+    const lagosWeekday = new Intl.DateTimeFormat("en-NG", {
+      timeZone: "Africa/Lagos",
+      weekday: "long",
+    }).format(nowDate);
+    const metaLines = [
+      `TODAY (Lagos, UTC+01:00): ${lagosWeekday}, ${lagosDateISO}`,
+      args.matterTitle ? `MATTER TITLE: ${args.matterTitle}` : null,
+      args.suitNumber ? `SUIT NUMBER: ${args.suitNumber}` : null,
+      args.court ? `COURT: ${args.court}` : null,
+    ].filter(Boolean).join("\n");
+
+    const formatted = await geminiText({
+      apiKey: gemini.key,
+      system: ENDORSEMENT_FORMAT_SYSTEM_PROMPT,
+      user: `${metaLines}\n\nDICTATED / RAW ENDORSEMENT:\n${trimmed.slice(0, MAX_TRANSCRIPT_CHARS)}`,
+    });
+    return { formattedText: formatted.trim() || trimmed };
+  },
+});
+
 export const transcribeBatch = action({
   args: {
     audioBase64: v.string(), // 16 kHz mono WAV, base64

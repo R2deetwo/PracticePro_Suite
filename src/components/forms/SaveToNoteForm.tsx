@@ -607,16 +607,20 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                             </div>
 
                             <div className="flex justify-center">
-                                <button
-                                    type="button"
-                                    onClick={handleToggleRecording}
-                                    className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
-                                >
-                                    {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
-                                    {isRecording && transcriptionStatus === 'listening' && (
-                                        <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-25" />
-                                    )}
-                                </button>
+                                {/* embeddedMode: mic is hidden — Aloa Vox is the
+                                    unified voice surface when inside ALOA Chat */}
+                                {!embeddedMode && (
+                                    <button
+                                        type="button"
+                                        onClick={handleToggleRecording}
+                                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
+                                    >
+                                        {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
+                                        {isRecording && transcriptionStatus === 'listening' && (
+                                            <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-25" />
+                                        )}
+                                    </button>
+                                )}
                             </div>
 
                             <div className="flex justify-end">

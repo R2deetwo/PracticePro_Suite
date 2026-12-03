@@ -3605,13 +3605,20 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                             onClick={(e) => { e.stopPropagation(); onOpenCapture(); }}
                         />
                     ) : null}
-                    <button
-                        onClick={(e) => { e.stopPropagation(); setActiveView(activeView === 'quickNote' ? 'chat' : 'quickNote'); }}
+                    {/* Quick Note — routes to Aloa Vox if available (unified
+                        voice path, 2026-11-25); falls back to chat if Vox is
+                        not wired (e.g. standalone embedded usage). The legacy
+                        SaveToNoteForm path inside ALOA chat is retired. */}
+                    <Button
+                        variant="bare"
+                        size="md"
+                        iconOnly
+                        icon={PencilSquareIcon}
+                        title="Quick Note — capture by voice in Aloa Vox"
+                        aria-label="Open Aloa Vox for a quick note"
                         className={`touch-target p-2 rounded-lg transition-all ${activeView === 'quickNote' ? 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
-                        title="Quick Note mode"
-                    >
-                        <PencilSquareIcon className="w-5 h-5" />
-                    </button>
+                        onClick={(e: React.MouseEvent) => { e.stopPropagation(); if (onOpenCapture) { onOpenCapture(); } else { setActiveView(activeView === 'quickNote' ? 'chat' : 'quickNote'); } }}
+                    />
                     <button
                         onClick={(e) => { e.stopPropagation(); setShowHistory(!showHistory); }}
                         className={`touch-target p-2 rounded-lg transition-all ${showHistory ? 'bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
@@ -3641,6 +3648,10 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                     }}
                 />
             ) : activeView === 'quickNote' || activeView === 'form' ? (
+                // Vox-unified fallback: the pencil button now opens Aloa Vox
+                // (see header handler above). This branch is only reached when
+                // onOpenCapture is unavailable — render a minimal text-compose
+                // view without the legacy MediaRecorder engine.
                 <div className="flex-1 overflow-hidden bg-white dark:bg-zinc-950">
                     <SaveToNoteForm 
                         initialContent={quickNoteContent} 

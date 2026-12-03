@@ -1,9 +1,26 @@
-import { internalMutation, internalAction, internalQuery, query, mutation } from "./_generated/server";
+import { internalMutation, internalAction, internalQuery, query, mutation, action } from "./_generated/server";
 import { v } from "convex/values";
 import { logError } from "./observability";
 import { internal } from "./_generated/api";
 import { requireStaffCaller, assertSameFirm } from "./callerAuth";
+import { requireFirmUser } from "./authHelpers";
 import { BACKGROUND_MODEL } from "./aiModels";
+import {
+  REMINDER_OFFSETS_DAYS,
+  computeLagosDaysUntil,
+  formatLagosDateTime,
+  buildReminderDedupKey,
+  resolveUserNotificationPrefs,
+  resolveRepresentedClientContactIds,
+  normalizeNigerianPhone,
+  buildLawyerReminderWhatsAppText,
+  buildClientReminderWhatsAppText,
+  buildLawyerReminderEmailHtml,
+  buildClientReminderEmailHtml,
+  type ReminderChannel,
+  type ReminderEntityType,
+  type ReminderPayloadDetails,
+} from "./reminderUtils";
 
 // ─── QUERY BOUNDING POLICY (Item 4, perf — 2026-09-12) ────────────────────────
 // Every read in this module is BOUNDED — all 15 former .collect() terminals
@@ -849,122 +866,793 @@ ${data.recentAnomalies.map((a: any) => `- [${a.severity.toUpperCase()}] ${a.titl
 Generate the morning briefing now.`;
 }
 
-// ─── COURT DATE REMINDERS ────────────────────────────────────────────────────
-// Scans matters with nextAdjournedDate set. For each matter where the
-// hearing date is 7, 3, or 1 day(s) away, inserts a scheduled_messages
-// row with messageType "court_reminder". The existing processScheduledMessages
-// cron (every 5 min) will deliver it via WhatsApp/email.
+// ─── UNIFIED 7 / 3 / 1-DAY CALENDAR & COURT HEARING REMINDER PIPELINE ───────
+// Evaluates BOTH:
+//   1. Matters with `nextAdjournedDate` (excluding Closed / Archived), and
+//   2. Calendar Events (`events` table, excluding Cancelled / Completed),
+// in Africa/Lagos (WAT, UTC+1) timezone for 7, 3, and 1 day(s) before.
 //
-// Duplicate prevention: before inserting, checks if a reminder for the
-// same matter + milestone (7/3/1) already exists in scheduled_messages.
+// Dual-audience resolution:
+//   - Internal lawyers / team members: event/matter assignedUsers + creator,
+//     honouring user.notificationPreferences ({ inApp, email, whatsapp }) and
+//     user.whatsappNumber / user.phone / user.email.
+//   - Represented client contacts (matter-linked): derived from Firm Reps /
+//     clientId / associatedContactIds, strictly excluding opposing parties /
+//     opposing counsel / judges / opted-out contacts, and NEVER exposing
+//     internal chamber notes.
 //
-// Recipients: the assigned lawyer(s) on the matter (from assignedUsers).
-// Client-facing reminders are OFF by default (court dates can be sensitive).
+// Idempotency: every (entityType, entityId, targetDateISO, offsetDays,
+// recipientId, channel) tuple is tracked in `reminderLogs`. Any row marked
+// "sent" is skipped; "failed" rows can safely retry on the next run.
 
-export const sendCourtReminders = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const now = Date.now();
-    const ONE_DAY = 86400000;
-    const milestones = [
-      { days: 7, label: "7 days" },
-      { days: 3, label: "3 days" },
-      { days: 1, label: "1 day" },
-    ];
-    let created = 0;
+interface PlannedDispatch {
+  firmId: string;
+  firmName: string;
+  entityType: ReminderEntityType;
+  entityId: string;
+  matterId?: string;
+  targetDateISO: string;
+  offsetDays: number;
+  recipientType: "lawyer" | "client";
+  recipientId: string;
+  recipientName: string;
+  recipientEmail?: string;
+  recipientPhone?: string;
+  channel: ReminderChannel;
+  dedupKey: string;
+  payload: ReminderPayloadDetails;
+}
 
-    // Fetch all firms
+export const collectUpcomingReminderDispatches = internalQuery({
+  args: {
+    nowMs: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<PlannedDispatch[]> => {
+    const nowMs = args.nowMs ?? Date.now();
+    const planned: PlannedDispatch[] = [];
+    const offsetsSet = new Set<number>(REMINDER_OFFSETS_DAYS);
+    const appBaseUrl = process.env.APP_URL || "https://practice-pro-vega.vercel.app";
+
     const firms = await ctx.db.query("firms").take(500);
 
     for (const firm of firms) {
       const firmId = firm._id as string;
+      const firmName = String((firm as any).name || "PracticePro Chambers");
 
-      // ── TIER GATE: Court Date Reminders is a Growth+ feature ──
-      // FIX: Moved from Pro-only to Growth+ (Growth, Pro, Enterprise, Komplete).
-      // Court date reminders are a safety net — a missed court date is a
-      // malpractice-level risk. The marginal cost (~₦10/WhatsApp message)
-      // is negligible compared to the value of preventing a missed hearing.
-      const plan = (firm as any).subscriptionPlan;
-      const trialPlan = (firm as any).trialPlan;
-      const effectivePlan = trialPlan || plan; // Use trial plan if on active trial
-      if (effectivePlan !== 'Growth' && effectivePlan !== 'Pro' && effectivePlan !== 'Enterprise' && effectivePlan !== 'Komplete') continue;
+      // Load firm users and index by _id, id, tokenIdentifier
+      const firmUsers = await ctx.db
+        .query("users")
+        .withIndex("by_firm", (q) => q.eq("firmId", firmId))
+        .take(500);
 
-      // Query all matters for this firm that have a nextAdjournedDate
+      const usersByKey = new Map<string, any>();
+      for (const u of firmUsers) {
+        if ((u as any).deactivatedAt) continue;
+        usersByKey.set(String(u._id), u);
+        if ((u as any).id) usersByKey.set(String((u as any).id), u);
+        if ((u as any).tokenIdentifier) usersByKey.set(String((u as any).tokenIdentifier), u);
+      }
+
+      // Load contacts for represented client resolution
+      const contacts = await ctx.db
+        .query("contacts")
+        .withIndex("by_firm", (q) => q.eq("firmId", firmId))
+        .take(2000);
+      const contactsById = new Map<string, any>();
+      for (const c of contacts) {
+        contactsById.set(String(c._id), c);
+        if ((c as any).id) contactsById.set(String((c as any).id), c);
+      }
+
+      // Load opt-outs for this firm
+      const optOuts = await ctx.db
+        .query("message_opt_outs")
+        .withIndex("by_firm_contact", (q) => q.eq("firmId", firmId))
+        .take(1000);
+      const optedOutKeys = new Set<string>(
+        optOuts.map((o: any) => String(o.contactKey || "").toLowerCase()).filter(Boolean)
+      );
+
+      // Load active matters
       const matters = await ctx.db
         .query("matters")
         .withIndex("by_firm", (q) => q.eq("firmId", firmId))
-        .filter((q) => q.neq(q.field("nextAdjournedDate"), undefined))
-        .filter((q) => q.neq(q.field("nextAdjournedDate"), ""))
         .take(2000);
+      const mattersById = new Map<string, any>();
+      for (const m of matters) {
+        mattersById.set(String(m._id), m);
+        if ((m as any).id) mattersById.set(String((m as any).id), m);
+      }
 
+      // Load reminderLogs already marked "sent" for this firm to avoid duplicates
+      const existingLogs = await ctx.db
+        .query("reminderLogs")
+        .withIndex("by_firm", (q) => q.eq("firmId", firmId))
+        .take(5000);
+      const sentDedupKeys = new Set<string>(
+        existingLogs.filter((l: any) => l.status === "sent").map((l: any) => l.dedupKey)
+      );
+
+      const enqueueForTarget = (params: {
+        entityType: ReminderEntityType;
+        entityId: string;
+        matterId?: string;
+        title: string;
+        matterTitle?: string;
+        suitNumber?: string;
+        court?: string;
+        courtRoom?: string;
+        rawDate: string | number;
+        targetDateISO: string;
+        offsetDays: number;
+        lawyerUserKeys: string[];
+        clientContactIds: string[];
+      }) => {
+        const { fullLabel } = formatLagosDateTime(params.rawDate);
+        const appUrl = params.matterId
+          ? `${appBaseUrl}/matters/${params.matterId}`
+          : `${appBaseUrl}/calendar`;
+
+        // 1. Internal Lawyer / Team Recipients
+        const seenLawyerIds = new Set<string>();
+        for (const key of params.lawyerUserKeys) {
+          const user = usersByKey.get(String(key));
+          if (!user) continue;
+          const recipientId = String(user._id);
+          if (seenLawyerIds.has(recipientId)) continue;
+          seenLawyerIds.add(recipientId);
+
+          const prefs = resolveUserNotificationPrefs(user);
+          const recipientName = String(user.name || user.email || "Counsel");
+          const payload: ReminderPayloadDetails = {
+            title: params.title,
+            matterTitle: params.matterTitle,
+            suitNumber: params.suitNumber,
+            court: params.court,
+            courtRoom: params.courtRoom,
+            dateTimeLabel: fullLabel,
+            offsetDays: params.offsetDays,
+            entityType: params.entityType,
+            entityId: params.entityId,
+            matterId: params.matterId,
+            firmName,
+            recipientName,
+            appUrl,
+          };
+
+          if (prefs.inApp) {
+            const dedupKey = buildReminderDedupKey({
+              entityType: params.entityType,
+              entityId: params.entityId,
+              targetDateISO: params.targetDateISO,
+              offsetDays: params.offsetDays,
+              recipientId,
+              channel: "in_app",
+            });
+            if (!sentDedupKeys.has(dedupKey)) {
+              planned.push({
+                firmId,
+                firmName,
+                entityType: params.entityType,
+                entityId: params.entityId,
+                matterId: params.matterId,
+                targetDateISO: params.targetDateISO,
+                offsetDays: params.offsetDays,
+                recipientType: "lawyer",
+                recipientId,
+                recipientName,
+                channel: "in_app",
+                dedupKey,
+                payload,
+              });
+            }
+          }
+
+          if (prefs.email && user.email) {
+            const dedupKey = buildReminderDedupKey({
+              entityType: params.entityType,
+              entityId: params.entityId,
+              targetDateISO: params.targetDateISO,
+              offsetDays: params.offsetDays,
+              recipientId,
+              channel: "email",
+            });
+            if (!sentDedupKeys.has(dedupKey)) {
+              planned.push({
+                firmId,
+                firmName,
+                entityType: params.entityType,
+                entityId: params.entityId,
+                matterId: params.matterId,
+                targetDateISO: params.targetDateISO,
+                offsetDays: params.offsetDays,
+                recipientType: "lawyer",
+                recipientId,
+                recipientName,
+                recipientEmail: String(user.email),
+                channel: "email",
+                dedupKey,
+                payload,
+              });
+            }
+          }
+
+          const rawPhone = user.whatsappNumber || user.phone;
+          const normPhone = rawPhone ? normalizeNigerianPhone(String(rawPhone)) : null;
+          if (prefs.whatsapp && normPhone?.valid && normPhone.normalized) {
+            const dedupKey = buildReminderDedupKey({
+              entityType: params.entityType,
+              entityId: params.entityId,
+              targetDateISO: params.targetDateISO,
+              offsetDays: params.offsetDays,
+              recipientId,
+              channel: "whatsapp",
+            });
+            if (!sentDedupKeys.has(dedupKey)) {
+              planned.push({
+                firmId,
+                firmName,
+                entityType: params.entityType,
+                entityId: params.entityId,
+                matterId: params.matterId,
+                targetDateISO: params.targetDateISO,
+                offsetDays: params.offsetDays,
+                recipientType: "lawyer",
+                recipientId,
+                recipientName,
+                recipientPhone: normPhone.normalized,
+                channel: "whatsapp",
+                dedupKey,
+                payload,
+              });
+            }
+          }
+        }
+
+        // 2. Represented Client Recipients (Confidentiality-Guarded)
+        const seenClientIds = new Set<string>();
+        for (const cid of params.clientContactIds) {
+          const contact = contactsById.get(String(cid));
+          if (!contact) continue;
+          const recipientId = String(contact._id);
+          if (seenClientIds.has(recipientId)) continue;
+          seenClientIds.add(recipientId);
+
+          const recipientName = String(contact.name || "Client");
+          const payload: ReminderPayloadDetails = {
+            title: params.title,
+            matterTitle: params.matterTitle,
+            suitNumber: params.suitNumber,
+            court: params.court,
+            courtRoom: params.courtRoom,
+            dateTimeLabel: fullLabel,
+            offsetDays: params.offsetDays,
+            entityType: params.entityType,
+            entityId: params.entityId,
+            matterId: params.matterId,
+            firmName,
+            recipientName,
+          };
+
+          if (contact.email && !optedOutKeys.has(String(contact.email).toLowerCase())) {
+            const dedupKey = buildReminderDedupKey({
+              entityType: params.entityType,
+              entityId: params.entityId,
+              targetDateISO: params.targetDateISO,
+              offsetDays: params.offsetDays,
+              recipientId,
+              channel: "email",
+            });
+            if (!sentDedupKeys.has(dedupKey)) {
+              planned.push({
+                firmId,
+                firmName,
+                entityType: params.entityType,
+                entityId: params.entityId,
+                matterId: params.matterId,
+                targetDateISO: params.targetDateISO,
+                offsetDays: params.offsetDays,
+                recipientType: "client",
+                recipientId,
+                recipientName,
+                recipientEmail: String(contact.email),
+                channel: "email",
+                dedupKey,
+                payload,
+              });
+            }
+          }
+
+          const normClientPhone = contact.phone ? normalizeNigerianPhone(String(contact.phone)) : null;
+          if (
+            normClientPhone?.valid &&
+            normClientPhone.normalized &&
+            !optedOutKeys.has(normClientPhone.normalized.toLowerCase())
+          ) {
+            const dedupKey = buildReminderDedupKey({
+              entityType: params.entityType,
+              entityId: params.entityId,
+              targetDateISO: params.targetDateISO,
+              offsetDays: params.offsetDays,
+              recipientId,
+              channel: "whatsapp",
+            });
+            if (!sentDedupKeys.has(dedupKey)) {
+              planned.push({
+                firmId,
+                firmName,
+                entityType: params.entityType,
+                entityId: params.entityId,
+                matterId: params.matterId,
+                targetDateISO: params.targetDateISO,
+                offsetDays: params.offsetDays,
+                recipientType: "client",
+                recipientId,
+                recipientName,
+                recipientPhone: normClientPhone.normalized,
+                channel: "whatsapp",
+                dedupKey,
+                payload,
+              });
+            }
+          }
+        }
+      };
+
+      // A. Scan Matters with `nextAdjournedDate`
       for (const matter of matters) {
+        const statusLower = String((matter as any).status || "").toLowerCase();
+        if (statusLower === "closed" || statusLower === "archived") continue;
         if (!matter.nextAdjournedDate) continue;
 
-        const hearingDate = new Date(matter.nextAdjournedDate).getTime();
-        if (isNaN(hearingDate)) continue;
+        const window = computeLagosDaysUntil(matter.nextAdjournedDate, nowMs);
+        if (!window || !offsetsSet.has(window.offsetDays)) continue;
 
-        // Calculate days until hearing
-        const daysUntil = Math.floor((hearingDate - now) / ONE_DAY);
+        const lawyerKeys = Array.isArray((matter as any).assignedUsers)
+          ? (matter as any).assignedUsers
+          : [];
+        const clientIds = resolveRepresentedClientContactIds(matter, contactsById);
 
-        // Check each milestone
-        for (const milestone of milestones) {
-          if (daysUntil !== milestone.days) continue;
+        enqueueForTarget({
+          entityType: "matter",
+          entityId: String(matter._id),
+          matterId: String(matter._id),
+          title: `Court Hearing: ${matter.title || "Untitled Matter"}`,
+          matterTitle: matter.title || undefined,
+          suitNumber: (matter as any).suitNumber || undefined,
+          court: (matter as any).court || undefined,
+          courtRoom: (matter as any).courtRoom || undefined,
+          rawDate: matter.nextAdjournedDate,
+          targetDateISO: window.targetDateISO,
+          offsetDays: window.offsetDays,
+          lawyerUserKeys: lawyerKeys,
+          clientContactIds: clientIds,
+        });
+      }
 
-          // Duplicate check: look for existing scheduled message with same matter + milestone
-          const existing = await ctx.db
-            .query("scheduled_messages")
-            .withIndex("by_firm", (q) => q.eq("firmId", firmId))
-            .filter((q) => q.eq(q.field("messageType"), "court_reminder"))
-            .filter((q) => q.eq(q.field("status"), "scheduled"))
-            .take(500);
+      // B. Scan Calendar Events
+      const events = await ctx.db
+        .query("events")
+        .withIndex("by_firm", (q) => q.eq("firmId", firmId))
+        .take(1000);
 
-          // Check if any existing message references this matter + milestone
-          const dedupKey = `matter:${matter._id}:milestone:${milestone.days}`;
-          const alreadyScheduled = existing.some((msg) =>
-            msg.content.includes(dedupKey)
-          );
+      for (const event of events) {
+        const evStatus = String((event as any).status || "").toLowerCase();
+        if (evStatus === "cancelled" || evStatus === "completed") continue;
+        if (!event.date) continue;
 
-          if (alreadyScheduled) continue;
+        const window = computeLagosDaysUntil(event.date, nowMs);
+        if (!window || !offsetsSet.has(window.offsetDays)) continue;
 
-          // Build reminder content
-          const hearingDateStr = new Date(matter.nextAdjournedDate).toLocaleDateString("en-NG", {
-            weekday: "long", day: "numeric", month: "long", year: "numeric",
-          });
+        const linkedMatter = (event as any).matterId
+          ? mattersById.get(String((event as any).matterId))
+          : undefined;
 
-          const courtInfo = matter.court ? ` at ${matter.court}` : "";
-          const courtRoomInfo = matter.courtRoom ? ` (${matter.courtRoom})` : "";
+        const lawyerKeys: string[] = [
+          ...(Array.isArray((event as any).assignedUsers) ? (event as any).assignedUsers : []),
+          ...((event as any).created_by ? [(event as any).created_by] : []),
+          ...(Array.isArray(linkedMatter?.assignedUsers) ? linkedMatter.assignedUsers : []),
+        ];
+        const clientIds = linkedMatter
+          ? resolveRepresentedClientContactIds(linkedMatter, contactsById)
+          : [];
 
-          const content = `⚖️ COURT REMINDER: ${matter.title}\n\n` +
-            `Your next hearing is in ${milestone.label}${courtInfo}${courtRoomInfo}.\n` +
-            `Date: ${hearingDateStr}\n\n` +
-            `This is an automated reminder from PracticePro.\n` +
-            `<!--${dedupKey}-->`;
-
-          // Get assigned lawyers
-          const assignedUsers = (matter as any).assignedUsers || [];
-          if (assignedUsers.length === 0) continue;
-
-          // Insert into scheduled_messages — processScheduledMessages cron
-          // (every 5 min) will pick this up and send via WhatsApp
-          await ctx.db.insert("scheduled_messages", {
-            firmId,
-            messageType: "court_reminder",
-            channel: "whatsapp",
-            content,
-            scheduledFor: now, // deliver immediately
-            status: "scheduled",
-            isAutomation: true,
-            tenantIds: assignedUsers, // reuse field for lawyer userIds
-            skipConversation: true, // don't create portal conversation
-            createdAt: now,
-            updatedAt: now,
-          });
-          created++;
-        }
+        enqueueForTarget({
+          entityType: "event",
+          entityId: String(event._id),
+          matterId: linkedMatter ? String(linkedMatter._id) : undefined,
+          title: String(event.title || "Scheduled Event"),
+          matterTitle: linkedMatter?.title || (event as any).matterTitle || undefined,
+          suitNumber: linkedMatter?.suitNumber || undefined,
+          court: (event as any).court || linkedMatter?.court || undefined,
+          courtRoom: linkedMatter?.courtRoom || undefined,
+          rawDate: event.date,
+          targetDateISO: window.targetDateISO,
+          offsetDays: window.offsetDays,
+          lawyerUserKeys: lawyerKeys,
+          clientContactIds: clientIds,
+        });
       }
     }
 
-    return { created };
+    return planned;
+  },
+});
+
+export const recordReminderOutcome = internalMutation({
+  args: {
+    firmId: v.string(),
+    dedupKey: v.string(),
+    entityType: v.union(v.literal("matter"), v.literal("event")),
+    entityId: v.string(),
+    targetDateISO: v.string(),
+    offsetDays: v.number(),
+    recipientType: v.union(v.literal("lawyer"), v.literal("client")),
+    recipientId: v.string(),
+    channel: v.union(v.literal("in_app"), v.literal("email"), v.literal("whatsapp")),
+    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("skipped")),
+    errorReason: v.optional(v.string()),
+    providerMessageId: v.optional(v.string()),
+    createInAppNotification: v.optional(
+      v.object({
+        title: v.string(),
+        message: v.string(),
+        actionLink: v.string(),
+      })
+    ),
+    logClientMatterMessage: v.optional(
+      v.object({
+        matterId: v.string(),
+        content: v.string(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("reminderLogs")
+      .withIndex("by_dedup_key", (q) => q.eq("dedupKey", args.dedupKey))
+      .first();
+
+    if (existing?.status === "sent") {
+      return { alreadySent: true };
+    }
+
+    if (args.createInAppNotification && args.status === "sent") {
+      await ctx.db.insert("notifications", {
+        firmId: args.firmId,
+        userId: args.recipientId,
+        title: args.createInAppNotification.title,
+        message: args.createInAppNotification.message,
+        type: "court_reminder",
+        actionLink: args.createInAppNotification.actionLink,
+        isRead: false,
+        timestamp: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    if (args.logClientMatterMessage && args.status === "sent") {
+      const isoNow = new Date(now).toISOString();
+      await ctx.db.insert("clientMessages", {
+        firmId: args.firmId,
+        matterId: args.logClientMatterMessage.matterId,
+        authorId: "system_reminder",
+        content: args.logClientMatterMessage.content,
+        timestamp: isoNow,
+        isRead: true,
+        status: "sent",
+        createdAt: isoNow,
+        updatedAt: isoNow,
+      });
+    }
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        status: args.status,
+        errorReason: args.errorReason,
+        providerMessageId: args.providerMessageId,
+        sentAt: args.status === "sent" ? now : existing.sentAt,
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.insert("reminderLogs", {
+        firmId: args.firmId,
+        dedupKey: args.dedupKey,
+        entityType: args.entityType,
+        entityId: args.entityId,
+        targetDateISO: args.targetDateISO,
+        offsetDays: args.offsetDays,
+        recipientType: args.recipientType,
+        recipientId: args.recipientId,
+        channel: args.channel,
+        status: args.status,
+        errorReason: args.errorReason,
+        providerMessageId: args.providerMessageId,
+        sentAt: args.status === "sent" ? now : undefined,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    return { alreadySent: false };
+  },
+});
+
+export const sendCourtReminders = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ evaluated: number; sent: number; failed: number }> => {
+    const dispatches: PlannedDispatch[] = await ctx.runQuery(
+      internal.proactive.collectUpcomingReminderDispatches,
+      { nowMs: Date.now() }
+    );
+
+    let sent = 0;
+    let failed = 0;
+
+    for (const d of dispatches) {
+      try {
+        if (d.channel === "in_app") {
+          const whenLabel = d.offsetDays === 1 ? "Tomorrow" : `In ${d.offsetDays} days`;
+          const actionLink = d.matterId ? `/matters/${d.matterId}` : "/calendar";
+          await ctx.runMutation(internal.proactive.recordReminderOutcome, {
+            firmId: d.firmId,
+            dedupKey: d.dedupKey,
+            entityType: d.entityType,
+            entityId: d.entityId,
+            targetDateISO: d.targetDateISO,
+            offsetDays: d.offsetDays,
+            recipientType: d.recipientType,
+            recipientId: d.recipientId,
+            channel: d.channel,
+            status: "sent",
+            createInAppNotification: {
+              title: `${whenLabel}: ${d.payload.title}`,
+              message: `${d.payload.dateTimeLabel}${d.payload.court ? ` • ${d.payload.court}` : ""}`,
+              actionLink,
+            },
+          });
+          sent++;
+        } else if (d.channel === "email" && d.recipientEmail) {
+          const htmlContent =
+            d.recipientType === "lawyer"
+              ? buildLawyerReminderEmailHtml(d.payload)
+              : buildClientReminderEmailHtml(d.payload);
+          const whenPrefix = d.offsetDays === 1 ? "Tomorrow" : `In ${d.offsetDays} days`;
+          const subject =
+            d.recipientType === "lawyer"
+              ? `[${whenPrefix}] ${d.payload.title}`
+              : `Reminder (${whenPrefix}): ${d.payload.matterTitle || d.payload.title}`;
+
+          const res: any = await ctx.runAction(internal.communications.sendEmailCore, {
+            firmId: d.firmId,
+            to: d.recipientEmail,
+            toName: d.recipientName,
+            subject,
+            htmlContent,
+          });
+
+          const ok = Boolean(res?.success && !res?.simulated);
+          await ctx.runMutation(internal.proactive.recordReminderOutcome, {
+            firmId: d.firmId,
+            dedupKey: d.dedupKey,
+            entityType: d.entityType,
+            entityId: d.entityId,
+            targetDateISO: d.targetDateISO,
+            offsetDays: d.offsetDays,
+            recipientType: d.recipientType,
+            recipientId: d.recipientId,
+            channel: d.channel,
+            status: ok ? "sent" : "failed",
+            errorReason: ok ? undefined : String(res?.error || "Email delivery failed"),
+            providerMessageId: res?.messageId ? String(res.messageId) : undefined,
+            logClientMatterMessage:
+              ok && d.recipientType === "client" && d.matterId
+                ? {
+                    matterId: d.matterId,
+                    content: `[Automated Email Reminder to ${d.recipientName} (${d.recipientEmail})] ${d.offsetDays}-day reminder for ${d.payload.dateTimeLabel}.`,
+                  }
+                : undefined,
+          });
+          if (ok) sent++;
+          else failed++;
+        } else if (d.channel === "whatsapp" && d.recipientPhone) {
+          const messageText =
+            d.recipientType === "lawyer"
+              ? buildLawyerReminderWhatsAppText(d.payload)
+              : buildClientReminderWhatsAppText(d.payload);
+
+          const res: any = await ctx.runAction(internal.communications.sendWhatsAppCore, {
+            firmId: d.firmId,
+            to: d.recipientPhone,
+            messageText,
+            fallback: {
+              messageType: "court_reminder",
+              templateVarsData: {
+                tenantName: d.recipientName,
+                messageText: d.payload.matterTitle || d.payload.title,
+                dueDate: d.payload.dateTimeLabel,
+                address: d.payload.court
+                  ? `${d.payload.court}${d.payload.courtRoom ? ` (${d.payload.courtRoom})` : ""}`
+                  : d.firmName,
+              },
+            },
+          });
+
+          const ok = Boolean(res?.success && !res?.simulated);
+          await ctx.runMutation(internal.proactive.recordReminderOutcome, {
+            firmId: d.firmId,
+            dedupKey: d.dedupKey,
+            entityType: d.entityType,
+            entityId: d.entityId,
+            targetDateISO: d.targetDateISO,
+            offsetDays: d.offsetDays,
+            recipientType: d.recipientType,
+            recipientId: d.recipientId,
+            channel: d.channel,
+            status: ok ? "sent" : "failed",
+            errorReason: ok ? undefined : String(res?.error || "WhatsApp delivery failed"),
+            providerMessageId: res?.messageId ? String(res.messageId) : undefined,
+            logClientMatterMessage:
+              ok && d.recipientType === "client" && d.matterId
+                ? {
+                    matterId: d.matterId,
+                    content: `[Automated WhatsApp Reminder to ${d.recipientName} (${d.recipientPhone})] ${d.offsetDays}-day reminder for ${d.payload.dateTimeLabel}.`,
+                  }
+                : undefined,
+          });
+          if (ok) sent++;
+          else failed++;
+        }
+      } catch (err: any) {
+        failed++;
+        await ctx.runMutation(internal.proactive.recordReminderOutcome, {
+          firmId: d.firmId,
+          dedupKey: d.dedupKey,
+          entityType: d.entityType,
+          entityId: d.entityId,
+          targetDateISO: d.targetDateISO,
+          offsetDays: d.offsetDays,
+          recipientType: d.recipientType,
+          recipientId: d.recipientId,
+          channel: d.channel,
+          status: "failed",
+          errorReason: String(err?.message || err || "Unknown dispatch error"),
+        });
+      }
+    }
+
+    return { evaluated: dispatches.length, sent, failed };
+  },
+});
+
+export const getTestReminderContext = internalQuery({
+  args: { userId: v.id("users"), firmId: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db.get(args.userId);
+    const firm = await ctx.db.get(args.firmId as any);
+    return {
+      user,
+      firmName: String((firm as any)?.name || "PracticePro Chambers"),
+    };
+  },
+});
+
+export const insertTestInAppNotification = internalMutation({
+  args: { firmId: v.string(), userId: v.string(), title: v.string(), message: v.string() },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    await ctx.db.insert("notifications", {
+      firmId: args.firmId,
+      userId: args.userId,
+      title: args.title,
+      message: args.message,
+      type: "court_reminder",
+      actionLink: "/settings",
+      isRead: false,
+      timestamp: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const sendTestReminder = action({
+  args: {
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{
+    inApp: { enabled: boolean; sent: boolean; error?: string };
+    email: { enabled: boolean; sent: boolean; error?: string };
+    whatsapp: { enabled: boolean; sent: boolean; error?: string };
+  }> => {
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const { user, firmName } = await ctx.runQuery(internal.proactive.getTestReminderContext, {
+      userId: auth.userId as any,
+      firmId: auth.firmId,
+    });
+    if (!user) throw new Error("User profile not found.");
+
+    const prefs = resolveUserNotificationPrefs(user);
+    const recipientName = String((user as any).name || (user as any).email || "Counsel");
+    const { fullLabel } = formatLagosDateTime(Date.now() + 24 * 60 * 60 * 1000);
+    const payload: ReminderPayloadDetails = {
+      title: "Test Calendar & Court Hearing Reminder",
+      matterTitle: "Sample Matter (Test Verification)",
+      court: "High Court of Lagos State",
+      dateTimeLabel: fullLabel,
+      offsetDays: 1,
+      entityType: "event",
+      entityId: "test",
+      firmName,
+      recipientName,
+    };
+
+    const result = {
+      inApp: { enabled: prefs.inApp, sent: false, error: undefined as string | undefined },
+      email: { enabled: prefs.email, sent: false, error: undefined as string | undefined },
+      whatsapp: { enabled: prefs.whatsapp, sent: false, error: undefined as string | undefined },
+    };
+
+    if (prefs.inApp) {
+      try {
+        await ctx.runMutation(internal.proactive.insertTestInAppNotification, {
+          firmId: auth.firmId,
+          userId: String(auth.userId),
+          title: "Test Reminder: Delivery Verified",
+          message: `In-app reminders are active for ${recipientName}.`,
+        });
+        result.inApp.sent = true;
+      } catch (e: any) {
+        result.inApp.error = String(e?.message || e);
+      }
+    }
+
+    if (prefs.email) {
+      const emailAddr = (user as any).email;
+      if (!emailAddr) {
+        result.email.error = "No email address on profile.";
+      } else {
+        const res: any = await ctx.runAction(internal.communications.sendEmailCore, {
+          firmId: auth.firmId,
+          to: String(emailAddr),
+          toName: recipientName,
+          subject: "[Test] PracticePro Calendar & Court Reminder",
+          htmlContent: buildLawyerReminderEmailHtml(payload),
+        });
+        result.email.sent = Boolean(res?.success && !res?.simulated);
+        if (!result.email.sent) result.email.error = String(res?.error || "Brevo email failed");
+      }
+    }
+
+    if (prefs.whatsapp) {
+      const rawPhone = (user as any).whatsappNumber || (user as any).phone;
+      const norm = rawPhone ? normalizeNigerianPhone(String(rawPhone)) : null;
+      if (!norm?.valid || !norm.normalized) {
+        result.whatsapp.error = "No valid WhatsApp number saved on profile.";
+      } else {
+        const res: any = await ctx.runAction(internal.communications.sendWhatsAppCore, {
+          firmId: auth.firmId,
+          to: norm.normalized,
+          messageText: buildLawyerReminderWhatsAppText(payload),
+          fallback: {
+            messageType: "court_reminder",
+            templateVarsData: {
+              tenantName: recipientName,
+              messageText: payload.matterTitle,
+              dueDate: payload.dateTimeLabel,
+              address: payload.court,
+            },
+          },
+        });
+        result.whatsapp.sent = Boolean(res?.success && !res?.simulated);
+        if (!result.whatsapp.sent) result.whatsapp.error = String(res?.error || "WhatsApp send failed");
+      }
+    }
+
+    return result;
   },
 });
 

@@ -530,3 +530,17 @@ export async function draftVoiceEdit(args: {
     sessionToken: readSessionBearer(),
   });
 }
+
+/** Format raw/dictated text into a crisp Nigerian legal file endorsement. */
+export async function formatEndorsement(args: {
+  rawText: string;
+  matterTitle?: string;
+  suitNumber?: string;
+  court?: string;
+}): Promise<{ formattedText: string }> {
+  return convex.action(api.voiceCapture.formatEndorsement, {
+    ...args,
+    callerApiKey: getGeminiApiKey() || undefined,
+    sessionToken: readSessionBearer(),
+  });
+}

@@ -30,13 +30,25 @@ function getAudioContext(): AudioContext {
     return sharedAudioContext;
 }
 
+export async function extractWebmInitSegment(blob: Blob): Promise<Blob | null> {
+    if (!blob || blob.size < 16) return null;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    // WebM/Matroska Cluster element ID: 0x1F 0x43 0xB6 0x75
+    for (let i = 0; i <= bytes.length - 4; i++) {
+        if (bytes[i] === 0x1F && bytes[i + 1] === 0x43 && bytes[i + 2] === 0xB6 && bytes[i + 3] === 0x75) {
+            return i > 0 ? blob.slice(0, i, blob.type || 'audio/webm') : null;
+        }
+    }
+    return null;
+}
+
 export async function convertBlobToWav(blob: Blob): Promise<Blob> {
-    const arrayBuffer = await blob.arrayBuffer();
+    const firstBuffer = await blob.arrayBuffer();
     const audioContext = getAudioContext();
 
     // Add a 15-second timeout to decodeAudioData — prevents indefinite hang
     // on malformed/partial webm chunks from MediaRecorder
-    const decodePromise = audioContext.decodeAudioData(arrayBuffer);
+    const decodePromise = audioContext.decodeAudioData(firstBuffer);
     const timeoutPromise = new Promise<never>((_, reject) => {
         setTimeout(() => reject(new Error('decodeAudioData timed out after 15s')), 15000);
     });
@@ -45,13 +57,15 @@ export async function convertBlobToWav(blob: Blob): Promise<Blob> {
     try {
         audioBuffer = await Promise.race([decodePromise, timeoutPromise]);
     } catch (err) {
-        // If decode fails, try with a fresh AudioContext (sometimes the
-        // shared context gets into a bad state)
+        // decodeAudioData detaches the ArrayBuffer it receives; re-read from
+        // the Blob before retrying on a fresh AudioContext so we never throw
+        // "Cannot decode detached ArrayBuffer".
         try { audioContext.close(); } catch {}
         sharedAudioContext = null;
         const freshContext = getAudioContext();
+        const retryBuffer = await blob.arrayBuffer();
         audioBuffer = await Promise.race([
-            freshContext.decodeAudioData(arrayBuffer),
+            freshContext.decodeAudioData(retryBuffer),
             new Promise<never>((_, reject) => {
                 setTimeout(() => reject(new Error('decodeAudioData timed out (retry)')), 10000);
             }),

@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { acquireMicStream, releaseMicStream } from '../services/voice/micStream';
 import { transcribeBatch, blobToBase64 } from '../services/voice/voiceCaptureService';
-import { convertBlobToWav } from '../utils/webmToWav';
+import { convertBlobToWav, extractWebmInitSegment } from '../utils/webmToWav';
 import { requestMicrophonePermission, getMicrophoneErrorMessage } from '../utils/microphonePermission';
 import { markUserActivity } from './useIdleTimer';
 import { stampVoxUsedAt } from '../utils/voxUsageTracking';
@@ -31,6 +31,9 @@ export interface UseFieldDictationOptions {
     onAppend: (text: string) => void;
     /** Toast/error surface — receives human-readable failure copy. */
     onError: (message: string, opts?: { type?: 'error' | 'info' }) => void;
+    /** Optional callback fired after recording stops and the final chunk
+     *  has been processed (only when at least one chunk yielded text). */
+    onFinish?: () => void;
 }
 
 export interface FieldDictation {
@@ -43,7 +46,7 @@ export interface FieldDictation {
     toggle: () => void;
 }
 
-export function useFieldDictation({ onAppend, onError }: UseFieldDictationOptions): FieldDictation {
+export function useFieldDictation({ onAppend, onError, onFinish }: UseFieldDictationOptions): FieldDictation {
     const [isRecording, setIsRecording] = useState(false);
     const [status, setStatus] = useState<DictationStatus>('idle');
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -51,6 +54,8 @@ export function useFieldDictation({ onAppend, onError }: UseFieldDictationOption
 
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
+    const initSegmentRef = useRef<Blob | null>(null);
+    const hasTranscribedAnyRef = useRef(false);
     const activeMimeRef = useRef('audio/webm');
     const isRecordingRef = useRef(false);
     const tailRef = useRef(''); // continuation tail — heals 10s chunk seams
@@ -62,38 +67,54 @@ export function useFieldDictation({ onAppend, onError }: UseFieldDictationOption
     const audioCtxRef = useRef<AudioContext | null>(null);
     const onAppendRef = useRef(onAppend);
     const onErrorRef = useRef(onError);
+    const onFinishRef = useRef(onFinish);
     onAppendRef.current = onAppend;
     onErrorRef.current = onError;
+    onFinishRef.current = onFinish;
 
     const supported = typeof window !== 'undefined' &&
         typeof window.MediaRecorder !== 'undefined';
 
     /** Transcribe blobs → append. Mirrors SaveToNoteForm: <500 bytes = noise. */
-    const processChunks = useCallback(async (blobs: Blob[]): Promise<string> => {
-        if (blobs.length === 0) return '';
+    const processChunks = useCallback(async (
+        blobs: Blob[],
+        needsInitPrepend: boolean
+    ): Promise<{ text: string; errored: boolean }> => {
+        if (blobs.length === 0) return { text: '', errored: false };
         const totalSize = blobs.reduce((s, b) => s + b.size, 0);
-        if (totalSize < 500) return '';
+        if (totalSize < 500) return { text: '', errored: false };
         setStatus('processing');
         try {
-            const wavBlob = await convertBlobToWav(new Blob(blobs, { type: activeMimeRef.current }));
+            // Capture the WebM EBML initialization segment from the very first
+            // chunk so subsequent 10s periodic drains and the final onstop
+            // drain have a valid container header for decodeAudioData.
+            if (!initSegmentRef.current && !needsInitPrepend) {
+                initSegmentRef.current = await extractWebmInitSegment(blobs[0]);
+            }
+            const payloadBlobs =
+                needsInitPrepend && initSegmentRef.current
+                    ? [initSegmentRef.current, ...blobs]
+                    : blobs;
+            const wavBlob = await convertBlobToWav(new Blob(payloadBlobs, { type: activeMimeRef.current }));
             const base64Audio = await blobToBase64(wavBlob);
             const { text } = await transcribeBatch({
                 audioBase64: base64Audio,
                 continuationTail: tailRef.current || undefined,
             });
             if (text && text.trim()) {
+                hasTranscribedAnyRef.current = true;
                 tailRef.current = text.trim().split(/\s+/).slice(-10).join(' ');
                 onAppendRef.current(text.trim());
-                return text;
+                return { text, errored: false };
             }
-            return '';
+            return { text: '', errored: false };
         } catch (err: any) {
             console.error('[useFieldDictation] transcription failed:', err);
             onErrorRef.current(
                 `Transcription error: ${err?.message || 'unknown'}. Check your connection and AI settings.`,
                 { type: 'error' }
             );
-            return '';
+            return { text: '', errored: true };
         } finally {
             setStatus(isRecordingRef.current ? 'listening' : 'idle');
         }
@@ -139,6 +160,9 @@ export function useFieldDictation({ onAppend, onError }: UseFieldDictationOption
             }
             activeMimeRef.current = mimeType;
             tailRef.current = '';
+            initSegmentRef.current = null;
+            hasTranscribedAnyRef.current = false;
+            let isFirstDrain = true;
 
             const recorder = new MediaRecorder(stream, { mimeType });
             mediaRecorderRef.current = recorder;
@@ -156,19 +180,26 @@ export function useFieldDictation({ onAppend, onError }: UseFieldDictationOption
                 releaseMicStream();
                 const totalSize = finalChunks.reduce((s, b) => s + b.size, 0);
                 if (totalSize < 500) {
-                    onErrorRef.current(
-                        'Recording was too short — hold the mic button and speak for at least 2 seconds.',
-                        { type: 'info' }
-                    );
+                    if (!hasTranscribedAnyRef.current) {
+                        onErrorRef.current(
+                            'Recording was too short — hold the mic button and speak for at least 2 seconds.',
+                            { type: 'info' }
+                        );
+                    } else {
+                        onFinishRef.current?.();
+                    }
                     setStatus('idle');
                     return;
                 }
-                processChunks(finalChunks).then((text) => {
-                    if (!text) {
+                const needsInit = !isFirstDrain;
+                processChunks(finalChunks, needsInit).then(({ text, errored }) => {
+                    if (!text && !errored && !hasTranscribedAnyRef.current) {
                         onErrorRef.current(
                             'No speech detected in the recording. Try speaking louder or closer to the microphone.',
                             { type: 'info' }
                         );
+                    } else if (hasTranscribedAnyRef.current) {
+                        onFinishRef.current?.();
                     }
                 });
             };
@@ -189,9 +220,21 @@ export function useFieldDictation({ onAppend, onError }: UseFieldDictationOption
                 if (mediaRecorderRef.current?.state === 'recording' && audioChunksRef.current.length > 0) {
                     processingRef.current = true;
                     try {
+                        if (isFirstDrain) {
+                            const initSeg = await extractWebmInitSegment(audioChunksRef.current[0]);
+                            if (!initSeg) {
+                                // Non-WebM container (e.g. audio/mp4 on iOS):
+                                // keep chunks intact until onstop so the
+                                // container header is never lost mid-take.
+                                return;
+                            }
+                            initSegmentRef.current = initSeg;
+                        }
                         const chunks = audioChunksRef.current;
                         audioChunksRef.current = [];
-                        await processChunks(chunks);
+                        const needsInit = !isFirstDrain;
+                        isFirstDrain = false;
+                        await processChunks(chunks, needsInit);
                     } finally {
                         processingRef.current = false;
                     }

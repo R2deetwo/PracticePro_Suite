@@ -1,13 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { NotePage, User, ModalType, UserRole, TaskStatus, TaskPriority } from '../../types';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
-import { CalendarIcon, TasksIcon, TrashIcon, PlusIcon, EditIcon, CheckIcon, XIcon, MicrophoneIcon } from '../../constants';
+import { CalendarIcon, TasksIcon, TrashIcon, PlusIcon, EditIcon, CheckIcon, XIcon, MicrophoneIcon, SparklesIcon } from '../../constants';
 import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { sanitize } from '../../utils/sanitization';
 import { useFieldDictation } from '../../hooks/useFieldDictation';
+import { formatEndorsement } from '../../services/voice/voiceCaptureService';
 import { extractDatedMention, formatDatedMention, endorsementTitleFrom } from '../../utils/endorsementDateParser';
 import { Button } from '../ui';
 
@@ -154,32 +155,67 @@ const EndorsementTimelineItem: React.FC<{
 
 const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, users, currentUser, onAddNote, onUpdateNote, openModal, onDeleteNote, filterType = 'user' }) => {
     const [content, setContent] = useState('');
+    const [isFormatting, setIsFormatting] = useState(false);
+    const contentRef = useRef(content);
+    contentRef.current = content;
     const { addToast } = useUI();
     const { coreState } = useCoreState();
     const { matterState } = useMatterState();
     const { addItem, handleAddTask } = useDataActions();
 
+    const matter = useMemo(
+        () => (matterState.matters || []).find((m: any) => m.id === matterId || m._id === matterId),
+        [matterState.matters, matterId]
+    );
+    const matterTitle: string | undefined = matter?.title;
+
+    const handleFormatEndorsement = async (rawOverride?: string) => {
+        const source = (rawOverride ?? contentRef.current).trim();
+        if (!source || isFormatting) return;
+        setIsFormatting(true);
+        try {
+            const { formattedText } = await formatEndorsement({
+                rawText: source,
+                matterTitle: matter?.title,
+                suitNumber: matter?.suitNumber || matter?.referenceNumber,
+                court: matter?.court,
+            });
+            if (formattedText && formattedText.trim()) {
+                contentRef.current = formattedText.trim();
+                setContent(formattedText.trim());
+            }
+        } catch (err: any) {
+            // Non-fatal: keep the raw dictated/typed text intact
+            console.warn('[TeamDiscussionTab] Endorsement format skipped:', err?.message || err);
+        } finally {
+            setIsFormatting(false);
+        }
+    };
+
     // ── ALOA VOX in the composer (owner brief 2026-11-24: "when you say
     //    post endorsement… we should have the ability to use Aloa Vox").
     //    The mic dictates straight into the endorsement box — the same
     //    Whisper→Gemini transcription engine the rest of the app uses,
-    //    appending near-live every ~10 seconds.
+    //    appending near-live every ~10 seconds, then formatting into a
+    //    concise Nigerian legal file endorsement on stop.
     const dictation = useFieldDictation({
         onAppend: (text) => {
-            setContent((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n${text}` : text));
+            setContent((prev) => {
+                const next = prev.trim() ? `${prev.replace(/\s+$/, '')}\n${text}` : text;
+                contentRef.current = next;
+                return next;
+            });
         },
         onError: (message, opts) => addToast(message, opts),
+        onFinish: () => {
+            void handleFormatEndorsement(contentRef.current);
+        },
     });
 
     const eventTypeNames = useMemo(
         () => (coreState.eventTypes || []).map((t: any) => t.name).filter(Boolean) as string[],
         [coreState.eventTypes]
     );
-    const matter = useMemo(
-        () => (matterState.matters || []).find((m: any) => m.id === matterId || m._id === matterId),
-        [matterState.matters, matterId]
-    );
-    const matterTitle: string | undefined = matter?.title;
 
     const postEndorsementNote = () => {
         onAddNote(matterId, `Endorsement by ${currentUser.name}`, content, 'endorsement');
@@ -332,6 +368,18 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                                 )}
                             </Button>
                         ) : null}
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleFormatEndorsement()}
+                            disabled={!content.trim() || isFormatting || dictation.isRecording}
+                            title="Structure into a formal file endorsement (Matter, Date Attended, What Transpired, Next Adjourned Date)"
+                            className="p-2 text-slate-500 hover:text-primary-600 dark:text-zinc-400 dark:hover:text-primary-400 hover:bg-white dark:hover:bg-zinc-700 rounded-lg transition-all text-xs font-semibold flex items-center gap-1.5"
+                        >
+                            <SparklesIcon className={`w-4 h-4 ${isFormatting ? 'animate-spin' : ''}`} />
+                            <span className="whitespace-nowrap">{isFormatting ? 'Formatting…' : 'Format'}</span>
+                        </Button>
                         <button
                             onClick={handleCreateTask}
                             title="Post endorsement & create the task immediately — a spoken date becomes the due date"

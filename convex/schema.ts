@@ -110,6 +110,13 @@ export default defineSchema({
     firmId: nullableString,
     name: nullableString,
     email: nullableString,
+    phone: nullableString,
+    whatsappNumber: nullableString,
+    notificationPreferences: v.optional(v.object({
+      inApp: v.boolean(),
+      email: v.boolean(),
+      whatsapp: v.boolean(),
+    })),
     role: nullableString,
     avatarUrl: nullableString,
     barNumber: nullableString,
@@ -273,6 +280,7 @@ export default defineSchema({
     isPrivate: v.optional(v.boolean()),
     processTracking: v.optional(v.any()),
     reviewReminder: v.optional(v.any()),
+    clientRemindersEnabled: nullableBoolean,
     parties: v.optional(v.array(v.any())),
     specialtyData: v.optional(v.any()),
     // ─── V3 MATTER LIFECYCLE INTEGRITY (2026-11-11) ─────────────────────
@@ -304,6 +312,7 @@ export default defineSchema({
     name: nullableString,
     email: nullableString,
     phone: nullableString,
+    clientRemindersEnabled: nullableBoolean,
     address: nullableString,
     contactType: nullableString,
     category: nullableString,
@@ -3679,6 +3688,30 @@ export default defineSchema({
   })
     .index("by_firm", ["firmId"])
     .index("by_firm_citation", ["firmId", "citation"]),
+
+  // ─── CALENDAR & HEARING REMINDER LOGS (idempotency + audit) ─────────
+  // Records every in-app, Brevo email, and Chakra WhatsApp reminder
+  // attempt for upcoming calendar events and matter hearing dates
+  // (7, 3, and 1 day(s) before in Africa/Lagos WAT).
+  reminderLogs: defineTable({
+    firmId: v.string(),
+    dedupKey: v.string(), // `${entityType}:${entityId}:${targetDateISO}:${offsetDays}:${recipientId}:${channel}`
+    entityType: v.union(v.literal("matter"), v.literal("event")),
+    entityId: v.string(),
+    targetDateISO: v.string(),
+    offsetDays: v.number(),
+    recipientType: v.union(v.literal("lawyer"), v.literal("client")),
+    recipientId: v.string(),
+    channel: v.union(v.literal("in_app"), v.literal("email"), v.literal("whatsapp")),
+    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("skipped")),
+    errorReason: v.optional(v.string()),
+    providerMessageId: v.optional(v.string()),
+    sentAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_dedup_key", ["dedupKey"])
+    .index("by_firm", ["firmId"]),
 
 // PHASE 0 REVERT: schemaValidation must stay false until all inserts are
 // audited. Enabling it broke signup because many existing mutations insert
