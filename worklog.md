@@ -22726,3 +22726,40 @@ Work Log:
 Stage Summary:
 - The four chunks + the owner's footer-overlap fix are implemented and
   gated. Deploy + Femi Owolabi live testing follow.
+
+---
+Task ID: 55 (round54 deploy + live test)
+Agent: Super Z (main)
+
+Work Log:
+- Completed the interrupted round-54 closeout: committed the outstanding
+  convex/whatsappOptIn.ts fix — the message_opt_outs compound by_firm_contact
+  index must be constrained by its firmId PREFIX (a contactKey-only seek is
+  invalid and throws) — as a39ea741, with the sender's firm now passed from
+  sendWhatsAppCore and an optional firmId fallback arg on
+  setWhatsAppOptStatusByPhone (bounded-scan fallback keeps STOP honoured for
+  every stored phone shape).
+- Gates at a39ea741: convex tsc 0, root tsc 0, vitest 4,699 passed + 1
+  skipped (0 failed), production build green (cache-busted CSS, manifest
+  healthy).
+- Production deploy: convex-production-deploy.yml (run 47886928003) and
+  vercel-production-deploy.yml (run 47886941724) both SUCCESS — the round-54
+  backend modules reached production for the first time. Verified live:
+  https://practice-pro-vega.vercel.app/version.json → sha a39ea741,
+  status healthy, APK 1.0.970.
+- Femi Owolabi LIVE test (round54-live-test.yml run on f1d5c560, code
+  identical): SUCCESS end-to-end — target resolved (phone 08124129296,
+  email on record, firm resolved, client linked idempotently); the
+  free-form WhatsApp send OUTSIDE the 24h window was correctly refused
+  BEFORE any gateway call (errorClass outside_24h_window, no doomed send);
+  the skip landed in Messages → Sent (status skipped, skipReason
+  outside_24h_window, fallbackChannel email, triggeredBy
+  whatsapp-pipeline+brevo-fallback); the automatic BREVO EMAIL fallback
+  carried the message — "sent": true, SMTP messageId
+  <202612071813.20855310727@smtp-relay.mailin.fr> — and its own Sent row
+  (status sent, triggeredBy brevo-fallback) is inspectable.
+
+Stage Summary:
+- Round 53 + Round 54 + the opt-out-ledger fix are LIVE in production and
+  the WhatsApp/email pipeline is proven against the owner's real client
+  record. No open blockers.
