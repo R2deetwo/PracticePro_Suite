@@ -93,6 +93,7 @@ import type * as securityHelpers from "../securityHelpers.js";
 import type * as seedLegalKnowledge from "../seedLegalKnowledge.js";
 import type * as seedLegalRepo from "../seedLegalRepo.js";
 import type * as seedSentry from "../seedSentry.js";
+import type * as round54LiveTest from "../round54LiveTest.js";
 import type * as sentry from "../sentry.js";
 import type * as sentryRequests from "../sentryRequests.js";
 import type * as sentryWebhook from "../sentryWebhook.js";

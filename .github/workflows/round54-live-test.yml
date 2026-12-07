@@ -1,0 +1,135 @@
+name: Round 54 Live Test (Femi Owolabi)
+
+# ROUND 54 (owner spec 2026-12-07) — the end-to-end LIVE test of the
+# WhatsApp + email pipeline against the owner's test client, per the
+# Round-53 audit checklist §6 (the owner authorised live sends to Femi
+# Owolabi's real email/phone).
+#
+# Same trust model as whatsapp-live-test.yml: INTERNAL functions run with
+# the production deploy key — nothing is client-invocable. The sequence:
+#   1. Probe the round-54 modules are deployed (fail fast with guidance).
+#   2. resolveFemiOwolabiTarget — the matter + the client record's channel
+#      state (email/phone/WhatsApp opt-in/24h-window clock).
+#   3. linkOwolabiClient — the §6.1 precondition fix (idempotent, audited).
+#   4. sendWhatsAppCore FREE-FORM to the client's number — outside the
+#      24-hour window the round-54 pipeline must SKIP the doomed free-form
+#      attempt and carry the message by the BREVO EMAIL FALLBACK.
+#   5. dumpRecentAutomationLogs — the proof in Messages → Sent's source
+#      table: the 'skipped' WhatsApp row (skipReason outside_24h_window +
+#      fallbackChannel email) and the fallback email row.
+#   6. liveSendDiagnostic (optional, inputs.send_test) — the established
+#      Task-37 raw gateway send as a control leg.
+#
+# Usage (GitHub UI → Actions → Round 54 Live Test → Run workflow):
+#   phone/email left blank = use the values on Femi Owolabi's client record.
+
+on:
+  workflow_dispatch:
+    inputs:
+      phone_override:
+        description: 'Phone override (blank = the client record phone)'
+        required: false
+        default: ''
+      email_override:
+        description: 'Email override (blank = the client record email)'
+        required: false
+        default: ''
+      send_test:
+        description: 'Also run the raw gateway control send (Task 37 diagnostic)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: round54-live-test
+  cancel-in-progress: false
+
+jobs:
+  live-test:
+    name: Live WhatsApp + email pipeline (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: 1) Verify the round-54 modules are deployed (fail fast)
+        run: |
+          echo "Probing production for the round-54 live-test module…"
+          npx convex run internal.round54LiveTest.resolveFemiOwolabiTarget --prod '{}' 2>&1 | tee r54-target.log || {
+            echo "::error::internal.round54LiveTest is not deployed to production yet. Run the production-deploy workflow for latest main first, then re-run this workflow."
+            exit 1
+          }
+
+      - name: 2) The Femi Owolabi target + channel state
+        run: npx convex run internal.round54LiveTest.resolveFemiOwolabiTarget --prod '{}' 2>&1 | tee -a r54-target.log
+
+      - name: 3) Precondition fix — link the matter's client (idempotent, audited)
+        run: npx convex run internal.round54LiveTest.linkOwolabiClient --prod '{}' 2>&1 | tee r54-link.log
+
+      - name: Write the target parser (extracts phone/email/firm from the target log)
+        run: |
+          echo 'aW1wb3J0IGpzb24sIHJlLCBzeXMKCmZpZWxkID0gc3lzLmFyZ3ZbMV0KcmF3ID0gb3BlbigicjU0LXRhcmdldC5sb2ciLCAiciIsIGVuY29kaW5nPSJ1dGYtOCIpLnJlYWQoKQpvYmogPSBOb25lCmZvciBtYXRjaCBpbiByZS5maW5kaXRlcihyIlx7W1xzXFNdKlx9IiwgcmF3KToKICAgIHRyeToKICAgICAgICBjYW5kaWRhdGUgPSBqc29uLmxvYWRzKG1hdGNoLmdyb3VwKDApKQogICAgZXhjZXB0IEV4Y2VwdGlvbjoKICAgICAgICBjb250aW51ZQogICAgaWYgaXNpbnN0YW5jZShjYW5kaWRhdGUsIGRpY3QpIGFuZCAoImZpcm1JZCIgaW4gY2FuZGlkYXRlIG9yICJjbGllbnRDb250YWN0IiBpbiBjYW5kaWRhdGUpOgogICAgICAgIG9iaiA9IGNhbmRpZGF0ZQogICAgICAgIGJyZWFrCmlmIG9iaiBpcyBOb25lOgogICAgZm9yIGxpbmUgaW4gcmF3LnNwbGl0bGluZXMoKToKICAgICAgICBpZHggPSBsaW5lLmZpbmQoInsiKQogICAgICAgIGlmIGlkeCA8IDA6CiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgdHJ5OgogICAgICAgICAgICBjYW5kaWRhdGUgPSBqc29uLmxvYWRzKGxpbmVbaWR4Ol0pCiAgICAgICAgZXhjZXB0IEV4Y2VwdGlvbjoKICAgICAgICAgICAgY29udGludWUKICAgICAgICBpZiBpc2luc3RhbmNlKGNhbmRpZGF0ZSwgZGljdCkgYW5kICgiZmlybUlkIiBpbiBjYW5kaWRhdGUgb3IgImNsaWVudENvbnRhY3QiIGluIGNhbmRpZGF0ZSk6CiAgICAgICAgICAgIG9iaiA9IGNhbmRpZGF0ZQogICAgICAgICAgICBicmVhawppZiBvYmogaXMgTm9uZToKICAgIHByaW50KCIiKQogICAgc3lzLmV4aXQoMCkKY29udGFjdCA9IG9iai5nZXQoImNsaWVudENvbnRhY3QiKSBvciB7fQpwcmludCh7InBob25lIjogY29udGFjdC5nZXQoInBob25lIikgb3IgIiIsICJlbWFpbCI6IGNvbnRhY3QuZ2V0KCJlbWFpbCIpIG9yICIiLCAiZmlybSI6IG9iai5nZXQoImZpcm1JZCIpIG9yICIifS5nZXQoZmllbGQsICIiKSkK' | base64 -d > r54-parse.py
+
+      - name: 4) The live pipeline test — free-form WhatsApp outside the 24h window (expect skip + Brevo email fallback)
+        run: |
+          PHONE="${{ inputs.phone_override }}"
+          EMAIL="${{ inputs.email_override }}"
+          if [ -z "$PHONE" ]; then PHONE=$(python3 r54-parse.py phone); fi
+          if [ -z "$EMAIL" ]; then EMAIL=$(python3 r54-parse.py email); fi
+          FIRM=$(python3 r54-parse.py firm)
+          echo "Live-test target: phone='$PHONE' email='$EMAIL' firm='$FIRM'"
+          if [ -z "$FIRM" ]; then echo "::error::Could not resolve the firm for the Femi Owolabi matter — check step 2's output."; exit 1; fi
+          if [ -z "$PHONE" ]; then echo "::error::The client record carries no phone — set the phone override input."; exit 1; fi
+          ARGS=$(jq -n --arg to "$PHONE" --arg firm "$FIRM" '{to: $to, messageText: "Round-54 live test — this message should SKIP the WhatsApp free-form path (outside the 24-hour window) and arrive by the Brevo email fallback.", firmId: $firm, automated: false}')
+          echo "Invoking internal.communications.sendWhatsAppCore with:"
+          echo "$ARGS"
+          npx convex run internal.communications.sendWhatsAppCore --prod "$ARGS" 2>&1 | tee r54-wa-send.log
+
+      - name: 5) The proof — the Sent tab's source rows (skip + fallback)
+        run: |
+          npx convex run internal.round54LiveTest.dumpRecentAutomationLogs --prod '{"limit": 12}' 2>&1 | tee r54-logs.log
+
+      - name: 6) Control leg — raw gateway send (Task 37 diagnostic, optional)
+        if: ${{ inputs.send_test == 'true' }}
+        run: |
+          PHONE="${{ inputs.phone_override }}"
+          if [ -z "$PHONE" ]; then PHONE=$(python3 r54-parse.py phone); fi
+          if [ -z "$PHONE" ]; then echo "No phone resolved — skipping the control send."; exit 0; fi
+          ARGS=$(jq -n --arg phone "$PHONE" '{testPhone: $phone, sendTest: true}')
+          npx convex run internal.whatsappDiagnostics.liveSendDiagnostic --prod "$ARGS" 2>&1 | tee r54-control-send.log
+
+      - name: Verdict
+        run: |
+          {
+            echo "## Round 54 Live Test — verdict"
+            echo '```'
+            grep -iE "skipReason|outside_24h_window|fallbackChannel|success" r54-wa-send.log r54-logs.log 2>/dev/null | head -12 || echo "review the full logs below"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostic logs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: round54-live-test-logs
+          path: |
+            r54-target.log
+            r54-link.log
+            r54-wa-send.log
+            r54-logs.log
+            r54-control-send.log
+          retention-days: 30
+          if-no-files-found: ignore
