@@ -219,6 +219,15 @@ export const NotificationSettings: React.FC = () => {
           clutter on core screens. */}
       <RemindersAndDeviceCard />
 
+      {/* ── Reminder Delivery Channels ──
+          ROUND 53 (owner spec 2026-12-06): per-user channel preferences —
+          in-app / email / WhatsApp — that ALL DEFAULT TO TRUE when unset.
+          These gate court-date and calendar-event reminders TO YOU (the
+          dispatcher honours them at delivery time). The WhatsApp leg needs
+          a WhatsApp number on your profile; the Send Test button proves
+          the real gateway path end-to-end. */}
+      <ReminderChannelsCard />
+
       {/* ── My In-App Notifications ──
           Per-user in-app notification preferences (moved from Profile Settings).
           These control which in-app notifications YOU receive — distinct from
@@ -588,6 +597,172 @@ const RemindersAndDeviceCard: React.FC = () => {
         </div>
       </div>
     </div>
+  );
+};
+
+// ─── Reminder Delivery Channels card (ROUND 53, owner spec 2026-12-06) ──────
+// The per-user twin of convex/reminderChannels.ts: three channel toggles
+// (in-app / email / WhatsApp) that ALL read as ON when the key or the whole
+// notificationPreferences bag is absent (opt-out model — an unset
+// preference must never silently disable a court-date reminder). The
+// WhatsApp row also shows the saved destination and carries the
+// "Send Test WhatsApp" button, which fires a REAL gateway send to your
+// own number (free-form inside the 24h window, the firm's delivery_test
+// template outside it).
+const ReminderChannelsCard: React.FC = () => {
+  const { currentUser, bearerToken } = useAuth();
+  const { handleUpdateUser } = useDataActions();
+  const { addToast } = useUI();
+
+  if (!currentUser) return null;
+
+  const prefs = currentUser.notificationPreferences || {};
+  const setChannel = (channel: 'inApp' | 'email' | 'whatsapp', next: boolean) => {
+    handleUpdateUser(currentUser.id, { notificationPreferences: { ...prefs, [channel]: next } });
+    addToast(
+      next
+        ? `${channel === 'inApp' ? 'In-app' : channel === 'email' ? 'Email' : 'WhatsApp'} reminders switched back on.`
+        : `${channel === 'inApp' ? 'In-app' : channel === 'email' ? 'Email' : 'WhatsApp'} reminders paused — existing queued reminders will respect this at delivery time.`,
+      { type: next ? 'success' : 'info', duration: 5000 }
+    );
+  };
+
+  const rows: { key: 'inApp' | 'email' | 'whatsapp'; label: string; desc: string }[] = [
+    { key: 'inApp', label: 'In-app notifications', desc: 'Court and calendar reminders land in your Notification Center inside PracticePro.' },
+    { key: 'email', label: 'Email reminders', desc: `Reminder emails to ${currentUser.email}.` },
+    { key: 'whatsapp', label: 'WhatsApp reminders', desc: 'Reminder messages to your WhatsApp number — never shared outside your reminders.' },
+  ];
+
+  const savedNumber = currentUser.whatsappNumber || currentUser.phone || '';
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-9 h-9 rounded-lg bg-green-50 dark:bg-green-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-green-600 dark:text-green-400" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2m0 1.67c2.2 0 4.27.86 5.82 2.41a8.19 8.19 0 012.41 5.83c0 4.54-3.7 8.23-8.23 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.37c0-4.54 3.7-8.24 8.24-8.24M8.79 6.63c-.17 0-.44.06-.67.31-.24.26-.9.88-.9 2.14 0 1.26.92 2.47 1.05 2.64.13.17 1.8 2.88 4.44 3.91 2.2.86 2.64.69 3.12.64.48-.04 1.55-.63 1.77-1.25.22-.61.22-1.14.15-1.25-.06-.11-.24-.17-.5-.3-.26-.13-1.55-.76-1.79-.85-.24-.09-.42-.13-.6.13-.17.26-.67.84-.82 1.01-.15.17-.3.2-.56.07-.26-.13-1.11-.41-2.11-1.3-.78-.7-1.3-1.55-1.45-1.81-.15-.26-.02-.41.11-.54.12-.12.26-.3.39-.46.13-.15.17-.26.26-.43.09-.17.04-.32-.03-.45-.09-.13-.6-1.42-.82-1.95-.19-.46-.39-.42-.55-.43z" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Reminder Delivery Channels</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">How court-date and calendar reminders reach you — all default on</p>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {rows.map(({ key, label, desc }) => {
+          const isChecked = prefs[key] !== false;
+          return (
+            <div key={key} className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{label}</p>
+                <p className="text-xs text-slate-400 dark:text-zinc-500">{desc}</p>
+              </div>
+              <PrefSwitch
+                checked={isChecked}
+                label={label}
+                tone={key === 'whatsapp' ? 'emerald' : 'primary'}
+                onToggle={() => setChannel(key, !isChecked)}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* WhatsApp destination + live delivery test */}
+      <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-700/60">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Your WhatsApp number</p>
+            {savedNumber ? (
+              <p className="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">
+                <span className="font-bold text-green-600 dark:text-green-400">{savedNumber}</span>
+                {!currentUser.whatsappNumber && currentUser.phone ? ' (from your phone field)' : ''} — change it in My Profile → Profile.
+              </p>
+            ) : (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                No WhatsApp number saved yet — add one in My Profile → Profile to receive reminders on WhatsApp.
+              </p>
+            )}
+          </div>
+          <TestWhatsAppButton />
+        </div>
+        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2">
+          The test sends a real message to your own number through the firm's WhatsApp line — inside the 24-hour
+          reply window it goes free-form; outside it, your firm's approved delivery-test template is used.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+// ─── Send Test WhatsApp button (component for hook isolation) ──────────────
+// Round 53: the live end-to-end delivery test. Calls the sendTestWhatsApp
+// action (caller-verified, 30/min rate limit) which sends to YOUR saved
+// number — free-form first, template fallback outside the reply window.
+const TestWhatsAppButton: React.FC = () => {
+  const { addToast } = useUI();
+  const { currentUser, bearerToken } = useAuth();
+  const testWhatsApp = useAction(api.communications.sendTestWhatsApp);
+  const [isSending, setIsSending] = useState(false);
+
+  const handleTestWhatsApp = async () => {
+    if (!currentUser?.email) return;
+    setIsSending(true);
+    try {
+      const result: any = await testWhatsApp({ userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined) });
+      if (result?.success && result.messageId) {
+        addToast(
+          `Test WhatsApp delivered to ${currentUser.whatsappNumber || currentUser.phone || 'your number'}. Check the chat on that phone.`,
+          { type: 'success', duration: 8000 }
+        );
+      } else if (result?.simulated) {
+        addToast(
+          `Gateway not configured — the test was simulated, nothing was sent. ${result?.error || ''}`.trim(),
+          { type: 'info', duration: 9000 }
+        );
+      } else if (result?.errorClass === 'rate_limited') {
+        addToast(result.error || 'Rate limit exceeded — try again in a minute.', { type: 'info', duration: 6000 });
+      } else if (result?.error) {
+        addToast(result.error, { type: 'error', duration: 9000 });
+      } else {
+        addToast('Test send returned without a delivery confirmation — check Messages → Sent for the attempt.', { type: 'info', duration: 8000 });
+      }
+    } catch (e: any) {
+      const msg = String(e?.message || '');
+      const isAuth = /unauthenticated|session token|sign in|session has expired|verified session/i.test(msg);
+      addToast(
+        isAuth
+          ? 'Your session has expired — please sign out and sign back in, then try again.'
+          : (msg || 'Failed to send test WhatsApp.'),
+        { type: 'error', duration: isAuth ? 9000 : 6000 }
+      );
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <Button
+      variant="bare"
+      onClick={handleTestWhatsApp}
+      disabled={isSending}
+      className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 flex-shrink-0"
+    >
+      {isSending ? (
+        <>
+          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          Sending…
+        </>
+      ) : (
+        <>
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2m0 1.67c2.2 0 4.27.86 5.82 2.41a8.19 8.19 0 012.41 5.83c0 4.54-3.7 8.23-8.23 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.37c0-4.54 3.7-8.24 8.24-8.24" />
+          </svg>
+          Send Test WhatsApp
+        </>
+      )}
+    </Button>
   );
 };
 

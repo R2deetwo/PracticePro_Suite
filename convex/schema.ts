@@ -137,6 +137,24 @@ export default defineSchema({
     showProTips: nullableBoolean,
     professionalStandards: v.optional(v.any()),
     notificationSettings: v.optional(v.any()),
+    // ─── ROUND 53 (owner spec 2026-12-06): reminder delivery channels ──
+    // The assigned lawyer's WhatsApp destination + per-channel preferences.
+    // whatsappNumber/phone are stored in "+234…" E.164 display form
+    // (normalised server-side in updateItem via reminderChannels.ts —
+    // normaliseNgPhone repairs 080…/234…/double-prefix shapes and rejects
+    // unusable values outright). notificationPreferences is the three-key
+    // boolean bag { inApp, email, whatsapp } — ALL DEFAULT TRUE when a key
+    // or the whole object is absent (opt-out model: an unset preference
+    // must never silently disable a court-date reminder). The scheduled-
+    // message dispatcher consults whatsapp at DELIVERY time, so a late
+    // opt-out is honoured even for already-queued rows.
+    whatsappNumber: nullableString,
+    phone: nullableString,
+    notificationPreferences: v.optional(v.object({
+      inApp: v.optional(v.boolean()),
+      email: v.optional(v.boolean()),
+      whatsapp: v.optional(v.boolean()),
+    })),
     defaultViewModes: v.optional(v.any()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
@@ -1804,7 +1822,11 @@ export default defineSchema({
       // court_update: post-court / adjournment / filing / fee-milestone
       // client updates (manual one-click sends + future automations).
       v.literal("court_reminder"),
-      v.literal("court_update")
+      v.literal("court_update"),
+      // ROUND 53 — lawyer calendar-event reminders (the 7/3/1 sendEvent-
+      // Reminders scan in proactive.ts; logged alongside its WhatsApp send
+      // exactly like court_reminder rows are).
+      v.literal("event_reminder")
     ),
     // 'in-app' added 2026-09-08: ComposeModal's in-app channel previously
     // failed logAutomation validation (the union rejected it), so in-app
@@ -2088,6 +2110,10 @@ export default defineSchema({
       firmName: v.optional(v.string()),
       dueDate: v.optional(v.string()),
       messageText: v.optional(v.string()),
+      // ROUND 53 — the matter title for the legal template retries
+      // (vega_court_update renders "an update on your matter {{2}}");
+      // event reminders carry the event title in messageText.
+      matterTitle: v.optional(v.string()),
     })),
     automationLogId: v.optional(v.id("automation_logs")),
     createdAt: v.number(),

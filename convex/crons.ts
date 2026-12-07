@@ -259,6 +259,20 @@ crons.daily(
   {}
 );
 
+// ─── ROUND 53: SCHEDULED-EVENT REMINDERS ──────────────────────────────────────
+// Daily at 6:10 UTC (7:10 AM WAT), right after the court scan. Covers every
+// non-hearing calendar event with assigned users — filing deadlines,
+// depositions, client meetings — at the same 7/3/1-day milestones. In-app
+// notification + WhatsApp (the dispatcher resolves the assigned lawyer's
+// whatsappNumber and honours notificationPreferences.whatsapp at delivery
+// time, exactly like the court rows).
+crons.daily(
+  "eventDateReminders",
+  { hourUTC: 6, minuteUTC: 10 },
+  internal.proactive.sendEventReminders,
+  {}
+);
+
 // ─── MONTHLY WHATSAPP QUOTA RESET ────────────────────────────────────────────
 // 1st of each month at 0:15 UTC. Resets whatsappMessagesSent to 0 for all firms.
 // Fixes the bug where "per month" tier limits (100/500) were effectively lifetime

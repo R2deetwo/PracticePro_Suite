@@ -135,15 +135,20 @@ describe("3. Admin digest — one accountability notification per firm per run",
       portals.indexOf("async function notifyFirmAdmins"),
     );
     expect(fn).toContain("args.failed > 0");
-    expect(fn).toMatch(/failed.*check the Scheduled tab|check the Scheduled tab.*failed/s);
+    // ROUND 53 (badge-parity fix): the failure copy now points at Messages →
+    // Sent — where the per-message delivery status + failure reasons live
+    // (the Scheduled tab only shows the live queue). Same for the success
+    // variant ("Full delivery history is in Messages → Sent").
+    expect(fn).toMatch(/failed.*Messages → Sent|Messages → Sent.*failed/s);
+    expect(fn).toContain("Full delivery history is in Messages → Sent.");
   });
 
-  it("the digest deep-links to the Scheduled tab of Messages", () => {
+  it("the digest deep-links to the SENT tab of Messages (ROUND 53)", () => {
     const fn = portals.slice(
       portals.indexOf("export const notifyAutomationDigest"),
       portals.indexOf("async function notifyFirmAdmins"),
     );
-    expect(fn).toContain('link: { view: "messaging", context: { initialTab: "scheduled" } }');
+    expect(fn).toContain('link: { view: "messaging", context: { initialTab: "outbox" } }');
   });
 
   it("the dispatcher aggregates per-firm counts BEFORE notifying (no per-message spam)", () => {

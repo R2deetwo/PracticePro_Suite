@@ -26,6 +26,11 @@ import {
     formatEndorsementJacket,
     caseNoteFromEndorsementJacket,
 } from '../aloa/courtModeUtils';
+// ROUND 53 (owner spec 2026-12-06): the court-presentable READ of a dictated/
+// typed endorsement — jacket sections parsed, spoken filler/throat-clearing
+// stripped, follow-up actions pulled out — while the raw record stays one
+// click away and remains what the edit box edits.
+import { courtPresentableEndorsement } from '../../utils/courtPresentableEndorsement';
 // Vox provenance round (owner spec 2026-12-03): court appearances
 // canonicalize to the firm's "Court Hearing" type — never a bare "Court".
 import { canonicalEventTypeName, isCourtTypeName } from '../../utils/courtEventLabels';
@@ -113,6 +118,9 @@ const EndorsementTimelineItem: React.FC<{
 
     const [isEditing, setIsEditing] = useState(false);
     const [editContent, setEditContent] = useState(note.content);
+    // ROUND 53: court-presentable view by default; the raw dictated record
+    // stays one toggle away (and remains what Edit edits, byte-for-byte).
+    const [showRawEndorsement, setShowRawEndorsement] = useState(false);
     const canManage = currentUser.id === note.authorId || currentUser.role === UserRole.Admin;
 
     const authorName = authorNameOf(note, users);
@@ -236,12 +244,115 @@ const EndorsementTimelineItem: React.FC<{
                             className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed break-words prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:mb-2 prose-headings:mt-3 prose-li:my-0.5"
                             dangerouslySetInnerHTML={{ __html: sanitize(note.content) }}
                         />
+                    ) : note.type === 'endorsement' ? (
+                        /* ROUND 53 — the COURT-PRESENTABLE read for endorsements:
+                         * jacket sections parsed into labelled rows, the body
+                         * stripped of spoken filler/throat-clearing/repetition,
+                         * first-person obligations pulled into a follow-up
+                         * actions list. Raw (the record itself) is one toggle
+                         * away and is what Edit edits — nothing is rewritten
+                         * on disk, only presented. */
+                        <EndorsementCourtView
+                            content={note.content}
+                            showRaw={showRawEndorsement}
+                            onToggleRaw={() => setShowRawEndorsement((v) => !v)}
+                        />
                     ) : (
                         <div className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
                             {note.content}
                         </div>
                     )}
                 </div>
+            </div>
+        </div>
+    );
+};
+
+/** ROUND 53 (owner spec 2026-12-06): the COURT-PRESENTABLE endorsement read.
+ *  Pure presentation over the parsed jacket — the record on disk is never
+ *  rewritten; Edit keeps editing the raw text. */
+const EndorsementCourtView: React.FC<{
+    content: string;
+    showRaw: boolean;
+    onToggleRaw: () => void;
+}> = ({ content, showRaw, onToggleRaw }) => {
+    const presentable = useMemo(() => courtPresentableEndorsement(content), [content]);
+
+    if (showRaw) {
+        return (
+            <div className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
+                {content}
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-2.5">
+            {/* Sitting date + appearances — the formal record header. */}
+            {presentable.isStructured && (presentable.dateLabel || presentable.appearances.length > 0) && (
+                <div className="rounded-lg border border-slate-100 dark:border-zinc-700/60 bg-slate-50/70 dark:bg-zinc-900/40 px-3 py-2 space-y-1">
+                    {presentable.dateLabel && (
+                        <div className="flex gap-2 items-baseline">
+                            <span className="text-2xs font-black uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex-shrink-0">Date</span>
+                            <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">{presentable.dateLabel}</span>
+                        </div>
+                    )}
+                    {presentable.appearances.length > 0 && (
+                        <div className="flex gap-2 items-baseline">
+                            <span className="text-2xs font-black uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex-shrink-0">Appearances</span>
+                            <span className="text-xs text-slate-600 dark:text-zinc-400 min-w-0">
+                                {presentable.appearances.join(' · ')}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* The endorsement body — what transpired, in formal order. */}
+            <div className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
+                {presentable.body || <span className="italic text-slate-400 dark:text-zinc-500">No endorsement text recorded.</span>}
+            </div>
+
+            {/* Follow-up actions — first-person obligations pulled out of the
+                body so the record reads as what happened, the actions as
+                actions. */}
+            {presentable.actionItems.length > 0 && (
+                <div className="rounded-lg border border-amber-100 dark:border-amber-900/30 bg-amber-50/70 dark:bg-amber-900/10 px-3 py-2">
+                    <p className="text-2xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-1">Follow-up actions</p>
+                    <ul className="space-y-0.5">
+                        {presentable.actionItems.map((item, i) => (
+                            <li key={i} className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed flex gap-1.5">
+                                <span className="flex-shrink-0">•</span>
+                                <span className="min-w-0">{item}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
+            {/* Next adjourned date — the diary fact, highlighted. */}
+            {presentable.nextAdjourned && (
+                <div className="flex items-center gap-2 rounded-lg border border-primary-100 dark:border-primary-900/30 bg-primary-50/60 dark:bg-primary-900/10 px-3 py-2">
+                    <span className="text-2xs font-black uppercase tracking-wider text-primary-700 dark:text-primary-400 flex-shrink-0">Next Adjourned Date</span>
+                    <span className="text-xs font-semibold text-primary-800 dark:text-primary-300">{presentable.nextAdjourned}</span>
+                </div>
+            )}
+
+            {/* Raw toggle + the disclosure that the court view is cleaned. */}
+            <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                <Button
+                    variant="bare"
+                    onClick={onToggleRaw}
+                    className="text-2xs font-bold text-slate-400 dark:text-zinc-500 hover:text-primary-600 dark:hover:text-primary-400 underline underline-offset-2"
+                    title="Show the exact recorded text (what the edit box edits)"
+                >
+                    {showRaw ? 'Show cleaned view' : 'View raw record'}
+                </Button>
+                {presentable.hadStrippedFiller && !showRaw && (
+                    <span className="text-2xs text-slate-400 dark:text-zinc-500">
+                        Court view — conversational filler removed from the presentation; the raw record is preserved above.
+                    </span>
+                )}
             </div>
         </div>
     );
@@ -651,10 +762,16 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                             </button>
                             <button
                                 onClick={handleCreateEvent}
-                                title="Post endorsement & put it on the calendar immediately — a spoken date becomes the event date"
+                                title="Post endorsement & put it on the calendar immediately — a spoken date becomes the event date. Adds a NEW calendar entry; it never edits or replaces an existing diary event."
                                 className="p-2 text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 rounded-lg transition-all text-xs font-semibold flex items-center gap-1.5"
                             >
                                 <CalendarIcon className="w-4 h-4" /> <span>+ Event</span>
+                                {/* ROUND 53: keep endorsement-vs-event creation
+                                    visually distinct — this button adds a
+                                    separate calendar entry alongside the
+                                    endorsement; plain "Post Endorsement" (the
+                                    primary action) never touches the diary. */}
+                                <span className="hidden lg:inline text-2xs font-normal text-slate-400 dark:text-zinc-500">(new calendar entry)</span>
                             </button>
                             {/* ROUND 49: one-click client-only WhatsApp update — the
                                 recipient is the matter's own client contact, and the

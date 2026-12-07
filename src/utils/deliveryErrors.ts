@@ -23,7 +23,7 @@ import { AutomationMessageType } from '../types';
  * the firm's own default account (Settings → Financial Configuration). */
 export type TemplateVarField =
   | 'tenantName' | 'amount' | 'totalPayable' | 'serviceCharge'
-  | 'address' | 'firmName' | 'dueDate' | 'messageText'
+  | 'address' | 'firmName' | 'dueDate' | 'messageText' | 'matterTitle'
   | 'bankName' | 'accountName' | 'accountNumber' | 'paymentKind' | 'daysOverdue'
   | 'visitorName' | 'estateName' | 'tokenCode' | 'visitDate' | 'validUntil';
 
@@ -56,6 +56,9 @@ export interface TemplateRecipientData {
   firmName?: string;
   dueDate?: string;
   messageText?: string;
+  // ROUND 53 — the matter title for vega_court_update's second slot
+  // ("an update on your matter {{2}}").
+  matterTitle?: string;
   bankName?: string;      // firm's default account (Settings → Financial Configuration)
   accountName?: string;
   accountNumber?: string;
@@ -101,6 +104,8 @@ export function buildVarsForOrder(
       case 'firmName': return r.firmName || 'Management';
       case 'dueDate': return r.dueDate || 'the due date';
       case 'messageText': return r.messageText || '';
+      // ROUND 53 — the matter title (vega_court_update's {{2}}).
+      case 'matterTitle': return r.matterTitle || 'your matter';
       // Payment slots — the honest unset-account fallback copy, never a
       // fabricated account number (2026-11-24 owner directive).
       case 'bankName': return r.bankName || 'Not yet set';

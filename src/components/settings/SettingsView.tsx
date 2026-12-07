@@ -242,7 +242,10 @@ const SidebarContents: React.FC<{
             icon: <UserCircleIcon />, section: 'account',
             children: [
                 { id: 'profile', label: 'Profile', visible: true },
-                { id: 'notifications', label: 'Notifications', visible: canManageConfig },
+                // ROUND 53: Notifications is now a per-user preferences home
+                // (reminder delivery channels + in-app prefs + device opt-in),
+                // so every firm member gets it — not just config managers.
+                { id: 'notifications', label: 'Notifications', visible: true },
                 { id: 'display', label: 'Display', visible: canManageConfig },
                 { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin },
             ],

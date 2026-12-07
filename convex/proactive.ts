@@ -15,7 +15,13 @@ import {
   hearingDateLabel,
   buildClientCourtReminderMessage,
   buildLawyerCourtReminderMessage,
+  // ROUND 53 (owner spec 2026-12-06): scheduled-event reminder helpers.
+  eventReminderDedupKey,
+  buildEventReminderMessage,
 } from "./legalCourtReminderLogic";
+// ROUND 53: per-user reminder channel preferences (default-true) + the
+// assigned user's WhatsApp destination.
+import { userInAppRemindersOn, userWhatsAppNumber } from "./reminderChannels";
 
 // ─── QUERY BOUNDING POLICY (Item 4, perf — 2026-09-12) ────────────────────────
 // Every read in this module is BOUNDED — all 15 former .collect() terminals
@@ -1077,6 +1083,186 @@ export const sendCourtReminders = internalMutation({
             });
             created++;
           }
+        }
+      }
+    }
+
+    return { created };
+  },
+});
+
+// ─── SCHEDULED-EVENT REMINDERS (ROUND 53, owner spec 2026-12-06) ────────────
+//
+// The court flow above owns MATTER hearings (nextAdjournedDate + the
+// matter-linked court-event fallback). This scan owns everything ELSE on
+// the firm calendar that carries assigned users — filing deadlines,
+// depositions, client meetings, limitation dates — the "lawyer calendar
+// event / filing deadline" leg of the 7/3/1-day promise. Court-HEARING
+// types LINKED TO A MATTER are excluded here (the matter flow owns them —
+// no double-send); standalone court events with no matter linkage keep
+// their reminders through this path.
+//
+// Per assignee, on each 7/3/1 milestone:
+//  • IN-APP notification row (gated by notificationPreferences.inApp,
+//    default true) — lands in the notification centre with a calendar link;
+//  • a scheduled_messages WhatsApp row whose recipientPhone is NOT
+//    embedded on purpose — processScheduledMessages resolves the assignee's
+//    whatsappNumber and honours notificationPreferences.whatsapp AT
+//    DELIVERY time, so a preference change is respected even for rows
+//    already queued (the Round-53 dispatcher contract).
+// Dedup key: event + date + offset + recipient — a moved event re-arms,
+// a re-saved one does not. Every WhatsApp send logs an automation_logs row
+// (messageType "event_reminder") linked back to the scheduled row.
+export const sendEventReminders = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const ONE_DAY = 86400000;
+    const milestones = [
+      { days: 7, label: "7 days" },
+      { days: 3, label: "3 days" },
+      { days: 1, label: "1 day" },
+    ];
+    // Same court-hearing vocabulary the court flow uses (kept local so this
+    // scan stays self-contained; the two flows intentionally share spelling).
+    const courtEventAliases = ["court hearing", "hearing", "arraignment", "mention", "trial", "ruling", "judgment"];
+    let created = 0;
+
+    const firms = await ctx.db.query("firms").take(500);
+
+    for (const firm of firms) {
+      const firmId = firm._id as string;
+
+      // ── TIER GATE — same safety-net posture as the court flow (Growth+).
+      const plan = (firm as any).subscriptionPlan;
+      const trialPlan = (firm as any).trialPlan;
+      const effectivePlan = trialPlan || plan;
+      if (effectivePlan !== 'Growth' && effectivePlan !== 'Pro' && effectivePlan !== 'Enterprise' && effectivePlan !== 'Komplete') continue;
+
+      const events = await ctx.db
+        .query("events")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+        .take(2000);
+
+      for (const ev of events as any[]) {
+        const assignedUsers: string[] = Array.isArray(ev.assignedUsers) ? ev.assignedUsers : [];
+        if (assignedUsers.length === 0) continue;
+
+        const type = (ev.type || "").toString().toLowerCase();
+        const isCourtType = courtEventAliases.some((a) => type.includes(a));
+        // Matter-linked hearings are the court flow's — never double-send.
+        if (isCourtType && ev.matterId) continue;
+
+        const when = new Date(ev.date).getTime();
+        if (isNaN(when) || when < now) continue;
+
+        const daysUntil = Math.floor((when - now) / ONE_DAY);
+        const milestone = milestones.find((m) => m.days === daysUntil);
+        if (!milestone) continue;
+
+        const eventId = String(ev._id);
+        const eventTitle = (ev.title || ev.type || "Calendar event").toString();
+        const dateLabel = hearingDateLabel(ev.date);
+        const dayKey = hearingDayKey(ev.date);
+
+        // Duplicate check — same bounded pattern as the court flow.
+        const existing = await ctx.db
+          .query("scheduled_messages")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .filter((q) => q.eq(q.field("messageType"), "event_reminder"))
+          .filter((q) => q.eq(q.field("status"), "scheduled"))
+          .take(500);
+        const alreadyScheduledFor = (key: string) =>
+          existing.some((msg: any) => msg.dedupKey === key || msg.content?.includes(key));
+
+        for (const assigneeId of assignedUsers) {
+          // Resolve the assigned user — custom id first, then Convex _id
+          // (the same convention the task-assignment flow uses).
+          let user: any = null;
+          try {
+            user = await ctx.db
+              .query("users")
+              .withIndex("by_custom_id", (q: any) => q.eq("id", String(assigneeId)))
+              .first();
+          } catch { /* invalid shape — try the _id form below */ }
+          if (!user) {
+            try { user = await ctx.db.get(assigneeId as any); } catch { /* not an _id either */ }
+          }
+          if (!user) continue;
+
+          const userName = (user.name || "there").toString();
+          const recipientKey = `user:${String(user.id || user._id)}`;
+          const dedupKey = eventReminderDedupKey({ eventId, dayKey, offsetDays: milestone.days, recipientKey });
+
+          // ── In-app leg (notification centre) ──
+          if (userInAppRemindersOn(user) && !alreadyScheduledFor(dedupKey)) {
+            const notificationId = crypto.randomUUID();
+            await ctx.db.insert("notifications", {
+              id: notificationId,
+              firmId,
+              userId: String(assigneeId),
+              title: `Upcoming: ${eventTitle}`,
+              message: `"${eventTitle}"${ev.type ? ` (${ev.type})` : ""} is on ${dateLabel || (ev.date || "the scheduled date")} — ${milestone.label} away.`,
+              type: "event_reminder",
+              isRead: false,
+              link: { view: "calendar", id: ev.id ?? eventId, context: { eventId, reminderType: `days_${milestone.days}` } },
+              timestamp: Date.now(),
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            });
+          }
+
+          // ── WhatsApp leg — no embedded number BY DESIGN: the dispatcher
+          // resolves whatsappNumber + notificationPreferences.whatsapp at
+          // delivery time (Round 53 contract). Without a stored number there
+          // is no destination — skip the row (the in-app leg fired above).
+          if (!userWhatsAppNumber(user)) continue;
+          if (alreadyScheduledFor(dedupKey)) continue;
+
+          const content = buildEventReminderMessage({
+            eventTitle,
+            eventType: (ev.type || "").toString(),
+            daysLabel: milestone.label,
+            dateLabel,
+          }) + `\n<!--${dedupKey}-->`;
+
+          const logId = await ctx.db.insert("automation_logs", {
+            firmId,
+            matterId: ev.matterId || undefined,
+            matterTitle: ev.matterTitle || (ev.matterId ? eventTitle : undefined),
+            messageType: "event_reminder",
+            channel: "whatsapp",
+            recipient: `${eventTitle} — ${userName}`,
+            messagePreview: content.slice(0, 120),
+            messageContent: content,
+            direction: "outbound",
+            senderName: "Event Reminders",
+            sentAt: now,
+            status: "sending",
+          });
+
+          await ctx.db.insert("scheduled_messages", {
+            firmId,
+            messageType: "event_reminder",
+            channel: "whatsapp",
+            content,
+            scheduledFor: now, // deliver on the next 5-minute dispatch pass
+            status: "scheduled",
+            isAutomation: true,
+            tenantIds: [String(user.id || user._id)],
+            recipientName: userName,
+            skipConversation: true, // internal lawyer reminder — not a portal message
+            dedupKey,
+            templateData: {
+              tenantName: userName,
+              messageText: eventTitle,
+              dueDate: dateLabel,
+            },
+            automationLogId: logId,
+            createdAt: now,
+            updatedAt: now,
+          });
+          created++;
         }
       }
     }

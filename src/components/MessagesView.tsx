@@ -746,6 +746,36 @@ const MessagesView: React.FC = () => {
     // problems the moment they exist (was invisible before this round).
     const failedSendsCount = useMemo(() => (automationLogs as any[]).filter((l: any) => l.status === 'failed' && l.direction !== 'inbound').length, [automationLogs]);
 
+    // ── ROUND 53: automation digest activity, surfaced INSIDE Messages ──
+    // The "Automation sent N message(s)" bell/notification rows (type
+    // "automation_digest") used to be visible ONLY on the outer Messages nav
+    // badge + the notifications popover — nothing inside Messages pointed at
+    // them and nothing in the view could clear them, so the sidebar badge sat
+    // stale at ≥1 with a fully-read inbox. Now the Sent tab (where the digest
+    // links to, and where the delivery history actually lives) carries the
+    // unread digest count as an amber activity badge, and VISITING the
+    // Scheduled or Sent tab marks those notifications read — the sidebar
+    // badge drops the moment the user looks at where the activity happened.
+    const myUnreadDigests = useMemo(
+        () => (coreState.notifications || []).filter((n: any) =>
+            n.userId === (currentUser?.id || currentUser?._id) &&
+            !n.isRead &&
+            n.type === 'automation_digest' &&
+            n.link?.view === 'messaging'),
+        [coreState.notifications, currentUser]
+    );
+    const automationDigestUnread = myUnreadDigests.length;
+
+    // Visiting Scheduled or Sent = looking at the automation activity — mark
+    // the digest rows read (the same handleMarkNotificationsRead path team DM
+    // rows use). Old digest rows still deep-link to 'scheduled'; new ones to
+    // 'outbox' — clearing on BOTH visits means no stale badge either way.
+    useEffect(() => {
+        if ((activeTab === 'outbox' || activeTab === 'scheduled') && myUnreadDigests.length > 0) {
+            handleMarkNotificationsRead(myUnreadDigests.map((n: any) => String(n.id || n._id || '')));
+        }
+    }, [activeTab, myUnreadDigests, handleMarkNotificationsRead]);
+
     // ── Inbox: compute unread counts ──
     const inboundUnreadCount = atriumInbound.filter((m: any) => !m.isRead).length;
     const portalUnreadCount = (portalConversations as any[]).reduce((sum: number, c: any) => sum + (c.unreadByAdmin || 0), 0);
@@ -1350,6 +1380,19 @@ const MessagesView: React.FC = () => {
                     >
                         <SendIcon className="w-4 h-4" />
                         <span className="hidden sm:inline">Sent</span>
+                        {/* ROUND 53: unread automation-digest notifications — new
+                            automation activity ("Automation sent 3 messages…"),
+                            the same rows the outer Messages badge counts. Surfaced
+                            HERE so the activity is visible on the tab it concerns,
+                            and cleared the moment this tab is visited. */}
+                        {automationDigestUnread > 0 && (
+                            <span
+                                title={`${automationDigestUnread} new automation update${automationDigestUnread === 1 ? '' : 's'} — delivery history is in this tab.`}
+                                className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm"
+                            >
+                                {automationDigestUnread > 9 ? '9+' : automationDigestUnread}
+                            </span>
+                        )}
                         {failedSendsCount > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-rose-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {failedSendsCount > 9 ? '9+' : failedSendsCount}
@@ -2411,7 +2454,7 @@ const MessagesView: React.FC = () => {
                                                                     const wfName = AUTOMATION_WORKFLOW_LABELS[String(raw.workflowKey)] || raw.workflowKey || 'Automation';
                                                                     return (
                                                                         <div className="mb-1.5">
-                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Scheduled.`}>
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Sent.`}>
                                                                                 <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4.09 12.97a1 1 0 00.77 1.64H9.5l-1.4 6.53a1 1 0 001.72.86l8.09-10.97a1 1 0 00-.77-1.64H12.9l1.05-4.89A1 1 0 0013 2z" /></svg>
                                                                                 Automated · {wfName}{raw.stepKey ? ` · ${raw.stepKey.replace(/_/g, ' ')}` : ''}
                                                                             </span>

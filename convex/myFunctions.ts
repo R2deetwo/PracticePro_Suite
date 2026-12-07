@@ -38,6 +38,13 @@ import { resolveUserBySessionToken, hashSessionToken } from "./sessions";
 import { dispatchRulesForEvent } from "./automationRules";
 import { notifyFounders } from "./founderNotifications";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
+// ROUND 53 (owner spec 2026-12-06): per-user reminder delivery channels —
+// default-true { inApp, email, whatsapp } preferences, E.164 user numbers.
+import {
+  userWhatsAppOptIn,
+  normalizeUserProfilePhoneFields,
+  sanitizeNotificationPreferences,
+} from "./reminderChannels";
 // R12: subscription dunning + grace + soft downgrade — pure decision logic
 // (kept separate so tests/unit/dunning.test.ts can lock the stage machine).
 import { computeDunningAction, DunningAction } from "./dunning";
@@ -1432,6 +1439,78 @@ async function findUserByTokenUncapped(ctx: any, rawToken: string): Promise<any 
   }
   return null;
 }
+
+// ─── ROUND 53: reminder recipient resolution for the dispatcher ────────────
+// processScheduledMessages (portals.ts — an ACTION, so no ctx.db) resolves
+// each tenantId through this query: users first (lawyer/team reminder rows
+// carry custom user ids or Convex ids in tenantIds), then contacts (Atrium
+// tenant sends). Projections carry ONLY the reminder-resolution fields —
+// NDPA-minimal, no auth material — and every match is firm-scoped.
+export const getReminderRecipientCandidates = internalQuery({
+  args: { firmId: v.string(), ids: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const users: Array<{
+      id: string | null; _id: string; name: string | null; email: string | null;
+      whatsappNumber: string | null; phone: string | null; notificationPreferences: any;
+    }> = [];
+    const contacts: Array<{
+      id: string | null; _id: string; name: string | null; email: string | null; phone: string | null;
+    }> = [];
+    for (const rawId of args.ids) {
+      const id = String(rawId);
+      let matchedUser: any = null;
+      // (a) users by custom id — the assignedUsers convention on matters/tasks
+      try {
+        matchedUser = await ctx.db
+          .query("users")
+          .withIndex("by_custom_id", (q: any) => q.eq("id", id))
+          .first();
+      } catch { /* invalid shape — try the _id form below */ }
+      // (b) users by Convex _id — some assignedUsers entries carry these
+      if (!matchedUser) {
+        try {
+          const doc = await ctx.db.get(id as any);
+          if (doc) matchedUser = doc;
+        } catch { /* not a users-table _id — fall through to contacts */ }
+      }
+      if (matchedUser) {
+        const firmOk =
+          String(matchedUser.firmId || "") === args.firmId ||
+          (Array.isArray(matchedUser.joinedFirmIds) &&
+            matchedUser.joinedFirmIds.map(String).includes(args.firmId));
+        if (firmOk) {
+          users.push({
+            id: matchedUser.id ?? null,
+            _id: String(matchedUser._id),
+            name: matchedUser.name ?? null,
+            email: matchedUser.email ?? null,
+            whatsappNumber: matchedUser.whatsappNumber ?? null,
+            phone: matchedUser.phone ?? null,
+            notificationPreferences: matchedUser.notificationPreferences ?? null,
+          });
+        }
+        continue;
+      }
+      // (c) contacts by custom id — the Atrium tenant rows
+      try {
+        const contact: any = await ctx.db
+          .query("contacts")
+          .withIndex("by_custom_id", (q: any) => q.eq("id", id))
+          .first();
+        if (contact && String(contact.firmId || "") === args.firmId) {
+          contacts.push({
+            id: contact.id ?? null,
+            _id: String(contact._id),
+            name: contact.name ?? null,
+            email: contact.email ?? null,
+            phone: contact.phone ?? null,
+          });
+        }
+      } catch { /* neither a user nor a contact — caller falls back to legacy */ }
+    }
+    return { users, contacts };
+  },
+});
 
 export const getUser = query({
   args: userLookupArgs,
@@ -4991,9 +5070,11 @@ export const createTask = mutation({
 
             if (assigneeUser) {
               const email = assigneeUser.email || assigneeUser.tokenIdentifier;
-              const phone = assigneeUser.phone || assigneeUser.whatsappNumber;
-              const whatsappOptIn = assigneeUser.whatsappOptIn === true ||
-                                    assigneeUser.notificationSettings?.whatsapp === true;
+              // ROUND 53: whatsappNumber is the purpose-specific destination
+              // (phone is the fallback); the opt-in check is the DEFAULT-TRUE
+              // notificationPreferences.whatsapp (reminderChannels.ts).
+              const phone = assigneeUser.whatsappNumber || assigneeUser.phone;
+              const whatsappOptIn = userWhatsAppOptIn(assigneeUser);
 
               // Schedule email dispatch (primary external channel)
               // NOTE: sendEmail expects `htmlContent` (not `html`) and
@@ -5458,6 +5539,20 @@ export const updateItem = mutation({
             );
           }
         }
+      }
+
+      // ─── ROUND 53 (owner spec 2026-12-06): self-service contact fields ─
+      // Ordinary self-service profile edits — NOT privilege fields. The
+      // WhatsApp/phone numbers are normalised to "+234…" E.164 display form
+      // server-side (normaliseNgPhone repairs 080…/234…/double-prefix
+      // shapes; unusable values are REJECTED loudly, never silently stored
+      // wrong), and notificationPreferences is reduced to the three known
+      // booleans (default-true semantics live in convex/reminderChannels.ts).
+      if (data && ('whatsappNumber' in data || 'phone' in data)) {
+        normalizeUserProfilePhoneFields(data);
+      }
+      if (data && data.notificationPreferences !== undefined) {
+        data.notificationPreferences = sanitizeNotificationPreferences(data.notificationPreferences);
       }
     }
 
@@ -8280,8 +8375,10 @@ async function sendTaskReminder(ctx: any, task: any, type: 'halfway' | 'final') 
               firmId: task.firmId,
             }).catch(() => {});
           }
-          const phone = user.phone || user.whatsappNumber;
-          const whatsappOptIn = user.whatsappOptIn === true || user.notificationSettings?.whatsapp === true;
+          // ROUND 53: purpose-specific whatsappNumber first, default-true
+          // channel preference (reminderChannels.ts).
+          const phone = user.whatsappNumber || user.phone;
+          const whatsappOptIn = userWhatsAppOptIn(user);
           if (phone && whatsappOptIn) {
             await ctx.scheduler.runAfter(0, internal.communications.sendWhatsAppCore as any, {
               to: phone,

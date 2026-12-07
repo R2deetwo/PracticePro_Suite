@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-01T00:59:01.153Z",
+  "generatedAt": "2026-12-07T14:22:06.206Z",
   "totals": {
-    "button": 1571,
-    "input": 401,
-    "select": 139,
+    "button": 1570,
+    "input": 400,
+    "select": 140,
     "textarea": 58
   },
-  "total": 2169,
+  "total": 2168,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -245,7 +245,7 @@
       "button": 3
     },
     "src/components/aloa/AloaChat.tsx": {
-      "button": 32,
+      "button": 31,
       "input": 1
     },
     "src/components/aloa/AloaFAB.tsx": {
@@ -423,6 +423,9 @@
       "select": 1,
       "textarea": 1
     },
+    "src/components/documents/DocumentsFileManager.tsx": {
+      "select": 1
+    },
     "src/components/documents/HeaderDesigner.tsx": {
       "button": 8,
       "input": 8,
@@ -534,7 +537,7 @@
     },
     "src/components/forms/MatterForm.tsx": {
       "button": 19,
-      "input": 16,
+      "input": 15,
       "select": 7
     },
     "src/components/forms/NewChannelForm.tsx": {

@@ -22553,3 +22553,96 @@ Stage Summary:
   filters (worklogs out, google-services placeholder).
 - Round 52 changes (4 files) pushed and production-promoted below; the
   standing Cloudflare mirror token rotation remains the only recurring red.
+
+---
+
+Task ID: round-53 (the four-chunk brief — Messages badges, Sent-tab jumps, endorsements, automations)
+Agent: Main agent (Super Z) — PracticePro Systems
+Task: Owner brief (2026-12-06/07, continued session): four connected chunks —
+(1) Messages badge & tab/channel visibility, (2) one-click jump to recipient
+& automation controls from Sent, (3) clean court-presentable endorsement
+formatting, (4) audit + real email/WhatsApp automation testing (Femi Owolabi).
+
+Work Log:
+- Continued a dead-session's WIP: the ROUND 53 backend (reminderChannels,
+dispatcher resolver, sendTestWhatsApp, event reminders, templates) was
+uncommitted but compiled clean; the Settings UI channels card was NOT
+started. Completed the remaining work in this session.
+- CHUNK 4 (backend finished earlier this session by the prior agent; verified
++ tested here): users.whatsappNumber/phone/notificationPreferences schema
+fields (default-true opt-out model), the dispatcher's users→contacts→legacy
+recipient resolver (getReminderRecipientCandidates — the pre-Round-53
+tokenIdentifier lookup NEVER matched lawyer reminder rows), per-user channel
+gates honoured at DELIVERY time, sendEventReminders daily 06:10 UTC (7/3/1-day
+milestones, event+date+offset+recipient dedup, automation_logs + digest),
+three new legal template types (vega_court_update, vega_event_reminder,
+vega_delivery_test), sendTestWhatsApp (caller-verified, 30/min, real gateway
+send to the caller's own number with template fallback).
+- CHUNK 4 (UI, this session): Settings → Notifications "Reminder Delivery
+Channels" card (in-app/email/WhatsApp toggles reading default-true, live
+opt-out semantics at delivery) + Send Test WhatsApp button; ProfileSettings
+WhatsApp Number + Phone fields (server-side E.164 normalisation surfaces
+its rejection as a toast); Notifications tab now visible to every firm
+member (per-user prefs home).
+- CHUNK 1 (badge parity): the automation digest notification now surfaces
+as an amber activity badge on the SENT tab and is marked read the moment
+the Scheduled or Sent tab is visited (the stuck-sidebar-badge-at-1 bug);
+digest copy + deep link point to Messages → Sent (full delivery history
+lives there — Scheduled only shows the live queue); notifyFirmAdmins pushes
+carry initialTab so push taps land on the same tab; useMessagesBadge now
+counts exactly what the Conversations tab counts (incl. unread matter
+clientMessages — legal-only firms previously showed 0 in the sidebar while
+the tab showed unread); the thread tooltip's stale copy fixed.
+- CHUNK 2 (Sent jumps): OutboxTab resolves every recipient group against
+contacts/matters/units — group rows and individual rows gain View Client /
+View Matter / View Resident one-click jumps (graceful "open Contacts with
+prefilled search" fallback when unlinked, with a toast explaining the link
+step); a Pause/Resume control writes the recipient opt-out (NEW public
+mutation setContactAutomationOptOut — message_opt_outs had NO staff write
+path before; enforced at enqueue AND dispatch so queued rows are
+suppressed); the Matter chip is clickable; "automation paused" chip on the
+group; ContactsView prefill via context.contactsSearch + phone-digits
+matching in search.
+- CHUNK 3 (endorsements): new pure module
+src/utils/courtPresentableEndorsement.ts — parses the jacket (Date /
+Appearances / Next Adjourned Date), strips the spoken layer deterministically
+(the owner's "I need to report on what is happening with this matter"
+reporting frame, uh/um fillers, "as I said" repetition frames, discourse
+markers, immediate sentence/line duplication, sentence-casing), and pulls
+first-person obligations into a Follow-up actions list in imperative form
+("Obtain the appeal number"). EndorsementTimelineItem renders the
+court-presentable view with a View raw record toggle (Edit still edits the
+raw bytes); EndorsementEditor (Court Mode last-endorsement) reads the same
+cleaned form; the composer's + Event control is labelled "(new calendar
+entry)" + tooltip so endorsement creation is visually distinct from diary
+events; postEndorsementNote keeps nextDate:null (notes-tab endorsements
+never touch the diary).
+- Tests: NEW tests/unit/reminderChannels.test.ts (17 pins — the
+default-true model, sanitiser, E.164 normalisation incl. 080…/234…/double-
+prefix, loud rejection of unusable numbers, event dedup/message) and
+tests/unit/courtPresentableEndorsement.test.ts (16 pins — the owner's
+example verbatim, fact integrity, obligation extraction, legacy notes);
+automationTracking.test.ts contracts updated to pin the corrected digest
+copy/link.
+- Deliverable: download/PracticePro_Round53_Automation_Audit_and_Test_
+Checklist.docx (+ PDF) — the outbound trigger inventory, the four channel
+gates, the Femi Owolabi resolution chain, the live-test checklist (6 tests),
+and the full skip/failure-reason table.
+- Gates: root tsc 0 · convex tsc 0 · lint 0 errors, ratchet IMPROVED
+2169 → 2168 (4 new buttons converted to ui/Button variant=bare; baseline
+re-baselined) · vitest 4,653 passed + 1 skipped (33 new) · build green
+28.32s, manifest healthy. Local preview mirror rebuilt from this build
+(public/ swap, middleware exclusions for version.json/root artifacts) —
+the preview serves the new frontend against production Convex.
+- NOT pushed: no GitHub PAT in this session (push → CI → production needs
+a fresh token from the owner). The audit's #1 pre-deploy finding: the
+Femi Owolabi & Rashid matter is "Client not linked" — client-facing
+automations for it skip with no_client_on_matter until the client contact
+is linked.
+
+Stage Summary:
+- All four chunks implemented and gated green; 29 files, +2,250/−78.
+- Live testing (Femi Owolabi email/WhatsApp) requires: PAT → push →
+production deploy (backend functions + templates take effect), link the
+matter's client, then run the report's 6-test checklist — every result is
+inspectable in Messages → Sent.

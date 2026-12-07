@@ -73,6 +73,14 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
     // used in correspondence signatures and receipts.
     const [titleInput, setTitleInput] = useState(currentUser.professionalTitle || '');
     const [titleCustomInput, setTitleCustomInput] = useState(currentUser.titleCustom || '');
+    // ROUND 53 (owner spec 2026-12-06): the user's own WhatsApp destination +
+    // general phone. Saved through updateItem, which normalises both to the
+    // "+234…" E.164 display form server-side (normaliseNgPhone repairs
+    // 080…/234…/double-prefix shapes; unusable values are rejected loudly).
+    // WhatsApp reminders (court dates, calendar events) prefer whatsappNumber
+    // and fall back to phone.
+    const [whatsappInput, setWhatsappInput] = useState(currentUser.whatsappNumber || '');
+    const [phoneInput, setPhoneInput] = useState(currentUser.phone || '');
 
     // OWNER BRIEF 2026-11-25: the Professional Standards card is gated on the
     // firm-level "Compliance & Professional Standards Tracking" toggle
@@ -101,16 +109,27 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
         const titleChanged =
             titleInput !== (currentUser.professionalTitle || '') ||
             titleCustomInput !== (currentUser.titleCustom || '');
-        if (userName.trim() === currentUser.name && !titleChanged) {
+        const whatsappChanged = whatsappInput.trim() !== (currentUser.whatsappNumber || '');
+        const phoneChanged = phoneInput.trim() !== (currentUser.phone || '');
+        if (userName.trim() === currentUser.name && !titleChanged && !whatsappChanged && !phoneChanged) {
             toast.info('No changes to save.');
             return;
         }
-        onUpdateUser({
-            ...(userName.trim() !== currentUser.name ? { name: userName.trim() } : {}),
-            professionalTitle: titleInput || undefined,
-            ...(titleInput === 'Other' ? { titleCustom: titleCustomInput } : { titleCustom: undefined }),
-        });
-        toast.success('Profile updated successfully!');
+        try {
+            onUpdateUser({
+                ...(userName.trim() !== currentUser.name ? { name: userName.trim() } : {}),
+                professionalTitle: titleInput || undefined,
+                ...(titleInput === 'Other' ? { titleCustom: titleCustomInput } : { titleCustom: undefined }),
+                ...(whatsappChanged ? { whatsappNumber: whatsappInput.trim() || null } : {}),
+                ...(phoneChanged ? { phone: phoneInput.trim() || null } : {}),
+            });
+            toast.success('Profile updated successfully!');
+        } catch (err: any) {
+            // The server normalises both numbers on the way in and REJECTS a
+            // value it cannot parse as a phone with an actionable message —
+            // surface it instead of failing silently.
+            toast.error(err?.message || 'Profile update failed — check the phone number format and try again.');
+        }
     };
 
     const handleStandardsUpdate = () => {
@@ -146,6 +165,38 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
                             disabled
                             inputClassName="cursor-not-allowed bg-slate-100 dark:bg-zinc-800"
                             hint="Your email is used for logging in and cannot be changed."
+                        />
+
+                        {/* ROUND 53: contact numbers. WhatsApp is the
+                            destination for automated court-date / calendar-event
+                            reminders; phone is the general fallback. Both are
+                            stored in "+234…" display form — Nigerian local
+                            formats (080…, 234…, +234…) are auto-corrected on
+                            save; a value that can't be a phone is rejected with
+                            instructions. */}
+                        <Input
+                            styleVariant="settings"
+                            autoComplete="off"
+                            data-lpignore="true"
+                            type="tel"
+                            id="whatsappNumber"
+                            label="WhatsApp Number"
+                            value={whatsappInput}
+                            onChange={(e) => setWhatsappInput(e.target.value)}
+                            placeholder="e.g. +234 801 234 5678"
+                            hint="Court-date and calendar reminders are delivered here. Local Nigerian formats are auto-corrected on save."
+                        />
+                        <Input
+                            styleVariant="settings"
+                            autoComplete="off"
+                            data-lpignore="true"
+                            type="tel"
+                            id="phoneNumber"
+                            label="Phone (fallback)"
+                            value={phoneInput}
+                            onChange={(e) => setPhoneInput(e.target.value)}
+                            placeholder="e.g. +234 801 234 5678"
+                            hint="Used when no WhatsApp number is saved."
                         />
 
                         {/* Professional title — how you appear in correspondence.

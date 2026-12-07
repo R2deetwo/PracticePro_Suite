@@ -169,3 +169,42 @@ export function buildLawyerCourtReminderMessage(args: {
     `This is an automated reminder from PracticePro.`
   );
 }
+
+// ─── ROUND 53 (owner spec 2026-12-06): scheduled-EVENT reminder logic ────────
+//
+// The lawyer calendar leg of the 7/3/1-day promise: every non-hearing
+// calendar event with assigned users (filing deadlines, depositions,
+// client meetings) fires the same milestone cadence the court flow uses.
+// Same dedup discipline: event + date + offset + recipient in the key, so
+// a moved event re-arms its reminders and a re-saved one does not.
+// Pure helpers only — pinned by tests/unit/reminderChannels.test.ts and
+// imported by convex/proactive.ts (sendEventReminders).
+
+/** Reminder offsets for calendar events — the same 7/3/1-day cadence. */
+export const EVENT_REMINDER_OFFSETS: readonly number[] = [7, 3, 1];
+
+/** Dedup key for one event-reminder send: event + date + offset + recipient. */
+export function eventReminderDedupKey(args: {
+  eventId: string;
+  dayKey: string;
+  offsetDays: number;
+  recipientKey: string;
+}): string {
+  return `event:${args.eventId}:date:${args.dayKey}:offset:${args.offsetDays}:to:${args.recipientKey}`;
+}
+
+/** Free-form WhatsApp text for an upcoming calendar-event reminder. */
+export function buildEventReminderMessage(args: {
+  eventTitle: string;
+  eventType?: string;
+  daysLabel: string;
+  dateLabel: string;
+}): string {
+  const { eventTitle, eventType, daysLabel, dateLabel } = args;
+  const kind = (eventType || "").toString().trim();
+  return (
+    `📅 EVENT REMINDER: ${eventTitle}${kind ? ` (${kind})` : ""}\n\n` +
+    `This event is ${daysLabel} away, on ${dateLabel || "the scheduled date"}.\n\n` +
+    `This is an automated reminder from PracticePro.`
+  );
+}

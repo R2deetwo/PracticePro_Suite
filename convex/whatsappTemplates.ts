@@ -146,6 +146,14 @@ export const TYPE_KEYWORDS: Record<string, string[]> = {
   // with a nextAdjournedDate), so mapping it makes that flow
   // template-capable without any union/type change.
   court_reminder: ["court", "hearing", "case", "adjourn", "mention", "trial"],
+  // ── ROUND 53 (owner spec 2026-12-06) — the three missing legal-practice
+  // types: post-court / case-status client updates (ComposeModal + the
+  // one-click TeamDiscussionTab sends), lawyer calendar-event reminders
+  // (proactive.sendEventReminders), and the Settings "Send Test WhatsApp"
+  // button's delivery test.
+  court_update: ["court", "update", "case", "status", "adjourn"],
+  event_reminder: ["event", "calendar", "deadline", "schedule", "reminder"],
+  delivery_test: ["test", "delivery", "verify"],
   invoice_reminder: ["invoice", "bill", "payment"],
   document_ready: ["document", "ready", "prepared", "draft"],
   appointment_reminder: ["appointment", "consultation", "meeting"],
@@ -182,6 +190,12 @@ export const TYPE_DEFAULT_VARS: Record<string, string[]> = {
   // by createVegaTemplates below (invoice_reminder's trailing bank slots
   // are pinned by the "Bank:/Account Name:/Account Number:" labels).
   court_reminder: ["tenantName", "messageText", "dueDate", "address"],
+  // ── ROUND 53 — var orders mirror the new vega_* template bodies below:
+  // court_update (name / matter title / update text), event_reminder
+  // (name / event title / date), delivery_test (name only).
+  court_update: ["tenantName", "matterTitle", "messageText"],
+  event_reminder: ["tenantName", "messageText", "dueDate"],
+  delivery_test: ["tenantName"],
   invoice_reminder: ["tenantName", "messageText", "amount", "dueDate", "bankName", "accountName", "accountNumber"],
   document_ready: ["tenantName", "messageText"],
   appointment_reminder: ["tenantName", "dueDate", "messageText"],
@@ -355,6 +369,9 @@ export function defaultVarOrderFor(messageType: string, variableCount?: number):
 export const VEGA_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   "court_reminder", "invoice_reminder", "document_ready",
   "appointment_reminder", "engagement_followup",
+  // ROUND 53 — the legal-family additions (family alignment keeps the
+  // auto-mapper from ever handing these types an atrium_* template).
+  "court_update", "event_reminder", "delivery_test",
 ]);
 
 /** true when the template's name family matches the message type's family
@@ -1143,6 +1160,54 @@ export const VEGA_TEMPLATE_DEFS: VegaTemplateDef[] = [
     exampleVars: ["Tunde Adeyemi", "15 December 2026", "10:00 AM at our office"],
   },
   {
+    name: "vega_court_update",
+    category: "UTILITY",
+    messageType: "court_update",
+    // ROUND 53 — the missing client-side template: every manual post-court
+    // / adjournment / filing / fee-milestone update (ComposeModal + the
+    // one-click TeamDiscussionTab sends, messageType court_update) used to
+    // go out free-form ONLY — outside the 24h reply window Meta rejects
+    // free-form (131047) and there was no template to fall back on. The
+    // matter title is a fixed slot ({{2}}), the update text itself in {{3}}.
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is an update on your matter {{2}}:\n\n" +
+      "{{3}}\n\n" +
+      "Kindly log in to your client portal for the full details.\n\n" +
+      "Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Adeyemi v. Kola", "The matter was adjourned to 15 January 2027."],
+  },
+  {
+    name: "vega_event_reminder",
+    category: "UTILITY",
+    messageType: "event_reminder",
+    // ROUND 53 — the lawyer calendar-event reminder (7/3/1-day, proactive
+    // sendEventReminders): filing deadlines, depositions, client meetings —
+    // the events the assigned lawyer must not miss. Same house style:
+    // ASCII-only, transactional phrasing, no sender-identity variables.
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that {{2}} comes up on {{3}}.\n\n" +
+      "Kindly review your calendar and prepare accordingly.\n\n" +
+      "Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Filing deadline for Suit LD/1234/2026", "9 December 2026 at 10:00 AM"],
+  },
+  {
+    name: "vega_delivery_test",
+    category: "UTILITY",
+    messageType: "delivery_test",
+    // ROUND 53 — the Settings "Send Test WhatsApp" button's template: a
+    // clean single-variable body so the test reads as a test (not as a fake
+    // court reminder), and stays deliverable outside the 24h window once
+    // approved. Created via createVegaTemplates set "vega"/"all".
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a test message from your practice's WhatsApp line.\n\n" +
+      "If you received this, delivery to this number is working.\n\n" +
+      "Thank you.",
+    exampleVars: ["Tunde Adeyemi"],
+  },
+  {
     name: "vega_engagement_followup",
     // 2026-11-25 live inspect (createVegaTemplates inspect mode): Meta's
     // auto-categorizer has this template filed UTILITY alongside the rest
@@ -1164,7 +1229,7 @@ export const VEGA_TEMPLATE_DEFS: VegaTemplateDef[] = [
 // ─── GAP TEMPLATES — the missing set (2026-11-24 owner directive) ──────────
 // Owner direction: "do the ones you say are missing. lets not wait for the
 // approval meta" — create the gap-closing templates NOW, in parallel with
-// the Vega five's review. Owner directive 2026-11-24 gap analysis (grounded
+// the Vega set's review. Owner directive 2026-11-24 gap analysis (grounded
 // in the live account audit: 8 templates, 3 APPROVED + 5 PENDING — all
 // either Atrium payment-cycle or Vega practice):
 //   1. atrium_payment_receipt — payment confirmation, the most standard
@@ -1286,8 +1351,9 @@ export const createVegaTemplates = internalAction({
     // CHAKRA_WA_API_VERSION, currently v19.0). Chakra's own docs create
     // with v24.0; pass e.g. "v24.0" to match.
     apiVersion: v.optional(v.string()),
-    // WHICH def list to operate on (2026-11-24 gap set):
-    //   "vega"  — the five legal-practice templates (default; the original
+    // WHICH def list to operate on (2026-11-24 gap set; round 53 grew the
+    // vega list to eight):
+    //   "vega"  — the eight legal-practice templates (default; the original
     //             behaviour — backward compatible with every prior call)
     //   "gaps"  — the five missing templates (payment receipt, lease
     //             renewal, visitor pass, maintenance, general notice)

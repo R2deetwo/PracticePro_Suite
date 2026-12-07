@@ -19,6 +19,12 @@ import { phonesMatch } from "./contactIntegrity";
 // V2 FINANCIAL TRUTH: the one outstanding-balance contract (server-computed
 // for the portal — the client never recomputes money).
 import { invoiceOutstanding, computeClientFinancialSummary } from "./invoiceFinancials";
+// ROUND 53 (owner spec 2026-12-06): per-user reminder channel preferences —
+// consulted at DELIVERY time (a preference change is honoured even for
+// rows already queued).
+import { userWhatsAppOptIn, userWhatsAppNumber, userEmailRemindersOn } from "./reminderChannels";
+// V3 contact identity (E.164 forms for contact phones).
+import { normaliseNgPhone } from "./ngPhone";
 
 // ─── QUERY BOUNDING POLICY (Item 4, perf — 2026-09-12) ────────────────────────
 // Every read in this module is BOUNDED. Unbounded `.collect()` calls were
@@ -3305,6 +3311,89 @@ export const cancelScheduledMessage = mutation({
 });
 
 /**
+ * ROUND 53 (owner spec 2026-12-06) — dispatcher-side recipient resolution.
+ *
+ * The pre-Round-53 dispatcher resolved every tenantId through
+ * getUser({tokenIdentifier}) — which NEVER matches the custom user ids the
+ * lawyer reminder rows carry (and read phone fields the users table didn't
+ * have), so court/event reminders to assigned lawyers failed with "No phone
+ * number could be resolved" on every dispatch. Resolution order now:
+ *   1. USERS (by custom id, then Convex _id) — the lawyer/team reminders;
+ *      the WhatsApp leg is gated by notificationPreferences.whatsapp
+ *      (default true) and the number is the purpose-specific
+ *      whatsappNumber (phone as fallback), E.164 digits.
+ *   2. CONTACTS (by custom id) — the Atrium tenant sends; contact rows
+ *      honour message_opt_outs (checked below), not user preferences.
+ *   3. Legacy getUser({tokenIdentifier}) — pre-Round-53 rows only.
+ */
+interface ReminderRecipient {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  /** E.164 digits (no "+") — the Meta-ready WhatsApp destination. */
+  whatsappNumber: string | null;
+  whatsappOptIn: boolean;
+  emailOptIn: boolean;
+}
+
+async function resolveReminderRecipients(ctx: any, msg: any): Promise<ReminderRecipient[]> {
+  const ids: string[] = Array.isArray(msg?.tenantIds) ? msg.tenantIds.map(String) : [];
+  if (ids.length === 0) return [];
+  let candidates: any = null;
+  try {
+    candidates = await ctx.runQuery(internal.myFunctions.getReminderRecipientCandidates, {
+      firmId: String(msg.firmId),
+      ids,
+    });
+  } catch { /* best-effort — the legacy lookup below still runs */ }
+  const out: ReminderRecipient[] = [];
+  const seen = new Set<string>();
+  const pushUser = (u: any, key: string) => {
+    if (!u || seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      id: key,
+      name: u.name ?? null,
+      email: u.email ?? null,
+      whatsappNumber: userWhatsAppNumber(u),
+      whatsappOptIn: userWhatsAppOptIn(u),
+      emailOptIn: userEmailRemindersOn(u),
+    });
+  };
+  const pushContact = (c: any, key: string) => {
+    if (!c || seen.has(key)) return;
+    seen.add(key);
+    const raw = (c.phone || "").toString();
+    out.push({
+      id: key,
+      name: c.name ?? null,
+      email: c.email ?? null,
+      whatsappNumber: raw ? normaliseNgPhone(raw) || null : null,
+      // Contacts have no per-channel user prefs — message_opt_outs (the
+      // dispatch-time opt-out checked below) governs them.
+      whatsappOptIn: true,
+      emailOptIn: true,
+    });
+  };
+  for (const id of ids) {
+    const u = (candidates?.users || []).find(
+      (x: any) => String(x.id) === id || String(x._id) === id,
+    );
+    if (u) { pushUser(u, id); continue; }
+    const c = (candidates?.contacts || []).find(
+      (x: any) => String(x.id) === id || String(x._id) === id,
+    );
+    if (c) { pushContact(c, id); continue; }
+    // Legacy fallback: pre-Round-53 rows carrying portal tokenIdentifiers.
+    try {
+      const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: id });
+      if (tenant) pushUser(tenant, id);
+    } catch { /* unresolved — the caller surfaces "no recipient" honestly */ }
+  }
+  return out;
+}
+
+/**
  * processScheduledMessages — Internal ACTION called by cron every 5 minutes.
  * Finds all scheduled messages whose scheduledFor time has passed and
  * ACTUALLY SENDS them via the appropriate channel (Brevo email / Chakra WhatsApp).
@@ -3401,14 +3490,12 @@ export const processScheduledMessages = internalAction({
           if (msg.recipientEmail) {
             emails.push({ email: msg.recipientEmail, name: msg.recipientName });
           } else if (msg.tenantIds && msg.tenantIds.length > 0) {
-            for (const tenantId of msg.tenantIds) {
-              try {
-                const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: tenantId });
-                if (tenant?.email) emails.push({ email: tenant.email, name: tenant.name });
-              } catch (lookupErr: any) {
-                sendError = `Tenant lookup failed for ${tenantId}: ${lookupErr?.message || lookupErr}`;
-                console.warn(`[processScheduledMessages] Tenant lookup failed for ${tenantId}:`, sendError);
-              }
+            // ROUND 53: resolve ids → users (channel preference honoured)
+            // → contacts → legacy tokenIdentifiers.
+            const recipients = await resolveReminderRecipients(ctx, msg);
+            for (const rcpt of recipients) {
+              if (!rcpt.emailOptIn) continue;
+              if (rcpt.email) emails.push({ email: rcpt.email, name: rcpt.name || undefined });
             }
           }
           if (emails.length === 0) {
@@ -3458,15 +3545,20 @@ export const processScheduledMessages = internalAction({
           if (msg.recipientPhone) {
             phones.push(msg.recipientPhone);
           } else if (msg.tenantIds && msg.tenantIds.length > 0) {
-            for (const tenantId of msg.tenantIds) {
-              try {
-                const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: tenantId });
-                const tenantPhone = tenant?.phone || tenant?.phoneNumber;
-                if (tenantPhone) phones.push(tenantPhone);
-              } catch (lookupErr: any) {
-                sendError = `Tenant lookup failed for ${tenantId}: ${lookupErr?.message || lookupErr}`;
-                console.warn(`[processScheduledMessages] Tenant lookup failed for ${tenantId}:`, sendError);
-              }
+            // ROUND 53 (owner spec 2026-12-06): users first (lawyer/team
+            // reminder rows — notificationPreferences.whatsapp gates the leg,
+            // whatsappNumber is the destination), then contacts (Atrium
+            // tenants), then the legacy tokenIdentifier lookup. THIS is the
+            // fix that makes the lawyer court/event reminders resolvable at
+            // dispatch time — the pre-Round-53 lookup never matched a custom
+            // user id and the users table had no phone fields at all.
+            const recipients = await resolveReminderRecipients(ctx, msg);
+            for (const rcpt of recipients) {
+              if (!rcpt.whatsappOptIn) continue; // user turned the channel off
+              if (rcpt.whatsappNumber) phones.push(rcpt.whatsappNumber);
+            }
+            if (phones.length === 0 && recipients.length > 0 && recipients.every((r) => !r.whatsappOptIn)) {
+              sendError = sendError || "Recipient(s) have WhatsApp reminders turned off (notificationPreferences.whatsapp = false)";
             }
           }
           if (phones.length === 0) {
@@ -7066,15 +7158,21 @@ export const notifyAutomationDigest = internalMutation({
     const title = args.failed > 0
       ? `Automation: ${args.failed} of ${total} message${total === 1 ? "" : "s"} failed`
       : `Automation sent ${args.sent} message${args.sent === 1 ? "" : "s"}`;
+    // ROUND 53 (badge-parity fix): the delivery history — per-message send
+    // status, provider response and the reason for every failure — lives in
+    // the SENT tab (OutboxTab, automation_logs). The Scheduled tab only shows
+    // the live queue + a capped recent-dispatch list, so both the copy and
+    // the deep link now point at Sent (the tab whose badge also carries the
+    // unread digest count, cleared on visit).
     const message = args.failed > 0
-      ? `${args.sent} automated message${args.sent === 1 ? "" : "s"} delivered, ${args.failed} failed — check the Scheduled tab for reasons and follow-up.`
-      : `Automated reminders went out to ${args.sent} recipient${args.sent === 1 ? "" : "s"}. Full delivery history is in Messages → Scheduled.`;
+      ? `${args.sent} automated message${args.sent === 1 ? "" : "s"} delivered, ${args.failed} failed — check Messages → Sent for the failure reasons and follow-up.`
+      : `Automated reminders went out to ${args.sent} recipient${args.sent === 1 ? "" : "s"}. Full delivery history is in Messages → Sent.`;
     await notifyFirmAdmins(ctx, {
       firmId: args.firmId,
       title,
       message,
       type: "automation_digest",
-      link: { view: "messaging", context: { initialTab: "scheduled" } },
+      link: { view: "messaging", context: { initialTab: "outbox" } },
     });
     return { success: true };
   },
@@ -7160,6 +7258,11 @@ async function notifyFirmAdmins(
         type: args.type,
         view: args.link?.view || "messaging",
         conversationId: String(args.link?.id || args.link?.context?.activeConversationId || ""),
+        // ROUND 53: forward the intended landing tab (e.g. "outbox" for
+        // automation digests) so tapping the push opens the SAME surface the
+        // in-app notification row deep-links to — previously the payload had
+        // no initialTab and every push tap fell back to Conversations.
+        initialTab: args.link?.context?.initialTab || "",
       },
       ...(conversationTag ? { tag: conversationTag } : {}),
     });

@@ -5,7 +5,8 @@ import { api, internal } from "./_generated/api";
 import { requireFirmUser } from "./authHelpers";
 import { resolveCaller, assertSameFirm } from "./callerAuth";
 import { buildAutomatedWhatsAppSuffix } from "./emailBranding";
-import { normaliseNgPhone } from "./ngPhone";
+import { normaliseNgPhone, formatNgPhoneE164 } from "./ngPhone";
+import { userWhatsAppNumber } from "./reminderChannels";
 
 // Chakra's WhatsApp plan-upgrade billing page — the action link surfaced in
 // admin UI whenever the gateway returns the 402 billing gate (Task 37 live
@@ -57,6 +58,10 @@ export const sendWhatsAppInternal = internalAction({
         tokenCode: v.optional(v.string()),
         visitDate: v.optional(v.string()),
         validUntil: v.optional(v.string()),
+        // ── ROUND 53 — the matter title for vega_court_update (the
+        // "update on your matter {{2}}" slot); event reminders carry the
+        // event title in messageText.
+        matterTitle: v.optional(v.string()),
       })),
     })),
     retryTemplateLocales: v.optional(v.boolean()),
@@ -141,6 +146,10 @@ export const sendWhatsApp = action({
         tokenCode: v.optional(v.string()),
         visitDate: v.optional(v.string()),
         validUntil: v.optional(v.string()),
+        // ── ROUND 53 — the matter title for vega_court_update (the
+        // "update on your matter {{2}}" slot); event reminders carry the
+        // event title in messageText.
+        matterTitle: v.optional(v.string()),
       })),
     })),
     retryTemplateLocales: v.optional(v.boolean()),
@@ -166,7 +175,60 @@ export const sendWhatsApp = action({
   },
 });
 
-// ─── Email: Brevo (formerly Sendinblue) ─────────────────────────────────────
+// ─── ROUND 53: SEND TEST WHATSAPP (Settings → Notifications) ───────────
+// The owner-facing delivery test behind the "Send Test WhatsApp" button:
+// proves the caller's own saved number + the gateway + (outside the 24h
+// reply window) the firm's mapped template all work — no matter, no
+// recipient, no composer needed. Caller-verified (bearer session),
+// rate-limited (30/min — same envelope as the sendWhatsApp gate), and it
+// charges the SAME WhatsApp quota any send does (the point is testing the
+// real path, not a dry run).
+export const sendTestWhatsApp = action({
+  args: {
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ success: boolean; simulated?: boolean; error?: string; errorClass?: string; messageId?: string; usedTemplate?: boolean }> => {
+    const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    const firmId = (caller as any).firmId;
+    if (!firmId) {
+      return { success: false, error: "Missing firm context — please sign in again and retry." };
+    }
+    const number = userWhatsAppNumber(caller);
+    if (!number) {
+      return {
+        success: false,
+        error: "No WhatsApp number on your profile yet — save one in Settings → Profile (WhatsApp Number), then test it here.",
+      };
+    }
+    const allowed = await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
+      key: `comms-whatsapp:${String(caller._id)}`,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!allowed) {
+      return { success: false, simulated: false, errorClass: "rate_limited", error: "Rate limit exceeded (30 WhatsApp messages/minute). Please try again shortly." };
+    }
+    // Free-form first (delivers inside the 24h reply window); on the
+    // window rejection the core retries with the firm's mapped
+    // delivery_test template (the vega_delivery_test def — auto-mapped by
+    // the daily sync once Meta approves it). The returned error carries
+    // the provider's own explanation either way.
+    const result: any = await ctx.runAction(internal.communications.sendWhatsAppCore, {
+      to: number,
+      messageText: `This is a test message from your PracticePro workspace — it confirms WhatsApp delivery to ${formatNgPhoneE164(number) || number}.`,
+      firmId,
+      automated: false,
+      fallback: {
+        messageType: "delivery_test",
+        templateVarsData: { tenantName: caller.name || "there" },
+      },
+    });
+    return result;
+  },
+});
+
+// ─── Email: Brevo (formerly Sendinblue) ────────────────────────────────────────
 // ROUND A (C6): renamed to the INTERNAL core — the public sendEmail gate
 // (auth + firm binding + rate limit) is defined above and delegates here.
 export const sendEmailCore = internalAction({
@@ -358,6 +420,10 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
         tokenCode: v.optional(v.string()),
         visitDate: v.optional(v.string()),
         validUntil: v.optional(v.string()),
+        // ── ROUND 53 — the matter title for vega_court_update (the
+        // "update on your matter {{2}}" slot); event reminders carry the
+        // event title in messageText.
+        matterTitle: v.optional(v.string()),
       })),
     })),
     // When a template-first send fails with a name+locale lookup miss,
@@ -705,7 +771,7 @@ export function buildTemplateVarsForOrder(
   r: {
     tenantName?: string; amount?: number; totalPayable?: number;
     serviceCharge?: number; address?: string; firmName?: string;
-    dueDate?: string; messageText?: string;
+    dueDate?: string; messageText?: string; matterTitle?: string;
     bankName?: string; accountName?: string; accountNumber?: string;
     paymentKind?: string; daysOverdue?: string;
     visitorName?: string; estateName?: string; tokenCode?: string;
@@ -738,6 +804,9 @@ export function buildTemplateVarsForOrder(
       case "firmName": return r.firmName || "Management";
       case "dueDate": return r.dueDate || "the due date";
       case "messageText": return r.messageText || "";
+      // ── ROUND 53: the matter title — vega_court_update's second slot
+      // ("an update on your matter {{2}}").
+      case "matterTitle": return r.matterTitle || "your matter";
       // ── payment slots (bank details = the firm's default account; the
       // "contact the office" copy is the unset-account fallback).
       case "bankName": return r.bankName || "Not yet set";
