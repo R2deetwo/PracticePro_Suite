@@ -563,7 +563,12 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       lastInboundAtMs?: number | null;
       optedOut?: boolean;
     } | null = await ctx
-      .runQuery(internal.whatsappOptIn.resolveWhatsAppWindowState, { phone: normalised })
+      .runQuery(internal.whatsappOptIn.resolveWhatsAppWindowState, {
+        phone: normalised,
+        // The SENDER's firm enables the compound by_firm_contact seek on
+        // the opt-out ledger (a contactKey-only seek on that index throws).
+        firmId: args.firmId,
+      })
       .catch(() => null);
 
     // The Brevo email fallback (ROUND 54): used when the WhatsApp send is

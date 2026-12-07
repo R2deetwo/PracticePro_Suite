@@ -138,21 +138,42 @@ export async function resolveWhatsAppRecipientRows(ctx: any, raw: string): Promi
   };
 }
 
-/** The state the send path consults: window clock + explicit opt-outs. */
+/** The state the send path consults: window clock + explicit opt-outs.
+ *  firmId (the SENDER's firm) enables the compound by_firm_contact seek;
+ *  without it the ledger check falls back to a bounded scan. */
 export const resolveWhatsAppWindowState = internalQuery({
-  args: { phone: v.string() },
+  args: { phone: v.string(), firmId: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const rows = await resolveWhatsAppRecipientRows(ctx, args.phone);
-    // Explicit opt-outs (either record) OR the message_opt_outs ledger.
     const digits = String(args.phone || "").replace(/\D/g, "");
     let optOutRow = false;
     if (digits) {
-      const outs = await ctx.db
-        .query("message_opt_outs")
-        .withIndex("by_firm_contact", (q: any) => q.eq("contactKey", digits))
-        .filter((row: any) => row.channel === "whatsapp" || row.channel === "all")
-        .take(1);
-      optOutRow = outs.length > 0;
+      let outs: any[] = [];
+      if (args.firmId) {
+        // Compound index ["firmId", "contactKey"] — constrain the PREFIX
+        // (a contactKey-only seek on this index is invalid and throws).
+        try {
+          outs = await ctx.db
+            .query("message_opt_outs")
+            .withIndex("by_firm_contact", (q: any) =>
+              q.eq("firmId", args.firmId as string).eq("contactKey", digits),
+            )
+            .take(5);
+        } catch {
+          outs = [];
+        }
+      }
+      if (outs.length === 0) {
+        try {
+          outs = await ctx.db
+            .query("message_opt_outs")
+            .filter((row: any) => row.contactKey === digits && (row.channel === "whatsapp" || row.channel === "all"))
+            .take(5);
+        } catch {
+          outs = [];
+        }
+      }
+      optOutRow = outs.some((row: any) => row.channel === "whatsapp" || row.channel === "all");
     }
     const lastInboundAtMs = Math.max(
       Number(rows.contactLastInboundAt ?? 0) || 0,
@@ -189,9 +210,16 @@ export const recordWhatsAppInbound = internalMutation({
   },
 });
 
-/** STOP / START keyword handling: flip the opt-in state by phone. */
+/** STOP / START keyword handling: flip the opt-in state by phone.
+ *  firmId (optional fallback) helps the opt-out-ledger seek when the
+ *  resolved contact carries no firm of its own. */
 export const setWhatsAppOptStatusByPhone = internalMutation({
-  args: { phone: v.string(), optIn: v.boolean(), receivedAtMs: v.optional(v.number()) },
+  args: {
+    phone: v.string(),
+    optIn: v.boolean(),
+    receivedAtMs: v.optional(v.number()),
+    firmId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const rows = await resolveWhatsAppRecipientRows(ctx, args.phone);
     const digits = String(args.phone || "").replace(/\D/g, "");
@@ -212,13 +240,32 @@ export const setWhatsAppOptStatusByPhone = internalMutation({
           lastInboundWhatsAppAt: stamp,
         });
       }
-      // Lift any whatsapp/all opt-out ledger rows for this number.
+      // Lift any whatsapp/all opt-out ledger rows for this number (the
+      // rows carry the firm — seek via the resolved contact's firm, else a
+      // bounded scan).
       if (digits) {
-        const outs = await ctx.db
-          .query("message_opt_outs")
-          .withIndex("by_firm_contact", (q: any) => q.eq("contactKey", digits))
-          .filter((row: any) => row.channel === "whatsapp" || row.channel === "all")
-          .take(20);
+        const firmKey = rows.contactFirmId || args.firmId || "";
+        let outs: any[] = [];
+        if (firmKey) {
+          try {
+            outs = await ctx.db
+              .query("message_opt_outs")
+              .withIndex("by_firm_contact", (q: any) => q.eq("firmId", firmKey).eq("contactKey", digits))
+              .take(20);
+          } catch {
+            outs = [];
+          }
+        }
+        if (outs.length === 0) {
+          try {
+            outs = await ctx.db
+              .query("message_opt_outs")
+              .filter((row: any) => row.contactKey === digits && (row.channel === "whatsapp" || row.channel === "all"))
+              .take(20);
+          } catch {
+            outs = [];
+          }
+        }
         for (const row of outs) await ctx.db.delete(row._id);
       }
     } else {
