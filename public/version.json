@@ -6,12 +6,13 @@
   "commitTime": "2026-12-03T15:16:55Z",
   "status": "healthy",
   "stableSince": "2026-12-07T14:22:40.634Z",
-  "apkVersion": "1.0.966",
-  "apkVersionCode": 10966,
-  "apkUrl": "https://github.com/R2deetwo/PracticePro_Suite/releases/download/build-1382/practicepro-1.0.966-release.apk",
+  "apkVersion": "1.0.967",
+  "apkVersionCode": 10967,
+  "apkUrl": "https://github.com/R2deetwo/PracticePro_Suite/releases/download/build-1383/practicepro-1.0.967-release.apk",
   "apkBuildStatus": "healthy",
-  "apkBuiltAt": "2026-12-03T15:16:55.493Z",
-  "apkSha256": "4e55b51ff36c6e3b57252fcd0b1c11917a8fc4ded8ef175c5ea04c153a953602",
-  "apkSizeBytes": 24443260,
-  "markedHealthyAt": "2026-12-07T14:22:40.634Z"
+  "apkBuiltAt": "2026-12-07T14:55:53.224Z",
+  "apkSha256": "ca64045553a3073537ce195c076f20dfe20f36bd7bdf923ce1f44e0a85679b5d",
+  "apkSizeBytes": 24449659,
+  "markedHealthyAt": "2026-12-07T14:22:40.634Z",
+  "apkChannel": "release"
 }
