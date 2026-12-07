@@ -14,6 +14,14 @@ import { VoxTrigger } from '../vox/VoxTrigger';
 // Details can trace them back to Vox — and court appearances are stamped
 // Court Mode-eligible.
 import { courtModeEligibility } from '../../utils/courtEventLabels';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the EventForm composes
+// its instants on the LAGOS wall clock, guards against a duplicate court
+// sitting for the same matter+day, and keeps matters.nextAdjournedDate in
+// step when an edited hearing moves.
+import { composeLagosEventDate, lagosDayKeyOf } from '../../utils/lagosDate';
+import { findActiveCourtEventOnDay } from '../../utils/courtDateSync';
+import { useDataActions } from '../../contexts/DataContext';
+import { useExecutionState } from '../../contexts/ExecutionContext';
 
 const commonInputClass = inputModern;
 
@@ -46,6 +54,11 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     const { coreState, isDataLoaded } = useCoreState();
     const { addToast } = useUI();
     const { isProperty } = useProduct();
+    // ROUND 54 (unified dates): the firm's events (duplicate guard pool) and
+    // the write action that keeps the matter's next date in step.
+    const dataActions = useDataActions();
+    const { executionState } = useExecutionState();
+    const executionStateEvents = (executionState.events as CalendarEvent[]) || [];
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
@@ -299,6 +312,57 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             : {};
         const selectedMatter = matters.find(m => m.id === matterId);
 
+        // ── ROUND 54 (unified dates) ──────────────────────────────────────
+        // (a) The typed wall clock is the LAGOS wall clock — composed at
+        //     +01:00: the same instant on every device, zero drift.
+        // (b) NO DUPLICATE SITTINGS: a court-type event for a matter on a day
+        //     an active court event already occupies is refused with that
+        //     row named (one sitting per matter per day — the same guard
+        //     Court Mode's outcome plan applies).
+        // (c) NO STALE FIELD: editing a court hearing moves
+        //     matters.nextAdjournedDate with it when the field pointed at
+        //     the OLD date.
+        const localParts = (d: Date) => ({
+            dayKey: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+            timeHHmm: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+        });
+        const startParts = localParts(date);
+        const endParts = localParts(endDate);
+        const lagosStartISO = composeLagosEventDate(startParts.dayKey, startParts.timeHHmm);
+        const lagosEndISO = composeLagosEventDate(endParts.dayKey, endParts.timeHHmm);
+
+        if (isCourtEventType && matterId) {
+            const existing = findActiveCourtEventOnDay(executionStateEvents, matterId, startParts.dayKey);
+            if (!isEditing && existing) {
+                addToast(
+                    `A court event for this matter is already on ${startParts.dayKey} ("${existing.title}") — this form would create a duplicate sitting. Edit that entry instead.`,
+                    { type: 'info', duration: 7000 },
+                );
+                return;
+            }
+            if (isEditing && eventToEdit && selectedMatter) {
+                const oldDayKey = lagosDayKeyOf(eventToEdit.date);
+                const newDayKey = lagosDayKeyOf(lagosStartISO);
+                if (
+                    newDayKey &&
+                    oldDayKey &&
+                    newDayKey !== oldDayKey &&
+                    selectedMatter.nextAdjournedDate &&
+                    lagosDayKeyOf(selectedMatter.nextAdjournedDate) === oldDayKey
+                ) {
+                    try {
+                        await dataActions.updateItem(
+                            'matters',
+                            { id: selectedMatter.id, nextAdjournedDate: newDayKey },
+                            'Matter next date',
+                        );
+                    } catch {
+                        addToast('The hearing moved, but the matter\'s next date could not be updated.', { type: 'warning' });
+                    }
+                }
+            }
+        }
+
         let finalDescription = description;
         if (addMeetLink) {
             finalDescription = `Google Meet Link: https://meet.google.com/lookup/simulated-meet-id\n\n${description}`;
@@ -310,8 +374,8 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             description: finalDescription,
             matterTitle: selectedMatter?.title,
             type,
-            date: date.toISOString(),
-            endDate: endDate.toISOString(),
+            date: lagosStartISO,
+            endDate: lagosEndISO,
             matterId: selectedMatter?.id,
             status: 'Active',
             court: isCourtEventType ? court : undefined,

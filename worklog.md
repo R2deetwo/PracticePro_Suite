@@ -22646,3 +22646,83 @@ Stage Summary:
 production deploy (backend functions + templates take effect), link the
 matter's client, then run the report's 6-test checklist — every result is
 inspectable in Messages → Sent.
+
+---
+Task ID: 54
+Agent: Super Z (main)
+Task: The four-chunk owner spec (2026-12-07) + the Event Details footer overlap fix + APK pull-to-refresh + the Firm-diary badge reservation.
+
+Work Log:
+- EVENT DETAILS FOOTER (owner screenshot): Delete sat in the same nowrap
+  row as up to four right-side actions and was ridden over on phone-width
+  modals. Restructured: secondary actions live in their own WRAPPING row;
+  Delete and Edit are separate flex items (mobile stacks Edit above a
+  separated full-width Delete, desktop keeps Delete-left/Edit-right) —
+  nothing can ever collide again.
+- CHUNK 1 (unified dates): src/utils/lagosDate.ts anchors every audited
+  day-key and every timed composition to Africa/Lagos (UTC+1, fixed):
+  format.ts/courtModeUtils/CalendarView/dash MiniCalendar/TasksAndEvents
+  now key stored instants to their LAGOS day (zone-less ISO reads
+  literally); EventForm, TriageCard, TeamDiscussionTab, Court Mode
+  NEXT DATE + outcome plan compose at +01:00. src/utils/courtDateSync.ts
+  is the ONE canonical court-date writer (syncMatterNextDate): a court
+  event on the new date → the field moves; the field-pointed upcoming
+  hearing → MOVED in place; nothing there → ONE linked row created
+  (source: 'adjournment_sync', suppressing the pseudo-hearing synthesis);
+  clearing cancels ONLY a sync-created future row. Wired into: Court Mode
+  synthesized NEXT DATE saves, the Endorsement editor's Next Adjourned
+  Date line (now a first-class write), MatterForm new/edit, EventForm
+  edits (stale field follows the moved hearing). Duplicate-sitting guards
+  land on EventForm, TriageCard and TeamDiscussionTab; the TriageCard
+  adjourned-date CTA now also moves matters.nextAdjournedDate. Tasks&Events:
+  Events ALWAYS before Tasks (pill order + default sub-view) and the
+  calendar deep-link uses the Lagos day.
+- CHUNK 2 (capture + Firm diary): CourtCaptureBar on the matter briefing —
+  camera (multi-page, compressed) and .pdf/.docx/.txt/.png/.jpg/.jpeg →
+  ONE archive-ready PDF (utils/courtCapturePdf; docx via mammoth, PDFs
+  pass through untouched) → immediate upload+archive to THIS matter's
+  Documents (tag court-mode-capture, analysisState 'pending') → ALDIA
+  runs in the background. Offline: the PDF parks in the IndexedDB capture
+  queue (utils/courtCaptureQueue, the audioQueue pattern) and drains on
+  reconnect — Court Mode never blocks. Firm diary: the anonymous
+  "Colleague" badge is GONE (real lawyer names, "Unassigned" when empty;
+  the briefing shows the lead's moniker initials); CHECK DATES strictly
+  hides events from matters the viewer cannot see; MOVE TO MY DIARY acts
+  on firm-diary rows + cards (adds the viewer to the hearing — or the
+  matter for synthesized dates — optimistic + toast).
+- CHUNK 3 (matter modal): the NOMINAL COMPLAINANT — criminal-only internal
+  metadata (schema/mutations/types synced; never a party, never in the
+  suit title; cleared for non-criminal categories), full help copy.
+  OriginatingProcessUpload renders immediately on process-type selection
+  (verified live). The Contact overview card's EMAIL/PHONE collision fixed
+  (min-w-0 columns, gap-x-6 gap-y-4, card overflow-hidden, break-all
+  emails + break-words values, title tooltips).
+- CHUNK 4 (WhatsApp pipeline): contacts+users gain whatsappNumber /
+  whatsappOptIn / whatsappOptInAt / lastInboundWhatsAppAt. The inbound
+  webhook advances the 24h session clock on every message and honours
+  STOP/UNSUBSCRIBE (opt-out + message_opt_outs ledger row) and
+  START/RESUBSCRIBE (re-opt-in). sendWhatsAppCore consults the window
+  BEFORE the free-form attempt: a doomed send is never made — the skip
+  (status 'skipped', skipReason, fallbackChannel) lands in Messages →
+  Sent and the automatic BREVO EMAIL fallback carries the message (its
+  own Sent row); opted-out recipients get NO fallback (a STOP is a STOP).
+  The typed TEMPLATE REGISTRY (whatsappTemplateRegistry + create payloads
+  set:'registry'): welcome_optin_handshake, lawyer_hearing_reminder,
+  client_hearing_reminder, client_case_update, client_billing_reminder,
+  resident_rent_service_reminder — joined with live Meta status; the
+  Settings card renders the APPROVAL TABLE for unapproved/missing copies
+  and an authed Create button (createTemplatesAdmin). One-click WhatsApp
+  Opt-In / Start Chat on client records (ContactDetailView) and residents
+  (ResidentDirectory), opt-in sends the approved handshake.
+- APK ROUND: PaneLayout gained opt-in pull-to-refresh (rubber-band
+  indicator above the scroller, threshold release, spinner until settle)
+  — the Court diary reconnects the Convex client on pull. The Firm-diary
+  recent-updates BADGE is reserved (recentUpdatesBadge slot by the scope
+  toggle — renders nothing until its updatedSince feed exists).
+- Gates: tsc 0/0 (frontend + convex), vitest 4697 passed (+44 new:
+  lagosDate, courtDateSync, courtCapturePdf, whatsappOptIn), ADR-0004
+  ratchet held at 2168 (new code uses ui/ primitives), build green 29.9s.
+
+Stage Summary:
+- The four chunks + the owner's footer-overlap fix are implemented and
+  gated. Deploy + Femi Owolabi live testing follow.

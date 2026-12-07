@@ -21,10 +21,18 @@
 import { useCallback, useState } from "react";
 import type { CalendarEvent, Matter, NotePage } from "../../../types";
 import { useDataActions } from "../../../contexts/DataContext";
+import { useExecutionState } from "../../../contexts/ExecutionContext";
 import { useUI } from "../../../contexts/UIContext";
 import { useEndorsementNotify } from "../../../hooks/useEndorsementNotify";
 import { endorsementBodyOf, isRecurringInstanceId, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
 import { dayKeyOf } from "./format";
+// ROUND 54 (owner spec 2026-12-07, unified dates): the canonical writer +
+// the Lagos composer + the endorsement date-line parser.
+import { composeLagosEventDate } from "../../../utils/lagosDate";
+import {
+  parseNextAdjournedDayKey,
+  syncMatterNextDate,
+} from "../../../utils/courtDateSync";
 
 /** The exact event object to patch, matched the way updateItem does (id/_id —
  * Convex rows carry _id at runtime even though the client type omits it). */
@@ -34,19 +42,13 @@ const findEvent = (events: CalendarEvent[], eventId: string): CalendarEvent | nu
       candidate.id === eventId || (candidate as { _id?: string })._id === eventId,
   ) || null;
 
-/** Local ISO date for the new hearing moment — timed when a time is set,
- * date-only otherwise (the diary's untimed convention). */
-const composeEventDate = (dateISO: string, timeHHmm: string | null): string => {
-  if (!timeHHmm) return dateISO;
-  const [year, month, day] = dateISO.split("-").map(Number);
-  const [hours, minutes] = timeHHmm.split(":").map(Number);
-  return new Date(year, month - 1, day, hours, minutes, 0, 0).toISOString();
-};
-
 export function useCourtInlineEdit() {
-  const { updateItem, logActivity } = useDataActions();
+  const { updateItem, addItem, logActivity } = useDataActions();
   const { addToast } = useUI();
   const notifyEndorsement = useEndorsementNotify();
+  // ROUND 54 (unified dates): the endorsement save's date-line sync needs the
+  // firm's events (the canonical guard pool).
+  const { executionState } = useExecutionState();
   const [isSaving, setIsSaving] = useState(false);
 
   const saveEndorsement = useCallback(
@@ -78,6 +80,34 @@ export function useCourtInlineEdit() {
           snippet: endorsementBodyOf(trimmed),
         });
         addToast("Endorsement updated — logged to the firm activity trail.", { type: "success" });
+        // ROUND 54 (owner spec 2026-12-07, unified dates): the endorsement's
+        // "Next Adjourned Date:" line is now a FIRST-CLASS write — editing it
+        // moves the matter's next date AND the canonical diary row in step
+        // (in place, never duplicated). Best-effort: the note itself is
+        // already saved; a sync failure is surfaced, never fatal.
+        try {
+          const endorsedDay = parseNextAdjournedDayKey(trimmed);
+          const currentField = (matter.nextAdjournedDate || "").slice(0, 10);
+          if (endorsedDay && endorsedDay !== currentField) {
+            const outcome = await syncMatterNextDate({
+              matter,
+              events: (executionState.events as CalendarEvent[]) || [],
+              newDayKey: endorsedDay,
+              updateItem,
+              addItem,
+            });
+            if (outcome !== "noop") {
+              addToast(
+                `Endorsement next date (${endorsedDay}) synced to the matter and the diary.`,
+                { type: "success" },
+              );
+            }
+          }
+        } catch {
+          addToast("The endorsement saved, but its next date could not be synced to the diary.", {
+            type: "warning",
+          });
+        }
         return true;
       } catch {
         // updateItem surfaced the server's verbatim rejection and rolled
@@ -87,7 +117,7 @@ export function useCourtInlineEdit() {
         setIsSaving(false);
       }
     },
-    [updateItem, logActivity, notifyEndorsement, addToast, isSaving],
+    [updateItem, addItem, logActivity, notifyEndorsement, addToast, isSaving, executionState],
   );
 
   const saveNextDate = useCallback(
@@ -117,12 +147,22 @@ export function useCourtInlineEdit() {
       setIsSaving(true);
       try {
         if (isSynthesized) {
-          // No diary event — the date lives on the matter itself. "" clears
-          // it (getCourtHearings drops the synthesized hearing, so the card
-          // renders the "No next date set" empty state and the diary moves
-          // the matter to "Needs a new date" — the reset the owner asked
-          // for, updating the card and diary in one clean write).
-          await updateItem("matters", { id: matter.id, nextAdjournedDate: dateISO }, "Matter next date");
+          // No STORED diary event — the date lived only on the matter field.
+          // ROUND 54 (unified dates): the save now funnels through the ONE
+          // canonical writer: the field moves AND the linked diary row is
+          // created / moved in step (visible on the main calendar, My/Firm
+          // Diary and the reminder pipeline alike — the pseudo-hearing
+          // synthesis stands down once the real row exists). "" clears the
+          // field and cancels ONLY a sync-created row — never a real sitting.
+          const outcome = await syncMatterNextDate({
+            matter,
+            events,
+            newDayKey: dateISO,
+            timeHHmm,
+            updateItem,
+            addItem,
+            createdTitle: `${matter.title} — Next Hearing`,
+          });
           logActivity(
             dateISO ? "Updated the next court date" : "Cleared the next court date",
             "Matter",
@@ -132,7 +172,9 @@ export function useCourtInlineEdit() {
           );
           addToast(
             dateISO
-              ? "Next date updated — logged to the firm activity trail."
+              ? `Next date updated — logged to the firm activity trail.${
+                  outcome === "event_created" ? " (Added to the diary.)" : outcome === "event_moved" ? " (Diary date moved.)" : ""
+                }`
               : "Next date cleared — the matter needs a new date.",
             { type: "success" },
           );
@@ -144,7 +186,7 @@ export function useCourtInlineEdit() {
             addToast("That diary item is no longer available. Please reopen the matter.", { type: "error" });
             return false;
           }
-          const date = composeEventDate(dateISO, timeHHmm);
+          const date = composeLagosEventDate(dateISO, timeHHmm);
           const patch: Record<string, unknown> = {
             id: event.id,
             date,
@@ -180,7 +222,7 @@ export function useCourtInlineEdit() {
         setIsSaving(false);
       }
     },
-    [updateItem, logActivity, addToast, isSaving],
+    [updateItem, addItem, logActivity, addToast, isSaving],
   );
 
   return { isSaving, saveEndorsement, saveNextDate };

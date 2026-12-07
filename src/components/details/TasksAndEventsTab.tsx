@@ -4,6 +4,9 @@ import { ChevronDownIcon, CalendarIcon, ListBulletIcon, EditIcon, ClockIcon } fr
 
 import { useUI } from '../../contexts/UIContext';
 import { expandRecurringEvents } from '../../utils/calendarUtils';
+// ROUND 54 (owner spec 2026-12-07, unified dates): Events ALWAYS before
+// Tasks — pill order, default sub-view and the calendar deep-link day key.
+import { formatLagosDayKeyShort, lagosDayKeyOf } from '../../utils/lagosDate';
 import Tooltip from '../Tooltip';
 import { Button } from '../ui';
 import { StatutoryTaskTimeline } from './StatutoryTaskTimeline';
@@ -74,10 +77,12 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
         return !!(wf.subCategories as any)[matter.subCategory];
     }, [matter?.type, matter?.subCategory]);
 
-    // TASK 64 — honor the deep-linked sub-view (Getting Started "Add a court
-    // date" lands directly on Events). Falls back to the previous defaults.
+    // TASK 64 + ROUND 54 (owner spec 2026-12-07): EVENTS before TASKS —
+    // the default sub-view AND the pill order both put Events first (the
+    // matter's court dates are the practice's heartbeat; the Getting Started
+    // "Add a court date" step also lands here).
     const [subView, setSubView] = useState<'timeline' | 'list' | 'events'>(
-        initialSubView || (hasStatutoryWorkflow ? 'timeline' : 'list')
+        initialSubView || (hasStatutoryWorkflow ? 'timeline' : 'events')
     );
 
     useEffect(() => {
@@ -107,8 +112,11 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
 
     const handleViewInCalendar = (event: CalendarEvent) => {
         setHighlightTarget({ view: 'calendar', filter: { id: event.id }, color: 'blue' });
+        // ROUND 54 (unified dates): the target day is the event's LAGOS day —
+        // never the UTC projection of its instant (which could open the
+        // diary on the wrong day off-Lagos).
         navigateTo('calendar', null, {
-            date: new Date(event.date).toISOString().split('T')[0],
+            date: lagosDayKeyOf(event.date),
             calendarViewMode: 'diary',
         });
     };
@@ -282,7 +290,7 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
                                             <p className="text-sm font-bold text-slate-800 dark:text-zinc-100 truncate">{event.title}</p>
                                             <div className="flex items-center gap-1.5 text-2xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
                                                 <CalendarIcon className="w-3.5 h-3.5" />
-                                                {new Date(event.date).toLocaleDateString('en-GB')}
+                                                {formatLagosDayKeyShort(lagosDayKeyOf(event.date)) || new Date(event.date).toLocaleDateString('en-GB')}
                                                 {isRecurring && <span className="text-3xs bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 px-1 rounded">RECURRING</span>}
                                             </div>
                                         </div>
@@ -359,13 +367,13 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
                 </div>
             )}
 
-            {/* Sub-view Tab Pills */}
+            {/* Sub-view Tab Pills — ROUND 54: Events ALWAYS before Tasks. */}
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-zinc-800 rounded-lg w-fit">
                 {hasStatutoryWorkflow && (
                     <TabPill id="timeline" label="Timeline" active={subView === 'timeline'} onClick={() => setSubView('timeline')} />
                 )}
-                <TabPill id="list" label="Tasks" active={subView === 'list'} onClick={() => setSubView('list')} />
                 <TabPill id="events" label="Events" active={subView === 'events'} onClick={() => setSubView('events')} highlight={isCourtDateGuide && subView !== 'events'} />
+                <TabPill id="list" label="Tasks" active={subView === 'list'} onClick={() => setSubView('list')} />
             </div>
 
             {/* Timeline */}

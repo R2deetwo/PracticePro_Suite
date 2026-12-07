@@ -99,6 +99,29 @@ export const syncWhatsAppTemplates = action({
   },
 });
 
+// ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the AUTHED admin
+// wrapper over the internal creation machinery, so the Settings template
+// registry card can create the six registry templates (or any set) without
+// a deploy-key session. Same auth pattern as syncWhatsAppTemplates.
+export const createTemplatesAdmin = action({
+  args: {
+    userEmail: v.string(),
+    sessionToken: v.optional(v.string()),
+    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("all"))),
+    dryRun: v.optional(v.boolean()),
+    names: v.optional(v.array(v.string())),
+    inspect: v.optional(v.boolean()),
+    apiVersion: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<any> => {
+    // Auth first — creating templates on the firm's WABA is admin-only.
+    await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const { userEmail: _u, sessionToken: _s, ...rest } = args;
+    return await ctx.runAction(internal.whatsappTemplates.createVegaTemplates, rest as any);
+  },
+});
+
+
 // ─── AUTO-MAPPING (keyword matching) ─────────────────────────────────
 // The user's ask (2026-09-12): "can we not have the templates synced
 // already??" — zero manual configuration for a real SaaS. After every
@@ -165,6 +188,17 @@ export const TYPE_KEYWORDS: Record<string, string[]> = {
   // `fallback.messageType: "visitor_pass"` — this keyword set is what
   // lets the daily auto-mapper pick the template up for every firm.
   visitor_pass: ["visitor", "pass", "token", "gate", "visit"],
+  // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the typed
+  // template registry's six message types — the opt-in handshake, the
+  // lawyer/client hearing reminders, client case updates + billing
+  // reminders, and the resident rent/service-charge reminder. These
+  // keyword sets let the daily auto-mapper bind the firm's synced copies.
+  welcome_optin_handshake: ["welcome", "opt", "handshake", "confirm", "stop"],
+  lawyer_hearing_reminder: ["lawyer", "hearing", "file", "sitting", "reminder"],
+  client_hearing_reminder: ["client", "hearing", "court", "reminder"],
+  client_case_update: ["client", "case", "update", "matter"],
+  client_billing_reminder: ["client", "billing", "invoice", "due"],
+  resident_rent_service_reminder: ["resident", "rent", "service", "charge", "due"],
 };
 
 // Sensible default slot order per type (sliced/padded to the template's
@@ -1327,6 +1361,79 @@ export const GAP_TEMPLATE_DEFS: VegaTemplateDef[] = [
   },
 ];
 
+// ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the typed
+// TEMPLATE REGISTRY's create payloads — the six canonical templates
+// (welcome_optin_handshake, lawyer_hearing_reminder, client_hearing_reminder,
+// client_case_update, client_billing_reminder, resident_rent_service_reminder).
+// Same recipe as the approved sets: ASCII-only bodies, transactional
+// phrasing, no sender-identity variables, example values for every slot,
+// labels where slot inference should pin a field. The registry's metadata
+// (purpose/orderedParams + the live-status join for the approval table)
+// lives in whatsappTemplateRegistry.ts; created through the same proven
+// createVegaTemplates machinery via set: "registry".
+export const REGISTRY_TEMPLATE_DEFS: VegaTemplateDef[] = [
+  {
+    name: "welcome_optin_handshake",
+    category: "UTILITY",
+    messageType: "welcome_optin_handshake",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is {{2}} confirming you agreed to receive updates about your matter on this WhatsApp number.\n\n" +
+      "You can stop these messages at any time by replying STOP.",
+    exampleVars: ["Tunde Adeyemi", "Acme Chambers"],
+  },
+  {
+    name: "lawyer_hearing_reminder",
+    category: "UTILITY",
+    messageType: "lawyer_hearing_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that {{2}} comes up on {{3}} at {{4}}.\n\n" +
+      "Kindly prepare the file ahead of the sitting. Thank you.",
+    exampleVars: ["Ada Uzo", "Okoro v. Eze", "12 December 2026", "Lagos High Court (Criminal Division)"],
+  },
+  {
+    name: "client_hearing_reminder",
+    category: "UTILITY",
+    messageType: "client_hearing_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your matter {{2}} comes up in court on {{3}} at {{4}}.\n\n" +
+      "Kindly contact the office if you have questions. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Okoro v. Eze", "12 December 2026", "Lagos High Court"],
+  },
+  {
+    name: "client_case_update",
+    category: "UTILITY",
+    messageType: "client_case_update",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "An update on your matter {{2}}: {{3}}\n\n" +
+      "Kindly contact the office if you need further information. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Okoro v. Eze", "the matter was adjourned to 12 December 2026 for hearing."],
+  },
+  {
+    name: "client_billing_reminder",
+    category: "UTILITY",
+    messageType: "client_billing_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your {{2}} of NGN {{3}} is due on {{4}}.\n\n" +
+      "Kindly use the reference as your payment description. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "invoice INV-2026-089", "1,400,000", "15 December 2026"],
+  },
+  {
+    name: "resident_rent_service_reminder",
+    category: "UTILITY",
+    messageType: "resident_rent_service_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your {{2}} of NGN {{3}} is due on {{4}}.\n\n" +
+      "Kindly contact the estate office if you need further information. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "December service charge", "250,000", "15 December 2026"],
+  },
+];
+
 /**
  * Create the Vega templates on the platform WABA, directly through the
  * Chakra pass-through (Meta Graph: POST /{waba-id}/message_templates).
@@ -1352,13 +1459,17 @@ export const createVegaTemplates = internalAction({
     // with v24.0; pass e.g. "v24.0" to match.
     apiVersion: v.optional(v.string()),
     // WHICH def list to operate on (2026-11-24 gap set; round 53 grew the
-    // vega list to eight):
-    //   "vega"  — the eight legal-practice templates (default; the original
-    //             behaviour — backward compatible with every prior call)
-    //   "gaps"  — the five missing templates (payment receipt, lease
-    //             renewal, visitor pass, maintenance, general notice)
-    //   "all"   — both sets in one pass.
-    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("all"))),
+    // vega list to eight; round 54 adds the registry set):
+    //   "vega"      — the eight legal-practice templates (default; the
+    //                 original behaviour — backward compatible with every
+    //                 prior call)
+    //   "gaps"      — the five missing templates (payment receipt, lease
+    //                 renewal, visitor pass, maintenance, general notice)
+    //   "registry"  — the ROUND 54 six-template typed registry (the
+    //                 opt-in handshake, hearing/case/billing reminders and
+    //                 the resident rent/service reminder)
+    //   "all"       — every set in one pass.
+    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("all"))),
   },
   handler: async (ctx, args): Promise<{
     success: boolean;
@@ -1431,9 +1542,11 @@ export const createVegaTemplates = internalAction({
 
     const defs = (args.set === "gaps"
       ? GAP_TEMPLATE_DEFS
-      : args.set === "all"
-        ? [...VEGA_TEMPLATE_DEFS, ...GAP_TEMPLATE_DEFS]
-        : VEGA_TEMPLATE_DEFS
+      : args.set === "registry"
+        ? REGISTRY_TEMPLATE_DEFS
+        : args.set === "all"
+          ? [...VEGA_TEMPLATE_DEFS, ...GAP_TEMPLATE_DEFS, ...REGISTRY_TEMPLATE_DEFS]
+          : VEGA_TEMPLATE_DEFS
     ).filter(
       (d) => !args.names?.length || args.names.includes(d.name)
     );

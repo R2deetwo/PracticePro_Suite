@@ -7,6 +7,9 @@ import { resolveCaller, assertSameFirm } from "./callerAuth";
 import { buildAutomatedWhatsAppSuffix } from "./emailBranding";
 import { normaliseNgPhone, formatNgPhoneE164 } from "./ngPhone";
 import { userWhatsAppNumber } from "./reminderChannels";
+// ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the 24h session
+// window rule (pure) + the skip/fallback log writers.
+import { isWithin24hWindow } from "./whatsappOptIn";
 
 // Chakra's WhatsApp plan-upgrade billing page — the action link surfaced in
 // admin UI whenever the gateway returns the 402 billing gate (Task 37 live
@@ -364,6 +367,76 @@ export const getFirmNameInternal = internalQuery({
   },
 });
 
+// ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the skip log
+// writer. A message that was never sent (recipient opted out / 24h window
+// closed with no approved template / no email for the fallback) is recorded
+// in Messages → Sent as a 'skipped' row with the reason + the fallback
+// channel that carried it — never a silent non-event.
+const WHATSAPP_SKIP_TEXT: Record<string, string> = {
+  recipient_opted_out: "The recipient opted out of WhatsApp messages (STOP / UNSUBSCRIBE). No message was sent — respect the opt-out.",
+  outside_24h_window: "The 24-hour WhatsApp session window is closed (no inbound reply within 24h) and free-form sends are barred outside it.",
+  no_approved_template: "No approved WhatsApp template was available to reach this recipient outside the 24-hour window.",
+  no_email_for_fallback: "The WhatsApp send failed and no email address was on record to fall back to.",
+};
+
+export const logWhatsAppSkip = internalMutation({
+  args: {
+    firmId: v.string(),
+    to: v.string(),
+    messagePreview: v.optional(v.string()),
+    skipReason: v.string(),
+    fallbackChannel: v.optional(v.string()),
+    fallbackSent: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("automation_logs", {
+      firmId: args.firmId,
+      messageType: "custom",
+      channel: "whatsapp",
+      recipient: args.to,
+      messagePreview: args.messagePreview?.slice(0, 120),
+      direction: "outbound",
+      sentAt: Date.now(),
+      status: "skipped",
+      skipReason: args.skipReason,
+      errorClass: args.skipReason,
+      errorMessage: WHATSAPP_SKIP_TEXT[args.skipReason] ?? args.skipReason,
+      fallbackChannel: args.fallbackChannel,
+      triggeredBy: args.fallbackSent ? "whatsapp-pipeline+brevo-fallback" : "whatsapp-pipeline",
+    });
+  },
+});
+
+// ── ROUND 54: the Brevo email fallback's own log row (channel 'email').
+export const logWhatsAppEmailFallback = internalMutation({
+  args: {
+    firmId: v.string(),
+    to: v.string(),
+    toEmail: v.string(),
+    messagePreview: v.optional(v.string()),
+    sent: v.boolean(),
+    messageId: v.optional(v.string()),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("automation_logs", {
+      firmId: args.firmId,
+      messageType: "custom",
+      channel: "email",
+      recipient: args.toEmail,
+      messagePreview: (args.messagePreview || "").slice(0, 120) || `WhatsApp fallback (to ${args.to})`,
+      direction: "outbound",
+      sentAt: Date.now(),
+      status: args.sent ? "sent" : "failed",
+      senderName: "WhatsApp Fallback",
+      messageId: args.messageId,
+      errorMessage: args.error,
+      errorClass: args.sent ? undefined : "brevo_fallback_failed",
+      triggeredBy: "brevo-fallback",
+    });
+  },
+});
+
 export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core (was the public sendWhatsApp). The public gate (auth + firm binding + rate limit) is defined above and delegates here.
   args: {
     to: v.string(),           // Recipient phone number in international format: +2348012345678
@@ -476,6 +549,95 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
         errorClass: "invalid_phone",
         error: `Invalid WhatsApp recipient phone number: "${args.to}" — must be a valid phone in international format.`,
       };
+    }
+
+
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the opt-out gate
+    // + the 24h session window, resolved BEFORE any gateway call. A doomed
+    // free-form send is never attempted — the skip is logged to Messages →
+    // Sent and the Brevo email fallback carries the message instead.
+    const waState: {
+      contactEmail?: string | null;
+      contactName?: string | null;
+      userEmail?: string | null;
+      lastInboundAtMs?: number | null;
+      optedOut?: boolean;
+    } | null = await ctx
+      .runQuery(internal.whatsappOptIn.resolveWhatsAppWindowState, { phone: normalised })
+      .catch(() => null);
+
+    // The Brevo email fallback (ROUND 54): used when the WhatsApp send is
+    // skipped or fails and the recipient's email is on record. NEVER used
+    // for an opted-out recipient — a STOP is a STOP.
+    const attemptBrevoFallback = async (): Promise<
+      { sent: boolean; messageId?: string; reason?: string } | undefined
+    > => {
+      const email = waState?.contactEmail || waState?.userEmail || null;
+      const nameHint = waState?.contactName || undefined;
+      if (!email) {
+        await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+          firmId: args.firmId,
+          to: normalised,
+          messagePreview: args.messageText,
+          skipReason: "no_email_for_fallback",
+        }).catch(() => undefined);
+        return { sent: false, reason: "no_email_for_fallback" };
+      }
+      const subject = args.fallback?.messageType
+        ? `PracticePro ${String(args.fallback.messageType).replace(/_/g, " ")}`
+        : "PracticePro message";
+      const html = (args.messageText || "")
+        .split(/\n+/)
+        .filter(Boolean)
+        .map((line) => `<p>${line}</p>`)
+        .join("") || "<p>(no message body)</p>";
+      let sent = false;
+      let messageId: string | undefined;
+      let error: string | undefined;
+      try {
+        const res: any = await ctx.runAction(internal.communications.sendEmailCore, {
+          to: email,
+          toName: nameHint,
+          subject,
+          htmlContent: html,
+          firmId: args.firmId,
+        });
+        sent = Boolean(res?.success);
+        messageId = res?.messageId;
+        error = res?.error;
+      } catch (e: any) {
+        error = e?.message || String(e);
+      }
+      await ctx.runMutation(internal.communications.logWhatsAppEmailFallback, {
+        firmId: args.firmId,
+        to: normalised,
+        toEmail: email,
+        messagePreview: args.messageText,
+        sent,
+        messageId,
+        error,
+      }).catch(() => undefined);
+      return sent ? { sent: true, messageId } : { sent: false, reason: error || "brevo_fallback_failed" };
+    };
+
+    // (a) OPT-OUT GATE: STOP/UNSUBSCRIBE on the number (the state machine in
+    // convex/whatsappOptIn.ts) or the message_opt_outs ledger. No message is
+    // sent and NO email fallback fires — the opt-out is respected.
+    if (waState?.optedOut) {
+      await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+        firmId: args.firmId,
+        to: normalised,
+        messagePreview: args.messageText,
+        skipReason: "recipient_opted_out",
+      }).catch(() => undefined);
+      return {
+        success: false,
+        simulated: false,
+        skipped: true,
+        skipReason: "recipient_opted_out",
+        errorClass: "recipient_opted_out",
+        error: WHATSAPP_SKIP_TEXT.recipient_opted_out,
+      } as any;
     }
 
     // Raw Chakra send — one helper used by the first attempt AND every
@@ -622,6 +784,13 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
     // firm-name lookup — a failed lookup still suffixes without the name.
     // The raw messageText stays untouched for the template retry below
     // (a template body is Meta-fixed and must never carry appended text).
+    // ROUND 54 (WhatsApp pipeline): the 24h window is checked BEFORE the
+    // free-form attempt — a recipient who hasn't replied within 24h can
+    // never be free-form messaged, so the doomed gateway call is skipped
+    // entirely, the skip is recorded in Messages → Sent, and the mapped
+    // template (or the Brevo email fallback) carries the message.
+    const windowOpen = isWithin24hWindow(waState?.lastInboundAtMs ?? null);
+    const freeFormBlocked = !args.templateName && !windowOpen;
     const isAutomated = args.automated !== false;
     let freeFormBody = args.messageText;
     if (isAutomated) {
@@ -639,22 +808,29 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       }
       freeFormBody = `${args.messageText}${buildAutomatedWhatsAppSuffix(firmName)}`;
     }
-    const free = await doSend({
-      messaging_product: "whatsapp",
-      to: normalised,
-      type: "text",
-      text: { preview_url: false, body: freeFormBody },
-    });
+    // ROUND 54: the free-form attempt is SKIPPED when the 24h window is
+    // closed — Meta would reject it with 131047 anyway, so the doomed gateway
+    // call is never made. `free` becomes a synthetic window-class failure so
+    // the template retry (and then the Brevo fallback) flow unchanged.
+    const free = freeFormBlocked
+      ? ({ ok: false, httpStatus: 0, data: null, raw: "", errorClass: "outside_24h_window", error: WHATSAPP_SKIP_TEXT.outside_24h_window } as Awaited<ReturnType<typeof doSend>>)
+      : await doSend({
+          messaging_product: "whatsapp",
+          to: normalised,
+          type: "text",
+          text: { preview_url: false, body: freeFormBody },
+        });
     if (free.ok) {
       const out = { success: true, simulated: false, messageId: free.messageId };
       await recordHealth(out);
       return out;
     }
 
-    // Window-class failure (resident hasn't replied in 24h) + a mapping for
-    // this message type → retry with the firm's approved template. THIS is
-    // the branch that makes automated reminders actually deliverable.
-    if (args.fallback && isWhatsAppWindowError(free.error)) {
+    // Window-class failure (resident hasn't replied in 24h — or the ROUND 54
+    // pre-check blocked the attempt) + a mapping for this message type →
+    // retry with the firm's approved template. THIS is the branch that makes
+    // automated reminders actually deliverable.
+    if (args.fallback && (isWhatsAppWindowError(free.error) || free.errorClass === "outside_24h_window")) {
       const mapping = await resolveFirmTemplateMapping(ctx, args.firmId, args.fallback.messageType);
       if (mapping) {
         // ── 2026-11-24: BANK DETAILS CARRY THE FIRM'S OWN DEFAULT ACCOUNT.
@@ -704,21 +880,65 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
         }
         // Template retry failed — report the template error (the more
         // actionable one) but keep the original window explanation.
+        // ROUND 54 (WhatsApp pipeline): the Brevo email fallback carries
+        // the message when the template path can't — logged in Messages →
+        // Sent with the skip reason + the fallback channel.
+        const fallbackEmail = await attemptBrevoFallback();
         const out = {
           success: false, simulated: false, usedTemplate: true,
           error: last?.error
             ? `${last.error} (free-form was rejected: ${free.error})`
             : free.error,
           errorClass: last?.errorClass ?? free.errorClass,
+          skipped: freeFormBlocked,
+          skipReason: freeFormBlocked ? "no_approved_template" : undefined,
+          fallbackEmail,
         };
         await recordHealth(out);
+        if (fallbackEmail?.sent) {
+          await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+            firmId: args.firmId,
+            to: normalised,
+            messagePreview: args.messageText,
+            skipReason: freeFormBlocked ? "no_approved_template" : "outside_24h_window",
+            fallbackChannel: "email",
+            fallbackSent: true,
+          }).catch(() => undefined);
+        }
         return out;
       }
     }
 
-    const out = { success: false, simulated: false, error: free.error, errorClass: free.errorClass };
-    await recordHealth(out);
-    return out;
+    // No mapped template (or no fallback requested) — the ROUND 54 email
+    // fallback is the LAST resort: the WhatsApp skip/failure row + the
+    // fallback's own email row land in Messages → Sent together.
+    {
+      const fallbackEmail = await attemptBrevoFallback();
+      const skipReason = freeFormBlocked
+        ? "outside_24h_window"
+        : (free.errorClass ?? "send_failed");
+      if (freeFormBlocked) {
+        await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+          firmId: args.firmId,
+          to: normalised,
+          messagePreview: args.messageText,
+          skipReason,
+          fallbackChannel: fallbackEmail?.sent ? "email" : undefined,
+          fallbackSent: fallbackEmail?.sent,
+        }).catch(() => undefined);
+      }
+      const out = freeFormBlocked
+        ? {
+            success: false, simulated: false,
+            error: WHATSAPP_SKIP_TEXT.outside_24h_window,
+            errorClass: "outside_24h_window",
+            skipped: true, skipReason,
+            fallbackEmail,
+          }
+        : { success: false, simulated: false, error: free.error, errorClass: free.errorClass, fallbackEmail };
+      await recordHealth(out);
+      return out;
+    }
   },
 });
 

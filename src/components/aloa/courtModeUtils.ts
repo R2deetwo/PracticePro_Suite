@@ -3,6 +3,10 @@ import { extractNewClipText, joinDraftText } from "../../services/voice/draftUti
 import { extractDatedMention, formatDatedMention, endorsementTitleFrom } from "../../utils/endorsementDateParser";
 import { isPublicHoliday, isWeekend } from "../../utils/courtCalculator";
 import { expandRecurringEvents, parseDateString } from "../../utils/calendarUtils";
+// ROUND 54 (owner spec 2026-12-07, unified dates): every Court Mode day key
+// and timed composition anchors to Africa/Lagos (UTC+1) — the same stored
+// instant is the same day and the same clock time on every device.
+import { composeLagosEventDate, lagosDayKeyOf, lagosTimeOf, lagosToday } from "../../utils/lagosDate";
 // Vox provenance round (owner spec 2026-12-03): matter-anchored titles, the
 // readable adjourned line and the canonical court type for Court Mode diary
 // events — the deterministic layer agrees with the Vox extraction prompts.
@@ -37,10 +41,10 @@ function localDateKey(date: Date): string {
 
 function dateKey(value?: string | null): string | null {
   if (!value) return null;
-  const dateOnly = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  if (dateOnly && !value.includes("T")) return dateOnly;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : localDateKey(date);
+  // ROUND 54: a stored value (bare day key or ISO instant) resolves to its
+  // LAGOS wall-clock day — one instant, one day, every device.
+  const key = lagosDayKeyOf(value);
+  return key || null;
 }
 
 function isCourtEvent(event: CalendarEvent): boolean {
@@ -52,7 +56,7 @@ function isCourtEvent(event: CalendarEvent): boolean {
 export function getCourtHearings(
   matter: Matter,
   events: CalendarEvent[],
-  today = localDateKey(new Date()),
+  today = lagosToday(),
 ): CourtMatter {
   const hearings: CourtHearing[] = events
     .filter((event) => event.matterId === matter.id && event.status !== "Cancelled" && isCourtEvent(event))
@@ -91,7 +95,7 @@ export function getCourtHearings(
 export function getCourtModeMatters(
   matters: Matter[],
   events: CalendarEvent[],
-  today = localDateKey(new Date()),
+  today = lagosToday(),
 ): CourtMatter[] {
   return matters
     .filter((matter) => matter.status === MatterStatus.Active)
@@ -254,24 +258,25 @@ export interface CourtDiary {
 /** True when the event's date string carries an explicit, non-midnight time. */
 function timeLabelFor(dateISO: string): string | null {
   if (!dateISO.includes("T")) return null;
-  const match = /^(\d{2}):(\d{2})/.exec(dateISO.split("T")[1] || "");
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
+  // ROUND 54: the label shows the LAGOS wall-clock time the sitting was
+  // composed for — never the stored instant's UTC hour (a 09:00 Lagos
+  // hearing reads "9:00 am" on every device).
+  const time = lagosTimeOf(dateISO);
+  if (!time) return null;
+  const [hours, minutes] = time.split(":").map(Number);
   if (hours === 0 && minutes === 0) return null;
   const meridiem = hours >= 12 ? "pm" : "am";
   const hours12 = hours % 12 === 0 ? 12 : hours % 12;
   return `${hours12}:${String(minutes).padStart(2, "0")} ${meridiem}`;
 }
 
-/** Minutes since local midnight for a timed date string; null when untimed. */
+/** Minutes since LAGOS midnight for a timed date string; null when
+ *  untimed. ROUND 54: anchored to the same wall clock the label shows. */
 function timeMinutesFor(dateISO: string): number | null {
   if (!dateISO.includes("T")) return null;
-  const match = /^(\d{2}):(\d{2})/.exec(dateISO.split("T")[1] || "");
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (hours === 0 && minutes === 0) return null;
+  const time = lagosTimeOf(dateISO);
+  if (!time) return null;
+  const [hours, minutes] = time.split(":").map(Number);
   return hours * 60 + minutes;
 }
 
@@ -710,11 +715,17 @@ function offsetDayKey(dayKey: string, days: number): string {
 const CLAIMANT_SIDE_ROLES = ["Claimant", "Plaintiff", "Applicant", "Petitioner", "Appellant"];
 const DEFENDANT_SIDE_ROLES = ["Defendant", "Respondent", "Co-Defendant"];
 
-/** DD/MM/YYYY (the Nigerian convention) from an ISO instant or YYYY-MM-DD. */
+/** DD/MM/YYYY (the Nigerian convention) from an ISO instant or YYYY-MM-DD.
+ *  ROUND 54: an ISO instant renders its LAGOS calendar date — the same day
+ *  every other surface keys the sitting to. */
 function toDDMMYYYY(value: string): string {
-  const date = new Date(value.includes("T") ? value : `${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
+  if (!value) return value;
+  const dayKey = lagosDayKeyOf(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey)!;
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+  return value;
 }
 
 export interface EndorsementJacketInput {
@@ -1070,10 +1081,13 @@ export function buildOutcomePlan(
     if (duplicate) {
       skipReasons.push("already_in_diary");
     } else {
-      const [year, month, day] = nextDate.dateISO.split("-").map(Number);
-      const [hours, minutes] = nextDate.timeHHmm ? nextDate.timeHHmm.split(":").map(Number) : [9, 0];
-      const start = new Date(year, month - 1, day, hours, minutes, 0, 0);
-      const end = new Date(start.getTime() + 60 * 60 * 1000);
+      // ROUND 54 (unified dates): the diary instant is composed on the
+      // LAGOS wall clock (+01:00) — the same clock time on every device,
+      // zero timezone drift at the write. The untimed default stays the
+      // court convention: 09:00 WAT.
+      const timeHHmm = nextDate.timeHHmm || "09:00";
+      const date = composeLagosEventDate(nextDate.dateISO, timeHHmm);
+      const endDate = new Date(new Date(date).getTime() + 60 * 60 * 1000).toISOString();
       const assignedUsers =
         (matter.assignedUsers || []).length > 0 ? matter.assignedUsers : [ctx.viewerId];
       // Vox provenance round (owner spec 2026-12-03): the diary event is
@@ -1098,8 +1112,8 @@ export function buildOutcomePlan(
             : nextDate.purpose,
           ctx.eventTypeNames,
         ),
-        date: start.toISOString(),
-        endDate: end.toISOString(),
+        date,
+        endDate,
         matterId: matter.id,
         status: "Active",
         createdAt: ctx.nowISO,
@@ -1153,9 +1167,10 @@ export function diaryDayLabel(dayKey: string): string {
   return dayKeyLabel(dayKey);
 }
 
-/** Local YYYY-MM-DD for "now" — the views' single definition of today. */
+/** The LAGOS day key for "now" — the views' single definition of today
+ *  (ROUND 54: anchored to Africa/Lagos, not the device's timezone). */
 export function todayDayKey(): string {
-  return localDateKey(new Date());
+  return lagosToday();
 }
 
 /** The shared court-event rule (one definition) for entry points outside

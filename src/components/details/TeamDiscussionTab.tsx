@@ -8,6 +8,11 @@ import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
+import { useExecutionState } from '../../contexts/ExecutionContext';
+// ROUND 54 (owner spec 2026-12-07, unified dates): Lagos-anchored composition
+// + the duplicate-sitting guard for the one-click endorsement→event path.
+import { composeLagosEventDate } from '../../utils/lagosDate';
+import { findActiveCourtEventOnDay, isCourtTypeLike } from '../../utils/courtDateSync';
 import { useAuth } from '../../contexts/AuthContext';
 import { sanitize } from '../../utils/sanitization';
 import { useStreamingVox } from '../../hooks/useStreamingVox';
@@ -370,6 +375,9 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
     const { coreState } = useCoreState();
     const { matterState } = useMatterState();
     const { addItem, handleAddTask, logActivity } = useDataActions();
+    // ROUND 54 (unified dates): the firm's events — the duplicate-sitting guard
+    // pool for the one-click endorsement→event conversion.
+    const { executionState } = useExecutionState();
     const notifyEndorsement = useEndorsementNotify();
     // ROUND 49: legal WhatsApp parity — the manual one-click client update
     // runs through the SAME gated public action ComposeModal uses (session +
@@ -612,16 +620,39 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
         const timeMinutes = dated?.timeMinutes ?? 9 * 60;
         const hours = Math.floor(timeMinutes / 60);
         const minutes = timeMinutes % 60;
-        const start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hours, minutes, 0, 0);
-        const end = new Date(start.getTime() + 60 * 60 * 1000);
+        // ROUND 54 (unified dates): the entry's day + time compose on the LAGOS
+        // wall clock (+01:00) — the typed/spoken clock is WAT, the same instant
+        // on every device.
+        const dayKey = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
+        const timeHHmm = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+        const startISO = composeLagosEventDate(dayKey, timeHHmm);
+        const endISO = new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString();
+        const coercedMentionType = coerceEventType('Mention', eventTypeNames);
+        // ROUND 54 (unified dates): NO DUPLICATE SITTINGS — a court-type entry
+        // for this matter on a day an active court event already occupies is
+        // refused with that row named (the same guard Court Mode applies).
+        if (isCourtTypeLike(coercedMentionType) && matterId) {
+            const existing = findActiveCourtEventOnDay(
+                (executionState.events as any[]) || [],
+                matterId,
+                dayKey,
+            );
+            if (existing) {
+                addToast(
+                    `A court event for this matter is already on ${dayKey} ("${existing.title}") — not adding a duplicate sitting.`,
+                    { type: 'info', duration: 7000 }
+                );
+                return;
+            }
+        }
         try {
             await addItem('events', {
                 title,
                 description: content,
                 matterTitle,
-                type: coerceEventType('Mention', eventTypeNames),
-                date: start.toISOString(),
-                endDate: end.toISOString(),
+                type: coercedMentionType,
+                date: startISO,
+                endDate: endISO,
                 matterId,
                 status: 'Active',
                 createdAt: new Date().toISOString(),
@@ -632,7 +663,7 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
             }, `Event: ${title}`);
             await postEndorsementNote();
             closeComposer();
-            const when = start.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+            const when = new Date(startISO).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
             addToast(
                 dated
                     ? `Added to the diary for ${formatDatedMention(dated)} — tap it on the calendar to adjust.`

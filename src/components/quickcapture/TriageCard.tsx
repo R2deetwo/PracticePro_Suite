@@ -102,6 +102,10 @@ import { hydrate } from "../../legal/drafting/hydrate";
 import { computeMissingFields } from "../../legal/drafting/assemble";
 import { generateDraftBundle } from "../../services/draftProBlueprintService";
 import { saveDraft } from "../../utils/draftSession";
+// ROUND 54 (owner spec 2026-12-07, unified dates): Lagos-anchored composition
+// + the duplicate-sitting guard for dictated diary entries.
+import { composeLagosEventDate } from "../../utils/lagosDate";
+import { findActiveCourtEventOnDay, isCourtTypeLike } from "../../utils/courtDateSync";
 import { openDraftProNewTab, isMobileOrNative } from "../../utils/tabNavigation";
 import {
   addDictionaryTerms,
@@ -548,13 +552,32 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     const key = draft.title + draft.dateISO;
     if (savedEvents.includes(key)) return true;
     const time = draft.time && /^\d{2}:\d{2}$/.test(draft.time) ? draft.time : "09:00";
-    const date = new Date(`${draft.dateISO}T${time}:00`);
-    if (isNaN(date.getTime())) {
+    // ROUND 54 (unified dates): the dictated instant is composed on the LAGOS
+    // wall clock (+01:00) — the same clock time on every device, zero drift.
+    const date = composeLagosEventDate(draft.dateISO, time);
+    if (!date || isNaN(new Date(date).getTime())) {
       addToast("That date could not be parsed — adjust it and try again.", { type: "error" });
       return false;
     }
     try {
       const coercedType = coerceEventType(draft.type, eventTypeNames);
+      // ROUND 54 (unified dates): NO DUPLICATE SITTINGS — a court-type entry
+      // for a matter on a day an active court event already occupies is
+      // refused with that row named (the same guard Court Mode applies).
+      if (isCourtTypeLike(coercedType) && selectedMatterId) {
+        const existing = findActiveCourtEventOnDay(
+          (appState.events as any[]) || [],
+          selectedMatterId,
+          draft.dateISO,
+        );
+        if (existing) {
+          addToast(
+            `A court event for this matter is already on ${draft.dateISO} ("${existing.title}") — not adding a duplicate sitting.`,
+            { type: "info", duration: 7000 },
+          );
+          return false;
+        }
+      }
       const created: any = await actions.addItem(
         "events",
         {
@@ -565,8 +588,8 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           // falls back to the meta-stripped draft.
           description: eventDescriptionFrom(draft.note, displayText),
           type: coercedType,
-          date: date.toISOString(),
-          endDate: new Date(date.getTime() + 60 * 60 * 1000).toISOString(),
+          date,
+          endDate: new Date(new Date(date).getTime() + 60 * 60 * 1000).toISOString(),
           matterId: selectedMatterId || undefined,
           matterTitle: matters.find((m) => m.id === selectedMatterId)?.title,
           status: "Active",
@@ -2249,7 +2272,26 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   // block, not the raw transcript.
                   note: adjournedNote || undefined,
                 });
-                if (ok) setAdjournedAdded(true);
+                if (ok) {
+                  setAdjournedAdded(true);
+                  // ROUND 54 (unified dates): the adjourned date now lands in
+                  // ONE canonical place — the matter's nextAdjournedDate moves
+                  // to the same day the diary row was just created on (the
+                  // field and the row are never allowed to drift apart). The
+                  // just-created event occupies that day, so this is a pure
+                  // field write — no second row, no duplicate.
+                  if (matchedMatter?.id) {
+                    try {
+                      await actions.updateItem(
+                        "matters",
+                        { id: matchedMatter.id, nextAdjournedDate: endorsement.nextAdjournedDate! },
+                        "Matter next date",
+                      );
+                    } catch {
+                      addToast("Added to the diary, but the matter's next date could not be updated.", { type: "warning" });
+                    }
+                  }
+                }
               }}
             >
               {adjournedAdded

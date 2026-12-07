@@ -1,5 +1,8 @@
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+// ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the inbound STOP /
+// START keyword classifier (pure — same module the send path reads).
+import { parseWhatsAppOptKeyword } from "./whatsappOptIn";
 
 // ─── ROUND A (C7): Chakra webhook signature verification ──────────────────
 // The previous check was header-PRESENCE only — any garbage value in
@@ -136,6 +139,34 @@ export const handleChakraWebhook = httpAction(async (ctx, request) => {
   }
 
   try {
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): inbound state.
+    // (1) EVERY inbound message advances the recipient's 24h session-window
+    //     clock (contacts + users by phone) — best-effort, never blocks the
+    //     inbound row;
+    // (2) STOP/UNSUBSCRIBE flips the sender's opt-in to false AND lands a
+    //     message_opt_outs row every existing gate honours;
+    // (3) START/SUBSCRIBE/RESUBSCRIBE re-opt-ins (stamps whatsappOptInAt,
+    //     lifts the opt-out ledger).
+    try {
+      const receivedAtMs = Date.now();
+      await ctx.runMutation(internal.whatsappOptIn.recordWhatsAppInbound, {
+        phone: String(fromNumber),
+        receivedAtMs,
+      });
+      const keyword = parseWhatsAppOptKeyword(contentText);
+      if (keyword) {
+        await ctx.runMutation(internal.whatsappOptIn.setWhatsAppOptStatusByPhone, {
+          phone: String(fromNumber),
+          optIn: keyword === "start",
+          receivedAtMs,
+        });
+      }
+    } catch (stateError) {
+      // The opt-in/session state is best-effort — the inbound message row
+      // below is the durable record and must still land.
+      console.warn("[chakra-webhook] opt-in state write failed:", stateError);
+    }
+
     await ctx.runMutation(internal.sentry.processInboundMessage, {
       senderContact: fromNumber, // e.g. "2348012345678"
       senderName: payload.profile_name || "Unknown Sender",

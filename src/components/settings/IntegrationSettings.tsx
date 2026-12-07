@@ -2,12 +2,14 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { useMutation, useConvex, useQuery } from 'convex/react';
+import { useMutation, useConvex, useQuery, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { translateError } from '../../utils/errorTranslator';
 import { MSG_TYPE_LABELS } from '../../utils/messageTypes';
 import { FirmTemplateMapping, TemplateVarField } from '../../utils/deliveryErrors';
 import { RefreshCw, Send, Trash2 } from 'lucide-react';
+// ROUND 54 (WhatsApp pipeline): ui/ primitives (ADR-0004 — no raw buttons).
+import { Button } from '../ui';
 
 const WhatsAppIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -100,6 +102,15 @@ const IntegrationSettings: React.FC = () => {
   ) ?? undefined) as FirmTemplateMapping[] | undefined;
   const saveMapping = useMutation(api.whatsappTemplates.saveWhatsAppTemplateMapping);
   const deleteMapping = useMutation(api.whatsappTemplates.deleteWhatsAppTemplateMapping);
+  // ROUND 54 (WhatsApp pipeline): the typed template registry's live status
+  // (the six canonical templates + the firm's Meta approval state) + the
+  // authed creation wrapper (createTemplatesAdmin set: 'registry').
+  const registryStatus = useQuery(
+    api.whatsappTemplateRegistry.getRegistryStatus,
+    authArgs ?? 'skip'
+  );
+  const createRegistryTemplates = useAction(api.whatsappTemplates.createTemplatesAdmin);
+  const [creatingRegistry, setCreatingRegistry] = useState(false);
   // Connection snapshot: the REAL sending number + WABA, verified live from
   // the gateway at the last sync (replaces the placeholder inputs).
   const waSettings = useQuery(
@@ -465,6 +476,85 @@ const IntegrationSettings: React.FC = () => {
               ))}
             </div>
           )}
+
+          {/* ─── ROUND 54 (WhatsApp pipeline): the TYPED TEMPLATE REGISTRY ──
+              The six canonical templates with their ordered parameters and
+              the firm's LIVE Meta status. Unapproved/missing templates are
+              the APPROVAL TABLE — an unapproved template NEVER sends (the
+              24h-window fallback needs an approved copy), so these rows are
+              the admin's to-do. */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h4 className="text-xs font-black text-slate-500 uppercase tracking-widest">Template registry (6 canonical templates)</h4>
+              <Button
+                variant="bare"
+                disabled={creatingRegistry || !authArgs}
+                onClick={() => {
+                  void (async () => {
+                    if (!authArgs) { addToast('Sign in to create the registry templates.', { type: 'error' }); return; }
+                    setCreatingRegistry(true);
+                    try {
+                      const res: any = await createRegistryTemplates({ ...authArgs, set: 'registry' });
+                      const created = (res?.results || []).filter((r: any) => r.outcome === 'created').length;
+                      const exists = (res?.results || []).filter((r: any) => r.outcome === 'exists').length;
+                      addToast(
+                        `Registry templates: ${created} created, ${exists} already present. Run "Sync from Meta" to refresh their approval statuses.`,
+                        { type: 'success', duration: 7000 },
+                      );
+                    } catch (e: any) {
+                      addToast(translateError(e, 'create registry templates'), { type: 'error' });
+                    } finally {
+                      setCreatingRegistry(false);
+                    }
+                  })();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                icon={RefreshCw}
+              >
+                {creatingRegistry ? 'Creating…' : 'Create registry templates'}
+              </Button>
+            </div>
+            {registryStatus === undefined ? (
+              <div className="text-xs text-slate-500 py-2">Loading the registry…</div>
+            ) : (
+              <div className="space-y-2">
+                {registryStatus.map((entry: any) => {
+                  const approved = entry.status === 'APPROVED';
+                  return (
+                    <div
+                      key={entry.key}
+                      className={`p-3 rounded-lg border ${
+                        approved
+                          ? 'bg-slate-100 dark:bg-zinc-800/40 border-slate-200 dark:border-zinc-800'
+                          : 'bg-amber-50/70 dark:bg-amber-900/10 border border-amber-300 dark:border-amber-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white font-mono">{entry.name}</span>
+                        <span className={`text-2xs font-black uppercase px-1.5 py-0.5 rounded ${
+                          approved ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                          : entry.status === 'MISSING' ? 'bg-rose-500/20 text-rose-500'
+                          : 'bg-amber-500/20 text-amber-600 dark:text-amber-400'}`}>
+                          {entry.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">{entry.purpose}</p>
+                      <p className="text-2xs text-sky-600 dark:text-sky-400 mt-1 font-mono">
+                        {entry.orderedParams.map((p: string, i: number) => `{{${i + 1}}}:${p}`).join('  ')}
+                      </p>
+                      {!approved && (
+                        <p className="text-2xs text-amber-700 dark:text-amber-400 mt-1.5 leading-relaxed">
+                          {entry.status === 'MISSING'
+                            ? 'Not created yet — press "Create registry templates", then approve it in WhatsApp Manager.'
+                            : `Awaiting Meta approval (${entry.status}) — open WhatsApp Business Manager → Message Templates and approve "${entry.name}" (${entry.language}). Unapproved templates never send.`}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* ─── Message-type mappings ─────────────────────────────────── */}
           <div className="space-y-3">

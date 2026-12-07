@@ -155,6 +155,16 @@ export default defineSchema({
       email: v.optional(v.boolean()),
       whatsapp: v.optional(v.boolean()),
     })),
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the
+    // opt-in / session state on the STAFF record. whatsappOptIn is absent
+    // = legacy default-TRUE parity (notificationPreferences governs); an
+    // explicit false is written by the inbound STOP keyword or the profile
+    // UI, and re-opting in (START keyword / one-click button) stamps
+    // whatsappOptInAt. lastInboundWhatsAppAt advances on EVERY inbound
+    // message — it is the 24h free-form session window's clock.
+    whatsappOptIn: v.optional(v.boolean()),
+    whatsappOptInAt: nullableString,
+    lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
@@ -299,6 +309,11 @@ export default defineSchema({
     courtRoom: nullableString,
     nextAdjournedDate: nullableString,
     originatingProcess: nullableString,
+    // ROUND 54 (owner spec 2026-12-07, matter-modal chunk): the NOMINAL
+    // COMPLAINANT — criminal matters only, internal metadata (who reported
+    // the offence when the prosecution is nominal). NEVER a party, never in
+    // the suit title; the matter form is the only writer.
+    nominalComplainant: nullableString,
     cacAvailabilityCode: nullableString,
     rcNumber: nullableString,
     shareCapital: nullableNumber,
@@ -378,6 +393,21 @@ export default defineSchema({
     // — an auditable, reversible tombstone instead of a silent hard delete.
     mergedIntoId: nullableString,
     mergedAt: nullableString,
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the
+    // WhatsApp opt-in / session state on the CLIENT/RESIDENT record
+    // (clients and residents are contacts in this model; residents also
+    // resolve through their tenancy's contactId). whatsappNumber is the
+    // dedicated WhatsApp number (falls back to phone); whatsappOptIn
+    // absent = legacy default-allowed (message_opt_outs still governs),
+    // explicit true = the handshake/opt-in button or the inbound START
+    // keyword ran (whatsappOptInAt stamps the moment), explicit false = the
+    // inbound STOP/UNSUBSCRIBE keyword or an explicit opt-out. 
+    // lastInboundWhatsAppAt advances on every inbound message — it is the
+    // 24h free-form session window's clock for this recipient.
+    whatsappNumber: nullableString,
+    whatsappOptIn: v.optional(v.boolean()),
+    whatsappOptInAt: nullableString,
+    lastInboundWhatsAppAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .searchIndex("search_name", { searchField: "name" })
     // Phase 4 (perf): inbound WhatsApp/SMS tenant matching (sentry.ts)
@@ -650,6 +680,11 @@ export default defineSchema({
     voxSurface: v.optional(v.string()),
     voxMode: v.optional(v.string()),
     courtModeEligible: v.optional(v.boolean()),
+    // ROUND 54 (owner spec 2026-12-07, unified dates): provenance for the
+    // canonical court-date row created by utils/courtDateSync — marks the
+    // event as the matter's synced next-date record (cleared dates cancel
+    // ONLY these rows, never a sitting the lawyer scheduled by hand).
+    source: v.optional(v.string()),
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]),
 
   timeEntries: defineTable({
@@ -1838,7 +1873,7 @@ export default defineSchema({
     direction: v.optional(v.union(v.literal("outbound"), v.literal("inbound"))),
     senderName: v.optional(v.string()),
     sentAt: v.number(),
-    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"), v.literal("sending"), v.literal("logged")),
+    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"), v.literal("sending"), v.literal("logged"), v.literal("skipped")),
     errorMessage: v.optional(v.string()),
     // MAPPED failure reason (2026-09-12, Task 39/Item 1): the machine-
     // readable error class (see WHATSAPP_ERROR_CLASS_MESSAGES) — e.g.
@@ -1848,6 +1883,13 @@ export default defineSchema({
     errorClass: v.optional(v.string()),
     messageId: v.optional(v.string()),
     triggeredBy: v.optional(v.string()),
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): why a
+    // message was never sent (recipient_opted_out | outside_24h_window |
+    // no_approved_template | no_email_for_fallback) and — when the Brevo
+    // email fallback fired — which channel carried the message instead.
+    // The Sent tab renders both directly on the row.
+    skipReason: v.optional(v.string()),
+    fallbackChannel: v.optional(v.string()),
     // MESSAGES UX FIX (2026-09-14): user asked to manage the Sent tab —
     // rows can be archived (hidden from the main list, restorable) or
     // hard-deleted. Archiving keeps the audit trail intact for compliance.

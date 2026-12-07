@@ -2,6 +2,8 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarEvent, CustomEventType, Task } from '../types';
 import { expandRecurringEvents, parseDateString } from '../utils/calendarUtils';
+// ROUND 54 (unified dates): dot day-keys anchor to the LAGOS day.
+import { lagosDayKeyOf } from '../utils/lagosDate';
 import { getEventTypeBadgeClass, getEventTypeColorClass, timeAgo } from '../utils/colorUtils';
 import { getIconForEventType } from '../constants';
 import { ChevronRightIcon, CalendarIcon, ClockIcon } from '../constants';
@@ -33,8 +35,10 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
         const map = new Map<string, { events: CalendarEvent[], types: CustomEventType[] }>();
 
         expanded.forEach(event => {
-            const dateObj = parseDateString(event.date);
-            const dateKey = `${dateObj.getFullYear()}-${(dateObj.getMonth() + 1).toString().padStart(2, '0')}-${dateObj.getDate().toString().padStart(2, '0')}`;
+            // ROUND 54 (unified dates): the event dots key to the LAGOS day of
+            // the stored instant — the same day the main calendar and the
+            // diaries show it on, on every device.
+            const dateKey = lagosDayKeyOf(event.date);
             const eventType = eventTypes.find(et => et.name === event.type);
             if (!map.has(dateKey)) {
                 map.set(dateKey, { events: [], types: [] });

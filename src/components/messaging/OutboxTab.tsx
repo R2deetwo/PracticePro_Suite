@@ -210,6 +210,19 @@ const STATUS_STYLES: Record<string, { chip: string; dot: string; label: string }
   failed: { chip: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400', dot: 'bg-rose-500', label: 'Failed' },
   sending: { chip: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400', dot: 'bg-sky-500', label: 'Sending' },
   logged: { chip: 'bg-slate-100 text-slate-700 dark:bg-zinc-700 dark:text-zinc-300', dot: 'bg-slate-400', label: 'Logged' },
+  // ROUND 54 (WhatsApp pipeline): a message that was never sent — the
+  // recipient opted out, the 24h window was closed with no approved
+  // template, or no email existed for the fallback. The reason (and the
+  // fallback channel that carried it) renders on the row.
+  skipped: { chip: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400', dot: 'bg-violet-500', label: 'Skipped' },
+};
+
+/** ROUND 54: the human copy for the recorded skip reasons. */
+const SKIP_REASON_LABELS: Record<string, string> = {
+  recipient_opted_out: 'Recipient opted out (STOP) — no message sent',
+  outside_24h_window: 'Outside the 24-hour WhatsApp window — no approved template',
+  no_approved_template: 'No approved template for this message type',
+  no_email_for_fallback: 'No email on record for the email fallback',
 };
 
 const CHANNEL_FILTERS = [
@@ -857,6 +870,14 @@ export const OutboxTab: React.FC<OutboxTabProps> = ({ firmId }) => {
                 const mapped = isWhatsApp && log.status === 'failed'
                   ? (WHATSAPP_ERROR_CLASS_MESSAGES[mappedErrorClass(log.errorClass, log.errorMessage)] || null)
                   : null;
+                // ROUND 54 (WhatsApp pipeline): the recorded skip reason +
+                // the fallback channel that carried the message instead.
+                const skipLine = log.status === 'skipped'
+                  ? (SKIP_REASON_LABELS[log.skipReason] || log.skipReason || 'Message skipped')
+                  : null;
+                const fallbackNote = log.status === 'skipped' && log.fallbackChannel
+                  ? ` — sent by ${log.fallbackChannel} fallback instead`
+                  : '';
                 const showRaw = showRawIds.has(log._id);
                 return (
                   <div key={log._id}>
@@ -909,6 +930,11 @@ export const OutboxTab: React.FC<OutboxTabProps> = ({ firmId }) => {
                         {log.status === 'failed' && (
                           <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5 truncate">
                             {mapped || summarizeError(log.errorMessage, 120)}
+                          </p>
+                        )}
+                        {skipLine && (
+                          <p className="text-xs text-violet-600 dark:text-violet-400 mt-0.5 truncate" title={`${skipLine}${fallbackNote}`}>
+                            {skipLine}{fallbackNote}
                           </p>
                         )}
                         {!isExpanded && log.messagePreview && (

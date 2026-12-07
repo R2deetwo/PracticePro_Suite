@@ -13,7 +13,7 @@ import React, { useMemo, useState } from "react";
 import { Badge, Button, SectionErrorBoundary } from "../../ui";
 import type { CalendarEvent, Document, Matter, NotePage } from "../../../types";
 import type { CourtMatter } from "../courtModeUtils";
-import { endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
+import { canSeeMatter, endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
 import { copyToClipboard } from "../../../utils/clipboard";
 import { useUI } from "../../../contexts/UIContext";
 import { formatDayKeyLong, safeDayKeyOf, timeLabelOf } from "./format";
@@ -21,6 +21,9 @@ import { NextDateEditor } from "./NextDateEditor";
 import { EndorsementEditor } from "./EndorsementEditor";
 import { BriefingAccordions } from "./BriefingAccordions";
 import { MiniCalendar } from "./MiniCalendar";
+// ROUND 54 (owner spec 2026-12-07, capture chunk): the courtroom capture —
+// camera/attach → PDF → immediate archive to this matter's documents.
+import { CourtCaptureBar } from "./CourtCaptureBar";
 
 interface MatterBriefingProps {
   matter: Matter;
@@ -121,6 +124,14 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
     () =>
       [...(atriumEvents || []), ...events]
         .filter((event) => event.status !== "Cancelled")
+        // ROUND 54 (unified dates + privacy chunk): STRICT hiding — an event
+        // linked to a matter the viewer cannot see (private, not assigned)
+        // never dots the CHECK DATES surface, not even as an anonymous mark.
+        .filter((event) => {
+          if (!event.matterId) return true;
+          const eventMatter = matters.find((candidate) => candidate.id === event.matterId);
+          return eventMatter ? canSeeMatter(eventMatter, viewerId) : true;
+        })
         .map((event) => {
           const eventMatter = matters.find((candidate) => candidate.id === event.matterId);
           const eventAssignees = event.assignedUsers || [];
@@ -142,7 +153,7 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
             createdById: (event as { created_by?: string }).created_by,
           };
         }),
-    [atriumEvents, events, matters, typeColorByName],
+    [atriumEvents, events, matters, typeColorByName, viewerId],
   );
 
   return (
@@ -190,7 +201,19 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
             {responsibleNames.length ? (
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <p className="text-sm text-body">Responsible: {responsibleNames.join(", ")}</p>
-                {!isMine ? <Badge tone="info">Colleague&apos;s matter</Badge> : null}
+                {/* ROUND 54 (owner spec 2026-12-07): the real moniker replaces
+                    the old anonymous "Colleague's matter" badge — the lead's
+                    initials (e.g. "CU" for Chigozie Ubah), full names on hover. */}
+                {!isMine ? (
+                  <Badge tone="info" title={responsibleNames.join(", ")}>
+                    {(responsibleNames[0] || "")
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase())
+                      .join("") || "—"}
+                  </Badge>
+                ) : null}
               </div>
             ) : null}
             {matter.opposingCounsel ? <p className="mt-1 break-words text-sm text-body">Opposing counsel: {matter.opposingCounsel}</p> : null}
@@ -252,6 +275,12 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
             viewerId={viewerId}
             focusDayKey={calendarFocusDayKey}
           />
+        </SectionErrorBoundary>
+
+        {/* ROUND 54 (capture chunk): camera/attach → PDF → immediate archive
+            to THIS matter's documents; offline captures park and replay. */}
+        <SectionErrorBoundary sectionName="Courtroom capture">
+          <CourtCaptureBar matter={matter} />
         </SectionErrorBoundary>
 
         {lastEndorsement ? (

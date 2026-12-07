@@ -26,6 +26,10 @@ import { useConflictScreen } from '../../hooks/useConflictScreen';
 import ConflictReviewDialog from '../modals/ConflictReviewDialog';
 import { uploadBlobToConvex } from '../../utils/convexUpload';
 import { OriginatingProcessUpload, ORIGINATING_PROCESS_TYPES, OriginatingProcessType } from './OriginatingProcessUpload';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the matter form's
+// next-adjourned-date input is a canonical write — the linked court diary
+// row is created / moved in step by the single sync writer.
+import { syncMatterNextDate } from '../../utils/courtDateSync';
 // ROUND 49 (owner spec 2026-12-03): the Nigerian legal nomenclature matrix —
 // dynamic party labels / Firm-Reps toggles / quick-add presets / placeholders
 // per matter family (criminal ACJA/ACJL, civil, matrimonial/petition,
@@ -353,6 +357,12 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const [presidingJudge, setPresidingJudge] = useState('');
     const [courtRoom, setCourtRoom] = useState('');
     const [nextAdjournedDate, setNextAdjournedDate] = useState('');
+    // ROUND 54 (owner spec 2026-12-07, matter-modal chunk): the NOMINAL
+    // COMPLAINANT — criminal matters only, internal metadata that never
+    // enters the parties list or the suit title (who reported the offence
+    // when the prosecution is nominal, e.g. the complainant named in the
+    // charge sheet).
+    const [nominalComplainant, setNominalComplainant] = useState('');
     const [originatingProcess, setOriginatingProcess] = useState('');
     const [originatingProcessType, setOriginatingProcessType] = useState<OriginatingProcessType | ''>('');
     const [originatingFile, setOriginatingFile] = useState<FileDetails | null>(null);
@@ -481,6 +491,7 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 setPresidingJudge(matterToEdit.presidingJudge || '');
                 setCourtRoom(matterToEdit.courtRoom || '');
                 setNextAdjournedDate(matterToEdit.nextAdjournedDate || '');
+                setNominalComplainant((matterToEdit as { nominalComplainant?: string }).nominalComplainant || '');
                 setOriginatingProcess(matterToEdit.originatingProcess || '');
                 const processType = ORIGINATING_PROCESS_TYPES.find(type => type === matterToEdit.originatingProcess);
                 setOriginatingProcessType(processType || (matterToEdit.originatingProcess ? 'Other' : ''));
@@ -787,6 +798,11 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.courtRoom = courtRoom;
                 matterData.nextAdjournedDate = nextAdjournedDate;
                 matterData.originatingProcess = originatingProcess;
+                // ROUND 54: the nominal complainant is CRIMINAL-only internal
+                // metadata — it is stored on the matter row and NEVER fed
+                // into the parties list (partiesList below), the suit title
+                // (autoFormatSuitTitle) or any court caption.
+                matterData.nominalComplainant = isCriminal ? nominalComplainant.trim() : '';
                 matterData.opposingCounsel = ''; // Deprecated, using parties
 
                 const partiesList: LitigationParty[] = [
@@ -812,6 +828,10 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.courtRoom = '';
                 matterData.nextAdjournedDate = '';
                 matterData.originatingProcess = '';
+                // ROUND 54: non-criminal categories carry no nominal
+                // complainant — the field is cleared, never leaked across
+                // a type switch.
+                matterData.nominalComplainant = '';
                 matterData.opposingCounsel = '';
             }
 
@@ -840,8 +860,37 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.specialtyData = { tax: {} };
             }
 
+            // ROUND 54 (unified dates): the next-adjourned day key both save
+            // paths (edit + create) hand the canonical sync writer.
+            const newDateKeyForCreate = (nextAdjournedDate || '').slice(0, 10);
+
             if (isEditing && matterToEdit) {
                 await onUpdateMatter({ ...matterToEdit, ...matterData });
+                // ─── ROUND 54 (owner spec 2026-12-07, unified dates) ─────────
+                // The form's next-adjourned-date input is now a CANONICAL write:
+                // when it changes, the linked court diary row is created / moved
+                // in step through the single court-date sync writer (never a
+                // duplicate row, never a stale field). Non-blocking — the
+                // matter itself already saved.
+                const oldDateKey = (matterToEdit.nextAdjournedDate || '').slice(0, 10);
+                const newDateKey = (nextAdjournedDate || '').slice(0, 10);
+                if (isLitigation && newDateKey && newDateKey !== oldDateKey) {
+                    try {
+                        const outcome = await syncMatterNextDate({
+                            matter: { ...matterToEdit, ...matterData },
+                            events: (executionState.events as any[]) || [],
+                            newDayKey: newDateKey,
+                            updateItem: dataHandlers.updateItem,
+                            addItem: dataHandlers.addItem,
+                        });
+                        if (outcome === 'event_created' || outcome === 'event_moved') {
+                            addToast('Next hearing date synced to the diary.', { type: 'success' });
+                        }
+                    } catch (e) {
+                        console.warn('[MatterForm] Court-date sync failed:', e);
+                        addToast("The matter saved, but its next hearing date could not be synced to the diary.", { type: 'warning' });
+                    }
+                }
                 // Update property link if changed (TASK 64: non-blocking — an
                 // edit must never fail wholesale because a side-link failed)
                 if (linkedPropertyId) {
@@ -953,6 +1002,24 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
 
                 const res = await onAddMatter(matterData, clientToCreate);
                 const newMatter = res as any; // onAddMatter returns the matter
+                // ROUND 54 (unified dates): a NEW matter created with a next
+                // hearing date gets its canonical linked diary row immediately
+                // (visible on the main calendar, My/Firm Diary and the
+                // reminder pipeline — no date set in one surface and missing
+                // from the others). Non-blocking — the matter already saved.
+                if (isLitigation && newDateKeyForCreate && newMatter?.id) {
+                    try {
+                        await syncMatterNextDate({
+                            matter: newMatter,
+                            events: (executionState.events as any[]) || [],
+                            newDayKey: newDateKeyForCreate,
+                            updateItem: dataHandlers.updateItem,
+                            addItem: dataHandlers.addItem,
+                        });
+                    } catch (e) {
+                        console.warn('[MatterForm] Court-date sync failed on create:', e);
+                    }
+                }
                 if (!isEditing && originatingFile && originatingRawFile && originatingProcessType) {
                     persistOriginatingProcess(
                         newMatter?.id || matterData.id,
@@ -1885,6 +1952,37 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                                     </div>
                                 </div>
                             </div>
+                            {/* ── ROUND 54 (owner spec 2026-12-07): the NOMINAL
+                                COMPLAINANT — criminal matters only. Internal
+                                metadata: who reported the offence when the
+                                prosecution is nominal (police/prosecutor
+                                filed, e.g. the complainant named in the
+                                charge sheet). NEVER a party, never in the
+                                suit title, never in a court caption — this
+                                row is the only place it is written. */}
+                            {isCriminal && (
+                                <div className="space-y-1.5 md:col-span-2 rounded-lg border border-dashed border-slate-200 dark:border-zinc-700 p-3 bg-slate-50/50 dark:bg-zinc-800/40">
+                                    <label className={labelClass}>
+                                        Nominal Complainant
+                                        <span className="ml-1.5 normal-case tracking-normal font-medium text-slate-400 dark:text-zinc-500">(internal record — not a party)</span>
+                                    </label>
+                                    <div className="relative">
+                                        <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                        <UIInput
+                                            autoComplete="off"
+                                            data-lpignore="true"
+                                            type="text"
+                                            value={nominalComplainant}
+                                            onChange={e => setNominalComplainant(e.target.value)}
+                                            className={`${commonInputClass} pl-11`}
+                                            placeholder="e.g. Inspector Musa — the person who reported the offence"
+                                        />
+                                    </div>
+                                    <p className="text-3xs text-slate-400 dark:text-zinc-500 leading-snug">
+                                        Recorded for the file only — never added to the parties list, the charge sheet caption or the suit title. Hidden and cleared automatically for non-criminal categories.
+                                    </p>
+                                </div>
+                            )}
                             <div className="space-y-1.5">
                                 <label className={labelClass}>Court Room</label>
                                 <div className="relative">

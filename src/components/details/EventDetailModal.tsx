@@ -295,9 +295,20 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
             </div>
         </div>
        
-        <div className="pt-4 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap sm:flex-nowrap justify-between gap-3">
+        {/* ── FOOTER ACTIONS (owner fix 2026-12-07: "delete button is being
+            overlapped — ensure we do not have this happening and we have all
+            the buttons neat"). The old footer put Delete in the SAME nowrap
+            row as up to four right-side action buttons; on a phone-width
+            modal the right group overflowed and rode over Delete. Now:
+            (1) secondary actions live in their own WRAPPING row (they stack
+            onto as many lines as needed, each button keeps its natural
+            width — nothing is ever squeezed or overlapped);
+            (2) Delete is physically separated from the primary CTA in its
+            own row: desktop keeps Delete-left / Edit-right, mobile stacks
+            Edit above a clearly separated full-width Delete. */}
+        <div className="pt-4 border-t border-slate-100 dark:border-zinc-800 space-y-3">
             {readOnly ? (
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0">
                     <p className="text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
                         Auto-generated from lease data — manage it on the property record.
                     </p>
@@ -317,54 +328,62 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
                     )}
                 </div>
             ) : (
-                <button type="button" onClick={onDelete} className="px-6 py-2.5 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all shadow-sm">Delete</button>
+                <>
+                    {/* Secondary actions — wrapping row, right-aligned, each
+                        button whitespace-nowrap so labels never break. */}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        {canCreateMatter && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                type="button"
+                                icon={BriefcaseIcon}
+                                onClick={() => onCreateMatter!(event)}
+                                className="whitespace-nowrap shrink-0"
+                            >
+                                Create Matter
+                            </Button>
+                        )}
+                        {voxProvenance && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                type="button"
+                                icon={MicrophoneIcon}
+                                onClick={() => openPanel('capture')}
+                                className="whitespace-nowrap shrink-0"
+                            >
+                                Re-run in Vox
+                            </Button>
+                        )}
+                        {canOpenCourtMode && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                type="button"
+                                icon={ScalesIcon}
+                                onClick={() => openPanel('court', { matterId: event.matterId as string })}
+                                className="whitespace-nowrap shrink-0"
+                            >
+                                Open in Court Mode
+                            </Button>
+                        )}
+                        {event.date && openedFrom !== 'calendar' && onNavigateToCalendar && (
+                            <button type="button" onClick={() => onNavigateToCalendar(new Date(event.date).toISOString().split('T')[0], event.id)} className="px-4 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all shadow-sm whitespace-nowrap shrink-0">
+                                View in Calendar
+                            </button>
+                        )}
+                    </div>
+                    {/* Primary row — Delete and Edit can NEVER collide: they
+                        are separate flex items in a wrapping container with a
+                        gap; mobile stacks them (Edit above Delete via
+                        flex-col-reverse), desktop is Delete-left / Edit-right. */}
+                    <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <button type="button" onClick={onDelete} className="w-full sm:w-auto px-6 py-2.5 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all shadow-sm whitespace-nowrap">Delete</button>
+                        <button type="button" onClick={onEdit} className="w-full sm:w-auto px-6 py-2.5 bg-primary-600 text-white rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-primary-700 transition-all shadow-lg hover:shadow-primary-500/20 active:scale-[0.98] whitespace-nowrap">Edit Event Details</button>
+                    </div>
+                </>
             )}
-            <div className="flex flex-1 justify-end items-center gap-2 w-full sm:w-auto">
-                {canCreateMatter && (
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        icon={BriefcaseIcon}
-                        onClick={() => onCreateMatter!(event)}
-                        className="whitespace-nowrap"
-                    >
-                        Create Matter
-                    </Button>
-                )}
-                {voxProvenance && !readOnly && (
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        icon={MicrophoneIcon}
-                        onClick={() => openPanel('capture')}
-                        className="whitespace-nowrap"
-                    >
-                        Re-run in Vox
-                    </Button>
-                )}
-                {canOpenCourtMode && (
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        icon={ScalesIcon}
-                        onClick={() => openPanel('court', { matterId: event.matterId as string })}
-                        className="whitespace-nowrap"
-                    >
-                        Open in Court Mode
-                    </Button>
-                )}
-                {event.date && openedFrom !== 'calendar' && onNavigateToCalendar && (
-                    <button type="button" onClick={() => onNavigateToCalendar(new Date(event.date).toISOString().split('T')[0], event.id)} className="px-4 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all shadow-sm whitespace-nowrap">
-                        View in Calendar
-                    </button>
-                )}
-                {!readOnly && (
-                    <button type="button" onClick={onEdit} className="px-6 py-2.5 flex-1 sm:flex-none bg-primary-600 text-white rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-primary-700 transition-all shadow-lg hover:shadow-primary-500/20 active:scale-[0.98]">Edit Event Details</button>
-                )}
-            </div>
         </div>
     </div>
   );

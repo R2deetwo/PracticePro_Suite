@@ -4,15 +4,30 @@
  * (whole-card Buttons, min-h 56px, focus ring), NEEDS A NEW DATE cards and
  * the collapsed NO DATE RECORDED section. Skeleton rows while the firm data
  * loads (isDataLoaded); empty states per spec.
+ *
+ * ROUND 54 (owner spec 2026-12-07, Firm diary control): the anonymous
+ * "Colleague" badge is gone — entries show the real lawyer names (and
+ * "Unassigned" when nobody is on them); every Firm-diary entry you don't
+ * own carries a one-tap MOVE TO MY DIARY action (the optimistic write and
+ * the toast are the instant feedback); private matters stay strictly
+ * hidden (canSeeMatter is applied upstream of every group).
  */
 import PaneLayout from "../PaneLayout";
 import React from "react";
-import { CalendarDays, Scale, Search } from "lucide-react";
+import { CalendarDays, Scale, Search, UserPlus } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Badge, Button, EmptyState, Input, SkeletonList } from "../../ui";
 import type { CourtDiary, DiaryEntry, DiaryScope } from "../courtModeUtils";
 import { dayLabelOf } from "./format";
 import { SegmentedToggle } from "./SegmentedToggle";
 import { DiaryMatterCard } from "./DiaryMatterCard";
+
+/** What a Move-to-My-diary tap targets. */
+export interface MoveToMyDiaryPayload {
+  matterId: string;
+  /** The stored hearing row when one exists; a synthesized/
+   *  matter-level date omits it (the move joins the matter). */
+  hearingId?: string;
+}
 
 interface DiaryViewProps {
   diary: CourtDiary;
@@ -31,46 +46,83 @@ interface DiaryViewProps {
   /** Round 21: documents per matter for the collapsed cards. */
   documentCountByMatter: Record<string, number>;
   headingRef: React.RefObject<HTMLHeadingElement>;
+  /** ROUND 54 (Firm diary control): the Move-to-My-diary action handler —
+   *  wired from AloaCourtMode (optimistic updateItem + toast). */
+  onMoveToMyDiary?: (payload: MoveToMyDiaryPayload) => void;
+  /** ROUND 54 (APK gesture round): pull-to-refresh — the diary revalidates
+   *  its live data when the pane is pulled (Convex reconnect + settle). */
+  onPullToRefresh?: () => Promise<void> | void;
+  /** ROUND 54 (RESERVED DESIGN — Firm-diary recent-updates badge): the slot
+   *  beside the scope toggle where a "recent updates" badge will render
+   *  once its feed exists (per-entry `updatedSince` watermarks — e.g. a
+   *  colleague adjourning a matter dials the badge until the viewer opens
+   *  the firm diary). Nothing renders until a badge node is provided. */
+  recentUpdatesBadge?: React.ReactNode;
 }
 
 const DIARY_ROW_CLASSES = "min-h-14 justify-start gap-3 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-primary-500";
 
-/** One diary hearing row: time + courtroom / title / suit · court / lawyers + last order. */
+/** One diary hearing row: time + courtroom / title / suit · court / lawyers + last order.
+ *  ROUND 54: real names replace the "Colleague" badge; the trailing
+ *  Move-to-My-diary action sits beside the tappable card (valid HTML —
+ *  never a button inside a button). */
 const DiaryRow: React.FC<{
   entry: DiaryEntry;
-  showColleagueBadge: boolean;
+  showMoveAction: boolean;
   onOpen: (matterId: string) => void;
-}> = ({ entry, showColleagueBadge, onOpen }) => {
-  const who = entry.isMine ? "You" : entry.lawyerNames.join(", ");
+  onMoveToMyDiary?: (payload: MoveToMyDiaryPayload) => void;
+}> = ({ entry, showMoveAction, onOpen, onMoveToMyDiary }) => {
+  // ROUND 54: the REAL names — "You" for your own entries, the attending
+  // lawyers' names for a colleague's, "Unassigned" when nobody is on it.
+  const who = entry.isMine ? "You" : entry.lawyerNames.join(", ") || "Unassigned";
+  const move =
+    showMoveAction && onMoveToMyDiary ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        type="button"
+        icon={UserPlus}
+        aria-label={`Move ${entry.matterTitle} to my diary`}
+        title="Move to My diary"
+        onClick={(e) => {
+          e.stopPropagation();
+          void onMoveToMyDiary({ matterId: entry.matterId, hearingId: entry.hearingId });
+        }}
+        className="shrink-0 self-center px-2"
+      >
+        <span className="text-3xs font-black uppercase tracking-widest">Mine</span>
+      </Button>
+    ) : null;
   return (
-    <Button
-      variant="outline"
-      size="md"
-      type="button"
-      minTouchTarget
-      fullWidth
-      onClick={() => onOpen(entry.matterId)}
-      className={DIARY_ROW_CLASSES}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="text-xs font-bold text-primary-700 dark:text-primary-300">{entry.timeLabel ?? ""}</span>
-          <span className="truncate text-2xs font-semibold text-subtle">{entry.courtRoom ?? ""}</span>
-        </span>
-        <span className="mt-0.5 block line-clamp-2 break-words text-sm font-bold leading-snug">{entry.matterTitle}</span>
-        <span className="block truncate text-xs font-medium text-subtle">
-          {[entry.suitNumber, entry.court].filter(Boolean).join(" · ")}
-        </span>
-        {who || entry.lastOrderSnippet ? (
-          <span className="mt-0.5 block truncate text-xs text-subtle">
-            {who ? `${who} · ` : ""}
-            {/* ROUND 23 (owner vocabulary): Last endorsement — never "Last order". */}
-            {entry.lastOrderSnippet ? `Last endorsement: "${entry.lastOrderSnippet}"` : ""}
+    <div className="flex items-stretch gap-1.5">
+      <Button
+        variant="outline"
+        size="md"
+        type="button"
+        minTouchTarget
+        onClick={() => onOpen(entry.matterId)}
+        className={`${DIARY_ROW_CLASSES} min-w-0 flex-1`}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-xs font-bold text-primary-700 dark:text-primary-300">{entry.timeLabel ?? ""}</span>
+            <span className="truncate text-2xs font-semibold text-subtle">{entry.courtRoom ?? ""}</span>
           </span>
-        ) : null}
-      </span>
-      {showColleagueBadge ? <Badge tone="neutral">Colleague</Badge> : null}
-    </Button>
+          <span className="mt-0.5 block line-clamp-2 break-words text-sm font-bold leading-snug">{entry.matterTitle}</span>
+          <span className="block truncate text-xs font-medium text-subtle">
+            {[entry.suitNumber, entry.court].filter(Boolean).join(" · ")}
+          </span>
+          {who || entry.lastOrderSnippet ? (
+            <span className="mt-0.5 block truncate text-xs text-subtle">
+              {who ? `${who} · ` : ""}
+              {/* ROUND 23 (owner vocabulary): Last endorsement — never "Last order". */}
+              {entry.lastOrderSnippet ? `Last endorsement: "${entry.lastOrderSnippet}"` : ""}
+            </span>
+          ) : null}
+        </span>
+      </Button>
+      {move}
+    </div>
   );
 };
 
@@ -92,6 +144,9 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
   userNames,
   documentCountByMatter,
   headingRef,
+  onMoveToMyDiary,
+  onPullToRefresh,
+  recentUpdatesBadge,
 }) => {
   const hasResults = diary.groups.length > 0 || diary.needsNewDate.length > 0 || diary.noDate.length > 0;
 
@@ -136,16 +191,24 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
     <PaneLayout
       scrollerProbe="court-scroller"
       bodyClassName="space-y-3 px-3 pb-[max(1rem,var(--safe-bottom))] pt-3"
+      onPullToRefresh={onPullToRefresh}
     >
       <h2 ref={headingRef} tabIndex={-1} className="sr-only">
         {scope === "mine" ? "My court diary" : "Firm court diary"}
       </h2>
-        <SegmentedToggle
-          label="Diary scope"
-          options={[{ value: "mine", label: "My diary" }, { value: "firm", label: "Firm diary" }]}
-          value={scope}
-          onChange={(value) => onScopeChange(value as DiaryScope)}
-        />
+        <div className="flex items-center justify-between gap-2">
+          <SegmentedToggle
+            label="Diary scope"
+            options={[{ value: "mine", label: "My diary" }, { value: "firm", label: "Firm diary" }]}
+            value={scope}
+            onChange={(value) => onScopeChange(value as DiaryScope)}
+          />
+          {/* ROUND 54 (RESERVED DESIGN — Firm-diary recent-updates badge):
+              this slot is where a "N recent updates" chip will land once the
+              per-entry updatedSince watermark feed exists; it renders NOTHING
+              today (no fake data) — the prop is the whole reservation. */}
+          {scope === "firm" ? recentUpdatesBadge : null}
+        </div>
         {/* Round 21: the relationship made explicit — what you record lands
             in the firm diary too. One place to write, two views to read. */}
         <p className="-mt-1 text-2xs text-subtle">
@@ -183,8 +246,9 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
                 <DiaryRow
                   key={entry.hearingId}
                   entry={entry}
-                  showColleagueBadge={scope === "firm" && !entry.isMine}
+                  showMoveAction={scope === "firm" && !entry.isMine}
                   onOpen={onOpenMatter}
+                  onMoveToMyDiary={onMoveToMyDiary}
                 />
               ))}
             </div>
@@ -204,10 +268,11 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
                 <DiaryMatterCard
                   key={courtMatter.matter.id}
                   courtMatter={courtMatter}
-                  showColleagueBadge={scope === "firm" && !courtMatter.matter.assignedUsers.includes(viewerId)}
+                  showMoveAction={scope === "firm" && !courtMatter.matter.assignedUsers.includes(viewerId)}
                   userNames={userNames}
                   documentCountByMatter={documentCountByMatter}
                   onOpen={onOpenMatter}
+                  onMoveToMyDiary={onMoveToMyDiary}
                 />
               ))}
             </div>
@@ -225,7 +290,7 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
                   <DiaryMatterCard
                     key={courtMatter.matter.id}
                     courtMatter={courtMatter}
-                    showColleagueBadge={false}
+                    showMoveAction={false}
                     userNames={userNames}
                     documentCountByMatter={documentCountByMatter}
                     onOpen={onOpenMatter}

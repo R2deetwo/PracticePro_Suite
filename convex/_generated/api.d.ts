@@ -112,6 +112,8 @@ import type * as voxSessionsInternal from "../voxSessionsInternal.js";
 import type * as wallets from "../wallets.js";
 import type * as webFetch from "../webFetch.js";
 import type * as whatsappDiagnostics from "../whatsappDiagnostics.js";
+import type * as whatsappOptIn from "../whatsappOptIn.js";
+import type * as whatsappTemplateRegistry from "../whatsappTemplateRegistry.js";
 import type * as whatsappTemplates from "../whatsappTemplates.js";
 
 import type {
@@ -225,6 +227,8 @@ declare const fullApi: ApiFromModules<{
   wallets: typeof wallets;
   webFetch: typeof webFetch;
   whatsappDiagnostics: typeof whatsappDiagnostics;
+  whatsappOptIn: typeof whatsappOptIn;
+  whatsappTemplateRegistry: typeof whatsappTemplateRegistry;
   whatsappTemplates: typeof whatsappTemplates;
 }>;
 
