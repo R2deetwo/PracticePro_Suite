@@ -89,12 +89,17 @@ jobs:
           PHONE="${{ inputs.phone_override }}"
           EMAIL="${{ inputs.email_override }}"
           if [ -z "$PHONE" ]; then PHONE=$(python3 r54-parse.py phone); fi
-          if [ -z "$EMAIL" ]; then EMAIL=$(python3 r54-parse.py email); fi
           FIRM=$(python3 r54-parse.py firm)
           echo "Live-test target: phone='$PHONE' email='$EMAIL' firm='$FIRM'"
           if [ -z "$FIRM" ]; then echo "::error::Could not resolve the firm for the Femi Owolabi matter — check step 2's output."; exit 1; fi
           if [ -z "$PHONE" ]; then echo "::error::The client record carries no phone — set the phone override input."; exit 1; fi
-          ARGS=$(jq -n --arg to "$PHONE" --arg firm "$FIRM" '{to: $to, messageText: "Round-54 live test — this message should SKIP the WhatsApp free-form path (outside the 24-hour window) and arrive by the Brevo email fallback.", firmId: $firm, automated: false}')
+          # EMAIL E2E TEST (owner spec 2026-12-08): email_override now actually
+          # threads through — when set (e.g. a Woosh test inbox
+          # pp-vega-e2e-*@woosh.dpdns.org) the fallback email is redirected
+          # there, proving the FULL pipeline (WhatsApp skip → Brevo fallback)
+          # against an inbox we can verify. Blank = the client record email.
+          ARGS=$(jq -n --arg to "$PHONE" --arg firm "$FIRM" --arg email "$EMAIL" \
+            '{to: $to, messageText: "Round-54 live test — this message should SKIP the WhatsApp free-form path (outside the 24-hour window) and arrive by the Brevo email fallback.", firmId: $firm, automated: false} + (if $email != "" then {emailOverride: $email} else {} end)')
           echo "Invoking internal.communications.sendWhatsAppCore with:"
           echo "$ARGS"
           npx convex run internal.communications.sendWhatsAppCore --prod "$ARGS" 2>&1 | tee r54-wa-send.log

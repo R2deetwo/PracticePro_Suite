@@ -547,6 +547,14 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
     // When a template-first send fails with a name+locale lookup miss,
     // automatically retry the other common English locales (default true).
     retryTemplateLocales: v.optional(v.boolean()),
+    // EMAIL E2E TEST (owner spec 2026-12-08): when set, the Brevo email
+    // fallback goes to THIS address instead of the contact record's email
+    // on file. Test-only — lets the round54 live test point the full
+    // WhatsApp→skip→email-fallback pipeline at a Woosh test inbox
+    // (pp-vega-e2e-*@woosh.dpdns.org) so delivery is provable end-to-end.
+    // Never set by production callers; the contact record stays the source
+    // of truth for real sends.
+    emailOverride: v.optional(v.string()),
     // Attribution (2026-11-24, owner directive "include a subtle, clean link
     // back to the workspace so recipients see how it was sent"): when true
     // (the DEFAULT — cron/scheduler/portal/VMS callers omit it), free-form
@@ -622,7 +630,9 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
     const attemptBrevoFallback = async (): Promise<
       { sent: boolean; messageId?: string; reason?: string } | undefined
     > => {
-      const email = waState?.contactEmail || waState?.userEmail || null;
+      // EMAIL E2E TEST (owner spec 2026-12-08): the emailOverride arg
+      // redirects the fallback to a test inbox (see the args comment above).
+      const email = args.emailOverride?.trim() || waState?.contactEmail || waState?.userEmail || null;
       const nameHint = waState?.contactName || undefined;
       // OWNER-VISIBILITY CC (owner report 2026-12-08): every automated
       // fallback email also lands in the firm's owner/admin inbox — the

@@ -37,6 +37,7 @@ import type * as documentsIntegrity from "../documentsIntegrity.js";
 import type * as drafting from "../drafting.js";
 import type * as dunning from "../dunning.js";
 import type * as emailBranding from "../emailBranding.js";
+import type * as emailE2ETest from "../emailE2ETest.js";
 import type * as embeddings from "../embeddings.js";
 import type * as estateCommunity from "../estateCommunity.js";
 import type * as feedback from "../feedback.js";
@@ -153,6 +154,7 @@ declare const fullApi: ApiFromModules<{
   drafting: typeof drafting;
   dunning: typeof dunning;
   emailBranding: typeof emailBranding;
+  emailE2ETest: typeof emailE2ETest;
   embeddings: typeof embeddings;
   estateCommunity: typeof estateCommunity;
   feedback: typeof feedback;

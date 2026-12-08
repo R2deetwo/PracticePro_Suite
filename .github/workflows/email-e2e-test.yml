@@ -1,0 +1,114 @@
+name: Email E2E Test (Woosh live inbox)
+
+# EMAIL E2E TEST (owner spec 2026-12-08) — the live end-to-end proof of the
+# production email pipeline against the owner's own email-testing tool
+# (Woosh, https://woosh.dpdns.org — receive-only disposable inboxes with an
+# API). The workflow sends a marker-stamped email through the SAME
+# internal.communications.sendEmailCore the production fallbacks use, then
+# polls Brevo's event feed for the real outcome (delivered / blocked /
+# softBounce / hardBounce / spam). Inbox ARRIVAL is verified out-of-band
+# against the Woosh API.
+#
+# Same trust model as round54-live-test.yml: INTERNAL functions run with the
+# production deploy key — nothing is client-invocable.
+#
+# Usage (GitHub UI → Actions → Email E2E Test → Run workflow):
+#   to_email: the Woosh inbox to target (e.g. pp-vega-e2e-1@woosh.dpdns.org)
+#   check_message_id: (optional) an EXISTING Brevo messageId to diagnose —
+#     answers "provider said sent but nobody saw the email" at provider
+#     level, e.g. the round-54 send recorded in Messages → Sent.
+
+on:
+  workflow_dispatch:
+    inputs:
+      to_email:
+        description: 'Recipient email (a Woosh test inbox, e.g. pp-vega-e2e-1@woosh.dpdns.org)'
+        required: true
+        default: 'pp-vega-e2e-1@woosh.dpdns.org'
+      subject:
+        description: 'Subject override (blank = marker-stamped default)'
+        required: false
+        default: ''
+      note:
+        description: 'Note rendered inside the test email'
+        required: false
+        default: ''
+      check_message_id:
+        description: 'Existing Brevo messageId to diagnose (blank = send only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-e2e-test
+  cancel-in-progress: false
+
+jobs:
+  email-e2e:
+    name: Live email pipeline (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: 0) Diagnose an existing Brevo messageId (optional)
+        if: ${{ inputs.check_message_id != '' }}
+        run: |
+          ARGS=$(jq -n --arg id "${{ inputs.check_message_id }}" '{messageId: $id, eventPollSeconds: 30}')
+          npx convex run internal.emailE2ETest.checkBrevoMessage --prod "$ARGS" 2>&1 | tee email-diagnose.log
+
+      - name: 1) Verify the email E2E module is deployed (fail fast)
+        run: |
+          echo "Probing production for the email E2E module…"
+          npx convex run internal.emailE2ETest.resolveE2EFirm --prod '{}' 2>&1 | tee email-firm.log || {
+            echo "::error::internal.emailE2ETest is not deployed to production yet. Run the production-deploy workflow for latest main first, then re-run this workflow."
+            exit 1
+          }
+
+      - name: 2) The live send + Brevo delivery-event poll
+        run: |
+          ARGS=$(jq -n --arg to "${{ inputs.to_email }}" --arg subject "${{ inputs.subject }}" --arg note "${{ inputs.note }}" \
+            '{to: $to} + (if $subject != "" then {subject: $subject} else {} end) + (if $note != "" then {note: $note} else {} end) + {eventPollSeconds: 60}')
+          echo "Live email target: ${{ inputs.to_email }}"
+          npx convex run internal.emailE2ETest.sendLiveTestEmail --prod "$ARGS" 2>&1 | tee email-send.log
+
+      - name: Verdict
+        if: always()
+        run: |
+          {
+            echo "## Email E2E Test — verdict"
+            echo '```'
+            grep -iE '"success"|brevoVerdict|"messageId"|delivered|blocked|bounce|spam|marker' email-send.log 2>/dev/null | head -12
+            if [ -f email-diagnose.log ]; then
+              echo "--- diagnosed message ---"
+              grep -iE 'verdict|delivered|blocked|bounce|spam|"events"' email-diagnose.log | head -8
+            fi
+            echo '```'
+            echo "Then verify INBOX ARRIVAL against the Woosh API: GET https://woosh.dpdns.org/api/inbox/<address>?wait_for=25 with the inbox bearer token."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: email-e2e-logs
+          path: |
+            email-firm.log
+            email-send.log
+            email-diagnose.log
+          retention-days: 30
+          if-no-files-found: ignore
