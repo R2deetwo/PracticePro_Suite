@@ -103,6 +103,10 @@ jobs:
         run: |
           npx convex run internal.round54LiveTest.dumpRecentAutomationLogs --prod '{"limit": 12}' 2>&1 | tee r54-logs.log
 
+      - name: 5b) The owner-visibility audit — contacts, CC targets, templates, logs
+        run: |
+          npx convex run internal.round54LiveTest.femiOwolabiAudit --prod '{}' 2>&1 | tee r54-audit.log
+
       - name: 6) Control leg — raw gateway send (Task 37 diagnostic, optional)
         if: ${{ inputs.send_test == 'true' }}
         run: |
@@ -130,6 +134,7 @@ jobs:
             r54-link.log
             r54-wa-send.log
             r54-logs.log
+            r54-audit.log
             r54-control-send.log
           retention-days: 30
           if-no-files-found: ignore

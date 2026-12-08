@@ -241,6 +241,12 @@ export const sendEmailCore = internalAction({
     subject: v.string(),
     htmlContent: v.string(),
     firmId: v.string(),
+    // CARBON COPY (owner report 2026-12-08: "i did not see any email"): the
+    // automated WhatsApp→email fallback delivered only to the CLIENT
+    // contact's email on file — which can be a system-generated address
+    // nobody checks — so the owner never saw a proof. Automated fallbacks
+    // now CC the firm's owner/admin email so a visible copy always lands.
+    cc: v.optional(v.string()),
     // SENDER IDENTITY (user feedback 2026-09-08: "the email name did not
     // show the name of the firm"). The display name shown in the
     // recipient's inbox now defaults to the SENDING FIRM's name — the
@@ -304,6 +310,9 @@ export const sendEmailCore = internalAction({
       const replyTo = args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
         ? [{ email: String(args.replyTo).trim() }]
         : undefined;
+      const cc = args.cc && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.cc).trim())
+        ? [{ email: String(args.cc).trim() }]
+        : undefined;
       const response = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: {
@@ -317,6 +326,7 @@ export const sendEmailCore = internalAction({
             email: process.env.BREVO_SENDER_EMAIL || "practiceprosystems@gmail.com",
           },
           to: [{ email: String(args.to).trim(), name: (args.toName || args.to).toString().slice(0, 90) }],
+          ...(cc ? { cc } : {}),
           ...(replyTo ? { replyTo } : {}),
           subject: args.subject,
           htmlContent: args.htmlContent,
@@ -364,6 +374,36 @@ export const getFirmNameInternal = internalQuery({
   handler: async (ctx, args): Promise<string | null> => {
     const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
     return firm?.name ? String(firm.name) : null;
+  },
+});
+
+/** OWNER-VISIBILITY (owner report 2026-12-08): the address the automated
+ *  WhatsApp→email fallback CCs so the OWNER always receives a visible copy.
+ *  Resolution order: the firm record's createdBy when it holds an email →
+ *  the firm's owner-role user → the first admin → any staff email.
+ *  Best-effort: a null result simply skips the CC. */
+export const resolveAutomatedFallbackCc = internalQuery({
+  args: { firmId: v.string() },
+  handler: async (ctx, args): Promise<{ ccEmail: string | null; source: string | null }> => {
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    const createdByEmail = String(firm?.createdBy || firm?.created_by || "").trim();
+    if (createdByEmail && EMAIL_RE.test(createdByEmail)) {
+      return { ccEmail: createdByEmail, source: "firm.createdBy" };
+    }
+    const users: any[] = await ctx.db
+      .query("users")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+      .take(60);
+    const withEmail = users.filter((u: any) => u.email && EMAIL_RE.test(String(u.email)));
+    const pick = (roles: string[]) =>
+      withEmail.find((u: any) => roles.includes(String(u.role || "").toLowerCase()));
+    const owner = pick(["owner", "founder"]);
+    if (owner) return { ccEmail: owner.email, source: `user.role=${owner.role}` };
+    const admin = pick(["admin", "administrator", "lawyer"]);
+    if (admin) return { ccEmail: admin.email, source: `user.role=${admin.role}` };
+    if (withEmail.length > 0) return { ccEmail: withEmail[0].email, source: "first-staff-user" };
+    return { ccEmail: null, source: null };
   },
 });
 
@@ -417,6 +457,10 @@ export const logWhatsAppEmailFallback = internalMutation({
     sent: v.boolean(),
     messageId: v.optional(v.string()),
     error: v.optional(v.string()),
+    // OWNER-VISIBILITY CC (owner report 2026-12-08): the firm email that
+    // also received the fallback copy — recorded so the audit trail shows
+    // exactly who saw what.
+    ccEmail: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await ctx.db.insert("automation_logs", {
@@ -430,6 +474,7 @@ export const logWhatsAppEmailFallback = internalMutation({
       status: args.sent ? "sent" : "failed",
       senderName: "WhatsApp Fallback",
       messageId: args.messageId,
+      ccEmail: args.ccEmail,
       errorMessage: args.error,
       errorClass: args.sent ? undefined : "brevo_fallback_failed",
       triggeredBy: "brevo-fallback",
@@ -579,6 +624,13 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
     > => {
       const email = waState?.contactEmail || waState?.userEmail || null;
       const nameHint = waState?.contactName || undefined;
+      // OWNER-VISIBILITY CC (owner report 2026-12-08): every automated
+      // fallback email also lands in the firm's owner/admin inbox — the
+      // client record's email on file may be a placeholder nobody checks.
+      const ccInfo = await ctx
+        .runQuery(internal.communications.resolveAutomatedFallbackCc, { firmId: args.firmId })
+        .catch(() => null);
+      const ccEmail = ccInfo?.ccEmail && ccInfo.ccEmail !== email ? ccInfo.ccEmail : undefined;
       if (!email) {
         await ctx.runMutation(internal.communications.logWhatsAppSkip, {
           firmId: args.firmId,
@@ -606,6 +658,7 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           subject,
           htmlContent: html,
           firmId: args.firmId,
+          ...(ccEmail ? { cc: ccEmail } : {}),
         });
         sent = Boolean(res?.success);
         messageId = res?.messageId;
@@ -621,6 +674,7 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
         sent,
         messageId,
         error,
+        ...(ccEmail ? { ccEmail } : {}),
       }).catch(() => undefined);
       return sent ? { sent: true, messageId } : { sent: false, reason: error || "brevo_fallback_failed" };
     };

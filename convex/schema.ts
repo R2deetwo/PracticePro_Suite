@@ -1882,6 +1882,10 @@ export default defineSchema({
     // behind the admin-only Details toggle.
     errorClass: v.optional(v.string()),
     messageId: v.optional(v.string()),
+    // OWNER-VISIBILITY CC (owner report 2026-12-08): the firm owner/admin
+    // email that also received this automated fallback copy — so the audit
+    // trail shows exactly who saw what, and the Sent row is self-explaining.
+    ccEmail: v.optional(v.string()),
     triggeredBy: v.optional(v.string()),
     // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): why a
     // message was never sent (recipient_opted_out | outside_24h_window |
