@@ -7,6 +7,8 @@ import {
     ChevronsRight,
     ZoomIn,
     ZoomOut,
+    RotateCcw,
+    RotateCw,
     Maximize2,
     LayoutGrid,
     Eye,
@@ -59,6 +61,9 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
     // ─── UI state ─────────────────────────────────────────────────────
     const [viewMode, setViewMode] = useState<ViewMode>('single');
     const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-page' });
+    // Viewer rotation in 90° clockwise steps (0 | 90 | 180 | 270). Shared by
+    // all pages; per viewer session only — nothing persisted.
+    const [rotation, setRotation] = useState(0);
     const [showThumbnails, setShowThumbnails] = useState(false);
 
     // ─── Refs ─────────────────────────────────────────────────────────
@@ -137,6 +142,9 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
     }, [fileUrl]);
 
     // ─── Compute the target scale for a given page based on zoom state ─
+    // The base viewport carries the viewer rotation on top of the page's own
+    // rotate, so fit-page/fit-width math uses the rotated box (the width and
+    // height swap at 90°/270°).
     const computeScale = useCallback(
         (page: pdfjsLib.PDFPageProxy): number => {
             const container = containerRef.current;
@@ -144,19 +152,23 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
 
             const containerWidth = container.clientWidth - 32; // padding
             const containerHeight = container.clientHeight - 32;
+            const baseViewport = page.getViewport({
+                scale: 1,
+                rotation: (page.rotate + rotation) % 360,
+            });
 
             if (zoom.mode === 'fit-page') {
-                const scaleW = containerWidth / page.getViewport({ scale: 1 }).width;
-                const scaleH = containerHeight / page.getViewport({ scale: 1 }).height;
+                const scaleW = containerWidth / baseViewport.width;
+                const scaleH = containerHeight / baseViewport.height;
                 return Math.max(0.1, Math.min(scaleW, scaleH));
             }
             if (zoom.mode === 'fit-width') {
-                return Math.max(0.1, containerWidth / page.getViewport({ scale: 1 }).width);
+                return Math.max(0.1, containerWidth / baseViewport.width);
             }
             // custom percent
             return zoom.percent / 100;
         },
-        [zoom]
+        [zoom, rotation]
     );
 
     // ─── Render a single page to the canvas (single/reading modes) ────
@@ -189,7 +201,13 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                 if (!container || !canvas || !pageWrapper) return;
 
                 const scale = computeScale(page);
-                const viewport = page.getViewport({ scale });
+                // Render into a viewport carrying the viewer rotation —
+                // pdf.js rotates the drawing 90° clockwise per step and the
+                // viewport box swaps width/height at 90°/270°.
+                const viewport = page.getViewport({
+                    scale,
+                    rotation: (page.rotate + rotation) % 360,
+                });
                 const dpr = window.devicePixelRatio || 1;
 
                 // Crisp rendering: canvas backing store multiplied by DPR
@@ -237,14 +255,14 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                 console.error('[PdfViewer] renderPage failed:', e);
             }
         },
-        [pdfDoc, computeScale, isFullScreen]
+        [pdfDoc, computeScale, isFullScreen, rotation]
     );
 
     // ─── Render the current page whenever inputs change ───────────────
     useEffect(() => {
         if (!pdfDoc || loading || viewMode === 'continuous') return;
         renderPage(currentPage);
-    }, [pdfDoc, currentPage, viewMode, loading, renderPage]);
+    }, [pdfDoc, currentPage, viewMode, loading, renderPage, rotation]);
 
     // ─── Continuous mode: render ALL pages into their own canvases ────
     // Each page is rendered lazily by an inner <PdfPageCanvas> component
@@ -355,6 +373,15 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
 
     const zoomReset = useCallback(() => {
         setZoom({ mode: 'fit-page' });
+    }, []);
+
+    // ─── Rotation helpers (90° steps, clockwise positive) ─────────────
+    const rotateLeft = useCallback(() => {
+        setRotation(r => (r + 270) % 360);
+    }, []);
+
+    const rotateRight = useCallback(() => {
+        setRotation(r => (r + 90) % 360);
     }, []);
 
     // ─── Keyboard shortcuts ───────────────────────────────────────────
@@ -616,12 +643,14 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                     </button>
                     <button
                         onClick={zoomReset}
-                        className={`text-2xs font-bold w-12 text-center px-1 py-1 rounded-lg bg-slate-100 dark:bg-zinc-700 hover:bg-slate-200 dark:hover:bg-zinc-600 ${
+                        className={`text-2xs font-bold text-center px-1 py-1 rounded-lg bg-slate-100 dark:bg-zinc-700 hover:bg-slate-200 dark:hover:bg-zinc-600 ${
+                            rotation !== 0 ? 'w-16' : 'w-12'
+                        } ${
                             isDark ? 'text-zinc-300' : 'text-slate-600 dark:text-zinc-300'
                         }`}
-                        title="Fit to page (Ctrl 0)"
+                        title={rotation !== 0 ? `Fit to page (Ctrl 0) — rotated ${rotation}°` : 'Fit to page (Ctrl 0)'}
                     >
-                        {displayPercent}%
+                        {displayPercent}%{rotation !== 0 ? ` · ${rotation}°` : ''}
                     </button>
                     <button
                         onClick={zoomIn}
@@ -629,6 +658,24 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                         title="Zoom in (Ctrl +)"
                     >
                         <ZoomIn className="w-4 h-4" />
+                    </button>
+
+                    {/* Rotation controls — same pill styling as the zoom buttons */}
+                    <button
+                        onClick={rotateLeft}
+                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
+                        title="Rotate left"
+                        aria-label="Rotate left"
+                    >
+                        <RotateCcw className="w-4 h-4" />
+                    </button>
+                    <button
+                        onClick={rotateRight}
+                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
+                        title="Rotate right"
+                        aria-label="Rotate right"
+                    >
+                        <RotateCw className="w-4 h-4" />
                     </button>
 
                     {/* Thumbnails toggle */}
@@ -719,6 +766,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                                     pdfDoc={pdfDoc}
                                     pageNum={pageNum}
                                     zoom={zoom}
+                                    rotation={rotation}
                                     container={containerRef.current}
                                     enableTextSelection={!!isFullScreen}
                                     onRefChange={(el) => {
@@ -802,11 +850,12 @@ const PdfPageCanvas: React.FC<{
     pdfDoc: pdfjsLib.PDFDocumentProxy;
     pageNum: number;
     zoom: ZoomState;
+    rotation: number;
     container: HTMLDivElement | null;
     enableTextSelection: boolean;
     onRefChange: (el: HTMLDivElement | null) => void;
     onVisible: (pageNum: number) => void;
-}> = ({ pdfDoc, pageNum, zoom, container, enableTextSelection, onRefChange, onVisible }) => {
+}> = ({ pdfDoc, pageNum, zoom, rotation, container, enableTextSelection, onRefChange, onVisible }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const pageWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -819,16 +868,22 @@ const PdfPageCanvas: React.FC<{
         (page: pdfjsLib.PDFPageProxy): number => {
             if (!container) return 1;
             const containerWidth = container.clientWidth - 32;
+            // Rotated base viewport — the box swaps width/height at 90/270 so
+            // the fit math stays correct for the viewer rotation.
+            const baseViewport = page.getViewport({
+                scale: 1,
+                rotation: (page.rotate + rotation) % 360,
+            });
             if (zoom.mode === 'fit-page') {
                 // In continuous mode, fit-width is the natural fit
-                return Math.max(0.1, containerWidth / page.getViewport({ scale: 1 }).width);
+                return Math.max(0.1, containerWidth / baseViewport.width);
             }
             if (zoom.mode === 'fit-width') {
-                return Math.max(0.1, containerWidth / page.getViewport({ scale: 1 }).width);
+                return Math.max(0.1, containerWidth / baseViewport.width);
             }
             return zoom.percent / 100;
         },
-        [container, zoom]
+        [container, zoom, rotation]
     );
 
     useEffect(() => {
@@ -856,7 +911,12 @@ const PdfPageCanvas: React.FC<{
                 textLayerDiv?.replaceChildren();
 
                 const scale = computeScale(page);
-                const viewport = page.getViewport({ scale });
+                // Viewer rotation on top of the page's own rotate — the
+                // viewport rotates the drawing and swaps the box at 90/270.
+                const viewport = page.getViewport({
+                    scale,
+                    rotation: (page.rotate + rotation) % 360,
+                });
                 const dpr = window.devicePixelRatio || 1;
 
                 canvas.width = Math.floor(viewport.width * dpr);
@@ -906,7 +966,7 @@ const PdfPageCanvas: React.FC<{
             }
             textLayerInstanceRef.current?.cancel();
         };
-    }, [pdfDoc, pageNum, computeScale, enableTextSelection]);
+    }, [pdfDoc, pageNum, computeScale, enableTextSelection, rotation]);
 
     // Observe visibility to update the current page indicator
     useEffect(() => {

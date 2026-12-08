@@ -16,7 +16,7 @@ import MobileDetailHeader from '../layout/MobileDetailHeader';
 import { Breadcrumbs } from '../Breadcrumbs';
 import Tooltip from '../Tooltip';
 import { Button, Input, Select } from '../ui';
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { sanitize } from "../../utils/sanitization";
 import { buildVersionSnapshot, capVersions, chronologicalVersions } from "../../utils/documentVersions";
@@ -27,14 +27,18 @@ import HtmlPagePreview from '../documents/HtmlPagePreview';
 import DocumentPreviewModal from '../documents/DocumentPreviewModal';
 
 import { Skeleton } from '../ui/Skeleton';
-const FileViewer: React.FC<{ file: any }> = ({ file }) => {
+const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, documentId }) => {
     // V1-A (SEC-5): forward the verified bearer — getFileUrl is
     // session-scoped server-side now.
     const { bearerToken } = useAuth();
+    const secureLink = useMutation(api.myFunctions.getSecureFileLink);
     const storageUrl = useQuery(api.myFunctions.getFileUrl, file?.storageId ? { storageId: file.storageId, sessionToken: (bearerToken ?? undefined) } : "skip");
     const lastUrlRef = React.useRef<string | null>(null);
     const blobUrlRef = React.useRef<string | null>(null);
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    // Per-session image rotation (0 | 90 | 180 | 270, clockwise steps) for
+    // the inline image preview below — nothing persisted.
+    const [imageRotation, setImageRotation] = useState(0);
 
     const activeUrl = file?.dataUrl || (storageUrl as string) || lastUrlRef.current;
 
@@ -102,14 +106,37 @@ const FileViewer: React.FC<{ file: any }> = ({ file }) => {
         };
     }, []);
 
-    const handleDownload = () => {
+    const handleDownload = async () => {
         if (!file) return;
-        const link = document.createElement('a');
-        link.href = blobUrl || activeUrl;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        // ROUND 55 (owner spec Chunk 5.2): the download goes through the
+        // AUTHORIZED APP PROXY (/api/file/<one-time-token>) — the raw Convex
+        // deployment/storage origin never reaches the browser's download UI,
+        // and the served filename is the clean document name. The viewer's
+        // inline preview (blob URL) is unaffected. Fallback: the direct
+        // signed URL if the proxy link cannot be issued.
+        if (documentId) {
+            try {
+                const link: any = await secureLink({
+                    documentId: String(documentId),
+                    sessionToken: (bearerToken ?? undefined),
+                });
+                const a = window.document.createElement('a');
+                a.href = link.url;
+                a.download = link.fileName || file.name;
+                window.document.body.appendChild(a);
+                a.click();
+                window.document.body.removeChild(a);
+                return;
+            } catch {
+                /* fall through to the direct URL */
+            }
+        }
+        const a = window.document.createElement('a');
+        a.href = blobUrl || activeUrl;
+        a.download = file.name;
+        window.document.body.appendChild(a);
+        a.click();
+        window.document.body.removeChild(a);
     };
 
     if (!file) return <div className="p-8 text-center text-slate-400 italic">No file attached.</div>;
@@ -135,9 +162,51 @@ const FileViewer: React.FC<{ file: any }> = ({ file }) => {
     }
 
     if (activeUrl && isImage) {
+        // At 90/270 the rendered box swaps axes, so the img constraints swap
+        // too (square 75vh cap) and the wrapper handles overflow if the pane
+        // is narrower than the rotated width.
+        const rotated = imageRotation === 90 || imageRotation === 270;
         return (
-            <div className="flex justify-center bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg">
-                <img src={activeUrl} alt={file.name} className="max-w-full max-h-[75vh] object-contain rounded" />
+            <div className="flex flex-col items-center gap-3 bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg">
+                <div className="flex items-center gap-1.5" role="group" aria-label="Image rotation">
+                    <button
+                        type="button"
+                        onClick={() => setImageRotation(r => (r + 270) % 360)}
+                        className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors flex items-center justify-center"
+                        title="Rotate left"
+                        aria-label="Rotate left"
+                    >
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                            <path d="M3 3v5h5" />
+                        </svg>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setImageRotation(r => (r + 90) % 360)}
+                        className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors flex items-center justify-center"
+                        title="Rotate right"
+                        aria-label="Rotate right"
+                    >
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                            <path d="M21 3v5h-5" />
+                        </svg>
+                    </button>
+                </div>
+                <div className={rotated ? 'max-w-full overflow-auto' : 'w-full flex justify-center'}>
+                    <img
+                        src={activeUrl}
+                        alt={file.name}
+                        className={rotated
+                            ? 'max-w-[75vh] max-h-[75vh] object-contain rounded'
+                            : 'max-w-full max-h-[75vh] object-contain rounded'}
+                        style={{
+                            transform: `rotate(${imageRotation}deg)`,
+                            transition: 'transform 200ms ease',
+                        }}
+                    />
+                </div>
             </div>
         );
     }
@@ -724,7 +793,7 @@ const DocumentDetailViewContent: React.FC = () => {
                                 onRequestFullScreen={() => setShowFullScreenPreview(true)}
                             />
                         ) : (
-                            <FileViewer file={document.file} />
+                            <FileViewer file={document.file} documentId={String((document as any)._id || document.id)} />
                         )}
                     </div>
                 )}

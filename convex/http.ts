@@ -7,6 +7,7 @@ import { decodeUnsubscribeToken } from "./emailBranding";
 import { verifyReplyToken } from "./pushReplyAuth";
 import { resolveUserBySessionToken } from "./sessions";
 import { handleLandingChat } from "./landingChat";
+import { sha256Hex } from "./sha256";
 
 const http = httpRouter();
 
@@ -581,4 +582,54 @@ http.route({
   path: "/api/push-reply",
   method: "OPTIONS",
   handler: handlePushReply,
+});
+
+// ─── ROUND 55 (owner spec Chunk 5.2): the authorized file-download proxy ──
+// GET /api/file/<one-time-token> — the app-origin download endpoint. The
+// token is issued ONLY by the authed getSecureFileLink mutation (firm-
+// verified, per-file ownership enforced); this handler redeems the token
+// (single-use, 5-minute expiry, SHA-256-hashed at rest) and STREAMS the
+// stored file back with a CLEAN Content-Disposition filename — the
+// browser's download never shows the raw Convex deployment/storage origin.
+const handleSecureFileDownload = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const parts = url.pathname.split("/").filter(Boolean); // ["api", "file", "<token>"]
+  const token = parts.length === 3 && parts[1] === "file" ? parts[2] : "";
+  if (!token || token.length < 24 || token.length > 128) {
+    return new Response("Not found", { status: 404 });
+  }
+  const tokenHash = sha256Hex(token);
+  // httpActions have no ctx.db — redemption runs through the internal
+  // mutation (validates expiry, burns the link, returns the storage id).
+  const link = await ctx
+    .runMutation(internal.myFunctions.redeemSecureFileLink, { tokenHash })
+    .catch(() => null);
+  // Unknown, redeemed, or expired tokens are ALL a flat 404 — no oracle.
+  if (!link || !link.storageId) {
+    return new Response("Not found", { status: 404 });
+  }
+
+  const storageUrl: string | null = await ctx.storage.getUrl(link.storageId);
+  if (!storageUrl) return new Response("Not found", { status: 404 });
+  const upstream = await fetch(storageUrl);
+  if (!upstream.ok || !upstream.body) {
+    return new Response("Not found", { status: 404 });
+  }
+  // Clean filename: strip any path components and quotes; keep the
+  // original extension the document was uploaded with.
+  const rawName = String((link as any).fileName || "document");
+  const safeName = rawName.replace(/[/\\]/g, "-").replace(/["\r\n]/g, "").slice(0, 180) || "document";
+  const headers = new Headers();
+  headers.set("Content-Type", upstream.headers.get("content-type") || (link as any).contentType || "application/octet-stream");
+  headers.set("Content-Disposition", `attachment; filename="${safeName}"`);
+  headers.set("Cache-Control", "private, no-store");
+  const length = upstream.headers.get("content-length");
+  if (length) headers.set("Content-Length", length);
+  return new Response(upstream.body, { status: 200, headers });
+});
+
+http.route({
+  path: "/api/file/:token",
+  method: "GET",
+  handler: handleSecureFileDownload,
 });

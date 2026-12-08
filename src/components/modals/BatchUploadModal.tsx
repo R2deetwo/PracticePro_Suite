@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useCoreState } from '../../contexts/CoreContext';
-import { useDataActions } from '../../contexts/DataContext';
+import { useDataActions, useDataState } from '../../contexts/DataContext';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMatterState } from '../../contexts/MatterContext';
@@ -25,12 +25,21 @@ interface FileUploadState {
   status: UploadStatus;
   error?: string;
   progress: number;
+  // V-DOC (status honesty): the created document's id — the handle through
+  // which this row tracks the REAL ALDIA signal (documents.analysisState)
+  // instead of faking an instant 'Indexed' flip.
+  documentId?: string;
 }
 
 const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles, context, onClose }) => {
   const { matterState } = useMatterState();
   const { coreState } = useCoreState();
-  const { handleAddDocumentAndAnalyze } = useDataActions();
+  const { handleAddDocumentAndAnalyze, handleRunDocumentAnalysis } = useDataActions();
+  // V-DOC (status honesty): the firm's documents live in the DataProvider
+  // state (fed by the Convex subscriptions) — the same source every other
+  // analysis-status subscriber renders from.
+  const { appState } = useDataState();
+  const documents = appState.documents;
   const { addToast } = useUI();
   const { currentUser, bearerToken } = useAuth();
   // V4 (V-DOC-5): batch uploads go to Convex storage — records carry a
@@ -38,6 +47,9 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
   const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
 
   const [uploads, setUploads] = useState<FileUploadState[]>([]);
+  // Documents whose analysis the user explicitly re-ran from this modal —
+  // shown as 'Analyzing…' until the retry settles (complete/failed).
+  const [retryingDocIds, setRetryingDocIds] = useState<Set<string>>(new Set());
   const [isProcessing, setIsProcessing] = useState(false);
   const [isCourtProcess, setIsCourtProcess] = useState(false);
   // UX-23: the category is EXPLICIT when the caller did not force one and
@@ -143,9 +155,12 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
         litigationStatus: isCourtProcess ? 'draft' : undefined,
       };
 
-      await handleAddDocumentAndAnalyze(newDocData);
+      // The context interface types this as Promise<void>, but the runtime
+      // result carries the created document row (useMatters returns it) —
+      // its id is what ties this row to the document's real analysisState.
+      const created: any = await handleAddDocumentAndAnalyze(newDocData);
 
-      setUploads(prev => prev.map((u, i) => i === index ? { ...u, status: 'completed', progress: 100 } : u));
+      setUploads(prev => prev.map((u, i) => i === index ? { ...u, status: 'completed', progress: 100, documentId: created?.id } : u));
     } catch (error: any) {
       console.error("Upload failed", error);
       surfaceUploadError(addToast, item.file, error, MAX_FILE_SIZE / (1024 * 1024));
@@ -157,12 +172,46 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
     setUploads(prev => prev.map((u, i) => i === index ? { ...u, status: 'pending', error: undefined, progress: 0 } : u));
   };
 
+  // V-DOC (status honesty): retry the AI analysis through the SAME
+  // DataProvider action the document detail view's "Retry ALDIA Analysis"
+  // button uses (handleRunDocumentAnalysis) — no parallel code path.
+  const handleAnalysisRetry = async (documentId: string) => {
+    if (!documentId) return;
+    setRetryingDocIds(prev => new Set(prev).add(documentId));
+    try {
+      await handleRunDocumentAnalysis(documentId);
+    } finally {
+      setRetryingDocIds(prev => {
+        const next = new Set(prev);
+        next.delete(documentId);
+        return next;
+      });
+    }
+  };
+
   const handleRemove = (index: number) => {
     setUploads(prev => prev.filter((_, i) => i !== index));
   };
 
   const completedCount = uploads.filter(u => u.status === 'completed').length;
   const isDone = completedCount === uploads.length && uploads.length > 0;
+
+  // V-DOC (status honesty): the pill reads the REAL ALDIA signal — the
+  // document record's analysisState ('pending' | 'complete' | 'failed', the
+  // schema field DocumentDetailView and the file-manager chips render) —
+  // not the old fake 'Indexed' flip the moment the upload resolved. Until
+  // the record settles (or the subscription delivers it) a freshly uploaded
+  // document IS 'pending', and that is what we show.
+  const analysisForItem = (item: FileUploadState): 'pending' | 'complete' | 'failed' => {
+    if (item.status !== 'completed') return 'pending';
+    if (item.documentId && retryingDocIds.has(item.documentId)) return 'pending';
+    const doc = item.documentId
+      ? documents.find(d => d.id === item.documentId || (d as { _id?: string })._id === item.documentId)
+      : undefined;
+    return doc?.analysisState ?? 'pending';
+  };
+  const failedAnalysisCount = uploads.filter(u => u.status === 'completed' && analysisForItem(u) === 'failed').length;
+  const allAnalyzed = uploads.length > 0 && uploads.every(u => u.status === 'completed' && analysisForItem(u) === 'complete');
 
   return (
     <div className="space-y-6">
@@ -176,8 +225,15 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
           DraftPro™ <span className="text-slate-400 font-normal">Internal Document Indexing</span>
         </h3>
         <p className="text-sm text-slate-500 mt-1">
-          {completedCount} of {uploads.length} documents indexed and analyzing...
+          {allAnalyzed
+            ? `${uploads.length} of ${uploads.length} documents indexed & analyzed.`
+            : `${completedCount} of ${uploads.length} documents uploaded — analysis runs in the background.`}
         </p>
+        {failedAnalysisCount > 0 && !allAnalyzed && (
+          <p className="text-2xs text-red-500 dark:text-red-400 font-bold uppercase tracking-widest mt-1">
+            {failedAnalysisCount} analysis{failedAnalysisCount === 1 ? '' : 'es'} failed — retry below
+          </p>
+        )}
       </div>
 
       {categoryRequired && (
@@ -195,53 +251,82 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
       )}
 
       <div className="max-h-80 overflow-y-auto space-y-2 border border-slate-200 dark:border-zinc-700 rounded-lg p-3 bg-slate-50 dark:bg-zinc-900/50 backdrop-blur-sm custom-scrollbar">
-        {uploads.map((item, idx) => (
-          <div key={idx} className="flex items-center gap-3 p-3 bg-white dark:bg-zinc-900 rounded-lg shadow-sm border border-slate-100 dark:border-zinc-800 transition-all hover:border-primary-500/50">
-            <div className="w-10 h-10 bg-slate-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center flex-shrink-0">
-              <DocumentIcon className="w-5 h-5 text-slate-500" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex justify-between items-center mb-1.5">
-                <p className="text-sm font-bold truncate text-slate-800 dark:text-zinc-100">{item.file.name}</p>
-                <span className={`text-2xs font-bold uppercase tracking-wider ${item.status === 'completed' ? 'text-green-600 dark:text-green-400' :
-                  item.status === 'failed' ? 'text-red-500 dark:text-red-400' : 'text-primary-500 animate-pulse'
-                  }`}>
-                  {item.status === 'uploading' ? (item.progress < 50 ? 'Initializing...' : 'Indexing Content...') :
-                    item.status === 'failed' ? 'Failed' :
-                      item.status === 'completed' ? 'Indexed' : 'Queued'}
-                </span>
+        {uploads.map((item, idx) => {
+          // The pill reflects the REAL ALDIA signal for uploaded rows — no
+          // more instant fake 'Indexed' flip when the upload POST resolves.
+          const analysisComplete = analysisForItem(item) === 'complete';
+          const analysisFailed = item.status === 'completed' && analysisForItem(item) === 'failed';
+          return (
+            <div key={idx} className="flex items-center gap-3 p-3 bg-white dark:bg-zinc-900 rounded-lg shadow-sm border border-slate-100 dark:border-zinc-800 transition-all hover:border-primary-500/50">
+              <div className="w-10 h-10 bg-slate-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center flex-shrink-0">
+                <DocumentIcon className="w-5 h-5 text-slate-500" />
               </div>
-              <div className="w-full bg-slate-200 dark:bg-zinc-700 rounded-full h-1 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-700 ease-out ${item.status === 'failed' ? 'bg-red-500' : 'bg-primary-600'
-                    }`}
-                  style={{ width: `${item.progress}%` }}
-                />
-              </div>
-              {item.error && <p className="text-2xs text-red-500 dark:text-red-400 mt-1 font-medium">{item.error}</p>}
-            </div>
-
-            <div className="flex items-center gap-1">
-              {item.status === 'failed' && (
-                <button onClick={() => handleRetry(idx)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry" title="Retry">
-                  <RevertIcon className="w-4 h-4" />
-                </button>
-              )}
-
-              {(item.status === 'pending' || item.status === 'failed') && (
-                <button onClick={() => handleRemove(idx)} className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40">
-                  <DismissIcon className="w-4 h-4" />
-                </button>
-              )}
-
-              {item.status === 'completed' && (
-                <div className="w-8 h-8 rounded-full bg-green-50 dark:bg-green-950/40 flex items-center justify-center">
-                  <CheckCircleIcon className="w-5 h-5 text-green-500" />
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between items-center mb-1.5">
+                  <p className="text-sm font-bold truncate text-slate-800 dark:text-zinc-100">{item.file.name}</p>
+                  {item.status === 'uploading' ? (
+                    <span className="text-2xs font-bold uppercase tracking-wider text-primary-500 animate-pulse">
+                      {item.progress < 50 ? 'Initializing...' : 'Indexing Content...'}
+                    </span>
+                  ) : item.status === 'failed' ? (
+                    <span className="text-2xs font-bold uppercase tracking-wider text-red-500 dark:text-red-400">Failed</span>
+                  ) : item.status === 'pending' ? (
+                    <span className="text-2xs font-bold uppercase tracking-wider text-primary-500 animate-pulse">Queued</span>
+                  ) : analysisFailed ? (
+                    <button
+                      onClick={() => item.documentId && handleAnalysisRetry(item.documentId)}
+                      className="text-2xs font-bold uppercase tracking-wider text-red-500 dark:text-red-400 hover:underline focus:outline-none"
+                      title="Retry AI analysis"
+                    >
+                      Analysis failed — Retry
+                    </button>
+                  ) : analysisComplete ? (
+                    <span className="text-2xs font-bold uppercase tracking-wider text-green-600 dark:text-green-400">Indexed & analyzed</span>
+                  ) : (
+                    <span className="text-2xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                      <span className="inline-block w-2.5 h-2.5 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" aria-hidden="true"></span>
+                      Analyzing…
+                    </span>
+                  )}
                 </div>
-              )}
+                <div className="w-full bg-slate-200 dark:bg-zinc-700 rounded-full h-1 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-700 ease-out ${item.status === 'failed' ? 'bg-red-500' : 'bg-primary-600'
+                      }`}
+                    style={{ width: `${item.progress}%` }}
+                  />
+                </div>
+                {item.error && <p className="text-2xs text-red-500 dark:text-red-400 mt-1 font-medium">{item.error}</p>}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {item.status === 'failed' && (
+                  <button onClick={() => handleRetry(idx)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry" title="Retry">
+                    <RevertIcon className="w-4 h-4" />
+                  </button>
+                )}
+
+                {(item.status === 'pending' || item.status === 'failed') && (
+                  <button onClick={() => handleRemove(idx)} className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40">
+                    <DismissIcon className="w-4 h-4" />
+                  </button>
+                )}
+
+                {analysisFailed && (
+                  <button onClick={() => item.documentId && handleAnalysisRetry(item.documentId)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry analysis" title="Retry analysis">
+                    <RevertIcon className="w-4 h-4" />
+                  </button>
+                )}
+
+                {analysisComplete && (
+                  <div className="w-8 h-8 rounded-full bg-green-50 dark:bg-green-950/40 flex items-center justify-center">
+                    <CheckCircleIcon className="w-5 h-5 text-green-500" />
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="p-4 bg-slate-50 dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-700">

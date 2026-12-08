@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef, DragEvent, useCallback, useMemo } from 'react';
+import { ensureBrowserSafeImage, isHeicFile } from '../../utils/heicConvert';
 import { Document, Matter, DocumentCategory, View, User, FileDetails, DocumentTemplate, FirmDetails, DocumentTemplateCategory, Contact, AloaHint } from '../../types';
 import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -246,14 +247,26 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
         setError(null);
         setIsUploadingFile(true);
         try {
-            const storageId = await uploadBlobToConvex(selectedFile, () =>
+            // ROUND 55 (Chunk 5.1): HEIC/HEIF becomes a JPEG before upload —
+            // the inline viewer cannot decode HEIC and previews were broken.
+            // A decode failure passes the ORIGINAL through (analysis still
+            // accepts HEIC; only the preview degrades) — never a dead upload.
+            let workFile = selectedFile;
+            if (isHeicFile(selectedFile)) {
+                const res = await ensureBrowserSafeImage(selectedFile);
+                workFile = res.file;
+                if (res.converted) {
+                    addToast(`"${selectedFile.name}" converted to JPEG for reliable viewing.`, { type: 'info' });
+                }
+            }
+            const storageId = await uploadBlobToConvex(workFile, () =>
                 generateUploadUrl({ sessionToken: bearerToken ?? undefined })
             );
-            setTitle(prev => (!prev || prev === 'New Document') ? selectedFile.name.replace(/\.[^/.]+$/, "") : prev);
+            setTitle(prev => (!prev || prev === 'New Document') ? workFile.name.replace(/\.[^/.]+$/, "") : prev);
             setFile({
-                name: selectedFile.name,
-                type: selectedFile.type,
-                size: selectedFile.size,
+                name: workFile.name,
+                type: workFile.type,
+                size: workFile.size,
                 filePath: '',
                 storageId,
             });

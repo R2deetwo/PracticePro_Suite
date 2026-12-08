@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { FileDetails, AldiaFullReport } from '../../types';
+import { ensureBrowserSafeImage, isHeicFile } from '../../utils/heicConvert';
 import { Button } from '../ui';
 import { Input } from '../ui';
 
@@ -22,7 +23,8 @@ interface Props {
   onStatus?: (status: AnalysisStatus) => void;
 }
 
-const ACCEPT = '.pdf,.docx,.txt,.png,.jpg,.jpeg';
+// ROUND 55 (Chunk 5.1): HEIC accepted — converted to JPEG before analysis.
+const ACCEPT = '.pdf,.docx,.txt,.png,.jpg,.jpeg,.heic,.heif';
 const MAX_BYTES = 15 * 1024 * 1024;
 
 const readAsDataUrl = (file: File) =>
@@ -58,30 +60,40 @@ export const OriginatingProcessUpload: React.FC<Props> = ({ processType, onFile,
       return;
     }
 
+    // ROUND 55 (Chunk 5.1): iPhone HEIC becomes a JPEG before the preview
+    // and the ALDIA pass — decode failures pass the original through.
+    let work = file;
+    if (isHeicFile(file)) {
+      try {
+        const res = await ensureBrowserSafeImage(file);
+        work = res.file;
+      } catch { /* the original HEIC still analyzes (Gemini reads it) */ }
+    }
+
     setStatus('reading');
     setIsSubmitting(true);
     try {
-      const dataUrl = await readAsDataUrl(file);
+      const dataUrl = await readAsDataUrl(work);
       const details: FileDetails = {
-        name: file.name,
-        size: file.size,
-        type: file.type,
+        name: work.name,
+        size: work.size,
+        type: work.type,
         filePath: '',
         dataUrl,
       };
-      setFileName(file.name);
-      setFileSize(file.size);
-      onFile(details, file);
+      setFileName(work.name);
+      setFileSize(work.size);
+      onFile(details, work);
 
       setStatus('analyzing');
-      const extension = file.name.split('.').pop()?.toLowerCase();
+      const extension = work.name.split('.').pop()?.toLowerCase();
       const content = extension === 'docx' || extension === 'txt'
-        ? (await import('../../utils/contractTextExtractor')).extractContractText(file).then(result => result.text)
+        ? (await import('../../utils/contractTextExtractor')).extractContractText(work).then(result => result.text)
         : undefined;
       const extractedContent = content ? await content : undefined;
       const { analyzeOriginatingProcess } = await import('../../agents/AdvancedLegalDocumentIntelligenceAgent');
       const result = await analyzeOriginatingProcess(
-        { title: file.name, content: extractedContent, file: details },
+        { title: work.name, content: extractedContent, file: details },
         processType,
       );
       setReport(result);

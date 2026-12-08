@@ -3902,4 +3902,26 @@ export default defineSchema({
 // data that doesn't conform to the strict schema validators (missing
 // createdAt/updatedAt, wrong timestamp types, extra fields not in schema).
 // To enable safely: run a full audit pass fixing every insert, THEN flip.
+
+  // ─── ROUND 55 (owner spec Chunk 5.2): SECURE FILE LINKS — the authorized
+  // download proxy for document files. The client asks for a link to a
+  // DOCUMENT (authed, firm-verified, per-file ownership enforced — closing
+  // the deferred gap noted on getFileUrl); the server hands back
+  // /api/file/<one-time-token> on the APP origin, so the user-facing
+  // download never exposes the raw Convex deployment/storage origin, and
+  // the served filename is the clean document name. Only the SHA-256 HASH
+  // of each token is stored — a leaked row is not a usable capability.
+  // Tokens are single-use and expire in 5 minutes.
+  secure_file_links: defineTable({
+    tokenHash: v.string(),
+    storageId: v.string(),
+    firmId: v.string(),
+    documentId: v.optional(v.string()),
+    fileName: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_expiresAt", ["expiresAt"]),
 }, { schemaValidation: false });

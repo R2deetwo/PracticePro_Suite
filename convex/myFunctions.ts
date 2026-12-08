@@ -6443,10 +6443,36 @@ export const getTermsAcceptance = query({
  * Handles both Convex Internal IDs and Custom UUIDs (Legacy).
  * Strategy A → B → C cascade ensures deletion succeeds regardless of ID format.
  */
+
+// ─── ROUND 55 (owner spec Chunk 5.5): the document-deletion authorization
+// rule — privileged roles (admin/owner/solo), the document's UPLOADER, or
+// a member of the matter's team. A user attached to none of those cannot
+// delete records out of a matter they are not on.
+async function assertDocumentDeleteAuthorized(ctx: any, doc: any, auth: { user: any; userId: string }): Promise<void> {
+  const role = String(auth.user?.role || "").toLowerCase();
+  const privileged = ["admin", "administrator", "owner", "solo", "founder"].includes(role);
+  const email = String(auth.user?.email || "").toLowerCase();
+  const isUploader =
+    [String(doc.uploadedBy || "").toLowerCase(), String(doc.createdBy || "").toLowerCase()].includes(email) ||
+    (doc.createdBy && String(doc.createdBy) === String(auth.userId));
+  if (privileged || isUploader) return;
+  if (!doc.matterId) {
+    throw new Error("Unauthorized: only the uploader or an admin can delete this document.");
+  }
+  const matter: any = await ctx.db.get(doc.matterId).catch(() => null);
+  const team: string[] = (matter?.assignedUsers || []).map(String);
+  const appUserId = String(auth.user?.id || "");
+  const onTeam = team.includes(String(auth.userId)) || (!!appUserId && team.includes(appUserId));
+  if (!onTeam) {
+    throw new Error("Unauthorized: you are not attached to this matter — ask an admin or a matter member to remove this document.");
+  }
+}
+
 export const deleteItem = mutation({
   args: { sessionToken: v.optional(v.string()), table: v.string(), id: v.string(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const { firmId } = auth;
     const { table, id } = args;
 
     // ─── FINANCIAL TABLE FENCE (accounting-integrity round, 2026-09-14) ──
@@ -6629,6 +6655,11 @@ export const deleteItem = mutation({
 
     // 2. Strategy A: Direct Delete by Convex internal _id
     if (existing) {
+      // ─── ROUND 55 (owner spec Chunk 5.5): PERMISSION-GUARDED DOCUMENT
+      // DELETION — a user who is neither privileged, nor the uploader, nor
+      // attached to the document's matter cannot delete it. Enforced
+      // SERVER-SIDE (the UI gates are UX only).
+      if (table === "documents") await assertDocumentDeleteAuthorized(ctx, existing, auth);
       await ctx.db.delete(id as any);
       return { success: true, method: "internal_id" };
     }
@@ -6650,6 +6681,7 @@ export const deleteItem = mutation({
         if (!firmId || (item.firmId && item.firmId !== firmId)) {
           throw new Error("Unauthorized. This record belongs to another organization.");
         }
+        if (table === "documents") await assertDocumentDeleteAuthorized(ctx, item, auth);
         await ctx.db.delete(item._id);
         return { success: true, method: "UUID_INDEXED" };
       }
@@ -6928,6 +6960,88 @@ export const getFileUrl = query({
     // index (schema change) and is listed as deferred work.
     await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
     return await ctx.storage.getUrl(args.storageId);
+  },
+});
+
+// ─── ROUND 55 (owner spec Chunk 5.2): the AUTHORIZED DOWNLOAD PROXY ──────
+// The user-facing download flow asks for a link to a DOCUMENT — authed,
+// firm-verified, and PER-FILE OWNERSHIP ENFORCED (the document must belong
+// to the caller's firm; this closes the per-file gap the getFileUrl comment
+// above defers). The response is an APP-ORIGIN url (/api/file/<token>) that
+// never exposes the raw Convex deployment/storage origin, and the proxy
+// serves the file under its clean document filename.
+export const getSecureFileLink = mutation({
+  args: { documentId: v.string(), sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    // The app passes either the Convex _id or the app-level id field —
+    // resolve both (the by-firm filter keeps the fallback bounded, and the
+    // ownership check below still has the final word).
+    let doc: any = await ctx.db.get(args.documentId as any).catch(() => null);
+    if (!doc) {
+      const hits: any[] = await ctx.db
+        .query("documents")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", caller.firmId))
+        .filter((q: any) => q.eq(q.field("id"), args.documentId))
+        .take(2);
+      doc = hits[0] || null;
+    }
+    if (!doc) throw new Error("Document not found.");
+    // PER-FILE OWNERSHIP (the deferred getFileUrl check, enforced here):
+    // the record must belong to the caller's firm — a wrong-firm document
+    // is indistinguishable from a missing one.
+    if (!doc.firmId || String(doc.firmId) !== String(caller.firmId)) {
+      throw new Error("Unauthorized. This record belongs to another organization.");
+    }
+    const storageId = doc.file?.storageId;
+    if (!storageId) throw new Error("This document has no stored file to download.");
+
+    // Hygiene: opportunistically drop expired links (bounded).
+    try {
+      const stale = await ctx.db
+        .query("secure_file_links")
+        .withIndex("by_expiresAt", (q: any) => q.lt("expiresAt", Date.now()))
+        .take(10);
+      for (const row of stale) await ctx.db.delete(row._id);
+    } catch { /* hygiene is best-effort */ }
+
+    const token = randomHex(48);
+    const tokenHash = await sha256Hex(token);
+    const now = Date.now();
+    await ctx.db.insert("secure_file_links", {
+      tokenHash,
+      storageId: String(storageId),
+      firmId: String(doc.firmId),
+      documentId: args.documentId,
+      fileName: String(doc.file?.name || doc.title || "document").slice(0, 180),
+      contentType: doc.file?.type ? String(doc.file.type) : undefined,
+      expiresAt: now + 5 * 60 * 1000,
+      createdAt: now,
+    });
+    return { url: `/api/file/${token}`, fileName: String(doc.file?.name || doc.title || "document") };
+  },
+});
+
+// The proxy's redemption leg (httpActions have no ctx.db — this runs via
+// runMutation): validates the hashed token, burns it (SINGLE-USE), and
+// returns the storage id + clean filename. Unknown/redeemed/expired tokens
+// are indistinguishable (all null).
+export const redeemSecureFileLink = internalMutation({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, args) => {
+    const link: any = await ctx.db
+      .query("secure_file_links")
+      .withIndex("by_tokenHash", (q: any) => q.eq("tokenHash", args.tokenHash))
+      .first();
+    if (!link) return null;
+    // Burn before returning — a retried download must issue a fresh link.
+    await ctx.db.delete(link._id);
+    if (link.expiresAt < Date.now()) return null;
+    return {
+      storageId: link.storageId as string,
+      fileName: (link.fileName || "document") as string,
+      contentType: (link.contentType || undefined) as string | undefined,
+    };
   },
 });
 

@@ -524,6 +524,18 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             await baseActions.updateItem('documents', { id: documentId, ...analysis, analysisState: 'complete' }, 'Document Analysis');
             addToast("Analysis complete.", { type: 'success' });
         } catch (e) {
+            // STATUS HONESTY (retry contract): a failed run used to only
+            // toast — the row stayed analysisState 'pending' forever, spinning
+            // in every subscriber, and the retry affordances (DocumentDetail
+            // View's "Retry ALDIA Analysis", the batch uploader's retry pill),
+            // which key off 'failed', never appeared. The failure is now
+            // written to the record itself with the same patch mechanism as
+            // the success path. Best-effort: if the patch itself fails, keep
+            // the "Analysis failed." toast and the handler's never-throws
+            // contract instead of surfacing a second error.
+            try {
+                await baseActions.updateItem('documents', { id: documentId, analysisState: 'failed' }, 'Document Analysis');
+            } catch { /* the Convex subscription reconciles when connectivity returns */ }
             addToast("Analysis failed.", { type: 'error' });
         }
     }, [appState.documents, baseActions, addToast]);

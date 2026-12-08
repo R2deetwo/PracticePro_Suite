@@ -16,6 +16,7 @@
  * Pure async module: no React, no Convex — unit-testable in
  * tests/unit/courtCapturePdf.test.ts (node environment; jsPDF is pure JS).
  */
+import { ensureBrowserSafeImage, isHeicFile } from "./heicConvert";
 
 const IMAGE_MAX_EDGE = 1600;
 const IMAGE_JPEG_QUALITY = 0.72;
@@ -162,14 +163,23 @@ export async function prepareCaptureFiles(files: File[]): Promise<PreparedCaptur
   const out: PreparedCapture[] = [];
   const images: File[] = [];
   for (const file of files) {
-    if (isImageType(file.type) || /\.(jpe?g|png)$/i.test(file.name)) {
-      images.push(file);
-    } else if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
-      out.push({ file, createdPdf: false });
-    } else if (/\.(txt|docx)$/i.test(file.name) || file.type.startsWith("text/") || file.type.includes("wordprocessingml")) {
-      const text = await extractText(file);
-      const blob = await textToPdfBlob(text, file.name.replace(/\.[^.]+$/, ""));
-      const pdfFile = new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.pdf`, { type: "application/pdf" });
+    // ROUND 55 (owner spec Chunk 5.1): iPhone court captures arrive as
+    // HEIC — they were SILENTLY DROPPED here (no branch matched) and the
+    // camera accept="image/*" still invites them. Convert to JPEG first;
+    // a decode failure passes the original through rather than losing it.
+    let work = file;
+    if (isHeicFile(file)) {
+      const { file: converted } = await ensureBrowserSafeImage(file);
+      work = converted;
+    }
+    if (isImageType(work.type) || /\.(jpe?g|png)$/i.test(work.name)) {
+      images.push(work);
+    } else if (/\.pdf$/i.test(work.name) || work.type === "application/pdf") {
+      out.push({ file: work, createdPdf: false });
+    } else if (/\.(txt|docx)$/i.test(work.name) || work.type.startsWith("text/") || work.type.includes("wordprocessingml")) {
+      const text = await extractText(work);
+      const blob = await textToPdfBlob(text, work.name.replace(/\.[^.]+$/, ""));
+      const pdfFile = new File([blob], `${work.name.replace(/\.[^.]+$/, "")}.pdf`, { type: "application/pdf" });
       out.push({ file: pdfFile, createdPdf: true });
     }
   }

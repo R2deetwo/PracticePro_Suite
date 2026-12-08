@@ -180,9 +180,21 @@ export const useMatters = (appState: any, actions: any) => {
 
     /**
      * Add a document and run AI analysis.
+     *
+     * STATUS SIGNAL CONSOLIDATION: this path used to write the orphan
+     * legacy `status` field ('Analyzing...' → 'Analyzed' | 'Analysis
+     * Failed') that NOTHING renders — grep across src/ shows no reader of
+     * those document-status literals — while every real subscriber keys off
+     * the schema field documents.analysisState ('pending' | 'complete' |
+     * 'failed'), the same signal CourtCaptureBar, MatterForm and
+     * handleRunDocumentAnalysis write. The conflicting legacy writes are
+     * retired; this path now writes analysisState exactly like the other
+     * analysis entry points. Returns the created document (at least
+     * { id }) so callers (e.g. BatchUploadModal) can track its
+     * analysisState live.
      */
     const handleAddDocumentAndAnalyze = useCallback(async (docData: any) => {
-        const doc = await actions.addItem('documents', { ...docData, status: 'Analyzing...' }, 'Document');
+        const doc = await actions.addItem('documents', { ...docData, analysisState: 'pending' }, 'Document');
         
         // Background analysis
         try {
@@ -196,15 +208,16 @@ export const useMatters = (appState: any, actions: any) => {
             await actions.updateItem('documents', { 
                 id: doc.id, 
                 ...analysis,
-                status: 'Analyzed'
+                analysisState: 'complete'
             }, 'Document Analysis');
             
             addToast(`Analysis complete for ${docData.title}`, { type: 'success' });
         } catch (e) {
             console.error("Analysis failed:", e);
-            await actions.updateItem('documents', { id: doc.id, status: 'Analysis Failed' }, 'Document Analysis');
+            await actions.updateItem('documents', { id: doc.id, analysisState: 'failed' }, 'Document Analysis');
             addToast("AI Analysis failed, but document was saved.", { type: 'info' });
         }
+        return doc;
     }, [actions, addToast]);
 
     /**
