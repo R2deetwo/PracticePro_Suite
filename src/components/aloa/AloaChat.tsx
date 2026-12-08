@@ -38,6 +38,7 @@ import {
     buildAiAuditPayload,
 } from '../../utils/aiTrust';
 import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCitationLegend } from './TrustSignals';
+import { AI_CONFIG } from '../../utils/aiUtils';
 import { draftSessionKey, loadDraftSession, saveDraftSession } from '../../utils/draftSession';
 import { setPendingDraft } from '../../utils/draftContentStore';
 import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
@@ -118,10 +119,10 @@ const SendIcon = () => (
 // control). The current model is shown; every option is listed with its
 // description. Pure presentational, built on the ui/Button primitive.
 const MODEL_OPTIONS: { value: 'auto' | 'flash' | 'pro' | 'research'; label: string; description: string }[] = [
-    { value: 'auto', label: 'Auto', description: 'AI chooses the best mode for each query' },
+    { value: 'auto', label: 'Auto', description: 'AI picks Flash or Pro per query' },
     { value: 'flash', label: 'Flash', description: 'Fast responses for quick questions' },
-    { value: 'pro', label: 'Pro', description: 'Deeper analysis with the most capable model' },
-    { value: 'research', label: 'Research', description: 'Multi-step reasoning, citations, and jurisdiction detection' },
+    { value: 'pro', label: 'Pro', description: 'Deeper analysis, most capable model' },
+    { value: 'research', label: 'Research', description: 'Multi-step reasoning + citations' },
 ];
 
 const ModelMenu: React.FC<{
@@ -160,7 +161,11 @@ const ModelMenu: React.FC<{
                 open={open}
                 onClose={() => setOpen(false)}
                 align="start"
-                minWidth={256}
+                minWidth={240}
+                // ROUND 55 (owner report: the selector ballooned across a
+                // phone screen): cap the panel width — descriptions wrap
+                // instead of stretching the menu edge-to-edge.
+                maxWidth={280}
                 ariaLabel="AI mode"
             >
                 <MenuLabel>AI mode</MenuLabel>
@@ -2265,7 +2270,17 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     };
 
                     // Determine the effective model (needed for auto web search below)
-                    const effectiveModel = preferredModel === 'auto' ? 'flash' : preferredModel;
+                    // ── ROUND 55 (owner report: "each mode behaves as intended
+                    // and doesn't silently fall back without clear reason"):
+                    // AUTO now actually CHOOSES instead of always riding
+                    // Flash — analytical intents (draft/review/compare/
+                    // research-class wording or a long brief) go to the Pro
+                    // tier; quick questions stay on Flash. The chosen route
+                    // is disclosed on the reply (the model badge).
+                    const AUTO_ANALYTICAL_RE = /\b(draft|analyse|analyz|review|compare|contrast|summar|research|jurisdiction|precedent|strategy|pleading|submission|opinion|memo|brief|verify|cross-check|arbitrat|mediat|procedur)\b/i;
+                    const effectiveModel = preferredModel === 'auto'
+                        ? ((content.length > 420 || AUTO_ANALYTICAL_RE.test(content)) ? 'pro' : 'flash')
+                        : preferredModel;
 
                     // ── LIVE WEB QUERYING (CLIENT-SIDE — no Convex needed) ──
                     // Detect URLs in the user's message and fetch their content
@@ -2524,9 +2539,13 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                     content: parsedForm ? '' : validatedText,
                                     interactiveForm: parsedForm ?? undefined,
                                     modelUsed: streamed.modelUsed,
+                                    // ROUND 55: the REQUESTED tier rides the message so
+                                    // the reply can disclose a provider fallback (the
+                                    // owner's "doesn't silently fall back" report).
+                                    modelRequested: effectiveModel,
                                     aiConfidence: trustConfidence,
                                     unverifiedCitations: trustUnverified,
-                                };
+                                } as any;
                                 setMessages(prev => prev.map(m => m.id === streamMsgId ? modelMsg : m));
                                 auditAiOutput(validatedText, {
                                     model: streamed.modelUsed,
@@ -2797,6 +2816,9 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             content: parsedForm ? '' : displayText,
                             interactiveForm: parsedForm ?? undefined,
                             modelUsed: currentResponse.modelUsed,
+                            // ROUND 55: the REQUESTED tier rides the message so
+                            // the reply can disclose a provider fallback.
+                            modelRequested: effectiveModel,
                             // Attach citations to the message so they can be
                             // rendered in the chat and passed to DraftPro
                             ...(messageCitations ? { citations: messageCitations } : {}),
@@ -4110,11 +4132,42 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                     const raw = m.raw as any;
                                     if (!m.isMe && raw?.role === 'model' && (raw?.content || raw?.interactiveForm)) {
                                         const { confidence } = trustForMessage(raw);
+                                        // ── ROUND 55 (mode-routing diagnostics): the
+                                        // reply discloses the model that actually
+                                        // served it — and marks a provider FALLBACK
+                                        // (the owner's "doesn't silently fall back
+                                        // without clear reason" report).
+                                        const usedModel = String(raw.modelUsed || '').trim();
+                                        const requestedTier = String(raw.modelRequested || '');
+                                        const TIER_PRIMARY: Record<string, string> = {
+                                            auto: AI_CONFIG.gemini.defaultModel,
+                                            flash: AI_CONFIG.gemini.flashModel || AI_CONFIG.gemini.defaultModel,
+                                            pro: AI_CONFIG.gemini.proModel,
+                                            research: AI_CONFIG.gemini.researchModel || AI_CONFIG.gemini.proModel,
+                                        };
+                                        const primary = TIER_PRIMARY[requestedTier] || AI_CONFIG.gemini.defaultModel;
+                                        const fellBack = Boolean(usedModel) && requestedTier
+                                            && !usedModel.toLowerCase().includes(primary.toLowerCase())
+                                            && !usedModel.toLowerCase().includes('auto');
                                         return (
                                             <div className="flex flex-col gap-1 mb-1.5 max-w-full">
                                                 <ReviewRequiredHeader />
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                     <ConfidenceChip assessment={confidence} />
+                                                    {usedModel && (
+                                                        <span
+                                                            className={`text-2xs font-bold px-1.5 py-0.5 rounded-full border ${
+                                                                fellBack
+                                                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40'
+                                                                    : 'bg-slate-500/10 text-slate-500 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
+                                                            }`}
+                                                            title={fellBack
+                                                                ? `${requestedTier} requested, but the provider served ${usedModel} — the tier's model was unavailable and the ladder retried with a lighter model.`
+                                                                : `Served by ${usedModel}`}
+                                                        >
+                                                            {fellBack ? '⚠ fallback · ' : 'via '}{usedModel.replace(/ \(Proxy\)$/, '')}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         );

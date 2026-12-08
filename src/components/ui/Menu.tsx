@@ -60,6 +60,9 @@ export interface MenuProps {
   align?: 'start' | 'end';
   /** Minimum panel width in px (content may grow it). Default 180. */
   minWidth?: number;
+  /** ROUND 55: cap the panel width — a long description must never balloon
+   *  the panel across a phone screen (the ALOA mode selector report). */
+  maxWidth?: number;
   /** Accessible name for the menu (role="menu" aria-label). */
   ariaLabel?: string;
   children: React.ReactNode;
@@ -72,6 +75,7 @@ export const Menu: React.FC<MenuProps> = ({
   onClose,
   align = 'start',
   minWidth = 180,
+  maxWidth,
   ariaLabel,
   children,
   className = '',
@@ -167,6 +171,7 @@ export const Menu: React.FC<MenuProps> = ({
         top: coords.top,
         left: coords.left,
         minWidth,
+        ...(maxWidth ? { maxWidth } : {}),
         maxHeight: 'calc(100vh - 24px)',
       }}
     >
