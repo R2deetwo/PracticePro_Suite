@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Task, CalendarEvent, ModalType, TaskStatus, TaskStatusValues, User, Matter, Document } from '../../types';
 import { ChevronDownIcon, CalendarIcon, ListBulletIcon, EditIcon, ClockIcon } from '../../constants';
 
@@ -68,6 +68,12 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
     const { setHighlightTarget, closeModal } = useUI();
     const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
     // CHUNK 5: the per-row status dropdown rides the shared ui/Menu primitive.
+    // NOTE: no document-level outside-click dismissal here — the Menu panel is
+    // PORTALED to document.body, outside the trigger refs. A mousedown on a
+    // portaled item used to hit such a handler, unmount the menu before the
+    // click event dispatched, and swallow the status change (menu closed,
+    // nothing happened). Menu owns its own outside-mousedown + Escape
+    // dismissal, so a second, racing handler here is only harmful.
     const dropdownTriggerRefs = useRef<Record<string, React.RefObject<HTMLButtonElement>>>({});
     const getDropdownTriggerRef = (id: string): React.RefObject<HTMLButtonElement> => {
         if (!dropdownTriggerRefs.current[id]) dropdownTriggerRefs.current[id] = React.createRef<HTMLButtonElement>();
@@ -89,20 +95,6 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
     const [subView, setSubView] = useState<'timeline' | 'list' | 'events'>(
         initialSubView || (hasStatutoryWorkflow ? 'timeline' : 'events')
     );
-
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (
-                openDropdownId &&
-                dropdownTriggerRefs.current[openDropdownId]?.current &&
-                !dropdownTriggerRefs.current[openDropdownId]!.current!.contains(event.target as Node)
-            ) {
-                setOpenDropdownId(null);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [openDropdownId]);
 
     const handleStatusChange = (taskId: string, newStatus: TaskStatus) => {
         onUpdateTaskStatus(taskId, newStatus);

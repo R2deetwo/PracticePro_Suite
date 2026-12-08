@@ -304,12 +304,18 @@ const Header: React.FC = React.memo(() => {
 
 
     useEffect(() => {
+        // Outside-click dismissal for the NOTIFICATIONS panel only — it renders
+        // INLINE inside notificationsRef, so a containment check is valid.
+        // The ACCOUNT menu is NOT closed here: it rides the shared ui/Menu
+        // primitive, whose panel is PORTALED to document.body — outside this
+        // ref. A mousedown on a portal item used to hit this clause, unmount
+        // the menu before the click event dispatched, and swallow My Profile /
+        // Settings / Lock Workspace / Sign out (menu closed, action never ran).
+        // Menu owns its own outside-mousedown + Escape dismissal, so the
+        // account menu needs no second, racing handler here.
         const handleClickOutside = (event: MouseEvent) => {
             if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
                 setNotificationsOpen(false);
-            }
-            if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
-                setUserMenuOpen(false);
             }
         };
         document.addEventListener("mousedown", handleClickOutside);
