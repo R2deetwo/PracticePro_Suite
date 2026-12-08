@@ -41,6 +41,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
+import { Menu, MenuItem, MenuSeparator } from "../ui";
 import {
   CalendarIcon,
   CheckIcon,
@@ -378,24 +379,9 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
    *  preference and the tips guide fold into this menu so the capture
    *  screen stays distraction-free. */
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  // Anchor for the shared Menu — the wrapper ref doubles as the Menu's
+  // anchorRef; the primitive owns outside-click + Escape close itself.
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!showSettingsMenu) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target as Node)) {
-        setShowSettingsMenu(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowSettingsMenu(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [showSettingsMenu]);
   const toastRef = useRef(addToast);
   useEffect(() => {
     toastRef.current = addToast;
@@ -1145,10 +1131,13 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                   }}
                 />
                 {showSettingsMenu ? (
-                  <div
-                    role="menu"
-                    aria-label="ALOA Vox settings"
-                    className={`absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-lg p-2 ${Z_CLASS.panelMenu}`}
+                  <Menu
+                    anchorRef={settingsMenuRef}
+                    open
+                    onClose={() => setShowSettingsMenu(false)}
+                    align="end"
+                    maxWidth={288}
+                    ariaLabel="ALOA Vox settings"
                   >
                     {/* Quiet Mode — quiet-speech capture profile. */}
                     <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800">
@@ -1237,34 +1226,26 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                         </div>
                       </div>
                     ) : null}
-                    <div className="my-1 border-t border-slate-100 dark:border-zinc-800" role="separator" />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      fullWidth
-                      className="!justify-start"
-                      icon={SparklesIcon}
+                    <MenuSeparator />
+                    <MenuItem
+                      icon={<SparklesIcon />}
                       onClick={() => {
                         setShowSettingsMenu(false);
                         setShowTips(true);
                       }}
                     >
                       Voice tips, snippets & dictionary
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      fullWidth
-                      className="!justify-start"
-                      icon={CogIcon}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<CogIcon />}
                       onClick={() => {
                         setShowSettingsMenu(false);
                         exitToView("settings");
                       }}
                     >
                       All settings
-                    </Button>
-                  </div>
+                    </MenuItem>
+                  </Menu>
                 ) : null}
               </div>
             ) : (

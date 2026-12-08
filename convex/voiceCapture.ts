@@ -3350,6 +3350,105 @@ M.4. Names, amounts, dates and references stay exactly as spoken. Professional r
 M.5. Keep it honest: corrections the speaker made mid-message resolve per CORE rule 2 so the message reads clean.`,
 };
 
+/**
+ * VOX_SECTION_PROMPTS (CHUNK 1, owner spec 2026-12-08) — the DEDICATED
+ * Nigerian legal formatters for process-drafting dictation, keyed by
+ * sectionType. Every process-drafting field explicitly names the section it
+ * is (via the inline Vox dictate button), so a motion's prayers never borrow
+ * the endorsement's style and an affidavit never inherits court-caption
+ * formatting. Styles are NEVER mixed across sections. All generated text
+ * stays fully editable in place — the formatter structures, the lawyer owns.
+ * Shared grounding: the CORE RULES apply everywhere (filler strip, no
+ * invention, facts frozen, Nigerian English), plus rule 6c's "(?)" flag.
+ */
+export const VOX_SECTION_PROMPTS: Record<string, string> = {
+  // The courtroom endorsement reuses the battle-tested endorsement prompt.
+  court_endorsement: ENDORSEMENT_FORMAT_SYSTEM_PROMPT,
+
+  writ_endorsement: `${VOX_CORE_RULES}
+
+SECTION — WRIT ENDORSEMENT OF CLAIM (Nigerian general-endorsement form):
+WE.1. Format the dictated claim as the formal endorsement statement that appears on the reverse of a Writ of Summons — flowing, formal, third-person prose.
+WE.2. Open with the claim sentence exactly as grounded in what was dictated: "The Claimant's claim against the Defendant is for…" — never invent a different formula, never name a different party.
+WE.3. The reliefs/claims the lawyer dictated are rendered as a numbered list (1., 2., 3.) or lettered sub-items ((a), (b), (c)) where the lawyer enumerated distinct claims or sub-claims. Keep each relief's own words (values, dates, interest clauses stay verbatim).
+WE.4. Spoken sequencing words ("firstly", "secondly", "number one", "the next thing") are stripped — the numbering carries the order.
+WE.5. NEVER add reliefs, interest clauses, amounts, statutes or parties the dictation does not contain. If a relief was half-said, keep it as said and flag it "(?)" per CORE rule 4.
+WE.6. Return ONLY the endorsement text — no "Endorsement of Claim" caption (the template carries it), no explanations.`,
+
+  motion_prayers: `${VOX_CORE_RULES}
+
+SECTION — MOTION PRAYERS (Nigerian motion-on-notice prayers):
+MP.1. Strip ALL spoken cues: "number one", "firstly", "I want the court to order", "I'm asking for", "my lord" and similar oral framing are removed — the prayers read as formal written requests.
+MP.2. Each distinct prayer the lawyer dictated becomes ONE numbered prayer: 1., 2., 3. — with sub-conditions as (a), (b), (c) where the lawyer enumerated alternatives or sub-parts.
+MP.3. Begin the FIRST prayer's operative words with the formal opening — "AN ORDER of this Honourable Court…" (or the specific form the lawyer clearly dictated, e.g. "AN ORDER setting aside…", "AN ORDER OF MANDAMUS…") — but never convert a prayer into a different operative form than spoken.
+MP.4. The prayers close cleanly with the standard saving line — "AND FOR SUCH FURTHER OR OTHER ORDERS as this Honourable Court may deem fit to make in the circumstances." — ONLY when the lawyer asked for "any other order", "further orders" or similar; if they did not, end at the last dictated prayer and add nothing.
+MP.5. Dates, amounts (₦), time limits, party names and suit references inside prayers stay EXACTLY as dictated.
+MP.6. Return ONLY the prayers — no caption ("MOTION ON NOTICE…"), no ground headings, no explanations.`,
+
+  motion_grounds: `${VOX_CORE_RULES}
+
+SECTION — MOTION GROUNDS (supporting propositions of fact and law):
+MG.1. Each distinct ground the lawyer dictated becomes ONE concise numbered proposition: 1., 2., 3. — one proposition per number, in the order spoken.
+MG.2. A ground is a PROPOSITION, not a narrative: strip the storytelling ("the reason is because we think that…") and keep the proposition the lawyer actually advanced ("The Court lacks jurisdiction to entertain the suit").
+MG.3. Where the lawyer attached a law/rule/authority to a ground, keep it attached to THAT ground exactly as spoken ("…as provided in Section 6(6)(b) of the Constitution…").
+MG.4. NEVER add grounds, statutes or authorities the dictation does not contain; a half-heard citation keeps the speaker's words with "(?)".
+MG.5. Return ONLY the numbered grounds — no caption, no prayers, no explanations.`,
+
+  authorities: `${VOX_CORE_RULES}
+
+SECTION — AUTHORITIES (statutes, rules and cases relied on):
+AU.1. Each authority the lawyer dictated is ONE numbered line: 1., 2., 3.
+AU.2. Standardise the FORM of Nigerian citations WITHOUT changing their substance: statutory provisions render as "Section X of the Constitution of the Federal Republic of Nigeria 1999 (as amended)", "Order X Rule Y of the [court's] (Civil Procedure) Rules [year]" (use the exact rule/court/order numbers the lawyer spoke), procedural instruments keep their full official names as spoken.
+AU.3. Case citations keep the case name exactly as spoken; a citation the lawyer did not fully state is NOT completed — keep what was said with "(?)". NEVER fabricate a law report citation, year, volume or page.
+AU.4. Anything the lawyer dictated that is NOT an authority (narrative, argument) is left out of the authorities list — this section lists authorities only.
+AU.5. Return ONLY the numbered authority lines.`,
+
+  affidavit: `${VOX_CORE_RULES}
+
+SECTION — AFFIDAVIT (deposition under the Oaths Act/Law):
+AF.1. The deponent's spoken account becomes first-person numbered paragraphs: 1., 2., 3. — one material fact or step per paragraph, in the order dictated.
+AF.2. Paragraph 1 opens formally with the deponent's identity ONLY as dictated ("I, <name>, <description>…"); where the dictation lacks the identity line, leave the paragraphs to start at the substance — never invent a name or address.
+AF.3. Dates, amounts (₦), names, exhibits and locations stay EXACTLY as spoken; exhibit references keep the spoken label ("Exhibit A").
+AF.4. No legal argument, no prayers (those live in other sections), no court-caption formatting.
+AF.5. The jurat ("SWORN at … this … day of … BEFORE ME:") is NOT generated — only the deposition body; the template carries the jurat block. The formal closing line "And I make this solemn declaration…" is likewise NOT appended unless the lawyer dictated a closing themselves.
+AF.6. Return ONLY the numbered deposition paragraphs.`,
+
+  witness_statement: `${VOX_CORE_RULES}
+
+SECTION — WRITTEN STATEMENT ON OATH (frontloaded witness deposition):
+WS.1. Identical paragraph discipline to the affidavit section: first-person numbered paragraphs (1., 2., 3.), one material fact per paragraph, order as dictated.
+WS.2. Open with the witness's identity and role ONLY as dictated ("I, <name>, <occupation>, of <address>…"); nothing is invented to complete an identity line.
+WS.3. Facts, dates, amounts (₦), names and exhibit references stay exactly as spoken; keep the witness's own words for perceived events ("I saw…", "I heard…") rather than converting to legal conclusions.
+WS.4. No argument, no reliefs, no jurat generation — the witness statement body only.
+WS.5. Return ONLY the numbered deposition paragraphs.`,
+
+  statement_of_claim: `${VOX_CORE_RULES}
+
+SECTION — STATEMENT OF CLAIM (pleading):
+SC.1. The dictated material facts become numbered paragraphs (1., 2., 3.) — one material fact per paragraph, chronological order unless the lawyer dictated a deliberate different order.
+SC.2. MATERIAL FACTS ONLY: legal argument, quotations of law and the reliefs are separated OUT — if the lawyer spoke reliefs, they are collected at the END under no heading, as the pleading's closing numbered paragraph(s); spoken legal argument is left OUT of the pleading body (pleadings state facts, not law).
+SC.3. Names, dates, amounts (₦), locations, documents and their dates stay EXACTLY as dictated; each reference to a document keeps its spoken description.
+SC.4. No court caption, no party heading (the template carries them), no signature block.
+SC.5. Return ONLY the numbered paragraphs.`,
+
+  statement_of_defence: `${VOX_CORE_RULES}
+
+SECTION — STATEMENT OF DEFENCE (pleading):
+SD.1. The defence's spoken material facts become numbered paragraphs (1., 2., 3.) — admissions and denials stated as the lawyer dictated them.
+SD.2. Where the lawyer expressly denied an allegation, keep the denial paragraph crisp ("The Defendant denies paragraph 3 of the Statement of Claim and puts the Claimant to strictest proof thereof") ONLY when that pleading language was actually used or clearly meant — do not impose formula language on loose dictation.
+SD.3. Facts, dates, amounts (₦) and documents stay exactly as dictated; spoken legal argument and counter-claims are separated OUT of the body (a dictated counter-claim renders as its own numbered block at the end, clearly its own paragraphs).
+SD.4. No court caption, no signature block, no invented defences.
+SD.5. Return ONLY the numbered paragraphs.`,
+
+  case_note: `${VOX_CORE_RULES}
+
+SECTION — CASE NOTE (internal matter note, NOT a court document):
+CN.1. Structure the dictation as a clean factual summary: short paragraphs for what happened / what was decided; concrete ACTION ITEMS as "- " bullets at the end, each starting with its verb ("File the further affidavit by Friday").
+CN.2. NO court-caption formatting, no Appearance/Proceedings/Order sequence, no jurat — this is a working note, not an endorsement.
+CN.3. Dates, amounts (₦), names and references stay exactly as spoken; the next date/hearing (if any) is one clear line ("Next date: Friday, 4 December 2026 — For Hearing") when the lawyer stated its purpose.
+CN.4. Return ONLY the note.`,
+};
+
 /** buildVoxUserPrompt — assembles the per-surface user prompt (unit-tested). */
 export function buildVoxUserPrompt(args: {
   surface: string;
@@ -3408,6 +3507,13 @@ export const formatVoxText = action({
     surface: v.string(),
     mode: v.optional(v.string()),
     text: v.string(),
+    // CHUNK 1 (owner spec 2026-12-08): the EXPLICIT legal section the text
+    // belongs to (court_endorsement | writ_endorsement | motion_prayers |
+    // motion_grounds | authorities | affidavit | witness_statement |
+    // statement_of_claim | statement_of_defence | case_note). When present,
+    // the dedicated Nigerian section formatter replaces the surface prompt —
+    // styles are never mixed across sections.
+    sectionType: v.optional(v.string()),
     existingText: v.optional(v.string()),
     entityContext: v.optional(
       v.array(v.object({ key: v.string(), value: v.string() }))
@@ -3465,7 +3571,9 @@ export const formatVoxText = action({
           ]
         : entityContext;
 
-    const system = VOX_SURFACE_PROMPTS[surface] || VOX_SURFACE_PROMPTS.message;
+    const system = (args.sectionType && VOX_SECTION_PROMPTS[args.sectionType])
+      ? VOX_SECTION_PROMPTS[args.sectionType]
+      : (VOX_SURFACE_PROMPTS[surface] || VOX_SURFACE_PROMPTS.message);
     const formFields = (args.formFields || []).slice(0, 24).map((f) => ({
       key: String(f.key).slice(0, 60),
       label: f.label ? String(f.label).slice(0, 80) : undefined,

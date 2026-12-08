@@ -8,6 +8,10 @@ import { Button } from '../ui';
 import { isCourtCalendarEvent } from '../aloa/courtModeUtils';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useProduct } from '../../contexts/ProductContext';
+// CHUNK 3 (owner spec 2026-12-08): Open in Court Mode must DISMISS this
+// Event Details modal first — Court Mode opens in the foreground, never
+// stranded behind a blurred modal backdrop.
+import { useUI } from '../../contexts/UIContext';
 import { ScalesIcon } from '../../constants';
 // Vox provenance round (owner spec 2026-12-03): canonical COURT HEARING label,
 // traceability back to the dictated transcript / Vox, and one-click Create
@@ -80,6 +84,36 @@ const safeFormatTime = (date: string | Date, options: Intl.DateTimeFormatOptions
     return d.toLocaleTimeString('en-US', options);
 }
 
+// CHUNK 3 (owner spec 2026-12-08): NOTES must read like notes. Vox-extracted
+// events often carry a metadata header streamed into the description
+// ("Title: … Attendees: … Notes: …") BEFORE the field extraction split the
+// values into their dedicated slots — the modal dumps those labels into the
+// body. cleanEventNotes lifts the actual note body out of that header and
+// keeps any residual metadata as a compact muted tail (nothing is lost —
+// fields like attendees/court already have their own sections above).
+const NOTE_META_RE = /(?:^|\s)(title|attendees?|notes?|date|time|court|division|location|matter)\s*:/gi;
+const cleanEventNotes = (raw: string): { body: string; metaTail: string; changed: boolean } => {
+    const text = String(raw || '').trim();
+    if (!text) return { body: '', metaTail: '', changed: false };
+    const hits = [...text.matchAll(NOTE_META_RE)];
+    if (hits.length < 2) return { body: text, metaTail: '', changed: false };
+    const vals: Record<string, string> = {};
+    hits.forEach((h, i) => {
+        const label = h[1].toLowerCase().replace(/s$/, '');
+        const start = (h.index ?? 0) + h[0].length;
+        const end = i + 1 < hits.length ? (hits[i + 1].index ?? text.length) : text.length;
+        const v = text.slice(start, end).replace(/\s+/g, ' ').trim().replace(/[\s·]+$/, '');
+        if (v) vals[label] = v;
+    });
+    const body = vals['notes'] || vals['note'] || '';
+    const metaTail = Object.entries(vals)
+        .filter(([k]) => k !== 'notes' && k !== 'note')
+        .map(([k, v]) => `${k === 'attendee' ? 'attendees' : k}: ${v}`)
+        .join('  ·  ');
+    const changed = Boolean(body && body !== text);
+    return { body: body || text, metaTail, changed };
+};
+
 export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matters, users, eventTypes, onEdit, onDelete, onAssign, onNavigateToMatter, onNavigateToCalendar, openedFrom, hasConflict, readOnly, onDismissVirtual, isRecurringVirtual, onCreateMatter }) => {
     
   const getColorForEventType = (typeName: string) => {
@@ -95,6 +129,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
   // Round 19 — open this matter in ALOA Court Mode (Vega only, court-type
   // events that belong to a matter).
   const { openPanel } = useAloa();
+  const { closeModal } = useUI();
   const { isProperty } = useProduct();
   const canOpenCourtMode = !isProperty && Boolean(event.matterId) && isCourtCalendarEvent(event);
   // Vox provenance (owner spec 2026-12-03): this event came out of a dictated
@@ -102,6 +137,16 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
   // trace it back to the raw transcript and re-run Vox for anything the
   // extraction missed.
   const voxProvenance = Boolean(event.rawTranscript || event.voxSurface);
+  // CHUNK 3: the cleaned-notes view + the collapsed-by-default raw toggle.
+  const [showRawNotes, setShowRawNotes] = React.useState(false);
+  const notes = cleanEventNotes(event.description || '');
+  const rawNotes = event.rawTranscript || (notes.changed ? String(event.description || '').trim() : '');
+  // CHUNK 3: Court Mode opens in the FOREGROUND — the owning modal stack is
+  // dismissed first (same close-then-open tick the modal managers use).
+  const openInCourtMode = () => {
+      closeModal();
+      setTimeout(() => openPanel('court', { matterId: event.matterId as string }), 120);
+  };
   // An event with no linked matter (e.g. an arraignment dictated on the fly
   // for parties before a matter file was opened) gets the one-click Create
   // Matter action — Vega only; virtual/property rows are excluded (readOnly).
@@ -169,32 +214,44 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
              </div>
         </div>
 
-        {event.description && (
+        {(event.description || notes.body) && (
             <div className="space-y-2">
                 <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-wide-label px-1">NOTES</p>
-                <div className="p-4 bg-white dark:bg-zinc-900 border border-slate-100 dark:border-zinc-800 rounded-2xl text-sm text-slate-700 dark:text-slate-300 shadow-sm leading-relaxed italic">
-                    {event.description}
+                <div className="p-4 bg-white dark:bg-zinc-900 border border-slate-100 dark:border-zinc-800 rounded-2xl text-sm text-slate-700 dark:text-slate-300 shadow-sm leading-relaxed">
+                    {notes.body
+                        ? <p className="italic whitespace-pre-line">{notes.body}</p>
+                        : <p className="text-slate-400 italic">No notes recorded.</p>
+                    }
+                    {notes.metaTail && (
+                        <p className="mt-2 text-2xs text-slate-400 dark:text-zinc-500 not-italic tracking-wide">{notes.metaTail}</p>
+                    )}
                 </div>
-            </div>
-        )}
-
-        {/* ── VOX PROVENANCE (owner spec 2026-12-03) — traceability back to the
-            dictated capture: the raw transcript this entry was extracted from,
-            the surface that created it, and a one-tap re-run into Vox (the
-            "Re-run in Vox" action button lives in the footer actions row)
-            for anything the extraction missed. */}
-        {voxProvenance && !readOnly && (
-            <div className="space-y-2">
-                <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-wide-label flex items-center gap-1.5 px-1">
-                    <MicrophoneIcon className="w-3.5 h-3.5" />
-                    VOX — CAPTURED{event.voxSurface ? ` VIA ${String(event.voxSurface).replace(/_/g, ' ').toUpperCase()}` : ''}
-                </p>
-                {event.rawTranscript && (
-                    <div className="p-4 bg-primary-50/40 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/30 rounded-2xl">
-                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed italic whitespace-pre-line max-h-40 overflow-y-auto">{event.rawTranscript}</p>
-                        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2 not-italic">
-                            The dictated transcript this entry was extracted from — re-run Vox if details were missed or need refinement.
-                        </p>
+                {/* CHUNK 3 (owner spec 2026-12-08): the standalone
+                    "VOX — CAPTURED VIA …" box is GONE from the default view —
+                    the raw dictation now lives behind this compact,
+                    collapsed-by-default toggle so provenance stays one click
+                    away without cluttering the modal. */}
+                {rawNotes && (
+                    <div className="px-1">
+                        <Button
+                            variant="bare"
+                            size="sm"
+                            type="button"
+                            onClick={() => setShowRawNotes(v => !v)}
+                            aria-expanded={showRawNotes}
+                            className="inline-flex items-center gap-1.5 px-2 py-1 text-2xs font-bold uppercase tracking-widest text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
+                        >
+                            <MicrophoneIcon className="w-3 h-3" />
+                            {showRawNotes ? 'Hide raw notes' : 'View raw notes'}
+                        </Button>
+                        {showRawNotes && (
+                            <div className="mt-2 p-4 bg-primary-50/40 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/30 rounded-2xl">
+                                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed italic whitespace-pre-line max-h-40 overflow-y-auto">{rawNotes}</p>
+                                <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2 not-italic">
+                                    The dictated transcript this entry was captured from — re-run Vox if details were missed or need refinement.
+                                </p>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
@@ -362,7 +419,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
                                 size="sm"
                                 type="button"
                                 icon={ScalesIcon}
-                                onClick={() => openPanel('court', { matterId: event.matterId as string })}
+                                onClick={openInCourtMode}
                                 className="whitespace-nowrap shrink-0"
                             >
                                 Open in Court Mode

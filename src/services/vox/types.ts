@@ -57,4 +57,10 @@ export interface VoxFormatRequest {
   existingText?: string;
   entityContext?: VoxEntityContextLine[];
   formFields?: VoxFieldDescriptor[];
+  /** CHUNK 1 (owner spec 2026-12-08): the explicit Nigerian legal section
+   *  the text belongs to (writ_endorsement, motion_prayers, motion_grounds,
+   *  authorities, affidavit, witness_statement, statement_of_claim,
+   *  statement_of_defence, case_note, court_endorsement). When set, the
+   *  backend applies the DEDICATED section formatter — styles never mix. */
+  sectionType?: string;
 }

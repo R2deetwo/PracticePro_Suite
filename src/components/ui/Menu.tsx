@@ -58,10 +58,12 @@ export interface MenuProps {
   onClose: () => void;
   /** Which edge of the anchor the panel aligns with. Default 'start'. */
   align?: 'start' | 'end';
-  /** Minimum panel width in px (content may grow it). Default 180. */
+  /** Minimum panel width in px (content may grow it). CHUNK 5 (owner spec
+   *  2026-12-08): the app-wide default is 200 — compact, proportional. */
   minWidth?: number;
-  /** ROUND 55: cap the panel width — a long description must never balloon
-   *  the panel across a phone screen (the ALOA mode selector report). */
+  /** Cap the panel width — a long description must never balloon the panel
+   *  across a phone screen. Default 280 (CHUNK 5), clamped to
+   *  `calc(100vw - 2rem)` on small screens so menus never clip off-screen. */
   maxWidth?: number;
   /** Accessible name for the menu (role="menu" aria-label). */
   ariaLabel?: string;
@@ -74,8 +76,8 @@ export const Menu: React.FC<MenuProps> = ({
   open,
   onClose,
   align = 'start',
-  minWidth = 180,
-  maxWidth,
+  minWidth = 200,
+  maxWidth = 280,
   ariaLabel,
   children,
   className = '',
@@ -166,12 +168,15 @@ export const Menu: React.FC<MenuProps> = ({
       ref={panelRef}
       role="menu"
       aria-label={ariaLabel}
-      className={`fixed rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
+      className={`fixed w-max rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
       style={{
         top: coords.top,
         left: coords.left,
         minWidth,
-        ...(maxWidth ? { maxWidth } : {}),
+        // CHUNK 5: compact + proportional — never wider than 280px by
+        // default, and never past the screen edge on small mobile
+        // (max-w-[calc(100vw-2rem)] expressed as a clamped length).
+        maxWidth: `min(${maxWidth}px, calc(100vw - 2rem))`,
         maxHeight: 'calc(100vh - 24px)',
       }}
     >
@@ -192,6 +197,8 @@ export interface MenuItemProps {
   disabled?: boolean;
   onClick?: () => void;
   children: React.ReactNode;
+  /** Extra classes for the ROW (e.g. the caution amber tier). */
+  className?: string;
 }
 
 export const MenuItem: React.FC<MenuItemProps> = ({
@@ -202,6 +209,7 @@ export const MenuItem: React.FC<MenuItemProps> = ({
   disabled = false,
   onClick,
   children,
+  className = '',
 }) => (
   <Button
     variant="bare"
@@ -212,15 +220,18 @@ export const MenuItem: React.FC<MenuItemProps> = ({
     onClick={onClick}
     className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2 rounded-none transition-colors ${
       danger
-        ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20'
+        ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20 focus-visible:bg-rose-50 dark:focus-visible:bg-rose-900/20'
         : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700'
-    } ${active ? 'font-semibold' : ''} ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
+    } ${active ? 'font-semibold' : ''} ${disabled ? 'cursor-not-allowed opacity-50' : ''} ${className}`}
   >
-    {icon && <span className="flex-shrink-0 w-4 flex items-center justify-center">{icon}</span>}
+    {/* CHUNK 5: crisp left-aligned 16px stroke icons — every icon passed to
+        a menu is normalized to h-4 w-4 with strokeWidth 1.75 so rows align
+        on a shared optical axis regardless of the source icon set. */}
+    {icon && <span className="flex-shrink-0 w-4 flex items-center justify-center [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0 [&_svg]:stroke-[1.75]">{icon}</span>}
     <span className="flex-1 min-w-0">
-      <span className="block text-sm leading-snug">{children}</span>
+      <span className="block text-sm font-medium leading-none">{children}</span>
       {description && (
-        <span className="block text-2xs text-slate-400 dark:text-zinc-500 mt-0.5 leading-snug">{description}</span>
+        <span className="block text-2xs text-slate-400 dark:text-zinc-500 mt-1 leading-snug">{description}</span>
       )}
     </span>
     {active && <CheckIcon className="w-3.5 h-3.5 flex-shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />}

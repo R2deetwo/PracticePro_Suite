@@ -562,6 +562,83 @@ export function getJurisdiction(stateKey?: string | null): JurisdictionConfig {
   return JURISDICTION_REGISTRY[DEFAULT_JURISDICTION];
 }
 
+// ─── CHUNK 2 (owner spec 2026-12-08): Judicial Divisions & Magisterial Districts ──
+// The intake form must NOT default the High Court of Lagos State to Ikeja and
+// must NOT treat the division as a guess. These are the curated, well-established
+// division/district sets the Court/Division selector offers. Lists are
+// deliberately conservative; the selector ALWAYS pairs them with an
+// "Other (specify)" free-text option so any division the registry lacks can be
+// recorded verbatim — a heading is built from exactly what the lawyer chose,
+// never an invented one.
+export const HIGH_COURT_DIVISIONS: Record<string, string[]> = {
+  Lagos: ['Lagos', 'Ikeja', 'Badagry', 'Epe', 'Ikorodu'],
+  FCT: ['Abuja'],
+};
+
+export const MAGISTERIAL_DISTRICTS: Record<string, string[]> = {
+  Lagos: ['Lagos Island', 'Igbosere', 'Yaba', 'Ikeja', 'Agege', 'Apapa', 'Surulere', 'Mushin', 'Ojo', 'Badagry', 'Epe', 'Ikorodu'],
+  FCT: ['Abuja', 'Gwagwalada', 'Bwari', 'Kubwa', 'Karu', 'Nyanya'],
+};
+
+/** Federal High Court judicial divisions (well-established registries). */
+export const FHC_DIVISIONS: string[] = [
+  'Abuja', 'Lagos', 'Ikoyi', 'Abeokuta', 'Ibadan', 'Osogbo', 'Akure', 'Ado Ekiti',
+  'Benin', 'Asaba', 'Warri', 'Port Harcourt', 'Yenagoa', 'Uyo', 'Calabar', 'Ogoja',
+  'Aba', 'Umuahia', 'Owerri', 'Enugu', 'Awka', 'Onitsha', 'Makurdi', 'Lafia',
+  'Jos', 'Kaduna', 'Katsina', 'Sokoto', 'Birnin Kebbi', 'Minna', 'Ilorin', 'Lokoja',
+  'Kano', 'Dutse', 'Bauchi', 'Yola', 'Jalingo', 'Gombe', 'Damaturu', 'Maiduguri',
+];
+
+export type DivisionSelectorKind = 'high_court' | 'federal_high_court' | 'magisterial' | 'appellate' | 'other' | 'none';
+
+/** What kind of Division/District control the chosen court needs. */
+export function divisionKindForCourt(courtValue: string): DivisionSelectorKind {
+  if (!courtValue) return 'none';
+  const v = courtValue.toLowerCase();
+  if (v.includes('magistrate')) return 'magisterial';
+  if (v.includes('federal high court')) return 'federal_high_court';
+  if (v.includes('appeal') || v.includes('supreme')) return 'appellate';
+  if (v.includes('high court') || v.includes('industrial')) return 'high_court';
+  return 'other';
+}
+
+/** The curated division/district options for a court+state pair — empty when
+ *  the registry has none (the selector then falls back to a free-text input
+ *  seeded with the state's capital/default division as a HINT, not a value). */
+export function divisionOptionsFor(courtValue: string, stateKey?: string | null): string[] {
+  const kind = divisionKindForCourt(courtValue);
+  const state = stateKey || '';
+  switch (kind) {
+    case 'magisterial':
+      return MAGISTERIAL_DISTRICTS[state] || [];
+    case 'federal_high_court':
+      return FHC_DIVISIONS;
+    case 'high_court':
+      return HIGH_COURT_DIVISIONS[state] || [];
+    default:
+      return [];
+  }
+}
+
+/** The free-text placeholder for a court+state pair without curated options —
+ *  a HINT only; nothing is ever pre-filled (owner directive: no blind Ikeja). */
+export function divisionHintFor(courtValue: string, stateKey?: string | null): string {
+  const kind = divisionKindForCourt(courtValue);
+  const state = stateKey ? getJurisdiction(stateKey) : null;
+  switch (kind) {
+    case 'magisterial':
+      return state ? `e.g. ${state.defaultDivision} Magisterial District` : 'e.g. Ikeja Magisterial District';
+    case 'federal_high_court':
+      return state ? `e.g. ${state.defaultDivision} Judicial Division` : 'e.g. Lagos Judicial Division';
+    case 'appellate':
+      return 'e.g. Lagos Division / Abuja Division';
+    case 'high_court':
+      return state ? `e.g. ${state.defaultDivision} Judicial Division` : 'e.g. Lagos Judicial Division';
+    default:
+      return 'State / Division (e.g. Enugu State — Enugu Judicial Division)';
+  }
+}
+
 /**
  * Build a short jurisdictional reasoning string for the chat status display.
  * This is shown to the user so they understand which jurisdiction the AI

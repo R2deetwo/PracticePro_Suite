@@ -4,6 +4,7 @@ import { Task, User, Matter, TaskStatus, AppMode, TaskStatusValues } from '../ty
 import { getInitials, getUserColor, getDueDateColor, formatDueDate } from '../utils/colorUtils';
 import { ChevronDownIcon } from '../constants';
 import Tooltip from './Tooltip';
+import { Menu, MenuItem } from './ui';
 import { useDataActions } from '../contexts/DataContext';
 import EmptyState from './EmptyState';
 import { useKeyboardNavigation } from '../hooks/useKeyboardNavigation';
@@ -11,7 +12,6 @@ import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import PriorityPopover from './PriorityPopover';
 
-import { Z_CLASS } from '../overlays/constants';
 import { Table, TableHeader, TableBody, TableHead, TableCell } from './ui/Table';
 type SortableKey = 'title' | 'matter' | 'dueDate' | 'priority' | 'status';
 type SortDirection = 'asc' | 'desc';
@@ -60,22 +60,6 @@ const STATUS_ORDER: TaskStatus[] = [
 // Two 64px buttons = 128px reveal.
 const ACTION_REVEAL_WIDTH = 128;
 
-// Estimated rendered height of the status dropdown (4 options × ~32px +
-// padding + margin). Used by the flip-up collision check below.
-const STATUS_DROPDOWN_EST_HEIGHT = 170;
-
-// FLIP-UP COLLISION DETECTION (2026-09-14 bug): the status dropdown always
-// opened downward, so on the LAST table row the 4th option ("Done") fell
-// below the viewport edge — the user literally could not move a task from
-// Pending Verification to Done because the option existed but was clipped
-// out of sight. Both the desktop row and the mobile card use this: measure
-// the space below the trigger when opening; flip the panel above when tight.
-const shouldDropUp = (anchor: HTMLElement | null): boolean => {
-    if (!anchor) return false;
-    const rect = anchor.getBoundingClientRect();
-    return window.innerHeight - rect.bottom < STATUS_DROPDOWN_EST_HEIGHT;
-};
-
 // ─── Desktop table row ─────────────────────────────────────────────────────
 // Original implementation preserved. Used for sm: and up viewports.
 const TaskRow: React.FC<{
@@ -94,22 +78,10 @@ const TaskRow: React.FC<{
     const assignedUsers = (task.assignedUsers || []).map(id => users.find(u => u.id === id)).filter(Boolean) as User[];
 
     const [isStatusOpen, setIsStatusOpen] = useState(false);
-    const [statusDropsUp, setStatusDropsUp] = useState(false);
     const statusRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (statusRef.current && !statusRef.current.contains(event.target as Node)) {
-                setIsStatusOpen(false);
-            }
-        };
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, [isStatusOpen]);
 
     const toggleStatusDropdown = (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!isStatusOpen) setStatusDropsUp(shouldDropUp(statusRef.current));
         setIsStatusOpen(!isStatusOpen);
     };
 
@@ -178,9 +150,11 @@ const TaskRow: React.FC<{
                 </button>
             </TableCell>
 
-            {/* Status with Inline Dropdown */}
+            {/* Status with Inline Dropdown — shared Menu primitive (portal,
+                collision-clamped; the flip-up hack is superseded by its
+                four-side placement) */}
             <TableCell className="whitespace-nowrap overflow-visible interactive-cell">
-                <div className="relative" ref={statusRef}>
+                <div className="relative" ref={statusRef} onClick={(e) => e.stopPropagation()}>
                     <button
                         onClick={toggleStatusDropdown}
                         className={`px-2.5 py-1 inline-flex items-center gap-1 text-2xs font-bold uppercase tracking-wide rounded-full cursor-pointer hover:opacity-80 transition-opacity
@@ -192,23 +166,23 @@ const TaskRow: React.FC<{
                         <ChevronDownIcon className="w-3 h-3" />
                     </button>
 
-                    {isStatusOpen && (
-                        <div
-                            className={`absolute ${statusDropsUp ? 'bottom-full mb-1' : 'top-full mt-1'} left-0 w-32 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-hairline dark:border-zinc-700 ${Z_CLASS.panelDropdown} py-1 animate-fade-in-up`}
-                            role="menu"
-                        >
-                            {TaskStatusValues.map(status => (
-                                <button
-                                    key={status}
-                                    onClick={(e) => { e.stopPropagation(); onUpdateTaskStatus(task.id, status); setIsStatusOpen(false); }}
-                                    className="w-full text-left px-3 py-2 text-xs hover:bg-surface-2 dark:hover:bg-zinc-700 text-body dark:text-slate-200 capitalize flex items-center justify-between"
-                                >
-                                    {status.replace('_', ' ')}
-                                    {task.status === status && <div className="w-1.5 h-1.5 rounded-full bg-primary-500"></div>}
-                                </button>
-                            ))}
-                        </div>
-                    )}
+                    <Menu
+                        anchorRef={statusRef}
+                        open={isStatusOpen}
+                        onClose={() => setIsStatusOpen(false)}
+                        ariaLabel="Task status"
+                    >
+                        {TaskStatusValues.map(status => (
+                            <MenuItem
+                                key={status}
+                                active={status === task.status}
+                                className="capitalize"
+                                onClick={() => { onUpdateTaskStatus(task.id, status); setIsStatusOpen(false); }}
+                            >
+                                {status.replace('_', ' ')}
+                            </MenuItem>
+                        ))}
+                    </Menu>
                 </div>
             </TableCell>
 
@@ -302,15 +276,10 @@ const TaskCard: React.FC<{
     const assignedUsers = (task.assignedUsers || []).map(id => users.find(u => u.id === id)).filter(Boolean) as User[];
 
     const [isStatusOpen, setIsStatusOpen] = useState(false);
-    const [statusDropsUp, setStatusDropsUp] = useState(false);
     const statusRef = useRef<HTMLDivElement>(null);
 
-    // Same flip-up collision detection as the desktop row (see
-    // shouldDropUp above) — the mobile card's dropdown had the identical
-    // clipping bug at the bottom of the list.
     const toggleStatusDropdown = (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!isStatusOpen) setStatusDropsUp(shouldDropUp(statusRef.current));
         setIsStatusOpen(!isStatusOpen);
     };
 
@@ -323,14 +292,14 @@ const TaskCard: React.FC<{
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
-            if (statusRef.current && !statusRef.current.contains(event.target as Node)) {
-                setIsStatusOpen(false);
-            }
             // If a touch happens outside an already-revealed card, dismiss the reveal.
-            // We only do this if the click is NOT inside this card's swipe-content area.
+            // We only do this if the click is NOT inside this card's swipe-content area
+            // and NOT inside this card's portaled status menu (which lives on
+            // document.body, outside the card's DOM subtree).
             if (revealed) {
                 const cardEl = document.getElementById(`task-card-content-${task.id}`);
-                if (cardEl && !cardEl.contains(event.target as Node)) {
+                if (cardEl && !cardEl.contains(event.target as Node)
+                    && !(event.target as HTMLElement).closest?.('.task-status-menu')) {
                     setRevealed(false);
                     setSwipeOffset(0);
                 }
@@ -338,7 +307,7 @@ const TaskCard: React.FC<{
         };
         document.addEventListener("mousedown", handleClickOutside);
         return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, [isStatusOpen, revealed, task.id]);
+    }, [revealed, task.id]);
 
     const onTouchStart = (e: React.TouchEvent) => {
         // Don't initiate swipe if the user touched an interactive control
@@ -479,8 +448,11 @@ const TaskCard: React.FC<{
 
                 {/* Bottom row: status pill, priority pill, matter, due date */}
                 <div className="mt-3 flex items-center gap-2 flex-wrap">
-                    {/* Status dropdown — same logic as desktop row */}
-                    <div className="relative interactive-cell" ref={statusRef}>
+                    {/* Status dropdown — shared Menu primitive, same as the
+                        desktop row (portal + collision clamping replace the
+                        flip-up hack). Menu clicks stop at the wrapper so they
+                        never reach the card's navigate/dismiss onClick. */}
+                    <div className="relative interactive-cell" ref={statusRef} onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
                         <button
                             onClick={toggleStatusDropdown}
                             className={`px-2.5 py-1 inline-flex items-center gap-1 text-2xs font-bold uppercase tracking-wide rounded-full cursor-pointer
@@ -493,23 +465,24 @@ const TaskCard: React.FC<{
                             <ChevronDownIcon className="w-3 h-3" />
                         </button>
 
-                        {isStatusOpen && (
-                            <div
-                                className={`absolute ${statusDropsUp ? 'bottom-full mb-1' : 'top-full mt-1'} left-0 w-40 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-hairline dark:border-zinc-700 ${Z_CLASS.panelRaise} py-1 animate-fade-in-up`}
-                                role="menu"
-                            >
-                                {TaskStatusValues.map(status => (
-                                    <button
-                                        key={status}
-                                        onClick={(e) => { e.stopPropagation(); onUpdateTaskStatus(task.id, status); setIsStatusOpen(false); }}
-                                        className="w-full text-left px-3 py-2 text-xs hover:bg-surface-2 dark:hover:bg-zinc-700 text-body dark:text-slate-200 capitalize flex items-center justify-between"
-                                    >
-                                        {status.replace('_', ' ')}
-                                        {task.status === status && <div className="w-1.5 h-1.5 rounded-full bg-primary-500"></div>}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
+                        <Menu
+                            anchorRef={statusRef}
+                            open={isStatusOpen}
+                            onClose={() => setIsStatusOpen(false)}
+                            ariaLabel="Task status"
+                            className="task-status-menu"
+                        >
+                            {TaskStatusValues.map(status => (
+                                <MenuItem
+                                    key={status}
+                                    active={status === task.status}
+                                    className="capitalize"
+                                    onClick={() => { onUpdateTaskStatus(task.id, status); setIsStatusOpen(false); }}
+                                >
+                                    {status.replace('_', ' ')}
+                                </MenuItem>
+                            ))}
+                        </Menu>
                     </div>
 
                     {/* Priority pill — same popover trigger as desktop */}

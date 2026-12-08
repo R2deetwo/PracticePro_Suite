@@ -13,7 +13,7 @@ import { useHighlight } from '../hooks/useHighlight';
 import { useAuth } from '../contexts/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { getInitials, getUserColor, formatDueDate, getDueDateColor } from '../utils/colorUtils';
-import { Button } from './ui';
+import { Button, Menu, MenuItem } from './ui';
 import { ShieldCheckIcon, TrashIcon, PlusIcon, CloudArrowUpIcon, SearchIcon, MattersIcon, CalendarIcon } from '../constants';
 import InlineMatterReview from './InlineMatterReview';
 import EmptyState from './EmptyState';
@@ -92,13 +92,80 @@ const PRESETS: { id: Preset; label: string }[] = [
 ];
 
 // ─── Matter Card Item ────────────────────────────────────────────────────────
+// ─── CHUNK 4 (owner spec 2026-12-08): inline stage switcher ────────────────
+// The INTAKE/REVIEW stage pill on each matter card is now CLICKABLE: a
+// compact popover of the matter's workflow stages updates progress straight
+// from the Matters list (full edits stay inside the matter view). Propagation
+// is stopped so the card's navigation is never hijacked.
+const StageSwitcherPill: React.FC<{
+    matter: Matter;
+    workflows: WorkflowDefinition[];
+    onUpdateStage?: (matterId: string, stage: string) => void;
+}> = ({ matter, workflows, onUpdateStage }) => {
+    const [open, setOpen] = useState(false);
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    // Same resolution grammar as the board view: the matter's type → its
+    // workflow → the subCategory variant (or default) → stages; the matter's
+    // own current stage always appears even if it is off-workflow.
+    const stages = React.useMemo(() => {
+        const workflow = workflows.find(w => w.type === (matter as any).type);
+        const variant: any = workflow
+            ? ((matter as any).subCategory && (workflow as any).subCategories?.[(matter as any).subCategory]) || (workflow as any).default
+            : undefined;
+        const set = new Set<string>(Array.isArray(variant?.stages) ? variant.stages : []);
+        if ((matter as any).stage) set.add((matter as any).stage);
+        return Array.from(set);
+    }, [workflows, (matter as any).type, (matter as any).subCategory, (matter as any).stage]);
+
+    const pillClass = 'px-1.5 py-0.5 text-3xs font-bold uppercase rounded whitespace-nowrap transition-colors';
+    if (!onUpdateStage || stages.length === 0) {
+        return <span className={`${pillClass} bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300`}>{(matter as any).stage}</span>;
+    }
+    return (
+        <span className="inline-flex" onClick={e => e.stopPropagation()}>
+            <button
+                ref={triggerRef}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setOpen(v => !v); }}
+                className={`${pillClass} bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-primary-100 hover:text-primary-700 dark:hover:bg-primary-900/40 dark:hover:text-primary-300 cursor-pointer flex items-center gap-1`}
+                title="Switch workflow stage"
+                aria-haspopup="menu"
+                aria-expanded={open}
+            >
+                {(matter as any).stage}
+                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            <Menu
+                anchorRef={triggerRef}
+                open={open}
+                onClose={() => setOpen(false)}
+                align="start"
+                minWidth={200}
+                maxWidth={260}
+                ariaLabel="Workflow stages"
+            >
+                {stages.map(s => (
+                    <MenuItem
+                        key={s}
+                        active={s === (matter as any).stage}
+                        onClick={() => { setOpen(false); if (s !== (matter as any).stage) onUpdateStage(matter.id, s); }}
+                    >
+                        {s}
+                    </MenuItem>
+                ))}
+            </Menu>
+        </span>
+    );
+};
+
 const MatterCardItem: React.FC<{
     matter: Matter;
     isActive?: boolean;
     isSelected?: boolean;
     onSelect?: (id: string, checked: boolean) => void;
     selectionMode?: boolean;
-}> = ({ matter, isActive, isSelected, onSelect, selectionMode }) => {
+    onUpdateStage?: (matterId: string, stage: string) => void;
+}> = ({ matter, isActive, isSelected, onSelect, selectionMode, onUpdateStage }) => {
     const { matterState } = useMatterState();
     const { executionState } = useExecutionState();
     const { documentState } = useDocumentState();
@@ -162,6 +229,12 @@ const MatterCardItem: React.FC<{
         });
     };
 
+// ─── CHUNK 4 (owner spec 2026-12-08): inline stage switcher ────────────────
+// The INTAKE/REVIEW stage pill on each matter card is now CLICKABLE: a
+// compact popover of the matter's workflow stages updates progress straight
+// from the Matters list (full edits stay inside the matter view). Propagation
+// is stopped so the card's navigation is never hijacked.
+
     return (
         <div
             onClick={() => selectionMode && onSelect ? onSelect(matter.id, !isSelected) : navigateTo('matterDetail', matter.id)}
@@ -174,15 +247,19 @@ const MatterCardItem: React.FC<{
                 : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'
             }`}
         >
-            {/* SLIM FORM FACTOR (owner direction 2026-11-20): "the Matters
-                cards look kind of off — they don't have the same slim factor
-                the Properties one has. Emulate that style." The card now
-                matches PropertyListItem's anatomy exactly — p-3, no
-                min-height, 2 rows (title + one meta row), avatars inline in
-                the meta row instead of a third footer row with a divider.
-                All matter data (client, stage, adjourned date, overdue,
-                review reminder, close/reopen, delete, assignees) is kept. */}
-            <div className="flex items-start">
+            {/* CHUNK 4 (owner spec 2026-12-08) — layout rework:
+                1. The multi-select checkbox is centered on the card
+                   (items-center / self-center) instead of top-anchored.
+                2. The matter TITLE owns its own top row with full horizontal
+                   priority (flex-1 min-w-0) — right-side icon actions are a
+                   shrink-0 cluster and can never squeeze the title into
+                   "Femi Owolabi …".
+                3. ALL metadata pills (client, stage switcher, 22 JAN,
+                   Review in 1 day, overdue, avatars) ride ONE wrapping
+                   flex-wrap items-center gap-1.5 row with whitespace-nowrap
+                   per pill — tight panes wrap to a second line instead of
+                   crushing anything. */}
+            <div className="flex items-center">
                 {/* Checkbox — a DEDICATED FLEX SLOT, not an overlay.
                     SLIM-ROW HOVER FIX (owner report 2026-11-22): the checkbox
                     used to float absolutely over the card's top-left corner and
@@ -196,7 +273,7 @@ const MatterCardItem: React.FC<{
                     now always open at every breakpoint.
                     Keyboard: the input is the real control (24px WCAG 2.2 AA). */}
                 <div
-                    className="shrink-0 self-start overflow-hidden transition-all duration-200 ease-in-out w-6 mr-2"
+                    className="shrink-0 self-center overflow-hidden transition-all duration-200 ease-in-out w-6 mr-2"
                 >
                     <input autoComplete="off" data-lpignore="true"
                         type="checkbox"
@@ -208,61 +285,10 @@ const MatterCardItem: React.FC<{
                     />
                 </div>
                 <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-start mb-1">
-                        <div className="flex-1 min-w-0 pr-2">
-                            <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-tight">{matter.title}</h3>
-                            <div className="flex items-center gap-2 mt-0.5">
-                                <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">
-                                    {/* TASK 64: clearer copy than the old "Deleted Client" —
-                                    an unresolvable id can also mean a legacy link (pre stable-id
-                                    era) or an offline-created matter whose client hasn't synced
-                                    yet; the Orphaned chip below carries the actionable hint. */}
-                                {client?.name || 'Client not linked'}
-                                </span>
-                                {client?.isArchived && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="This client has been archived — restore from Contacts to reactivate.">
-                                        Archived
-                                    </span>
-                                )}
-                                {!client && matter.clientId && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400" title="The client record was deleted. Use the 'Link Client' action on the matter detail page to reassign.">
-                                        Orphaned
-                                    </span>
-                                )}
-                                <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300">{matter.stage}</span>
-                                {matter.nextAdjournedDate && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                                        {new Date(matter.nextAdjournedDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}
-                                    </span>
-                                )}
-                                {overdueTasks.length > 0 && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">{overdueTasks.length} overdue</span>
-                                )}
-                                {/* SLIM: assignee avatars ride INLINE in the meta
-                                    row (Properties grammar) instead of a third
-                                    footer row with a border divider. */}
-                                {assignedUsers.length > 0 && (
-                                    <span className="flex -space-x-1" aria-label={`${assignedUsers.length} assigned`}>
-                                        {assignedUsers.slice(0, 4).map((user: any) => (
-                                            <div key={user.id} className={`w-4 h-4 rounded-full border border-white dark:border-zinc-800 flex items-center justify-center text-[7px] text-white font-bold ${getUserColor(user.name)}`}>{getInitials(user.name)}</div>
-                                        ))}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                        {/* ACTION GROUP (owner brief 2026-11-24: "group the
-                            review reminder trigger and the delete action
-                            closely together"): close/reopen | review | delete,
-                            one tight gap-1.5 cluster on the right edge.
-                            TOUCH-VISIBILITY FIX (2026-11-29): every action here
-                            carried `md:opacity-0 md:group-hover:opacity-100` —
-                            a hover reveal that never fires on touch, so the
-                            whole cluster was invisible on WebViews ≥768px
-                            (owner report: "i still can only see the delete").
-                            All actions now render unconditionally at AA
-                            contrast. */}
-                        <div className="flex items-center gap-1.5">
+                    {/* ROW 1 — the title, with nothing but the icon actions beside it. */}
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <h3 className="flex-1 min-w-0 text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-tight">{matter.title}</h3>
+                        <div className="flex items-center gap-1 shrink-0">
                             {isClosed ? (
                                 <Button
                                     variant="bare"
@@ -286,7 +312,6 @@ const MatterCardItem: React.FC<{
                                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
                                 </Button>
                             )}
-                            <InlineMatterReview matter={matter} />
                             <button
                                 onClick={handleDelete}
                                 title={canArchiveMatters ? 'Delete / archive matter' : 'Requires Administrator role'}
@@ -296,6 +321,50 @@ const MatterCardItem: React.FC<{
                                 <TrashIcon className="w-3.5 h-3.5" />
                             </button>
                         </div>
+                    </div>
+                    {/* ROW 2 — the metadata pills row: wraps cleanly, every pill
+                        keeps whitespace-nowrap so labels never break mid-word. */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px] whitespace-nowrap">
+                            {/* TASK 64: clearer copy than the old "Deleted Client" —
+                            an unresolvable id can also mean a legacy link (pre stable-id
+                            era) or an offline-created matter whose client hasn't synced
+                            yet; the Orphaned chip below carries the actionable hint. */}
+                        {client?.name || 'Client not linked'}
+                        </span>
+                        {client?.isArchived && (
+                            <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 whitespace-nowrap" title="This client has been archived — restore from Contacts to reactivate.">
+                                Archived
+                            </span>
+                        )}
+                        {!client && matter.clientId && (
+                            <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400 whitespace-nowrap" title="The client record was deleted. Use the 'Link Client' action on the matter detail page to reassign.">
+                                Orphaned
+                            </span>
+                        )}
+                        <StageSwitcherPill matter={matter} workflows={executionState.workflows || []} onUpdateStage={onUpdateStage} />
+                        {matter.nextAdjournedDate && (
+                            <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center gap-1 whitespace-nowrap">
+                                <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                                {new Date(matter.nextAdjournedDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}
+                            </span>
+                        )}
+                        {overdueTasks.length > 0 && (
+                            <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 whitespace-nowrap">{overdueTasks.length} overdue</span>
+                        )}
+                        {/* CHUNK 4: the review reminder ("Review in 1 day") rides the
+                            pills row — it can no longer squeeze the title off its row. */}
+                        <InlineMatterReview matter={matter} />
+                        {/* SLIM: assignee avatars ride INLINE in the meta
+                            row (Properties grammar) instead of a third
+                            footer row with a border divider. */}
+                        {assignedUsers.length > 0 && (
+                            <span className="flex -space-x-1" aria-label={`${assignedUsers.length} assigned`}>
+                                {assignedUsers.slice(0, 4).map((user: any) => (
+                                    <div key={user.id} className={`w-4 h-4 rounded-full border border-white dark:border-zinc-800 flex items-center justify-center text-[7px] text-white font-bold ${getUserColor(user.name)}`}>{getInitials(user.name)}</div>
+                                ))}
+                            </span>
+                        )}
                     </div>
                 </div>
             </div>
@@ -643,6 +712,7 @@ export const MatterList: React.FC<MatterListProps> = ({ viewMode: propViewMode, 
                                 isSelected={selectedIds.has(m.id)}
                                 onSelect={toggleSelect}
                                 selectionMode={selectionMode}
+                                onUpdateStage={(matterId, stage) => handleUpdateMatterStage(matterId, stage)}
                             />
                         ))
                     ) : (

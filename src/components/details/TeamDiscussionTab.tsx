@@ -126,7 +126,49 @@ const EndorsementTimelineItem: React.FC<{
     // ROUND 53: court-presentable view by default; the raw dictated record
     // stays one toggle away (and remains what Edit edits, byte-for-byte).
     const [showRawEndorsement, setShowRawEndorsement] = useState(false);
+    // CHUNK 4 (owner spec 2026-12-08): deleting an ENDORSEMENT — a court
+    // record — is never a one-click act anymore. The trash button opens the
+    // app's deleteConfirmation modal showing the endorsement date, the
+    // appearances and the opening of the summary, with a permanent-record
+    // warning (same grammar as bulk-close/delete everywhere else).
+    const { openModal, closeModal } = useUI();
     const canManage = currentUser.id === note.authorId || currentUser.role === UserRole.Admin;
+
+    const handleDeleteWithConfirm = () => {
+        const presentable = courtPresentableEndorsement(String(note.content || ''));
+        const summarySource = presentable.body || String(note.content || '');
+        const summary = summarySource.length > 180 ? `${summarySource.slice(0, 180).trimEnd()}…` : summarySource;
+        openModal('deleteConfirmation', note.id, {
+            title: 'Delete this endorsement?',
+            message: (
+                <div className="space-y-3">
+                    {note.type === 'endorsement' && (presentable.dateLabel || presentable.appearances.length > 0) ? (
+                        <div className="rounded-lg border border-slate-100 dark:border-zinc-700/60 bg-slate-50/70 dark:bg-zinc-900/40 px-3 py-2 space-y-1">
+                            {presentable.dateLabel && (
+                                <p className="text-xs text-slate-600 dark:text-zinc-300"><span className="font-black uppercase text-2xs text-slate-400 mr-2">Date</span>{presentable.dateLabel}</p>
+                            )}
+                            {presentable.appearances.length > 0 && (
+                                <p className="text-xs text-slate-600 dark:text-zinc-300"><span className="font-black uppercase text-2xs text-slate-400 mr-2">Appearances</span>{presentable.appearances.join('; ')}</p>
+                            )}
+                        </div>
+                    ) : note.title ? (
+                        <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">“{note.title}”</p>
+                    ) : null}
+                    {summary && (
+                        <p className="text-xs text-slate-500 dark:text-zinc-400 italic leading-relaxed">{summary}</p>
+                    )}
+                    <p className="text-xs font-bold text-red-600 dark:text-red-400">
+                        This is a permanent court record — deleting it removes it from the firm's history for this matter. This cannot be undone.
+                    </p>
+                </div>
+            ),
+            confirmText: 'Delete permanently',
+            onConfirm: async () => {
+                closeModal();
+                onDelete(note.id, note.title);
+            },
+        });
+    };
 
     const authorName = authorNameOf(note, users);
     // The institutional record marks its own edit history: an updatedAt
@@ -150,7 +192,7 @@ const EndorsementTimelineItem: React.FC<{
         <div className="flex gap-3 relative group">
             {/* Timeline Line — tighter between cards (ROUND 23) */}
             {!isLast && (
-                <div className="absolute left-[17px] top-9 bottom-[-6px] w-px bg-slate-200 dark:bg-zinc-700 z-0"></div>
+                <div className="absolute left-[17px] top-9 bottom-0 w-px bg-slate-200 dark:bg-zinc-700 z-0"></div>
             )}
 
             {/* Avatar — the ATTENDING COUNSEL's moniker (e.g. "CU"); never "System". */}
@@ -211,7 +253,7 @@ const EndorsementTimelineItem: React.FC<{
                                     <EditIcon className="w-3.5 h-3.5" />
                                 </button>
                                 <button
-                                    onClick={() => onDelete(note.id, note.title)}
+                                    onClick={handleDeleteWithConfirm}
                                     className="text-slate-400 hover:text-red-500 p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-zinc-700 transition-colors"
                                     title="Delete Endorsement"
                                 >
@@ -842,7 +884,7 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
              *    and Edit action alongside it), then PREVIOUS endorsements,
              *    tightly spaced, in clear chronological order. */}
             {filterType !== 'user' ? (
-                <div className="space-y-0 px-2">
+                <div className="space-y-1.5 px-2">
                     {lastEndorsement ? (
                         <>
                             <div className="flex items-center justify-between gap-2 pb-2">

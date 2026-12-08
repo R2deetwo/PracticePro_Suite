@@ -22844,3 +22844,151 @@ Stage Summary:
 - Five chunks implemented and gated green; the "no email/WhatsApp" root
   cause is fixed at its base (CC visibility) with the remaining owner
   actions spelled out. Blocked ONLY on a fresh GitHub PAT.
+
+---
+Task ID: 57 (round 56 — outstanding work pushed to production, live email E2E testing, the six new chunks, Properties Units, Settings/Help)
+Agent: Super Z (main)
+
+Work Log:
+- OUTSTANDING WORK PUSHED (owner directive: "push all things outstanding to
+  production FIRST"). The fresh PAT unblocked the 7 round-55 commits;
+  pushed 7cc16d80..cd95b883. The first production deploys FAILED on the
+  ADR-0004 ratchet (raw form-element count GREW 2168 -> 2176, +8 raw
+  <button> elements introduced by round 55). Fixed by migrating all 8
+  (PdfViewer rotate x2, DocumentDetailView rotate x2, BatchUploadModal
+  retry/remove rows x4, IntegrationSettings template-creation buttons x2)
+  to the ui/Button primitive variant="bare" with verbatim class strings —
+  zero visual change; baseline ratchet tightened 2168 -> 2166. Deploys
+  then went GREEN: Convex + Vercel SUCCESS on b2539cda, version.json
+  healthy, APK 1.0.973.
+- EMAIL TESTING (owner: "v39ph9qdzj@woosh.dpdns.org is a REAL email I use
+  from my email tool — sort this out"). Woosh (woosh.dpdns.org) is a
+  receive-only disposable-inbox service with a JSON API (create inbox,
+  long-poll arrival). Built the E2E rig:
+  * convex/emailE2ETest.ts — sendLiveTestEmail (sends a marker-stamped
+    email through the SAME internal.communications.sendEmailCore the
+    production fallbacks use, then polls Brevo's GET /v3/smtp/email/
+    {messageId} event feed for the REAL outcome: delivered/blocked/
+    softBounce/hardBounce/spam) + checkBrevoMessage (diagnoses an existing
+    messageId — the answer to "provider said sent but nobody saw it").
+  * .github/workflows/email-e2e-test.yml — dispatchable with to_email;
+    internal-only trust model (deploy key).
+  * sendWhatsAppCore gained a test-only emailOverride arg and the round54
+    live-test workflow now actually USES its email_override input (it was
+    parsed but never passed — dead input), so the FULL WhatsApp -> skip ->
+    Brevo-fallback pipeline can be pointed at a verifiable inbox.
+  * LIVE VERIFICATION: pp-vega-e2e-1@woosh.dpdns.org received BOTH the
+    direct sendEmailCore test (marker PP-E2E-1796738997748, arrived ~1.4s
+    after send) AND the round54 pipeline fallback email ("PracticePro
+    message", skipReason outside_24h_window -> fallbackEmail.sent true).
+    A test email was also dispatched to the owner's own
+    v39ph9qdzj@woosh.dpdns.org. The address was ALWAYS valid — the earlier
+    refusal was conversation-level, not a validation bug (both the frontend
+    and sendEmailCore regexes accept it).
+- CHUNK 3 (Event Details): the standalone VOX — CAPTURED VIA ... box is
+  gone; NOTES shows the cleaned body (cleanEventNotes lifts the note body
+  out of the streamed "Title: ... Attendees: ... Notes: ..." metadata
+  header, residual metadata as a muted tail) with a compact collapsed
+  "View raw notes" toggle; Open in Court Mode closes the modal stack first
+  (closeModal + 120ms tick) so Court Mode opens in the foreground; UIContext
+  navigateTo now maps context.date -> history calendarDate so VIEW IN
+  CALENDAR lands on the EVENT's date (was silently ignored — the calendar
+  reads the top-level calendarDate field the push never populated).
+- CHUNK 4 (Matters list): checkbox slot self-center (card row items-center);
+  the title owns its own top row (flex-1 min-w-0) with only the icon
+  actions beside it; ALL metadata pills (client, stage switcher, 22 JAN,
+  Review in 1 day, overdue, avatars) ride one flex-wrap gap-1.5 row with
+  whitespace-nowrap — "Review in 1 day" can no longer squeeze titles into
+  "Femi Owolabi ...". StageSwitcherPill: the stage pill is now a compact
+  ui/Menu popover of the matter's workflow stages (board-view resolution
+  grammar), stopPropagation-guarded, writing through handleUpdateMatterStage.
+  Endorsement delete: TeamDiscussionTab trash now opens the
+  deleteConfirmation modal showing date/appearances/summary + permanent-
+  record warning (was immediate delete); connector line bottom-[-6px] ->
+  bottom-0 and the timeline container space-y-1.5 for clean scroll spacing.
+- CHUNK 5 (unified menus, Settings EXEMPT): ui/Menu upgraded to the spec —
+  w-max, minWidth 200 / maxWidth 280 default, maxWidth clamped with
+  min(280px, calc(100vw - 2rem)), MenuItem icon slot normalizes every icon
+  to h-4 w-4 stroke-[1.75], labels text-sm font-medium leading-none,
+  danger focus state added, MenuItem accepts className. Migrated off ad-hoc
+  panels: MatterDetailView kebab (Edit/Close-Reopen/Assign/Link/Archive/
+  Workflow/Privacy + separator + danger Delete), UnitRow kebab + status
+  listbox, TasksAndEventsTab per-row status dropdowns, Header account menu
+  (danger Sign out), MessageThread per-message actions (kept long-press +
+  the TenantPortal/ClientDashboard legacy top/left API), LedgerManager row
+  kebab, QuickCaptureView Vox settings, TaskList BOTH status dropdown
+  systems (dead flip-up machinery removed). Documents + ALOA were already
+  on the primitive; Settings accordions untouched by design.
+- CHUNK 2 (court/division/capacity): jurisdictionConfig gained
+  HIGH_COURT_DIVISIONS (Lagos: Lagos/Ikeja/Badagry/Epe/Ikorodu; FCT: Abuja),
+  MAGISTERIAL_DISTRICTS (Lagos + FCT districts), FHC_DIVISIONS (40
+  well-established registries), divisionKindForCourt/divisionOptionsFor/
+  divisionHintFor. SmartMatterModal: Court select gained "Other Court /
+  State" (sentinel never persisted — the typed name is submitted), a State
+  select, an adaptive Division control (Magisterial District label for
+  magistrate courts; curated options + "Other (specify)" free text; free
+  division text for appellate; NOTHING pre-filled — no blind Ikeja), and a
+  firm's Capacity select (Claimant/Defendant/Appellant/Respondent + Other
+  with clean text input) writing resolvedCapacity into
+  specialtyData.firmRepresentingRole.
+- CHUNK 1 (Vox formatters + process anatomy): convex VOX_SECTION_PROMPTS —
+  10 dedicated Nigerian formatters (court_endorsement reuses the
+  battle-tested endorsement prompt; writ_endorsement formal claim sentence
+  + numbered/lettered reliefs; motion_prayers strips "number one"/"I want
+  the court to order" and renders 1./2./3. starting "AN ORDER of this
+  Honourable Court..." with the saving line ONLY when asked; motion_grounds
+  numbered propositions; authorities standardise citation FORMS (Order X
+  Rule Y, CFRN 1999 as amended) and never fabricate; affidavit/
+  witness_statement first-person numbered depositions without jurat
+  generation; statement_of_claim/defence numbered material facts with
+  reliefs/argument separated; case_note without court-caption formatting).
+  formatVoxText takes sectionType (overrides the surface prompt — styles
+  never mix); the client type + wrapper pass it through. SmartMatterModal's
+  process fields carry inline Vox buttons (voxSectionForField maps
+  reliefs/grounds/facts/questions to their section), one useFieldDictation
+  instance targets the live field, and on stop the field's OWN section
+  formatter rewrites the raw words — editable in place; a failed format
+  pass never costs the dictation. Writ of Summons template is now a
+  TWO-SIDED instrument: face (heading/suit/parties/command/service) ->
+  real page break -> REVERSE OF THE WRIT SHEET carrying the INDEORSEMENT
+  OF CLAIM (preview/PDF/DOCX all show the duplex pairing — astToHtml page
+  break + docxExport page-break node); blueprint dedupes the standalone
+  indorsement_of_claim out of any bundle that contains the writ.
+- PROPERTIES UNITS (owner's three chunks): UnitsCardsView grid switched to
+  auto-fill minmax(180px,1fr) — cards never shrink below 180px so unit
+  identifiers can't collapse into "Uni..."/"L"; title wraps (break-words)
+  with status pills shrink-0 whitespace-nowrap; Edit inside the UNIT DETAIL
+  drawer now dismisses the drawer first and opens the PropertyForm modal on
+  the next tick (modal z 3000 was rendering BEHIND the drawer z 4501 —
+  z-ladder respected, no new rung). SplitMasterDetail gained a visible
+  Reset Layout control (both the floating default block and the inline
+  SplitCollapseControls Documents/Properties use), on top of the existing
+  dblclick/Enter reset and the min/max/≤60% container clamp law.
+- SETTINGS & HELP: HelpView — one new topic comms-testing (24h window rule,
+  the Email E2E Test workflow, Woosh inboxes, Brevo outcome verdicts,
+  WhatsApp template tools at Settings → Communications) + compact additions
+  to litigation-tracking (what starts a clock — criminal instruments don't;
+  court/state/division/capacity at intake; stage pill + endorsement guard),
+  draftpro-editor (multi-part anatomy + the writ's backing sheet),
+  quick-capture-voice (dictate into drafting sections), aldia-analysis
+  (honest indexed/analyzed states, retry, HEIC, rotate, authorised
+  downloads, permission-guarded deletion), notifications-reminders
+  (proving email arrived). Search keywords updated. No clutter: existing
+  topics extended, one topic added. SettingsView's own compact panel is
+  onboarding-focused and needed no change; Settings → Communications
+  already carries its in-panel explanation (round 55).
+- VERIFICATION: convex tsc 0 errors; frontend tsc 0 errors; vitest 4,719
+  passed + 1 skipped / 0 failed (12 NEW contract tests in
+  tests/unit/drafting/voxSectionFormatters.test.ts covering the section
+  prompts and the writ backing convention); production build green;
+  ADR-0004 ratchet 2166 (tightened).
+
+Stage Summary:
+- Everything the user asked for this round is implemented, tested and
+  (pending the final deploy) in production: outstanding work deployed at
+  the start; live email testing is real and verified against a Woosh
+  inbox; the six chunks + Properties chunks + Help documentation are done.
+- The email-test addresses: pp-vega-e2e-1@woosh.dpdns.org (verified, 24h
+  TTL), pp-vega-e2e-2@woosh.dpdns.org (owner's to check), plus the owner's
+  own v39ph9qdzj@woosh.dpdns.org test send. Reusable any time: GitHub →
+  Actions → Email E2E Test (Woosh live inbox).

@@ -13,6 +13,10 @@ import { useDataActions } from '../contexts/DataContext';
 import { getInitials, getUserColor, timeAgo } from '../utils/colorUtils';
 import { usePermissions } from '../hooks/usePermissions';
 import { useFeatures } from '../hooks/useFeatures';
+// CHUNK 5 (owner spec 2026-12-08): the account menu rides the shared ui/Menu
+// primitive — compact, collision-clamped, one item grammar, destructive row
+// separated by a clean divider.
+import { Menu, MenuItem, MenuSeparator } from './ui';
 import ConnectionStatus from './auth/ConnectionStatus';
 import { PresenceAvatars } from './ui/PresenceAvatars';
 import { useProduct } from '../contexts/ProductContext';
@@ -83,6 +87,7 @@ const Header: React.FC = React.memo(() => {
     const notificationsRef = useRef<HTMLDivElement>(null);
     const [isUserMenuOpen, setUserMenuOpen] = React.useState(false);
     const userMenuRef = React.useRef<HTMLDivElement>(null);
+    const accountMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
     const seenIdsRef = useRef<Set<string>>(new Set());
 
     // ─── App Notifications (APK updates, system alerts) ────────────────────
@@ -839,59 +844,72 @@ const Header: React.FC = React.memo(() => {
                         <p className="text-2xs text-slate-500 dark:text-zinc-500 uppercase">{currentUser.role}</p>
                     </div>
                     <button
+                        ref={accountMenuTriggerRef}
                         onClick={toggleUserMenu}
                         className="relative focus:outline-none touch-target rounded-full"
                         aria-label="User menu"
+                        aria-haspopup="menu"
+                        aria-expanded={isUserMenuOpen}
                     >
                         <div className={`h-8 w-8 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm ${getUserColor(displayUserName)} ring-2 ring-transparent hover:ring-slate-200 dark:hover:ring-zinc-600 transition-all`}>
                             {getInitials(displayUserName)}
                         </div>
                     </button>
 
-                    {isUserMenuOpen && (
-                        <div className={`absolute right-0 top-full mt-2 w-48 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 ${Z_CLASS.panelRaise} overflow-hidden animate-fade-in-up`}>
-                            <div className="py-1">
-                                {/* CRO AUDIT FIX — all menu items now have matching icons
-                                    for visual consistency. Previously only Lock Workspace
-                                    and Sign out had icons; My Profile and Settings had none. */}
-                                <button onClick={() => { navigateTo('settings', null, { settingsTargetId: 'my-profile' }); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700 flex items-center gap-2.5">
-                                    <svg className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                    </svg>
-                                    My Profile
-                                </button>
-                                <button onClick={() => { navigateTo('settings'); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700 flex items-center gap-2.5">
-                                    <svg className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 010 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.241.437-.613.43-.992a7.723 7.723 0 010-.255c.007-.378-.138-.75-.43-.991l-1.004-.827a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28z" />
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    </svg>
-                                    Settings
-                                </button>
-                                {currentUser.email === 'demo@practicepro.ng' ? (
-                                    <button onClick={() => { openModal('signup'); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 flex items-center gap-2.5 font-bold">
-                                        <svg className="w-3.5 h-3.5 text-primary-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                                        </svg>
-                                        Sign Up (Exit Demo)
-                                    </button>
-                                ) : (
-                                    <button onClick={() => { setIsSessionLocked(true); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700 flex items-center gap-2.5">
-                                        <LockClosedIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" /> Lock Workspace
-                                    </button>
-                                )}
-                            </div>
-                            <div className="border-t border-slate-100 dark:border-zinc-700 py-1">
-                                <button onClick={() => {
-                                    // Sign out directly — no browser confirm dialog.
-                                    // The user menu already provides context (Sign Out button).
-                                    logout();
-                                    setUserMenuOpen(false);
-                                }} className="w-full text-left px-4 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2.5">
-                                    <LogoutIcon className="w-3.5 h-3.5 flex-shrink-0" /> {currentUser.email === 'demo@practicepro.ng' ? 'Exit Demo' : 'Sign out'}
-                                </button>
-                            </div>
-                        </div>
-                    )}
+                    {/* Account menu — ui/Menu primitive (CHUNK 5) */}
+                    <Menu
+                        anchorRef={accountMenuTriggerRef}
+                        open={isUserMenuOpen}
+                        onClose={() => setUserMenuOpen(false)}
+                        align="end"
+                        minWidth={220}
+                        maxWidth={280}
+                        ariaLabel="Account menu"
+                    >
+                        {/* CRO AUDIT FIX — all menu items carry matching 16px icons
+                            for visual consistency. */}
+                        <MenuItem
+                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>}
+                            onClick={() => { navigateTo('settings', null, { settingsTargetId: 'my-profile' }); setUserMenuOpen(false); }}
+                        >
+                            My Profile
+                        </MenuItem>
+                        <MenuItem
+                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 010 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.241.437-.613.43-.992a7.723 7.723 0 010-.255c.007-.378-.138-.75-.43-.991l-1.004-.827a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>}
+                            onClick={() => { navigateTo('settings'); setUserMenuOpen(false); }}
+                        >
+                            Settings
+                        </MenuItem>
+                        {currentUser.email === 'demo@practicepro.ng' ? (
+                            <MenuItem
+                                icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>}
+                                onClick={() => { openModal('signup'); setUserMenuOpen(false); }}
+                                className="text-primary-600 dark:text-primary-400 font-bold"
+                            >
+                                Sign Up (Exit Demo)
+                            </MenuItem>
+                        ) : (
+                            <MenuItem
+                                icon={<LockClosedIcon />}
+                                onClick={() => { setIsSessionLocked(true); setUserMenuOpen(false); }}
+                            >
+                                Lock Workspace
+                            </MenuItem>
+                        )}
+                        <MenuSeparator />
+                        <MenuItem
+                            icon={<LogoutIcon />}
+                            danger
+                            onClick={() => {
+                                // Sign out directly — no browser confirm dialog.
+                                // The user menu already provides context (Sign Out button).
+                                logout();
+                                setUserMenuOpen(false);
+                            }}
+                        >
+                            {currentUser.email === 'demo@practicepro.ng' ? 'Exit Demo' : 'Sign out'}
+                        </MenuItem>
+                    </Menu>
                 </div>
             </div>
         </header>

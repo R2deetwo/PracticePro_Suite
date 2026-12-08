@@ -31,6 +31,7 @@
  */
 import React, { useEffect, useRef, useState, useCallback, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { Menu, MenuItem, MenuSeparator } from '../ui';
 import { UnifiedMessage } from '../../messaging/model';
 import { getUserColor, getInitials, timeAgo } from '../../utils/colorUtils';
 import { parseSharedDocumentMessage, stripSharedDocumentMarker } from '../../utils/sharedDocumentMessage';
@@ -261,51 +262,35 @@ const DotsIcon = () => (
 );
 
 interface MessageActionsMenuProps {
-    top: number;
-    left: number;
+    /** Legacy pointer/rect anchoring — the bespoke thread renderers
+     *  (TenantPortal MessagesTab, ClientDashboard) still pass coordinates
+     *  captured from their own triggers / long-press events. */
+    top?: number;
+    left?: number;
+    /** Preferred: a RefObject attached to the ⋮ trigger element itself —
+     *  the shared Menu measures + collision-clamps against it live. */
+    anchorRef?: React.RefObject<HTMLElement | null>;
+    /** Which edge of the anchor the panel aligns with — own messages align
+     *  'end' so the panel visually belongs to the right-aligned bubble. */
+    align?: 'start' | 'end';
     onClose: () => void;
     /** Message text to copy. When undefined, no Copy entry is shown. */
     copyText?: string;
     items: MessageActionItem[];
 }
 
-/** Floating actions menu — rendered via React Portal to document.body so it
- *  escapes every overflow/stacking context (same pattern the team thread's
- *  ChatMessageBubble menu uses). Fixed position, viewport-clamped.
- *  Exported so bespoke thread renderers (TenantPortal, ClientDashboard)
- *  can reuse the exact same menu UX without adopting MessageThread. */
-export const MessageActionsMenu: React.FC<MessageActionsMenuProps> = ({ top, left, onClose, copyText, items }) => {
-    const menuRef = useRef<HTMLDivElement>(null);
+/** Per-message actions menu — now a thin wrapper over the ONE shared `Menu`
+ *  primitive (body portal, measured placement, four-side collision clamping)
+ *  instead of hand-rolled fixed positioning + zIndex 9999. Anchored to the
+ *  ⋮ trigger RefObject when provided; legacy coordinate callers get an
+ *  invisible fixed 1px anchor at the requested point so the same clamping
+ *  math applies. Exported so bespoke thread renderers (TenantPortal,
+ *  ClientDashboard) can reuse the exact same menu UX without adopting
+ *  MessageThread. */
+export const MessageActionsMenu: React.FC<MessageActionsMenuProps> = ({ top, left, anchorRef: anchorRefProp, align = 'start', onClose, copyText, items }) => {
+    const fallbackAnchorRef = useRef<HTMLDivElement | null>(null);
+    const anchorRef = anchorRefProp ?? fallbackAnchorRef;
     const [copied, setCopied] = useState(false);
-    const [pos, setPos] = useState({ top, left });
-
-    // Clamp into the viewport once the real size is measurable.
-    useLayoutEffect(() => {
-        const el = menuRef.current;
-        if (!el) return;
-        const { width, height } = el.getBoundingClientRect();
-        let t = top;
-        let l = left;
-        if (t + height > window.innerHeight - 8) t = Math.max(8, window.innerHeight - height - 8);
-        if (l + width > window.innerWidth - 8) l = Math.max(8, window.innerWidth - width - 8);
-        setPos({ top: t, left: l });
-    }, [top, left]);
-
-    // Esc closes; outside mousedown closes (delayed a tick so the opening
-    // interaction doesn't immediately close it).
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-        const onMouse = (e: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose();
-        };
-        document.addEventListener('keydown', onKey);
-        const timer = setTimeout(() => document.addEventListener('mousedown', onMouse), 0);
-        return () => {
-            document.removeEventListener('keydown', onKey);
-            clearTimeout(timer);
-            document.removeEventListener('mousedown', onMouse);
-        };
-    }, [onClose]);
 
     const handleCopy = async () => {
         if (!copyText) return;
@@ -318,36 +303,40 @@ export const MessageActionsMenu: React.FC<MessageActionsMenuProps> = ({ top, lef
         }
     };
 
-    const itemCls = 'w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold text-left transition-colors';
-    return createPortal(
-        <div
-            ref={menuRef}
-            role="menu"
-            aria-label="Message actions"
-            style={{ position: 'fixed', top: pos.top, left: pos.left, zIndex: 9999 }}
-            className="bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 py-1 min-w-[160px] animate-in fade-in-0 zoom-in-95 duration-100"
-        >
-            {copyText !== undefined && (
-                <button role="menuitem" onClick={handleCopy} className={`${itemCls} text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700`}>
-                    {copied ? <CheckIcon /> : <CopyIcon />}
-                    <span>{copied ? 'Copied!' : 'Copy text'}</span>
-                </button>
+    // Destructive entries get the standard separator before them — only when
+    // something sits above, so the panel never opens on a hairline.
+    const firstDangerIdx = items.findIndex(item => item.danger);
+
+    return (
+        <>
+            {!anchorRefProp && createPortal(
+                <div
+                    ref={fallbackAnchorRef}
+                    aria-hidden="true"
+                    style={{ position: 'fixed', top: top ?? 0, left: left ?? 0, width: 1, height: 1, pointerEvents: 'none' }}
+                />,
+                document.body
             )}
-            {items.map((item) => (
-                <button
-                    key={item.label}
-                    role="menuitem"
-                    onClick={() => { onClose(); item.onSelect(); }}
-                    className={`${itemCls} ${item.danger
-                        ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700'}`}
-                >
-                    {item.danger ? <TrashIcon /> : <DotIcon />}
-                    <span>{item.label}</span>
-                </button>
-            ))}
-        </div>,
-        document.body
+            <Menu anchorRef={anchorRef} open onClose={onClose} align={align} minWidth={170} ariaLabel="Message actions">
+                {copyText !== undefined && (
+                    <MenuItem icon={copied ? <CheckIcon /> : <CopyIcon />} onClick={handleCopy}>
+                        {copied ? 'Copied!' : 'Copy text'}
+                    </MenuItem>
+                )}
+                {items.map((item, idx) => (
+                    <React.Fragment key={item.label}>
+                        {idx === firstDangerIdx && (idx > 0 || copyText !== undefined) && <MenuSeparator />}
+                        <MenuItem
+                            icon={item.danger ? <TrashIcon /> : <DotIcon />}
+                            danger={item.danger}
+                            onClick={() => { onClose(); item.onSelect(); }}
+                        >
+                            {item.label}
+                        </MenuItem>
+                    </React.Fragment>
+                ))}
+            </Menu>
+        </>
     );
 };
 
@@ -383,25 +372,25 @@ export const MessageThread: React.FC<MessageThreadProps> = ({
     const actionsEnabled = !renderBubble
         && variant !== 'ai'
         && !!(canDeleteMessage || onDeleteMessage || extraMessageActions);
-    const [menu, setMenu] = useState<{ msgId: string; top: number; left: number } | null>(null);
+    const [menu, setMenu] = useState<{ msgId: string } | null>(null);
     const closeMenu = useCallback(() => setMenu(null), []);
 
     // Thread switch dismisses any open menu.
     useEffect(() => { setMenu(null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [threadKey]);
 
-    // Open from the ⋮ trigger — anchored below the button, aligned to the
-    // bubble's side so it visually belongs to the message.
-    const openMenuFromTrigger = useCallback((rect: DOMRect, msg: UnifiedMessage) => {
-        const menuWidth = 170;
-        let left = msg.isMe ? rect.right - menuWidth : rect.left;
-        if (left < 8) left = 8;
-        setMenu({ msgId: msg.id, top: rect.bottom + 4, left });
+    // Per-message ⋮ trigger RefObjects — the shared Menu anchors to the
+    // trigger element itself (created lazily per message id).
+    const msgTriggerRefs = useRef<Record<string, React.RefObject<HTMLButtonElement>>>({});
+    const getMsgTriggerRef = useCallback((id: string): React.RefObject<HTMLButtonElement> => {
+        if (!msgTriggerRefs.current[id]) msgTriggerRefs.current[id] = React.createRef<HTMLButtonElement>();
+        return msgTriggerRefs.current[id];
     }, []);
 
-    // Open from a contextmenu event (Android long-press / desktop
-    // right-click) — anchored at the pointer itself.
-    const openMenuAtPoint = useCallback((x: number, y: number, msg: UnifiedMessage) => {
-        setMenu({ msgId: msg.id, top: y + 6, left: x });
+    // Open from the ⋮ trigger OR a long-press / right-click on the bubble —
+    // both anchor the shared Menu to the message's ⋮ trigger RefObject
+    // (the primitive owns placement + viewport clamping).
+    const openMessageMenu = useCallback((msg: UnifiedMessage) => {
+        setMenu({ msgId: msg.id });
     }, []);
 
     const sorted = React.useMemo(
@@ -559,7 +548,7 @@ export const MessageThread: React.FC<MessageThreadProps> = ({
                                         // here; our menu replaces the native one.
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        openMenuAtPoint(e.clientX, e.clientY, msg);
+                                        openMessageMenu(msg);
                                     } : undefined}
                                 >
                                     {/* Sender label + relative time — human threads only */}
@@ -572,9 +561,10 @@ export const MessageThread: React.FC<MessageThreadProps> = ({
                                             {actionsEnabled && (
                                                 <button
                                                     type="button"
+                                                    ref={getMsgTriggerRef(msg.id)}
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        openMenuFromTrigger(e.currentTarget.getBoundingClientRect(), msg);
+                                                        openMessageMenu(msg);
                                                     }}
                                                     className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 dark:text-zinc-500 hover:text-slate-600 dark:hover:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-700/70 focus:opacity-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary-400 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
                                                     aria-label="Message actions"
@@ -634,8 +624,8 @@ export const MessageThread: React.FC<MessageThreadProps> = ({
             </div>
             {menu && activeMenuMsg && (
                 <MessageActionsMenu
-                    top={menu.top}
-                    left={menu.left}
+                    anchorRef={getMsgTriggerRef(menu.msgId)}
+                    align={activeMenuMsg.isMe ? 'end' : 'start'}
                     onClose={closeMenu}
                     copyText={activeMenuMsg.content}
                     items={activeMenuItems}

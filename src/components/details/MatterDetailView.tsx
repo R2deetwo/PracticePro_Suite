@@ -26,7 +26,7 @@ import TeamDiscussionTab from './TeamDiscussionTab';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { Button } from '../ui';
+import { Button, Menu, MenuItem, MenuSeparator } from '../ui';
 import { useMatterState } from '../../contexts/MatterContext';
 import { useDocumentState } from '../../contexts/DocumentContext';
 import { useExecutionState } from '../../contexts/ExecutionContext';
@@ -200,6 +200,11 @@ const MatterDetailViewContent: React.FC = () => {
     const [activeTab, setActiveTab] = useState<MatterTab>(resolveTab(initialTab));
     const [showWorkflow, setShowWorkflow] = useState(false);
     const [showMoreMenu, setShowMoreMenu] = useState(false);
+    // CHUNK 5 (owner spec 2026-12-08): the ⋮ menu rides the shared ui/Menu
+    // primitive — portal-anchored, collision-clamped, compact 200-280px,
+    // one MenuItem grammar (16px stroke icons, gap-3, medium labels) and a
+    // separator before destructive actions.
+    const moreMenuTriggerRef = useRef<HTMLButtonElement>(null);
     const [updatingStage, setUpdatingStage] = useState<string | null>(null);
 
     // Reset active tab if the current tab's render condition becomes false
@@ -501,116 +506,93 @@ const MatterDetailViewContent: React.FC = () => {
                                 />
                             )}
 
-                            {/* ⋮ More menu */}
+                            {/* ⋮ More menu — ui/Menu primitive (CHUNK 5) */}
                             <div className="relative">
                                 <button
+                                    ref={moreMenuTriggerRef}
                                     onClick={(e) => { e.stopPropagation(); setShowMoreMenu(m => !m); }}
                                     className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
                                     title="More actions"
+                                    aria-haspopup="menu"
+                                    aria-expanded={showMoreMenu}
                                 >
                                     <MoreVertical className="w-4 h-4" />
                                 </button>
-                                {showMoreMenu && (
-                                    <>
-                                        <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-                                        <div className="absolute right-0 top-full mt-1 z-50 min-w-[200px] bg-white dark:bg-zinc-800 rounded-lg shadow-lg border border-slate-200 dark:border-zinc-700 py-1 overflow-hidden">
-                                            {/* ONE shared row grammar for every item (owner spec
-                                                2026-11-29): identical layout, padding, icon slot
-                                                (w-4 h-4 shrink-0), gap-3, and text-sm typography
-                                                so all icons and labels align on a single axis.
-                                                ROOT CAUSE of the old misalignment: the middle rows
-                                                came from <Button> (which injects the default md
-                                                size's px-4 py-2 text-sm, beating the callers' px-3
-                                                text-2xs in Tailwind's lexicographic emission)
-                                                while the first/last rows were raw buttons at
-                                                text-2xs — two sizes and two indents in one menu.
-                                                Only the semantic color tier varies now:
-                                                standard / caution / destructive. */}
-                                            <Button
-                                                variant="bare"
-                                                icon={EditIcon}
-                                                onClick={() => { setShowMoreMenu(false); openModal('editMatter', matterData.id); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                            >
-                                                Edit Matter
-                                            </Button>
-                                            {/* V3 (V-MATTER-3/15): the lifecycle menu — Close/Reopen
-                                                (validated transitions), Assign Team (single-matter;
-                                                the modal path existed but nothing opened it) and
-                                                Link Contacts (secondary contacts on the REAL field). */}
-                                            {(matterData as any).status === 'Closed' ? (
-                                                <Button
-                                                    variant="bare"
-                                                    onClick={() => { setShowMoreMenu(false); matterActions.handleReopenMatter(matterData.id).catch(() => {}); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                                >
-                                                    <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg> Reopen Matter
-                                                </Button>
-                                            ) : (
-                                                <Button
-                                                    variant="bare"
-                                                    onClick={() => { setShowMoreMenu(false); openModal('closeMatter', matterData.id); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                                >
-                                                    <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg> Close Matter
-                                                </Button>
-                                            )}
-                                            <Button
-                                                variant="bare"
-                                                onClick={() => { setShowMoreMenu(false); openModal('assignUsers', matterData.id, { item: matterData, itemType: 'Matter', itemTitle: matterData.title }); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                            >
-                                                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Assign Team
-                                            </Button>
-                                            <Button
-                                                variant="bare"
-                                                onClick={() => { setShowMoreMenu(false); openModal('linkContactToMatter', matterData.id); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                            >
-                                                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg> Link Contacts
-                                            </Button>
-                                            {canArchiveMatters && (
-                                                <Button
-                                                    variant="bare"
-                                                    onClick={() => { setShowMoreMenu(false); openModal('archiveMatter', matterData.id); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-amber-600 hover:bg-amber-50/70 dark:text-amber-400 dark:hover:bg-amber-900/20"
-                                                >
-                                                    <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg> Archive Matter
-                                                </Button>
-                                            )}
-                                            {currentUser?.role === 'Admin' && (
-                                                <Button
-                                                    variant="bare"
-                                                    icon={CogIcon}
-                                                    onClick={() => { setShowMoreMenu(false); openModal('editWorkflow', workflow?.id, { subCategoryName: matterData.subCategory }); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                                >
-                                                    Edit Workflow
-                                                </Button>
-                                            )}
-                                            <div className="border-t border-slate-100 dark:border-zinc-700" />
-                                            <Button
-                                                variant="bare"
-                                                disabled={privacyLoading}
-                                                onClick={() => { setShowMoreMenu(false); handleTogglePrivacy(); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-amber-600 hover:bg-amber-50/70 dark:text-amber-400 dark:hover:bg-amber-900/20"
-                                            >
-                                                <LockClosedIcon className="w-4 h-4 shrink-0" />
-                                                {(matterData as any).isPrivate ? 'Remove Privacy' : 'Make Private'}
-                                                {privacyLoading && <span className="ml-auto opacity-60" aria-hidden="true">...</span>}
-                                            </Button>
-                                            <div className="border-t border-slate-100 dark:border-zinc-700" />
-                                            <Button
-                                                variant="bare"
-                                                icon={TrashIcon}
-                                                onClick={() => { setShowMoreMenu(false); confirmDelete(); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-red-600 hover:bg-red-50/70 dark:text-red-400 dark:hover:bg-red-900/20"
-                                            >
-                                                Delete Matter
-                                            </Button>
-                                        </div>
-                                    </>
-                                )}
+                                <Menu
+                                    anchorRef={moreMenuTriggerRef}
+                                    open={showMoreMenu}
+                                    onClose={() => setShowMoreMenu(false)}
+                                    align="end"
+                                    minWidth={200}
+                                    maxWidth={280}
+                                    ariaLabel="Matter actions"
+                                >
+                                    <MenuItem icon={<EditIcon />} onClick={() => { setShowMoreMenu(false); openModal('editMatter', matterData.id); }}>
+                                        Edit Matter
+                                    </MenuItem>
+                                    {/* V3 (V-MATTER-3/15): the lifecycle menu — Close/Reopen
+                                        (validated transitions), Assign Team (single-matter;
+                                        the modal path existed but nothing opened it) and
+                                        Link Contacts (secondary contacts on the REAL field). */}
+                                    {(matterData as any).status === 'Closed' ? (
+                                        <MenuItem
+                                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>}
+                                            onClick={() => { setShowMoreMenu(false); matterActions.handleReopenMatter(matterData.id).catch(() => {}); }}
+                                        >
+                                            Reopen Matter
+                                        </MenuItem>
+                                    ) : (
+                                        <MenuItem
+                                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
+                                            onClick={() => { setShowMoreMenu(false); openModal('closeMatter', matterData.id); }}
+                                        >
+                                            Close Matter
+                                        </MenuItem>
+                                    )}
+                                    <MenuItem
+                                        icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
+                                        onClick={() => { setShowMoreMenu(false); openModal('assignUsers', matterData.id, { item: matterData, itemType: 'Matter', itemTitle: matterData.title }); }}
+                                    >
+                                        Assign Team
+                                    </MenuItem>
+                                    <MenuItem
+                                        icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>}
+                                        onClick={() => { setShowMoreMenu(false); openModal('linkContactToMatter', matterData.id); }}
+                                    >
+                                        Link Contacts
+                                    </MenuItem>
+                                    {canArchiveMatters && (
+                                        <MenuItem
+                                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg>}
+                                            onClick={() => { setShowMoreMenu(false); openModal('archiveMatter', matterData.id); }}
+                                            className="text-amber-600 dark:text-amber-400"
+                                        >
+                                            Archive Matter
+                                        </MenuItem>
+                                    )}
+                                    {currentUser?.role === 'Admin' && (
+                                        <MenuItem icon={<CogIcon />} onClick={() => { setShowMoreMenu(false); openModal('editWorkflow', workflow?.id, { subCategoryName: matterData.subCategory }); }}>
+                                            Edit Workflow
+                                        </MenuItem>
+                                    )}
+                                    <MenuSeparator />
+                                    <MenuItem
+                                        icon={<LockClosedIcon />}
+                                        disabled={privacyLoading}
+                                        onClick={() => { setShowMoreMenu(false); handleTogglePrivacy(); }}
+                                        className="text-amber-600 dark:text-amber-400"
+                                    >
+                                        {(matterData as any).isPrivate ? 'Remove Privacy' : 'Make Private'}
+                                    </MenuItem>
+                                    <MenuSeparator />
+                                    <MenuItem
+                                        icon={<TrashIcon />}
+                                        onClick={() => { setShowMoreMenu(false); confirmDelete(); }}
+                                        danger
+                                    >
+                                        Delete Matter
+                                    </MenuItem>
+                                </Menu>
                             </div>
 
                         </div>

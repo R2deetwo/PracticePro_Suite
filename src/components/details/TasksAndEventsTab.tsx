@@ -8,7 +8,7 @@ import { expandRecurringEvents } from '../../utils/calendarUtils';
 // Tasks — pill order, default sub-view and the calendar deep-link day key.
 import { formatLagosDayKeyShort, lagosDayKeyOf } from '../../utils/lagosDate';
 import Tooltip from '../Tooltip';
-import { Button } from '../ui';
+import { Button, Menu, MenuItem } from '../ui';
 import { StatutoryTaskTimeline } from './StatutoryTaskTimeline';
 import { ENTERPRISE_WORKFLOWS } from '../../utils/enterpriseWorkflows';
 
@@ -67,7 +67,12 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
 }) => {
     const { setHighlightTarget, closeModal } = useUI();
     const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
-    const dropdownRefs = useRef<Record<string, HTMLDivElement | null>>({});
+    // CHUNK 5: the per-row status dropdown rides the shared ui/Menu primitive.
+    const dropdownTriggerRefs = useRef<Record<string, React.RefObject<HTMLButtonElement>>>({});
+    const getDropdownTriggerRef = (id: string): React.RefObject<HTMLButtonElement> => {
+        if (!dropdownTriggerRefs.current[id]) dropdownTriggerRefs.current[id] = React.createRef<HTMLButtonElement>();
+        return dropdownTriggerRefs.current[id];
+    };
 
     // Detect enterprise workflow
     const hasStatutoryWorkflow = useMemo(() => {
@@ -89,8 +94,8 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
         const handleClickOutside = (event: MouseEvent) => {
             if (
                 openDropdownId &&
-                dropdownRefs.current[openDropdownId] &&
-                !dropdownRefs.current[openDropdownId]!.contains(event.target as Node)
+                dropdownTriggerRefs.current[openDropdownId]?.current &&
+                !dropdownTriggerRefs.current[openDropdownId]!.current!.contains(event.target as Node)
             ) {
                 setOpenDropdownId(null);
             }
@@ -200,27 +205,36 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
                                                 {task.title}
                                             </p>
                                         </div>
-                                        <div className="relative shrink-0" ref={el => { dropdownRefs.current[task.id] = el; }}>
+                                        <div className="relative shrink-0">
                                             <button
+                                                ref={getDropdownTriggerRef(task.id)}
                                                 onClick={e => { e.stopPropagation(); setOpenDropdownId(openDropdownId === task.id ? null : task.id); }}
                                                 className={`px-2 py-1 text-2xs font-bold uppercase tracking-wider rounded border transition-colors flex items-center gap-1.5 ${getStatusBadgeClass(task.status)}`}
+                                                aria-haspopup="menu"
+                                                aria-expanded={openDropdownId === task.id}
                                             >
                                                 {task.status.replace('_', ' ')}
                                                 <ChevronDownIcon className="w-2.5 h-2.5" />
                                             </button>
-                                            {openDropdownId === task.id && (
-                                                <div className={`absolute right-0 mt-1 w-40 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 ${Z_CLASS.panelOverlay} overflow-hidden py-1 ring-1 ring-black/5`}>
-                                                    {TaskStatusValues.map(status => (
-                                                        <button
-                                                            key={status}
-                                                            onClick={e => { e.stopPropagation(); handleStatusChange(task.id, status); }}
-                                                            className="block w-full text-left px-4 py-2 text-2xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-700 hover:text-primary-600 transition-colors"
-                                                        >
-                                                            {status.replace('_', ' ')}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
+                                            <Menu
+                                                anchorRef={getDropdownTriggerRef(task.id)}
+                                                open={openDropdownId === task.id}
+                                                onClose={() => setOpenDropdownId(null)}
+                                                align="end"
+                                                minWidth={180}
+                                                maxWidth={220}
+                                                ariaLabel="Task status"
+                                            >
+                                                {TaskStatusValues.map(status => (
+                                                    <MenuItem
+                                                        key={status}
+                                                        active={status === task.status}
+                                                        onClick={() => handleStatusChange(task.id, status)}
+                                                    >
+                                                        {status.replace('_', ' ')}
+                                                    </MenuItem>
+                                                ))}
+                                            </Menu>
                                         </div>
                                     </div>
                                         <div className="flex justify-between items-center text-2xs text-slate-500 dark:text-zinc-400 font-medium">

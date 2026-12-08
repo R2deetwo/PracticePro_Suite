@@ -17,7 +17,23 @@ import {
 } from '../../config/matterProcessConfig';
 import { v4 as uuidv4 } from 'uuid';
 import { unitLabelForIndex, type UnitNamingScheme } from '../../utils/unitNaming';
-import { Select } from '../ui';
+// CHUNK 1 (owner spec 2026-12-08): inline Vox dictation on the process
+// drafting fields — each field dictates into its DEDICATED Nigerian legal
+// section formatter (motion prayers, grounds, writ endorsement…), and the
+// lawyer reviews/edits the formatted result before Proceed to Draft.
+import { useFieldDictation } from '../../hooks/useFieldDictation';
+import { formatVox } from '../../services/vox/voxFormatService';
+import { MicrophoneIcon } from '../../constants';
+// CHUNK 2 (owner spec 2026-12-08): Court + State + Judicial Division /
+// Magisterial District selection from the curated jurisdiction registry —
+// no hardcoded single-division assumption (Lagos ≠ always Ikeja).
+import {
+    NIGERIAN_STATES,
+    divisionKindForCourt,
+    divisionOptionsFor,
+    divisionHintFor,
+} from '../../utils/jurisdictionConfig';
+import { Select, Button } from '../ui';
 import { useConflictScreen } from '../../hooks/useConflictScreen';
 import ConflictReviewDialog from '../modals/ConflictReviewDialog';
 import {
@@ -61,6 +77,27 @@ const MATTER_TYPES = [
 
 // Legacy constant kept for recordActionUsed compatibility — display now comes from config
 const LITIGATION_ACTIONS = LITIGATION_PROCESS_OPTIONS.map(o => o.label);
+// CHUNK 2 sentinel: the "Other Court / State" select value (never persisted).
+const OTHER_COURT_VALUE = '__other__';
+
+// ── CHUNK 1: field → dedicated Nigerian legal section formatter mapping ──
+// Every match routes the field's dictation to ONE VOX_SECTION_PROMPTS entry —
+// styles are never mixed across sections (motion prayers never borrow the
+// endorsement style; pleadings never inherit court-caption formatting).
+function voxSectionForField(fieldId: string, processCategoryName: string): string | null {
+    const f = String(fieldId || '').toLowerCase();
+    const p = String(processCategoryName || '').toLowerCase();
+    if (/ground/.test(f)) return 'motion_grounds';
+    if (/relief/.test(f)) {
+        if (p.includes('motion')) return 'motion_prayers';
+        if (p.includes('writ')) return 'writ_endorsement';
+        return 'statement_of_claim';
+    }
+    if (/order/.test(f) && p.includes('motion')) return 'motion_prayers';
+    if (/brief_facts|^facts/.test(f)) return p.includes('writ') ? 'statement_of_claim' : 'case_note';
+    if (/question|determination/.test(f)) return 'motion_grounds';
+    return null;
+}
 const COURTS = [
     { value: CourtType.StateHighCourt,                        label: 'State High Court' },
     // ROUND 21 (owner directive): the commercial / specialist divisions.
@@ -71,6 +108,9 @@ const COURTS = [
     { value: CourtType.MagistrateCourt,                       label: 'Magistrate Court' },
     { value: CourtType.CourtOfAppeal,                         label: 'Court of Appeal' },
     { value: CourtType.SupremeCourt,                          label: 'Supreme Court' },
+    // CHUNK 2 (owner spec 2026-12-08): appellate/foreign/custom fora — reveals
+    // clean custom inputs for the court name, state/division and suit number.
+    { value: OTHER_COURT_VALUE,                               label: 'Other Court / State' },
 ];
 
 const inp = 'w-full px-3 py-2 text-sm bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-slate-900 dark:text-white placeholder-slate-400';
@@ -206,6 +246,14 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
     // user picks one; an empty value is submitted as '' (never a silent FHC).
     const [court, setCourt]                       = useState<string>('');
     const [judicialDivision, setJudicialDivision] = useState('');
+    // CHUNK 2: the STATE the court sits in (drives the division options), the
+    // custom court name for "Other Court / State", the division "Other
+    // (specify)" free text, and the firm's capacity choice.
+    const [courtStateKey, setCourtStateKey]       = useState<string>('');
+    const [otherCourtName, setOtherCourtName]     = useState<string>('');
+    const [divisionCustom, setDivisionCustom]     = useState<boolean>(false);
+    const [capacityChoice, setCapacityChoice]     = useState<string>('');
+    const [otherCapacity, setOtherCapacity]       = useState<string>('');
     const [claimant, setClaimant]                 = useState('');
     const [defendant, setDefendant]               = useState('');
     const [suitNumber, setSuitNumber]             = useState('');
@@ -214,9 +262,77 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
     const setProcessField = (id: string, val: string) =>
         setProcessFields(prev => ({ ...prev, [id]: val }));
 
+    // ── CHUNK 1: inline Vox dictation on the process drafting fields ─────
+    // ONE recorder instance targets whichever field's Vox button is live:
+    // the 10s batch transcript streams into that field, and on stop the
+    // field's OWN section formatter (VOX_SECTION_PROMPTS) restructures the
+    // spoken text into the formal Nigerian form — editable in place before
+    // Proceed to Draft.
+    const [activeVoxField, setActiveVoxField] = useState<{ fieldId: string; sectionType: string; label: string } | null>(null);
+    const activeVoxFieldRef = useRef<{ fieldId: string; sectionType: string; label: string } | null>(null);
+    activeVoxFieldRef.current = activeVoxField;
+    const fieldDictation = useFieldDictation({
+        onAppend: (text) => {
+            const target = activeVoxFieldRef.current;
+            if (!target || !text?.trim()) return;
+            setProcessField(target.fieldId, `${(processFields[target.fieldId] || '').trim()}${(processFields[target.fieldId] || '').trim() && text.trim() ? ' ' : ''}${text.trim()}`);
+        },
+        onError: (message, opts) => addToast(message, opts),
+        onFinish: ({ appended }) => {
+            const target = activeVoxFieldRef.current;
+            if (!target || !appended) return;
+            const raw = processFields[target.fieldId] || '';
+            if (!raw.trim()) return;
+            void formatVox({
+                surface: 'form',
+                mode: 'reformat',
+                text: raw,
+                sectionType: target.sectionType,
+                entityContext: [
+                    { key: 'PROCESS', value: legalAction },
+                    { key: 'FIELD', value: target.label },
+                ],
+            }).then((out) => {
+                if (out?.formatted?.trim()) {
+                    setProcessField(target.fieldId, out.formatted);
+                    addToast(`${target.label} formatted for ${target.sectionType.replace(/_/g, ' ')} — review and edit in place.`, { type: 'success' });
+                }
+            }).catch((e: any) => {
+                // The raw words stay in the field — a failed format pass never
+                // costs the lawyer their dictation.
+                addToast(e?.message || 'Vox formatting failed — your dictated text is kept for manual formatting.', { type: 'error' });
+            });
+        },
+    });
+    const startFieldVox = (fieldId: string, sectionType: string, label: string) => {
+        if (activeVoxField?.fieldId === fieldId && fieldDictation.isRecording) {
+            fieldDictation.toggle(); // stop → onFinish runs the section format
+            return;
+        }
+        if (fieldDictation.isRecording) {
+            // Switching fields mid-take: stop the previous target first.
+            fieldDictation.toggle();
+        }
+        setActiveVoxField({ fieldId, sectionType, label });
+        setTimeout(() => fieldDictation.toggle(), 60);
+    };
+
     // Derive active process config from selected legalAction
     const activeProcessConfig: MatterProcessConfig =
         getProcessConfigByLabel(legalAction) ?? MATTER_PROCESS_CONFIGS[0];
+
+    // CHUNK 2: division selector inputs (court kind, curated options, label,
+    // hint) and the "Other Court / State" posture.
+    const isOtherCourt = court === OTHER_COURT_VALUE;
+    const divisionKind = divisionKindForCourt(isOtherCourt ? 'other' : court);
+    const divisionOpts = divisionOptionsFor(court, courtStateKey);
+    const divisionLabel = divisionKind === 'magisterial' ? 'Magisterial District' : 'Judicial Division';
+    const divisionHint = divisionHintFor(isOtherCourt ? 'other' : court, courtStateKey);
+    // The submitted capacity: the picked standard posture, the custom text,
+    // or (untouched) the process config's primary party label.
+    const resolvedCapacity = capacityChoice === OTHER_COURT_VALUE
+        ? otherCapacity.trim()
+        : (capacityChoice || activeProcessConfig.primaryPartyLabel);
 
     // Real Estate fields
     const [propertyValue, setPropertyValue]       = useState(0);
@@ -488,7 +604,9 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                 // was submitted for every matter (corporate/real-estate included),
                 // polluting matter detail. Only send a court for litigation matters.
                 // ROUND 49: an unselected court submits '' — never a blind FHC.
-                court: isLitigation ? court : '',
+                // CHUNK 2: "Other Court / State" submits the TYPED court name —
+                // the sentinel value never reaches the record.
+                court: isLitigation ? (isOtherCourt ? (otherCourtName.trim() || 'Other Court') : court) : '',
                 judicialDivision,
                 suitNumber,
                 originatingProcess: isLitigation ? legalAction : '',
@@ -518,7 +636,7 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                         adverseParty,
                         hasLitigation: reHasLitigation,
                     } : undefined,
-                    firmRepresentingRole: activeProcessConfig.primaryPartyLabel,
+                    firmRepresentingRole: resolvedCapacity || activeProcessConfig.primaryPartyLabel,
                     processIntakeFields: processFields,
                     draftingExpectations: activeProcessConfig.draftingExpectations,
                 } as any,
@@ -711,38 +829,126 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                         </div>
                                     )}
 
-                                    {/* Court + Division */}
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div>
-                                            <label className={lbl}>Court</label>
-                                            <select value={court} onChange={e => setCourt(e.target.value)} className={inp}>
-                                                {/* ROUND 49: explicit unselected state — no blind default. */}
-                                                <option value="">-- Select Court --</option>
-                                                {COURTS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                                            </select>
+                                    {/* Court + State + Division (CHUNK 2) — the
+                                        division control adapts to the court:
+                                        Judicial Division for state/federal high
+                                        courts, Magisterial District for
+                                        magistrate courts, free division text for
+                                        appellate courts, and full custom inputs
+                                        for Other Court / State. Nothing is
+                                        pre-selected (no blind Ikeja). */}
+                                    <div className="space-y-3">
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className={lbl}>Court</label>
+                                                <select value={court} onChange={e => { setCourt(e.target.value); setJudicialDivision(''); setDivisionCustom(false); }} className={inp}>
+                                                    {/* ROUND 49: explicit unselected state — no blind default. */}
+                                                    <option value="">-- Select Court --</option>
+                                                    {COURTS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                                                </select>
+                                            </div>
+                                            {isOtherCourt ? (
+                                                <div>
+                                                    <label className={lbl}>Court Name</label>
+                                                    <input autoComplete="off" data-lpignore="true" className={inp} value={otherCourtName} onChange={e => setOtherCourtName(e.target.value)} placeholder="e.g. Shari'ah Court of Appeal, Zamfara State" />
+                                                </div>
+                                            ) : (
+                                                <div>
+                                                    <label className={lbl}>State of the Court</label>
+                                                    <select value={courtStateKey} onChange={e => { setCourtStateKey(e.target.value); setJudicialDivision(''); setDivisionCustom(false); }} className={inp}>
+                                                        <option value="">-- Select State --</option>
+                                                        {NIGERIAN_STATES.map(s => <option key={s.key} value={s.key}>{s.name}</option>)}
+                                                    </select>
+                                                </div>
+                                            )}
                                         </div>
-                                        <div>
-                                            <label className={lbl}>Judicial Division / State</label>
-                                            <input autoComplete="off" data-lpignore="true"  className={inp} value={judicialDivision} onChange={e => setJudicialDivision(e.target.value)} placeholder="e.g. Lagos (Ikeja)" />
-                                        </div>
+                                        {!isOtherCourt && divisionKind !== 'none' && (
+                                            <div>
+                                                <label className={lbl}>{divisionLabel}</label>
+                                                {divisionKind === 'other' || divisionKind === 'appellate' || divisionCustom || divisionOpts.length === 0 ? (
+                                                    <input autoComplete="off" data-lpignore="true" className={inp} value={judicialDivision} onChange={e => setJudicialDivision(e.target.value)} placeholder={divisionHint} />
+                                                ) : (
+                                                    <div className="grid grid-cols-2 gap-3">
+                                                        <select value={judicialDivision} onChange={e => { if (e.target.value === OTHER_COURT_VALUE) { setDivisionCustom(true); setJudicialDivision(''); } else { setDivisionCustom(false); setJudicialDivision(e.target.value); } }} className={inp}>
+                                                            <option value="">-- Select {divisionLabel} --</option>
+                                                            {divisionOpts.map(d => <option key={d} value={d}>{d}</option>)}
+                                                            <option value={OTHER_COURT_VALUE}>Other (specify)…</option>
+                                                        </select>
+                                                        {divisionCustom && (
+                                                            <input autoComplete="off" data-lpignore="true" className={inp} value={judicialDivision} onChange={e => setJudicialDivision(e.target.value)} placeholder={`Exact ${divisionLabel} name`} />
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                        {isOtherCourt && (
+                                            <div>
+                                                <label className={lbl}>State / Division</label>
+                                                <input autoComplete="off" data-lpignore="true" className={inp} value={judicialDivision} onChange={e => setJudicialDivision(e.target.value)} placeholder="e.g. Enugu State — Enugu Judicial Division" />
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* Suit number */}
                                     <div>
                                         <label className={lbl}>Suit Number (if known)</label>
-                                        <input autoComplete="off" data-lpignore="true"  className={inp} value={suitNumber} onChange={e => setSuitNumber(e.target.value)} placeholder="e.g. FHC/L/CS/000/2026" />
+                                        <input autoComplete="off" data-lpignore="true"  className={inp} value={suitNumber} onChange={e => setSuitNumber(e.target.value)} placeholder={isOtherCourt ? 'e.g. ZCA/ZS/CV/12/2026 (appeal no. also accepted)' : 'e.g. FHC/L/CS/000/2026'} />
+                                    </div>
+
+                                    {/* CHUNK 2: the firm's CAPACITY in this process —
+                                        drives the party lines in every draft. The four
+                                        standard postures stay one click away; Other reveals
+                                        a clean text input for third-party,
+                                        interested-party or multi/tri-capacity postures. */}
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className={lbl}>Firm's Capacity</label>
+                                            <select value={capacityChoice} onChange={e => { setCapacityChoice(e.target.value); if (e.target.value !== OTHER_COURT_VALUE) setOtherCapacity(''); }} className={inp}>
+                                                <option value="">-- Select capacity --</option>
+                                                <option value="Claimant / Applicant">Claimant / Applicant</option>
+                                                <option value="Defendant / Applicant">Defendant / Applicant</option>
+                                                <option value="Appellant / Applicant">Appellant / Applicant</option>
+                                                <option value="Respondent / Applicant">Respondent / Applicant</option>
+                                                <option value={OTHER_COURT_VALUE}>Other…</option>
+                                            </select>
+                                        </div>
+                                        {capacityChoice === OTHER_COURT_VALUE && (
+                                            <div>
+                                                <label className={lbl}>Specify capacity</label>
+                                                <input autoComplete="off" data-lpignore="true" className={inp} value={otherCapacity} onChange={e => setOtherCapacity(e.target.value)} placeholder="e.g. Interested Party; 2nd Defendant & Counter-Claimant" />
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* ── Process-specific dynamic intake fields ── */}
                                     {activeProcessConfig.keyIntakeFields.length > 0 && (
                                         <div className="space-y-2 sm:space-y-3 pt-2 border-t border-slate-100 dark:border-zinc-800">
                                             <p className="text-2xs font-black text-primary-500 uppercase tracking-eyebrow pt-2">Process-Specific Details</p>
-                                            {activeProcessConfig.keyIntakeFields.map(field => (
+                                            {activeProcessConfig.keyIntakeFields.map(field => {
+                                                const fieldSection = field.type === 'textarea' ? voxSectionForField(field.fieldId, legalAction) : null;
+                                                const fieldIsLive = activeVoxField?.fieldId === field.fieldId;
+                                                return (
                                                 <div key={field.fieldId}>
                                                     <label className={lbl}>
                                                         {field.label}
                                                         {field.required && <span className="text-red-500 dark:text-red-400 ml-0.5">*</span>}
                                                     </label>
+                                                    {fieldSection && (
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="text-2xs text-slate-400 dark:text-zinc-500">{fieldIsLive && fieldDictation.isRecording ? 'Recording — speak the section, then stop' : `Dictate with Vox — formats as ${fieldSection.replace(/_/g, ' ')}`}</span>
+                                                            <Button
+                                                                variant={fieldIsLive && fieldDictation.isRecording ? 'primary' : 'secondary'}
+                                                                size="sm"
+                                                                type="button"
+                                                                icon={MicrophoneIcon}
+                                                                onClick={(e) => { e.preventDefault(); startFieldVox(field.fieldId, fieldSection, field.label); }}
+                                                                aria-pressed={fieldIsLive}
+                                                                className="whitespace-nowrap"
+                                                            >
+                                                                {fieldIsLive && fieldDictation.isRecording ? 'Stop' : 'Vox'}
+                                                            </Button>
+                                                        </div>
+                                                    )}
                                                     {field.type === 'textarea' ? (
                                                         <textarea
                                                             rows={3}
@@ -779,7 +985,8 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                                         />
                                                     )}
                                                 </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
 
