@@ -90,6 +90,21 @@ describe('ROUND 49 — Nigerian legal nomenclature matrix (pure engine)', () => 
     expect(appellate.originatingProcessPlaceholder).toContain('Notice of Appeal');
   });
 
+  it('ROUND 57: a Court of Appeal / Supreme Court COURT value classifies the appellate family (court outranks the type)', () => {
+    // Trial-level type names at an appellate court relabel to
+    // Appellant / Respondent — Nigerian appellate nomenclature.
+    expect(classifyMatterFamily('Civil Litigation', 'Court of Appeal')).toBe('appellate');
+    expect(classifyMatterFamily('Criminal Defense', 'Supreme Court')).toBe('appellate');
+    expect(classifyMatterFamily('Other', 'Supreme Court')).toBe('appellate');
+    // ...and a criminal APPEAL is not relabelled Prosecution / Complainant.
+    const criminalAppeal = matterNomenclatureFor('Criminal Defense', 'Court of Appeal');
+    expect([criminalAppeal.sideARole, criminalAppeal.sideBRole]).toEqual(['Appellant', 'Respondent']);
+    expect(criminalAppeal.firmRepsOptions).toEqual(['Appellant', 'Respondent']);
+    // Trial courts stay in their trial families.
+    expect(classifyMatterFamily('Criminal Defense', 'Magistrate Court')).toBe('criminal');
+    expect(classifyMatterFamily('Civil Litigation', 'State High Court')).toBe('civil');
+  });
+
   it('firmRepresentingSide maps stored roles onto the binary sides', () => {
     expect(firmRepresentingSide('Defendant')).toBe('B');
     expect(firmRepresentingSide('Respondent')).toBe('B');

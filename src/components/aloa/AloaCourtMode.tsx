@@ -384,8 +384,18 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
               onClose();
             }}
             onAddCourtDetails={() => {
-              openModal("editMatter", selectedMatter.id);
+              // ROUND 57 (smart section focus): the deep-linked contract —
+              // the edit form opens with ONLY the Case Details accordion
+              // expanded, scrolled and focused (focusSection: 'court' →
+              // the litigation section).
+              openModal("editMatter", selectedMatter.id, { focusSection: "court" });
               onClose();
+            }}
+            onOpenMatter={(matterId) => {
+              // ROUND 57 (appeals chunk): one-tap navigation along the appeal
+              // chain — switches the briefing to the linked matter without
+              // leaving Court Mode (same guarded path as a diary card tap).
+              openMatter(matterId);
             }}
             onUseDate={(dateISO) => {
               // Round 21: a mini-calendar pick pipes straight into the

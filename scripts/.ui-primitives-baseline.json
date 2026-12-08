@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-08T13:48:51.055Z",
+  "generatedAt": "2026-12-08T22:52:15.184Z",
   "totals": {
-    "button": 1568,
-    "input": 400,
-    "select": 140,
+    "button": 1554,
+    "input": 404,
+    "select": 143,
     "textarea": 58
   },
-  "total": 2166,
+  "total": 2159,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -109,7 +109,7 @@
       "button": 4
     },
     "src/components/Header.tsx": {
-      "button": 26
+      "button": 21
     },
     "src/components/HelpView.tsx": {
       "button": 7,
@@ -131,7 +131,7 @@
       "input": 2
     },
     "src/components/MatterList.tsx": {
-      "button": 10,
+      "button": 11,
       "input": 3,
       "select": 2
     },
@@ -196,7 +196,7 @@
       "button": 1
     },
     "src/components/TaskList.tsx": {
-      "button": 13,
+      "button": 11,
       "input": 3
     },
     "src/components/TasksView.tsx": {
@@ -289,7 +289,7 @@
       "textarea": 1
     },
     "src/components/atrium/LedgerManager.tsx": {
-      "button": 22,
+      "button": 17,
       "input": 4,
       "select": 2,
       "textarea": 1
@@ -411,7 +411,7 @@
       "button": 3
     },
     "src/components/details/TasksAndEventsTab.tsx": {
-      "button": 10
+      "button": 9
     },
     "src/components/details/TeamDiscussionTab.tsx": {
       "button": 7,
@@ -580,8 +580,8 @@
     },
     "src/components/forms/SmartMatterModal.tsx": {
       "button": 9,
-      "input": 33,
-      "select": 11,
+      "input": 37,
+      "select": 14,
       "textarea": 2
     },
     "src/components/forms/StageChecklistForm.tsx": {
@@ -641,7 +641,7 @@
       "button": 1
     },
     "src/components/messaging/MessageThread.tsx": {
-      "button": 6
+      "button": 4
     },
     "src/components/messaging/NoticeBoardTab.tsx": {
       "button": 7,

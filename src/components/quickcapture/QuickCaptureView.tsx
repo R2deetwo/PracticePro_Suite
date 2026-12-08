@@ -1452,7 +1452,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
             {qc.phase === "triage" && qc.capture ? (
               <div className="w-full max-w-md">
                 {qc.error ? (
-                  <p className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  <p className="mb-3 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 dark:text-amber-300 dark:border-amber-700/50">
                     {qc.error}
                   </p>
                 ) : null}
@@ -1595,7 +1595,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                       : "Dictate a note, a task or a question — no forms first. We'll suggest where it should go when you stop."}
                 </p>
                 {!online ? (
-                  <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-3 py-1">
+                  <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-300 rounded-full px-3 py-1 dark:text-amber-300 dark:border-amber-700/50">
                     Offline — recordings save on this device
                   </p>
                 ) : null}

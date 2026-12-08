@@ -314,6 +314,18 @@ export default defineSchema({
     // the offence when the prosecution is nominal). NEVER a party, never in
     // the suit title; the matter form is the only writer.
     nominalComplainant: nullableString,
+    // ROUND 57 (owner spec 2026-12-09, appeals chunk): multi-tier Nigerian
+    // appeal chains — appealNumber/whoAppealed/appealType live on the
+    // APPELLATE matter (its own Appeal No alongside the appellate court,
+    // division and status); parentMatterId links it to its originating/
+    // parent matter (High Court -> Court of Appeal -> Supreme Court); onAppeal
+    // is the ORIGINATING matter's "gone on appeal" marker (display state is
+    // derived from the linked chain so it never drifts).
+    appealNumber: nullableString,
+    appealType: nullableString,    // 'final' | 'interlocutory'
+    whoAppealed: nullableString,   // 'client' | 'opposing' | 'cross'
+    parentMatterId: nullableString,
+    onAppeal: nullableBoolean,
     cacAvailabilityCode: nullableString,
     rcNumber: nullableString,
     shareCapital: nullableNumber,
@@ -346,6 +358,9 @@ export default defineSchema({
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .index("by_status", ["firmId", "status"])
     .index("by_client", ["firmId", "clientId"])
+    // ROUND 57 (appeals chunk): parent-chain lookups — appellate matters
+    // linked to their originating/parent matter (multi-tier appeal chains).
+    .index("by_parent", ["firmId", "parentMatterId"])
     // Phase 4 (perf): retainer billing cron scans every 30 min — seek only
     // matters with auto-billing explicitly enabled instead of a full table
     // read. Optional-boolean index: docs without the field are excluded.

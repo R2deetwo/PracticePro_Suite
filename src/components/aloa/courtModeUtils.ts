@@ -92,6 +92,40 @@ export function getCourtHearings(
   };
 }
 
+/**
+ * ROUND 57 (owner spec 2026-12-09, court-mode visibility chunk): a matter
+ * belongs in Court Mode when it carries ANY case/litigation detail — its
+ * contentious type, suit number, court, presiding judge, court room,
+ * parties, a next hearing date, or its appeal-chain links (an appeal at the
+ * Court of Appeal is as much a courtroom file as the trial it came from).
+ * NO voice note is ever required: endorsements only feed the diary's "last
+ * order" snippet, never the roster. A purely transactional matter (no case
+ * details, no hearings) stays out. A lone judicial division does NOT
+ * qualify — division travels WITH suit/court/parties in practice, and a
+ * stray division on a transactional file must not pull it into the diary.
+ */
+export function hasCaseDetails(matter: Matter, hearings = 0): boolean {
+  if (
+    matter.type === MatterType.CivilLitigation ||
+    matter.type === MatterType.CriminalDefense ||
+    matter.type === MatterType.FamilyLaw ||
+    matter.type === MatterType.EmploymentLabor
+  ) {
+    return true;
+  }
+  return Boolean(
+    (matter.suitNumber || '').trim() ||
+    (matter.court || '').trim() ||
+    (matter.presidingJudge || '').trim() ||
+    (matter.courtRoom || '').trim() ||
+    (matter.appealNumber || '').trim() ||
+    (matter.parentMatterId || '').trim() ||
+    (matter.nextAdjournedDate || '').trim() ||
+    (matter.parties || []).length > 0 ||
+    hearings > 0,
+  );
+}
+
 export function getCourtModeMatters(
   matters: Matter[],
   events: CalendarEvent[],
@@ -100,13 +134,7 @@ export function getCourtModeMatters(
   return matters
     .filter((matter) => matter.status === MatterStatus.Active)
     .map((matter) => getCourtHearings(matter, events, today))
-    .filter(({ matter, hearings }) =>
-      matter.type === MatterType.CivilLitigation ||
-      matter.type === MatterType.CriminalDefense ||
-      Boolean(matter.suitNumber?.trim()) ||
-      Boolean(matter.court?.trim()) ||
-      hearings.length > 0,
-    )
+    .filter(({ matter, hearings }) => hasCaseDetails(matter, hearings.length))
     .sort((left, right) => {
       const leftNext = dateKey(left.upcomingHearings[0]?.date);
       const rightNext = dateKey(right.upcomingHearings[0]?.date);

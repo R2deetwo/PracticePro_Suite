@@ -426,6 +426,16 @@ export interface ProcessSuggestion { id: string; type: 'reminder' | 'event' | 't
 export interface MatterReviewReminder { remindAt: string; note?: string; dismissed?: boolean; }
 export interface LitigationParty { id: string; name: string; contactId?: string; role: 'Claimant' | 'Defendant' | 'Applicant' | 'Respondent' | string; isRepresentative?: boolean; capacity?: string; isRepresented?: boolean; }
 export interface Matter { id: string; firmId: string; referenceNumber: string; suitNumber?: string; title: string; type: MatterType; subCategory?: string; clientId: string; court: string; judicialDivision: string; stage: string; stageLastUpdated: string; createdAt: string; opposingCounsel?: string; hourlyRate: number; fixedFeeAmount?: number; billingModel: BillingModel; billingPercentage?: number; billingBase?: 'Rent' | 'Value' | 'Outcome' | 'Custom'; billingFrequency?: BillingFrequency; nextBillingDate?: string; retainerAutoBillingEnabled?: boolean; withholdingTaxApplicable?: boolean; status: MatterStatus; assignedUsers: string[]; billingAccess?: string[]; trustBalance?: number; intakeAnalysis?: any; intakeRecordings?: any[]; intakeTranscription?: string; clientActionItems?: any[]; associatedContactIds?: string[]; attorneyNotes?: AttorneyNote[]; jurisdictionalAnalysis?: JurisdictionalAnalysis; presidingJudge?: string; courtRoom?: string; nextAdjournedDate?: string; originatingProcess?: string; /** ROUND 54 (owner spec 2026-12-07): criminal matters only — the nominal complainant (who reported the offence when the prosecution is nominal). Internal metadata: never a party, never in the suit title. */ nominalComplainant?: string; cacAvailabilityCode?: string; rcNumber?: string; shareCapital?: number; annualReturnsDueDate?: string; propertyValue?: number; titleRegistrationDetails?: string; transactionStage?: string; billingCurrency?: 'NGN' | 'USD' | 'GBP' | 'EUR'; leadSource?: string; hasExternalAccess?: boolean; processTracking?: { activeProcesses: MatterProcess[]; suggestions: ProcessSuggestion[]; suggestionsEnabled: boolean; }; reviewReminder?: MatterReviewReminder; parties?: LitigationParty[];
+    // ROUND 57 (owner spec 2026-12-09, appeals chunk): multi-tier appeal
+    // chains — appealNumber/whoAppealed/appealType live on the APPELLATE
+    // matter; parentMatterId links it to its originating matter; onAppeal is
+    // the originating matter's "gone on appeal" marker (display state is
+    // derived from the linked chain, so it never drifts).
+    appealNumber?: string;
+    appealType?: string;   // 'final' | 'interlocutory'
+    whoAppealed?: string;  // 'client' | 'opposing' | 'cross'
+    parentMatterId?: string;
+    onAppeal?: boolean;
     // Enterprise Specialty Data — keyed by specialty to allow multi-specialty matters
     specialtyData?: MatterSpecialtyData;
 }

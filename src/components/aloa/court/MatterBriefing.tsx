@@ -3,10 +3,14 @@
  * number, court line, responsible lawyers, the NEXT DATE card
  * (inline-editable — NextDateEditor), the matter-scoped mini-calendar,
  * the saved endorsement (EndorsementEditor), accordions, and the Record
- * outcome dock — a PaneLayout dock SIBLING after the scroller since the
+ * dock — a PaneLayout dock SIBLING after the scroller since the
  * 2026-11-29 APK layout round (sticky-in-scroller painted content below
  * the dock). Empty fields HIDDEN. ROUND 25: `safeDayKeyOf` +
  * `calendarFocusDayKey` (diary auto-jump for confirmed dates).
+ * ROUND 57 (owner spec 2026-12-09): the dock button reads "Record" (not
+ * "Record outcome"), and the details card carries the appeal chain —
+ * the Appeal No plus one-tap moves between the originating matter, the
+ * Court of Appeal matter and any Supreme Court matter.
  */
 import PaneLayout from "../PaneLayout";
 import React, { useMemo, useState } from "react";
@@ -14,6 +18,9 @@ import { Badge, Button, SectionErrorBoundary } from "../../ui";
 import type { CalendarEvent, Document, Matter, NotePage } from "../../../types";
 import type { CourtMatter } from "../courtModeUtils";
 import { canSeeMatter, endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
+// ROUND 57 (appeals chunk): the appeal chain shown on the briefing card —
+// Appeal No, on-appeal marker and the one-tap tier chips.
+import { appealChainOf, appealTierLabel, appealWhoLabel, isOnAppeal } from "../../../utils/matterAppeals";
 import { copyToClipboard } from "../../../utils/clipboard";
 import { useUI } from "../../../contexts/UIContext";
 import { formatDayKeyLong, safeDayKeyOf, timeLabelOf } from "./format";
@@ -50,6 +57,9 @@ interface MatterBriefingProps {
   onOpenDocument: (documentId: string) => void;
   onViewAllNotes: () => void;
   onAddCourtDetails: () => void;
+  /** ROUND 57 (appeals chunk): one-tap navigation along the appeal chain —
+   * opens another linked matter's briefing inside Court Mode. */
+  onOpenMatter?: (matterId: string) => void;
   onUseDate: (dateISO: string) => void;
   /** ROUND 25: the diary calendar jumps to this month/date and selects it
    *  (set when a dictated date is confirmed or a NEXT DATE edit commits). */
@@ -77,6 +87,7 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
   onOpenDocument,
   onViewAllNotes,
   onAddCourtDetails,
+  onOpenMatter,
   onUseDate,
   calendarFocusDayKey,
   onCalendarFocus,
@@ -163,7 +174,7 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
       bodyClassName="space-y-4 px-3 pb-3 pt-3"
       dock={
         <Button variant="primary" size="lg" type="button" fullWidth minTouchTarget onClick={onOpenCompose}>
-          Record outcome
+          Record
         </Button>
       }
     >
@@ -190,6 +201,14 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                 {[matter.suitNumber, matter.referenceNumber ? `Ref ${matter.referenceNumber}` : ""].filter(Boolean).join(" · ")}
               </p>
             ) : null}
+            {matter.appealNumber ? (
+              <p className="mt-1 break-words text-sm font-semibold text-body">Appeal No: {matter.appealNumber}</p>
+            ) : null}
+            {isOnAppeal(matter, matters) ? (
+              <p className="mt-1 text-xs font-bold text-amber-800 dark:text-amber-300">
+                On appeal{matter.whoAppealed ? ` — ${appealWhoLabel(matter.whoAppealed).toLowerCase()}` : ""}
+              </p>
+            ) : null}
             {courtLine ? (
               <p className="mt-1 break-words text-sm text-body">{courtLine}</p>
             ) : (
@@ -198,6 +217,42 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
               </Button>
             )}
             {matter.presidingJudge ? <p className="mt-1 break-words text-sm text-body">{matter.presidingJudge}</p> : null}
+            {(() => {
+              // ROUND 57 (appeals chunk): the appeal chain on the briefing
+              // card — one-tap moves between the originating matter, the
+              // Court of Appeal matter and any Supreme Court matter.
+              const chain = appealChainOf(matter, matters);
+              if (chain.length === 0 || !onOpenMatter) return null;
+              return (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-2xs font-black uppercase tracking-widest text-subtle mr-0.5">Appeal chain</span>
+                  {chain.map((chainMatter, index) => (
+                    <React.Fragment key={chainMatter.id}>
+                      {index > 0 ? <span className="text-xs text-subtle" aria-hidden="true">→</span> : null}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={chainMatter.id === matter.id}
+                        onClick={() => chainMatter.id !== matter.id && onOpenMatter(chainMatter.id)}
+                        title={chainMatter.title}
+                        className={`inline-flex max-w-[200px] items-center gap-1.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                          chainMatter.id === matter.id
+                            ? "border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-primary-300 hover:text-primary-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-primary-300"
+                        }`}
+                      >
+                        <span className="shrink-0 font-black uppercase tracking-wide opacity-80">{appealTierLabel(chainMatter)}</span>
+                        <span className="min-w-0 truncate">{chainMatter.title}</span>
+                        {chainMatter.appealNumber ? (
+                          <span className="shrink-0 font-mono opacity-75">{chainMatter.appealNumber}</span>
+                        ) : null}
+                      </Button>
+                    </React.Fragment>
+                  ))}
+                </div>
+              );
+            })()}
             {responsibleNames.length ? (
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <p className="text-sm text-body">Responsible: {responsibleNames.join(", ")}</p>

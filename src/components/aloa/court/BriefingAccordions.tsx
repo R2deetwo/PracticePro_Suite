@@ -7,6 +7,14 @@
  * ones). Documents/"View all" navigate away and close the panel (drafts
  * persist, so leaving is safe) — disabled while dictation is busy
  * (preserved rule).
+ *
+ * ROUND 57 (owner spec 2026-12-09, notes-bar chunk): the accordion boxes
+ * now span EDGE-TO-EDGE — `-mx-3` cancels the pane body's horizontal
+ * padding so the gray border rules (top/bottom, collapsed AND expanded)
+ * run the full width of the Court pane; `px-5` (12px body + 8px box =
+ * 20px) keeps the trigger and note text at exactly the x-offset they had
+ * before, and nothing moves vertically. Applied to the whole stack so the
+ * gray bars read as one family.
  */
 import React, { useState } from "react";
 import { CalendarDays, ChevronRight, FileText } from "lucide-react";
@@ -67,6 +75,9 @@ const PreviousEndorsementRow: React.FC<{ note: NotePage }> = ({ note }) => {
   );
 };
 
+const EDGE_TO_EDGE_ACCORDION =
+  "-mx-3 rounded-sm border border-hairline bg-white px-5 dark:border-zinc-800 dark:bg-zinc-900";
+
 export const BriefingAccordions: React.FC<BriefingAccordionsProps> = ({
   previousEndorsements,
   plainNotes,
@@ -81,7 +92,7 @@ export const BriefingAccordions: React.FC<BriefingAccordionsProps> = ({
       {previousEndorsements.length ? (
         <AccordionItem
           value="previous-endorsements"
-          className="rounded-sm border border-hairline bg-white px-2 dark:border-zinc-800 dark:bg-zinc-900"
+          className={EDGE_TO_EDGE_ACCORDION}
         >
           <AccordionTrigger className="text-xs">
             Previous endorsements ({previousEndorsements.length})
@@ -102,7 +113,7 @@ export const BriefingAccordions: React.FC<BriefingAccordionsProps> = ({
       {plainNotes.length ? (
         <AccordionItem
           value="notes"
-          className="rounded-sm border border-hairline bg-white px-2 dark:border-zinc-800 dark:bg-zinc-900"
+          className={EDGE_TO_EDGE_ACCORDION}
         >
           <AccordionTrigger className="text-xs">Notes ({plainNotes.length})</AccordionTrigger>
           <AccordionContent className="space-y-2">
@@ -124,7 +135,7 @@ export const BriefingAccordions: React.FC<BriefingAccordionsProps> = ({
       {documents.length ? (
         <AccordionItem
           value="documents"
-          className="rounded-sm border border-hairline bg-white px-2 dark:border-zinc-800 dark:bg-zinc-900"
+          className={EDGE_TO_EDGE_ACCORDION}
         >
           <AccordionTrigger className="text-xs">Documents ({documents.length})</AccordionTrigger>
           <AccordionContent className="space-y-2">
@@ -150,7 +161,7 @@ export const BriefingAccordions: React.FC<BriefingAccordionsProps> = ({
       {nonCourtEvents.length ? (
         <AccordionItem
           value="other-diary-items"
-          className="rounded-sm border border-hairline bg-white px-2 dark:border-zinc-800 dark:bg-zinc-900"
+          className={EDGE_TO_EDGE_ACCORDION}
         >
           <AccordionTrigger className="text-xs">Other diary items ({nonCourtEvents.length})</AccordionTrigger>
           <AccordionContent className="space-y-2">

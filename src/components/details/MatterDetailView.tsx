@@ -41,6 +41,10 @@ import { resolveContactById } from '../../utils/resolveContact';
 // diary agree on what counts as a court matter.
 import { getCourtModeMatters } from '../aloa/courtModeUtils';
 import { useProduct } from '../../contexts/ProductContext';
+// ROUND 57 (owner spec 2026-12-09, appeals chunk): the appeal-chain strip —
+// Linked Matters navigation (originating matter → Court of Appeal → Supreme
+// Court) and the derived "On appeal" marker.
+import { appealChainOf, appealTierLabel, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
 
 const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, ...rest }) => (
     <button
@@ -599,10 +603,59 @@ const MatterDetailViewContent: React.FC = () => {
                     </div>
                     <div className="mb-1">
                         <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight truncate">{matterData.title}</h2>
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                             <span className="text-2xs font-mono text-slate-400">{matterData.referenceNumber}</span>
+                            {matterData.appealNumber ? (
+                                <span className="text-2xs font-mono text-amber-700 dark:text-amber-400">Appeal No: {matterData.appealNumber}</span>
+                            ) : null}
+                            {/* ROUND 57 (appeals chunk): the derived "Gone on
+                                appeal" marker — true when the flag is set OR a
+                                linked appellate matter exists, so it can never
+                                drift from the chain. */}
+                            {isOnAppeal(matterData, matterState.matters) ? (
+                                <span className="inline-flex items-center gap-1 text-2xs font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/50 rounded-full px-2 py-0.5">
+                                    On appeal{matterData.whoAppealed ? ` — ${appealWhoLabel(matterData.whoAppealed).toLowerCase()}` : ''}
+                                </span>
+                            ) : null}
                         </div>
                     </div>
+                    {/* ROUND 57 (appeals chunk): Linked Matters navigation —
+                        move back and forth along the appeal chain (originating
+                        matter → Court of Appeal → Supreme Court). Current
+                        matter is highlighted; every other chip navigates. */}
+                    {(() => {
+                        const chain = appealChainOf(matterData, matterState.matters);
+                        if (chain.length === 0) return null;
+                        return (
+                            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                                <span className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500 mr-0.5">Linked matters</span>
+                                {chain.map((chainMatter, index) => (
+                                    <React.Fragment key={chainMatter.id}>
+                                        {index > 0 ? <span className="text-slate-300 dark:text-zinc-600 text-xs" aria-hidden="true">→</span> : null}
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            type="button"
+                                            onClick={() => chainMatter.id !== matterData.id && navigateTo('matterDetail', chainMatter.id)}
+                                            disabled={chainMatter.id === matterData.id}
+                                            title={chainMatter.title}
+                                            className={`inline-flex max-w-[240px] items-center gap-1.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                                                chainMatter.id === matterData.id
+                                                    ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300'
+                                                    : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-primary-300 hover:text-primary-700 dark:hover:text-primary-300'
+                                            }`}
+                                        >
+                                            <span className="uppercase tracking-wide font-black opacity-80 shrink-0">{appealTierLabel(chainMatter)}</span>
+                                            <span className="truncate min-w-0">{chainMatter.title}</span>
+                                            {chainMatter.appealNumber ? (
+                                                <span className="font-mono opacity-75 shrink-0">{chainMatter.appealNumber}</span>
+                                            ) : null}
+                                        </Button>
+                                    </React.Fragment>
+                                ))}
+                            </div>
+                        );
+                    })()}
                     {showWorkflow && (
                         <div className="mb-2">
                             {stages && stages.length > 0 ? (

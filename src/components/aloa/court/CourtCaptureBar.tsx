@@ -273,7 +273,7 @@ export const CourtCaptureBar: React.FC<CourtCaptureBarProps> = ({ matter }) => {
         </Button>
       </div>
       {queuedCount > 0 ? (
-        <p className="mt-2 text-2xs font-semibold text-amber-600 dark:text-amber-400">
+        <p className="mt-2 text-2xs font-semibold text-amber-700 dark:text-amber-400">
           {queuedCount} capture{queuedCount === 1 ? "" : "s"} queued offline — they file automatically when you reconnect.
         </p>
       ) : null}

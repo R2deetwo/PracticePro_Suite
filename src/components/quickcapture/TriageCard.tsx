@@ -118,6 +118,17 @@ import {
 import { QuickAskActions } from "./QuickAskActions";
 import { getEventTypeColorClass } from "../../utils/colorUtils";
 
+// ─── ROUND 57 (owner spec 2026-12-09, contrast chunk) ──────────────────────
+// High-contrast overrides for outline buttons riding on the light/tan tinted
+// proposal cards: a stronger border and dark text instead of the shared
+// BTN_OUTLINE's slate-300/slate-700, which sat low-contrast on *-50/60
+// surfaces. `!` utilities win over the variant token (plain class join).
+// (The plain dark:text-zinc-100 twin keeps the dark-mode uniformity gate
+// satisfied; the ! twin actually wins the specificity contest with the
+// BTN_OUTLINE token. slate-200 hover — not slate-100 — for the same reason.)
+const CONTRAST_OUTLINE =
+  "!border-slate-400 !text-slate-900 hover:!bg-slate-200 dark:text-zinc-100 dark:!text-zinc-100 dark:!border-zinc-500 dark:hover:!bg-zinc-800";
+
 interface TriageCardProps {
   capture: CaptureProjection;
   matters: Matter[];
@@ -1238,7 +1249,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
               Conversation — {new Set(speakerSet.turns.map((t) => t.speakerId)).size} speakers ·{" "}
               {speakerSet.turns.length} turns
             </span>
-            <span className="text-2xs text-slate-500 dark:text-zinc-400">
+            <span className="text-2xs text-slate-700 dark:text-zinc-300">
               Tap a name to relabel or merge — the draft updates everywhere.
             </span>
           </div>
@@ -1490,7 +1501,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       {proposals ? (
         <div className="flex flex-col gap-2">
           {proposals.newMatter && !dismissedProposals.includes("newMatter") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-violet-200 bg-violet-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-violet-300 bg-violet-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-violet-700">
@@ -1499,7 +1510,9 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 mt-0.5 break-words">
                     {proposals.newMatter.title}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {/* ROUND 57 (contrast chunk): dark secondary text on the
+                      light tinted card — slate-700/zinc-300, not 500/400. */}
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {[
                       proposals.newMatter.practiceArea,
                       proposals.newMatter.clientName,
@@ -1520,7 +1533,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss new matter proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-violet-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "newMatter"])}
                   />
                 )}
@@ -1546,6 +1559,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   variant="outline"
                   size="sm"
                   minTouchTarget
+                  className={CONTRAST_OUTLINE}
                   onClick={() => setDismissedProposals((d) => [...d, "newMatter"])}
                 >
                   Link to Existing Matter instead
@@ -1555,7 +1569,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {proposals.contactUpsert && !dismissedProposals.includes("contact") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-sky-200 bg-sky-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-sky-300 bg-sky-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-sky-700">
@@ -1564,7 +1578,8 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 mt-0.5">
                     {proposals.contactUpsert.name}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {/* ROUND 57 (contrast chunk): dark secondary text. */}
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {[
                       proposals.contactUpsert.phone,
                       proposals.contactUpsert.email,
@@ -1586,7 +1601,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss contact proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-sky-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "contact"])}
                   />
                 )}
@@ -1604,7 +1619,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 disabled={appliedProposal === "contact"}
                 loading={proposalBusy === "contact"}
                 onClick={() => void applyContactUpsert()}
-                className="self-start"
+                className={`self-start ${appliedProposal === "contact" ? "" : CONTRAST_OUTLINE}`}
               >
                 {appliedProposal === "contact"
                   ? "Contact saved"
@@ -1616,7 +1631,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {proposals.propertyNote && !dismissedProposals.includes("propertyNote") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-teal-200 bg-teal-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-teal-300 bg-teal-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-teal-700">
@@ -1645,7 +1660,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss property note proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-teal-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "propertyNote"])}
                   />
                 )}
@@ -1661,7 +1676,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 disabled={appliedProposal === "propertyNote"}
                 loading={proposalBusy === "propertyNote"}
                 onClick={() => void applyPropertyNote()}
-                className="self-start"
+                className={`self-start ${appliedProposal === "propertyNote" ? "" : CONTRAST_OUTLINE}`}
               >
                 {appliedProposal === "propertyNote" ? "Note logged" : "Log Property Note"}
               </Button>
@@ -1669,7 +1684,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {activeBlueprint && !dismissedProposals.includes("draft") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-indigo-300 bg-indigo-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-indigo-700">
@@ -1682,7 +1697,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                           .join(" → ")
                       : "Document type needed"}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {matters.find((m) => m.id === selectedMatterId)?.title ? (
                       <>Linked: {matters.find((m) => m.id === selectedMatterId)!.title}</>
                     ) : activeBlueprint.matchConfidence > 0 ? (
@@ -1703,7 +1718,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss drafting blueprint"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-indigo-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "draft"])}
                   />
                 )}
@@ -1719,7 +1734,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                       variant="outline"
                       size="sm"
                       onClick={() => setSelectedMatterId(alt.matterId)}
-                      className="!rounded-full !text-2xs !font-medium !text-indigo-700 !border-indigo-200 hover:!bg-indigo-100 truncate max-w-[220px]"
+                      className="!rounded-full !text-2xs !font-medium !text-indigo-700 !border-indigo-300 hover:!bg-indigo-100 truncate max-w-[220px]"
                       title={`Link to ${alt.label}`}
                     >
                       Link: {alt.label} ({Math.round(alt.score * 100)}%)
@@ -1757,7 +1772,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
               ) : null}
 
               {/* Missing fields count (computed in code — AC2.5). */}
-              <p className="text-2xs text-slate-500 dark:text-zinc-400">
+              <p className="text-2xs text-slate-700 dark:text-zinc-300">
                 {blueprintMissingCount > 0
                   ? `${blueprintMissingCount} field${blueprintMissingCount === 1 ? "" : "s"} to fill — placeholders stay clickable in DraftPro.`
                   : "All critical fields sourced from the file record."}
@@ -1884,7 +1899,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   </Button>
                 </div>
               ) : (
-                <p className="text-2xs text-slate-500 dark:text-zinc-400">
+                <p className="text-2xs text-slate-700 dark:text-zinc-300">
                   Opened in DraftPro — fill the placeholder pills and export.
                 </p>
               )}
@@ -1892,7 +1907,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {proposals.financialEntry && !dismissedProposals.includes("financial") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-amber-700">
@@ -1904,7 +1919,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                       : `${proposals.financialEntry.currency} `}
                     {proposals.financialEntry.amount.toLocaleString()}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {proposals.financialEntry.description}
                     {proposals.financialEntry.matterId
                       ? ` · ${
@@ -1924,7 +1939,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss financial entry proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-amber-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "financial"])}
                   />
                 )}
@@ -1937,7 +1952,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 disabled={appliedProposal === "financial"}
                 loading={proposalBusy === "financial"}
                 onClick={() => void applyFinancialEntry()}
-                className="self-start"
+                className={`self-start ${appliedProposal === "financial" ? "" : CONTRAST_OUTLINE}`}
               >
                 {appliedProposal === "financial" ? "Entry logged" : "Log Entry"}
               </Button>
@@ -1976,7 +1991,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss task update"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 shrink-0"
                     onClick={() => setTaskUpdatesDone((prev) => [...prev, u.itemId])}
                   />
                 </div>
@@ -2172,7 +2187,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       {/* ── DIARY (owner spec §3) — inline editable events, never a dead end. */}
       {addToDiary ? (
         <div className="flex flex-col gap-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-900/60 p-3">
-          <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400">
+          <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
             Add to Diary{eventDrafts.length > 0 ? ` — ${eventDrafts.length} item${eventDrafts.length > 1 ? "s" : ""} from your note` : ""}
           </span>
           {eventDrafts.map((ev, i) => {
@@ -2376,23 +2391,23 @@ export const TriageCard: React.FC<TriageCardProps> = ({
 
       {/* ── ENDORSEMENT (owner spec §4) — structured courtroom fields. ───── */}
       {hasEndorsement && endorsement ? (
-        <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+        <div className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50/60 p-3">
           <span className="text-xs font-bold uppercase tracking-wide text-amber-700">
             Courtroom endorsement detected
           </span>
           <div className="text-sm text-slate-800 dark:text-zinc-200 leading-relaxed">
             {endorsement.court ? <p className="font-semibold">{endorsement.court}</p> : null}
             {endorsement.suitNumber ? (
-              <p className="text-xs text-slate-600 dark:text-zinc-400">Suit No: {endorsement.suitNumber}</p>
+              <p className="text-xs text-slate-800 dark:text-zinc-300">Suit No: {endorsement.suitNumber}</p>
             ) : null}
             {endorsement.parties ? (
-              <p className="text-xs text-slate-600 dark:text-zinc-400">Parties: {endorsement.parties}</p>
+              <p className="text-xs text-slate-800 dark:text-zinc-300">Parties: {endorsement.parties}</p>
             ) : null}
             {endorsement.judge ? (
-              <p className="text-xs text-slate-600 dark:text-zinc-400">Judge: {endorsement.judge}</p>
+              <p className="text-xs text-slate-800 dark:text-zinc-300">Judge: {endorsement.judge}</p>
             ) : null}
             {endorsement.orders && endorsement.orders.length > 0 ? (
-              <ol className="list-decimal ml-4 mt-1 text-xs text-slate-700 dark:text-zinc-300 space-y-0.5">
+              <ol className="list-decimal ml-4 mt-1 text-xs text-slate-800 dark:text-zinc-200 space-y-0.5">
                 {endorsement.orders.map((order, i) => (
                   <li key={i}>{order}</li>
                 ))}
@@ -2406,6 +2421,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
               minTouchTarget
               icon={adjournedAdded ? CheckIcon : CalendarIcon}
               disabled={adjournedAdded}
+              className={adjournedAdded ? "" : CONTRAST_OUTLINE}
               onClick={async () => {
                 // MATTER-ANCHORED TITLE (owner spec 2026-12-03): the adjourned
                 // diary entry leads with the matter/client identity, then the
@@ -2474,7 +2490,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 : `Add adjourned date (${endorsement.nextAdjournedDate}) to Diary`}
             </Button>
           ) : null}
-          <p className="text-2xs text-amber-700/80 leading-snug">
+          <p className="text-2xs text-amber-800 dark:text-amber-300 leading-snug">
             The full endorsement text rides along in the saved case note.
           </p>
         </div>
