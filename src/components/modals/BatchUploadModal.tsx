@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
+import { Button } from '../ui';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions, useDataState } from '../../contexts/DataContext';
 import { useUI } from '../../contexts/UIContext';
@@ -273,13 +274,14 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
                   ) : item.status === 'pending' ? (
                     <span className="text-2xs font-bold uppercase tracking-wider text-primary-500 animate-pulse">Queued</span>
                   ) : analysisFailed ? (
-                    <button
+                    <Button
+                      variant="bare"
                       onClick={() => item.documentId && handleAnalysisRetry(item.documentId)}
                       className="text-2xs font-bold uppercase tracking-wider text-red-500 dark:text-red-400 hover:underline focus:outline-none"
                       title="Retry AI analysis"
                     >
                       Analysis failed — Retry
-                    </button>
+                    </Button>
                   ) : analysisComplete ? (
                     <span className="text-2xs font-bold uppercase tracking-wider text-green-600 dark:text-green-400">Indexed & analyzed</span>
                   ) : (
@@ -301,21 +303,21 @@ const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ files: initialFiles
 
               <div className="flex items-center gap-1">
                 {item.status === 'failed' && (
-                  <button onClick={() => handleRetry(idx)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry" title="Retry">
+                  <Button variant="bare" onClick={() => handleRetry(idx)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry" title="Retry">
                     <RevertIcon className="w-4 h-4" />
-                  </button>
+                  </Button>
                 )}
 
                 {(item.status === 'pending' || item.status === 'failed') && (
-                  <button onClick={() => handleRemove(idx)} className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40">
+                  <Button variant="bare" onClick={() => handleRemove(idx)} className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40">
                     <DismissIcon className="w-4 h-4" />
-                  </button>
+                  </Button>
                 )}
 
                 {analysisFailed && (
-                  <button onClick={() => item.documentId && handleAnalysisRetry(item.documentId)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry analysis" title="Retry analysis">
+                  <Button variant="bare" onClick={() => item.documentId && handleAnalysisRetry(item.documentId)} className="p-2 text-slate-500 hover:text-primary-600 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/30" aria-label="Retry analysis" title="Retry analysis">
                     <RevertIcon className="w-4 h-4" />
-                  </button>
+                  </Button>
                 )}
 
                 {analysisComplete && (

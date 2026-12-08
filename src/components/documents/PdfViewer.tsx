@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Button } from '../ui';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
     ChevronLeft,
@@ -661,22 +662,24 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                     </button>
 
                     {/* Rotation controls — same pill styling as the zoom buttons */}
-                    <button
+                    <Button
+                        variant="bare"
                         onClick={rotateLeft}
                         className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
                         title="Rotate left"
                         aria-label="Rotate left"
                     >
                         <RotateCcw className="w-4 h-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                        variant="bare"
                         onClick={rotateRight}
                         className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
                         title="Rotate right"
                         aria-label="Rotate right"
                     >
                         <RotateCw className="w-4 h-4" />
-                    </button>
+                    </Button>
 
                     {/* Thumbnails toggle */}
                     <button

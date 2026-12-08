@@ -169,8 +169,8 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
         return (
             <div className="flex flex-col items-center gap-3 bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg">
                 <div className="flex items-center gap-1.5" role="group" aria-label="Image rotation">
-                    <button
-                        type="button"
+                    <Button
+                        variant="bare"
                         onClick={() => setImageRotation(r => (r + 270) % 360)}
                         className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors flex items-center justify-center"
                         title="Rotate left"
@@ -180,9 +180,9 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
                             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                             <path d="M3 3v5h5" />
                         </svg>
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        variant="bare"
                         onClick={() => setImageRotation(r => (r + 90) % 360)}
                         className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors flex items-center justify-center"
                         title="Rotate right"
@@ -192,7 +192,7 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
                             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
                             <path d="M21 3v5h-5" />
                         </svg>
-                    </button>
+                    </Button>
                 </div>
                 <div className={rotated ? 'max-w-full overflow-auto' : 'w-full flex justify-center'}>
                     <img

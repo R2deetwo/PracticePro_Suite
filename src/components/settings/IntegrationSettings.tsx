@@ -687,21 +687,23 @@ const IntegrationSettings: React.FC = () => {
                                 welcome/promotion/vendor templates) is created
                                 right here, auto-mapped by the refresh sync. */}
                             <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-amber-900/40">
-                                <button
+                                <Button
+                                    variant="bare"
                                     onClick={() => { void runTemplateCreation({ set: 'coverage', title: 'Missing coverage templates' }); }}
                                     disabled={creatingRegistry || !authArgs}
                                     className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white transition-colors"
-                                >{creatingRegistry ? 'Working…' : 'Create missing templates'}</button>
+                                >{creatingRegistry ? 'Working…' : 'Create missing templates'}</Button>
                                 {(() => {
                                     const vp = issues.find((r) => r.type === 'visitor_pass');
                                     if (!vp) return null;
                                     return (
-                                        <button
+                                        <Button
+                                            variant="bare"
                                             onClick={() => { void runTemplateCreation({ set: 'gaps', names: 'visitor_pass', title: 'Visitor pass template' }); }}
                                             disabled={creatingRegistry || !authArgs}
                                             className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white transition-colors"
                                             title="Meta REJECTED the first visitor_pass cut (code-style wording read as AUTHENTICATION). This re-submits the reworked 'pass number' body for review — Meta evaluates edited templates again."
-                                        >Resubmit visitor pass</button>
+                                        >Resubmit visitor pass</Button>
                                     );
                                 })()}
                                 <span className="text-2xs text-slate-500">creation + refresh sync + auto-mapping run together — the summary appears above</span>
