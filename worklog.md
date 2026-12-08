@@ -22763,3 +22763,84 @@ Stage Summary:
 - Round 53 + Round 54 + the opt-out-ledger fix are LIVE in production and
   the WhatsApp/email pipeline is proven against the owner's real client
   record. No open blockers.
+
+---
+Task ID: 56 (round 55 — five chunks + the "I saw no email/WhatsApp" diagnosis)
+Agent: Super Z (main)
+
+Work Log:
+- DIAGNOSIS first (owner: "i did not see any email...or any whatsapp message").
+  Root causes, all verified against the 2026-12-07 live-test transcript:
+  (1) WhatsApp silence is BY DESIGN — the client record shows no inbound
+  reply within 24h, so the round-54 pipeline refused the free-form send
+  (skipReason outside_24h_window) instead of letting Meta reject it;
+  (2) the Brevo fallback email "succeeded" — into the CLIENT contact's
+  email ON FILE, v39ph9qdzj@woosh.dpdns.org, a system-generated placeholder
+  nobody checks — and no copy reached the firm.
+- FIX (33fcafda): every automated fallback email now CCs the firm
+  owner/admin email (resolveAutomatedFallbackCc: firm.createdBy → owner →
+  admin → staff), ccEmail recorded on the Sent row (+ schema field +
+  OutboxTab CC badge), and internal.round54LiveTest.femiOwolabiAudit (+ the
+  live-test workflow's step 5b) dumps every Owolabi contact's stored
+  channels, the CC targets, the WhatsApp template snapshot and the recent
+  logs — the evidence lives in ONE query. Owner action still required:
+  put Femi's REAL email/phone on the client record (the fallback goes to
+  the address on file), and have Femi reply once to open the 24h window.
+- CHUNK 1 (c354f197): template create/sync feedback — CREATING… →
+  per-template outcome lines → auto re-sync → created/present/failed
+  summary (registry + a new coverage set + visitor-pass resubmit share one
+  runner); COVERAGE_TEMPLATE_DEFS ends the permanently-unmapped types
+  (atrium rent/late/service-charge/access/penalty/welcome/promotion
+  [honest MARKETING]/vendor templates + set 'coverage'); visitor_pass
+  one-click resubmit; the duplicate-pass guard (one active pass per
+  visitor+property+day — reuse instead of insert), IDEMPOTENT gate
+  check-in (a re-scan confirms, never duplicates), and gatehouse-lookup
+  duplicate collapse.
+- CHUNK 2 (aaedb8fd): ALOA routing — Auto now CHOOSES (analytical intent
+  or a long brief → Pro; quick asks → Flash) instead of always riding
+  Flash; every reply discloses the serving model with an amber FALLBACK
+  chip when the provider retried down the ladder; the mode menu is capped
+  240–280px so it never balloons on mobile.
+- CHUNK 3 (708f1ff3): Vox — File under matter seeds the note's PERSISTED
+  matterId (a filed note like Chinedu and Sons never shows "standalone"
+  again); changing it raises a brief confirmation whose Move actually
+  relocates the saved note + diary entries; saved diary drafts read back
+  as Saved with an inline Update (no re-prompting, no duplicate rows; new
+  candidates surface only after appended dictation); Remove from My Diary
+  on attendee-joined entries (alerts stop); diary badges show date+time
+  ("22 Jan · 5:27 am", time-only today, "Tomorrow · 9:00 am").
+- CHUNK 4 (e7da0a27): process-aware filing — criminal instruments (Charge
+  Sheet / FIR / arraignment) start NO civil response clock
+  (computeServiceDeadlines declines when passed the instrument);
+  DocumentDetailView passes document.processType / matter.originatingProcess
+  and shows the criminal posture panel (arraignment → plea → bail → trial,
+  plea-bargain flag, "no reply cycle fires automatically"); a Charge Sheet
+  PROCEDURAL_RULES entry surfaces the same steps in the statutory timeline;
+  +4 unit tests (18 total in cprWindows).
+- CHUNK 5 (0f31821c): .heic/.heif → .jpg on every image upload path
+  (heic2any dynamic import; court-capture previously SILENTLY DROPPED
+  HEIC); the authorized download proxy — GET /api/file/<one-time-token>
+  (issued only by the authed getSecureFileLink mutation with per-file firm
+  ownership — closing getFileUrl's deferred gap; single-use 5-minute
+  SHA-256-hashed token; clean Content-Disposition filename; the raw Convex
+  storage origin never reaches the download UI) wired into the document
+  viewer + the matter documents tab; rotation controls in PdfViewer
+  (fit math swaps at 90/270°) and the image preview; ALDIA analysis state
+  made honest (failures persist analysisState:'failed', batch modal
+  renders Indexed & analyzed / Analyzing… / Analysis failed — Retry and
+  the legacy orphaned status writes are retired); permission-guarded
+  deletion (admin/owner/solo, the uploader, or matter team — enforced in
+  deleteItem server-side, mirrored in the UI).
+- Gates at 0f31821c: convex tsc 0 · root tsc 0 · vitest 4,706 passed +
+  1 skipped (+8 new tests across cprWindows/courtMode caps) · production
+  build green (sha e7da0a27 manifest healthy). DiaryRow extracted from
+  DiaryView to hold the 320-line ratchet (registered in the cap test).
+- NOT pushed: the GitHub PAT in the remote URL was REVOKED mid-session
+  (chat exposure → GitHub auto-revoke; API 401). All work is committed
+  locally on main (33fcafda → 0f31821c); the push → CI → deploys →
+  Femi re-test → template ops run the moment a fresh PAT lands.
+
+Stage Summary:
+- Five chunks implemented and gated green; the "no email/WhatsApp" root
+  cause is fixed at its base (CC visibility) with the remaining owner
+  actions spelled out. Blocked ONLY on a fresh GitHub PAT.
