@@ -145,7 +145,11 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                 accessNote: accessNote.trim() || undefined,
             });
 
-            if (deliveryMethod === 'client_share' && result.message) {
+            if ((result as any).reused) {
+                // DUPLICATE-PASS GUARD hit — the server reused the visitor's
+                // existing active pass instead of creating a second record.
+                addToast(`An active pass for ${visitorName.trim()} on ${visitDate} already exists — code ${result.tokenCode} reused, no duplicate created.`, { type: 'info', duration: 7000 });
+            } else if (deliveryMethod === 'client_share' && result.message) {
                 setLastGenerated({ tokenCode: result.tokenCode!, passRef: (result as any).passRef, message: result.message, visitorPhone: visitorPhone.trim() || undefined });
             } else if (deliveryMethod === 'portal_api') {
                 addToast(`Code ${result.tokenCode} sent to ${visitorPhone} via WhatsApp.`, { type: 'success' });

@@ -926,6 +926,18 @@ export const OutboxTab: React.FC<OutboxTabProps> = ({ firmId }) => {
                           >
                             {st.label}
                           </span>
+                          {/* OWNER-VISIBILITY CC (owner report 2026-12-08): the
+                              firm owner/admin email that also received this
+                              automated fallback copy — the audit row says
+                              exactly who saw what. */}
+                          {((log as any).ccEmail) && (
+                            <span
+                              className="text-2xs font-bold px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 dark:text-indigo-300 truncate max-w-[220px]"
+                              title={`A copy was CC'd to ${(log as any).ccEmail} so the firm can see what went out.`}
+                            >
+                              CC: {(log as any).ccEmail}
+                            </span>
+                          )}
                         </div>
                         {log.status === 'failed' && (
                           <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5 truncate">

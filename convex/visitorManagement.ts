@@ -375,6 +375,36 @@ export const generateVisitorToken = mutation({
     const visitStart = new Date(args.visitDate + "T00:00:00");
     const expiresAt = visitStart.getTime() + args.expiryWindowHours * 60 * 60 * 1000;
 
+    // ─── DUPLICATE-PASS GUARD (owner report 2026-12-08: the gatehouse kept
+    //     seeing several records for ONE visitor). A second active pass for
+    //     the same visitor + property + visit date is returned as-is instead
+    //     of inserted — double-taps and repeat generations reuse the SAME
+    //     code, so the gate lookup never splits one visit across records.
+    const existingRows = await ctx.db
+      .query("visitor_tokens")
+      .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
+      .filter((q: any) =>
+        q.and(
+          q.eq(q.field("visitorPhone"), visitorPhoneE164),
+          q.eq(q.field("visitDate"), args.visitDate),
+          q.eq(q.field("status"), "active"),
+        ),
+      )
+      .take(5);
+    const existing = existingRows.find((t: any) => t.expiresAt > Date.now());
+    if (existing) {
+      return {
+        tokenId: existing._id,
+        tokenCode: existing.tokenCode,
+        passRef: existing.passRef,
+        expiresAt: existing.expiresAt,
+        visitorPhone: existing.visitorPhone,
+        reused: true,
+        message: `An active pass for ${args.visitorName} on ${args.visitDate} already exists — code ${existing.tokenCode} (reused, no duplicate created).`,
+        whatsappScheduled: false,
+      };
+    }
+
     // ROUND SENTRY 1: enforce the display-only caps before insert.
     const expectedArrival = args.expectedArrival?.trim() || undefined;
     if (expectedArrival && !/^([01]\d|2[0-3]):[0-5]\d$/.test(expectedArrival)) {
@@ -786,6 +816,20 @@ export const checkInVisitor = mutation({
       throw new Error("Code not recognized for this estate — cannot check in");
     }
     if (token.status !== "active") {
+      // IDEMPOTENT GATE (owner report 2026-12-08: "record them cleanly
+      // without duplicating records"): a second scan of an already-used
+      // pass is a confirmed check-in, not an error — the same visit must
+      // not appear twice in the gate log. A stale row carries the original
+      // timestamp; anything else (revoked/expired) stays a hard stop.
+      if (token.status === "used" && token.checkedInAt) {
+        return {
+          success: true,
+          alreadyCheckedIn: true,
+          checkedInAt: token.checkedInAt,
+          checkedInBy: token.checkedInBy || null,
+          visitorName: token.visitorName,
+        };
+      }
       await failAudit("sentry_pass_attempt_rejected", `checkin_${token.status}_pass`);
       throw new Error(`Token is ${token.status}, cannot check in`);
     }
@@ -1290,7 +1334,26 @@ export const searchExpectedVisitors = mutation({
       return nameHit || codeHit || refHit;
     });
 
-    return hits
+    // ─── DUPLICATE COLLAPSE (owner report 2026-12-08): legacy data may hold
+    // several passes for one visitor + day (the pre-guard era). The gate
+    // sees ONE row per visitor — the ACTIVE pass when one exists, else the
+    // most recent — so staff never check the same visit in twice.
+    const byVisitor = new Map<string, any[]>();
+    for (const t of hits) {
+      const key = `${(t.visitorName || "").toLowerCase()}|${t.visitorPhone || ""}`;
+      const list = byVisitor.get(key) || [];
+      list.push(t);
+      byVisitor.set(key, list);
+    }
+    const collapsed: any[] = [];
+    for (const list of byVisitor.values()) {
+      const preferred =
+        list.find((t) => t.status === "active") ||
+        list.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+      collapsed.push({ ...preferred, duplicatePassCount: list.length });
+    }
+
+    return collapsed
       .map((t: any) => ({
         visitorName: t.visitorName,
         tokenCode: t.tokenCode,

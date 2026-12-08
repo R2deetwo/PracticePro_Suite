@@ -107,7 +107,7 @@ export const createTemplatesAdmin = action({
   args: {
     userEmail: v.string(),
     sessionToken: v.optional(v.string()),
-    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("all"))),
+    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("coverage"), v.literal("all"))),
     dryRun: v.optional(v.boolean()),
     names: v.optional(v.array(v.string())),
     inspect: v.optional(v.boolean()),
@@ -1434,6 +1434,114 @@ export const REGISTRY_TEMPLATE_DEFS: VegaTemplateDef[] = [
   },
 ];
 
+// ── ROUND 55 (owner report 2026-12-08): the COVERAGE set — the automation
+// types the settings health-check kept reporting as unmapped/missing
+// forever ("new vendor alerts, welcome notes, promotion offer, and any
+// other unmapped entries") because NO template def existed for them.
+// Same proven recipe: ASCII-only bodies, transactional phrasing, no
+// sender-identity slots, example values everywhere, labels where slot
+// inference should pin a field. promotion is honestly MARKETING — it is
+// the one body whose content genuinely is promotional; everything else
+// stays UTILITY so Meta's auto-categorizer never flips it.
+export const COVERAGE_TEMPLATE_DEFS: VegaTemplateDef[] = [
+  {
+    name: "atrium_rent_reminder",
+    category: "UTILITY",
+    messageType: "rent_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your rent of NGN {{2}} for {{3}} is due.\n\n" +
+      "Kindly ensure payment is completed by the due date. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "1,400,000", "12B Admiralty Way, Lekki Phase 1"],
+  },
+  {
+    name: "atrium_late_notice",
+    category: "UTILITY",
+    messageType: "late_notice",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "Our records show your rent of NGN {{2}} for {{3}} is {{4}} days overdue.\n\n" +
+      "Kindly settle the outstanding amount or contact the office to discuss it. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "1,400,000", "12B Admiralty Way, Lekki Phase 1", "14"],
+  },
+  {
+    name: "atrium_service_charge_alert",
+    category: "UTILITY",
+    messageType: "service_charge_alert",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a notice that the service charge of NGN {{2}} for {{3}} is due on {{4}}.\n\n" +
+      "Kindly contact the estate office for payment details. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "250,000", "12B Admiralty Way, Lekki Phase 1", "15 December 2026"],
+  },
+  {
+    name: "atrium_access_restriction",
+    category: "UTILITY",
+    messageType: "access_restriction",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "Access to {{2}} may be restricted from {{3}} due to outstanding dues.\n\n" +
+      "Kindly contact the office to resolve this before the stated date. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "12B Admiralty Way, Lekki Phase 1", "20 December 2026"],
+  },
+  {
+    name: "atrium_penalty_notice",
+    category: "UTILITY",
+    messageType: "penalty_notice",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "A penalty of NGN {{2}} has been applied to your account for {{3}}, payable by {{4}}.\n\n" +
+      "Kindly contact the office if you wish to query this. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "50,000", "late payment of service charge", "20 December 2026"],
+  },
+  {
+    name: "atrium_welcome_note",
+    category: "UTILITY",
+    messageType: "welcome_note",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "Welcome to {{2}}. We are glad to have you as a resident.\n\n" +
+      "{{3}}\n\n" +
+      "Kindly contact the estate office for anything you need. Thank you.",
+    exampleVars: [
+      "Tunde Adeyemi",
+      "Chevron Estate, Lekki",
+      "Your welcome pack and access codes are ready for collection at the estate office.",
+    ],
+  },
+  {
+    name: "atrium_promotion_offer",
+    // The one honest MARKETING body in the set — Meta requires promotional
+    // content to sit in the MARKETING category, and UTILITY bodies that
+    // read promotional are auto-REJECTED.
+    category: "MARKETING",
+    messageType: "promotion",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "{{2}} has an offer for you: {{3}}\n\n" +
+      "Kindly contact the office for details. Thank you.",
+    exampleVars: [
+      "Tunde Adeyemi",
+      "Chevron Estate, Lekki",
+      "a 10% early-payment discount on service charges settled before 31 January 2027",
+    ],
+  },
+  {
+    name: "atrium_vendor_update",
+    category: "UTILITY",
+    messageType: "vendor_update",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "{{2}} regarding {{3}}.\n\n" +
+      "Kindly contact the estate office if you need further information. Thank you.",
+    exampleVars: [
+      "Tunde Adeyemi",
+      "The landscaping vendor will visit on 18 December 2026",
+      "routine estate maintenance",
+    ],
+  },
+];
+
 /**
  * Create the Vega templates on the platform WABA, directly through the
  * Chakra pass-through (Meta Graph: POST /{waba-id}/message_templates).
@@ -1469,7 +1577,7 @@ export const createVegaTemplates = internalAction({
     //                 opt-in handshake, hearing/case/billing reminders and
     //                 the resident rent/service reminder)
     //   "all"       — every set in one pass.
-    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("all"))),
+    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("coverage"), v.literal("all"))),
   },
   handler: async (ctx, args): Promise<{
     success: boolean;
@@ -1544,9 +1652,11 @@ export const createVegaTemplates = internalAction({
       ? GAP_TEMPLATE_DEFS
       : args.set === "registry"
         ? REGISTRY_TEMPLATE_DEFS
-        : args.set === "all"
-          ? [...VEGA_TEMPLATE_DEFS, ...GAP_TEMPLATE_DEFS, ...REGISTRY_TEMPLATE_DEFS]
-          : VEGA_TEMPLATE_DEFS
+        : args.set === "coverage"
+          ? COVERAGE_TEMPLATE_DEFS
+          : args.set === "all"
+            ? [...VEGA_TEMPLATE_DEFS, ...GAP_TEMPLATE_DEFS, ...REGISTRY_TEMPLATE_DEFS, ...COVERAGE_TEMPLATE_DEFS]
+            : VEGA_TEMPLATE_DEFS
     ).filter(
       (d) => !args.names?.length || args.names.includes(d.name)
     );
