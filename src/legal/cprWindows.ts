@@ -185,6 +185,13 @@ export interface ComputedDeadline {
  * under the matter's court. Returns ONLY verified windows for the resolved
  * court — an empty array means "no verified window for this court yet;
  * set the deadline manually", never a guess.
+ *
+ * ROUND 55 (owner spec Chunk 4 — process-aware filing tracking): a CRIMINAL
+ * instrument (Charge Sheet, FIR, arraignment) NEVER starts a civil response
+ * clock — a criminal arraignment proceeds by immediate oral steps (plea,
+ * bail, trial dates) rather than a Statement-of-Defence-style filing window.
+ * Passing the originating process name lets the engine decline the civil
+ * windows for those instruments instead of firing them mechanically.
  */
 export function computeServiceDeadlines(args: {
   /** The matter's court, free text — same vocabulary as Matter.court. */
@@ -195,7 +202,13 @@ export function computeServiceDeadlines(args: {
   customHolidays?: string[];
   /** Whether the from-event is an interlocutory decision (appeal windows). */
   interlocutory?: boolean;
+  /** The originating process / instrument name (e.g. "Charge Sheet",
+   *  "Writ of Summons") — criminal instruments produce NO civil windows. */
+  originatingProcess?: string | null;
 }): ComputedDeadline[] {
+  // Criminal posture: no civil filing clock, by design (see the header).
+  if (isCriminalProcess(args.originatingProcess)) return [];
+
   const profile = resolveJurisdictionProfile(args.court || "");
   const from = typeof args.fromDate === "string" ? new Date(args.fromDate) : args.fromDate;
   if (Number.isNaN(from.getTime())) return [];
@@ -224,6 +237,29 @@ export function computeServiceDeadlines(args: {
     };
   });
 }
+
+// ─── ROUND 55: process-aware criminal posture ───────────────────────────────
+// A Charge Sheet / FIR / arraignment involves immediate oral and bail steps,
+// not a standard civil filing clock. The engine declines the civil windows
+// for these instruments and the UI surfaces the CONTEXTUAL criminal
+// subsequent steps instead — never an invented "42 days to file X" against
+// a criminal charge.
+
+/** Criminal instruments that must never trigger civil response windows. */
+const CRIMINAL_INSTRUMENT_RE =
+  /\b(charge\s*sheet|first\s+information\s+report|\bFIR\b|crim(?:inal)?\s+(?:charge|arraignment|information|complaint)|arraignment)\b/i;
+
+export function isCriminalProcess(processName?: string | null): boolean {
+  return Boolean(processName && CRIMINAL_INSTRUMENT_RE.test(processName));
+}
+
+/** The contextual criminal subsequent steps (no fabricated deadlines). */
+export const CRIMINAL_NEXT_STEPS: string[] = [
+  "Arraignment — the charge is read and the defendant takes a plea",
+  "Bail — administrative (police/registry) or formal application to the court, where a not-guilty plea is taken",
+  "Trial — prosecution witnesses, cross-examination, defence case",
+  "Final written addresses, judgment, and (where warranted) appeal windows",
+];
 
 /** Calendar-month arithmetic (3 months from 22 Nov is 22 Feb, not 90 days),
  *  with the last day rolled off weekends/public holidays. */

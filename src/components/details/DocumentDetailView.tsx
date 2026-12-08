@@ -9,7 +9,7 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
-import { computeServiceDeadlines, courtJurisdictionProfile } from '../../legal/cprWindows';
+import { computeServiceDeadlines, courtJurisdictionProfile, isCriminalProcess, CRIMINAL_NEXT_STEPS } from '../../legal/cprWindows';
 import { v4 as uuidv4 } from 'uuid';
 import { DownloadIcon, DocumentIcon, EditIcon, ShieldCheckIcon, GavelIconLarge, LockClosedIcon, CheckCircleIcon, SparklesIcon, InfoIcon, CheckBadgeIcon, ClockIcon, ScalesIcon, ChevronRightIcon, ArrowsExpandIcon, ShareIcon } from '../../constants'; // Fixed path
 import MobileDetailHeader from '../layout/MobileDetailHeader';
@@ -423,7 +423,15 @@ const DocumentDetailViewContent: React.FC = () => {
 
             // Compute the CPR windows from the service date under the
             // matter's court — verified windows only, citation on each.
-            const computed = computeServiceDeadlines({ court, fromDate: serviceForm.date });
+            // ROUND 55 (process-aware): the originating instrument decides —
+            // a criminal process (Charge Sheet/FIR/arraignment) starts NO
+            // civil response clock; the UI surfaces the criminal next steps
+            // instead of inventing a Statement-of-Defence-style window.
+            const instrument = (document as any).processType || (matter as any)?.originatingProcess || '';
+            const criminal = isCriminalProcess(instrument);
+            const computed = criminal
+                ? []
+                : computeServiceDeadlines({ court, fromDate: serviceForm.date, originatingProcess: instrument });
             const existing = document.computedDeadlines || [];
             const newWindows = computed.filter(c => !existing.some(x => x.windowId === c.window.id));
             const freshRefs: ComputedDeadlineRef[] = [];
@@ -482,6 +490,10 @@ const DocumentDetailViewContent: React.FC = () => {
             setCaptureStep(null);
             if (newWindows.length > 0) {
                 addToast(`Service recorded. ${newWindows.length} deadline${newWindows.length > 1 ? 's' : ''} computed under the ${courtJurisdictionProfile(court).label} rules and added to your calendar.`, { type: 'success' });
+            } else if (criminal) {
+                // ROUND 55: the contextual criminal guidance — no invented
+                // civil clock, the real subsequent steps instead.
+                addToast(`Service recorded — ${instrument} is a criminal process: no civil filing clock applies. Next steps: arraignment & plea → bail application (where a not-guilty plea is taken) → trial dates → final addresses. Schedule each sitting manually below.`, { type: 'info', duration: 9000 });
             } else if (computed.length === 0 && existing.length === 0) {
                 addToast('Service recorded. No built-in rule window for this court yet — add the deadline manually below.', { type: 'info' });
             } else {
@@ -535,8 +547,10 @@ const DocumentDetailViewContent: React.FC = () => {
         : null;
     const liveDeadlines = useMemo(() => {
         if (!latestServiceEvent) return [];
-        return computeServiceDeadlines({ court, fromDate: latestServiceEvent.date });
-    }, [latestServiceEvent?.date, court]);
+        const instrument = (document as any).processType || (matter as any)?.originatingProcess || '';
+        if (isCriminalProcess(instrument)) return [];
+        return computeServiceDeadlines({ court, fromDate: latestServiceEvent.date, originatingProcess: instrument });
+    }, [latestServiceEvent?.date, court, (document as any).processType, (matter as any)?.originatingProcess]);
     const trackedWindowIds = new Set((document.computedDeadlines || []).map(d => d.windowId));
     const hasVerifiedCoverage = liveDeadlines.length > 0;
 
@@ -886,7 +900,31 @@ const DocumentDetailViewContent: React.FC = () => {
                                                             </div>
                                                         </div>
                                                     ))}
-                                                    {!hasVerifiedCoverage && (
+                                                    {(() => {
+                                                        const instrument = (document as any).processType || (matter as any)?.originatingProcess || '';
+                                                        if (!isCriminalProcess(instrument)) return null;
+                                                        // ROUND 55: the criminal posture panel — no civil
+                                                        // clock is invented; the real subsequent steps + the
+                                                        // "no automatic reply cycle" honesty note instead.
+                                                        return (
+                                                            <div className="mb-4 p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40">
+                                                                <p className="text-2xs font-black uppercase tracking-widest text-amber-800 dark:text-amber-300 mb-2">Criminal process — no civil filing clock</p>
+                                                                <p className="text-2xs text-amber-800 dark:text-amber-200 leading-relaxed mb-2.5">
+                                                                    <strong>{instrument}</strong> proceeds by immediate oral steps, not a Statement-of-Defence-style response window. The contextual subsequent options:
+                                                                </p>
+                                                                <ol className="text-2xs text-amber-800 dark:text-amber-200 leading-relaxed list-decimal ml-4 space-y-1">
+                                                                    {CRIMINAL_NEXT_STEPS.map((s, i) => <li key={i}>{s}</li>)}
+                                                                </ol>
+                                                                <p className="text-2xs text-amber-700 dark:text-amber-300/80 leading-relaxed mt-2.5">
+                                                                    Schedule each sitting on the diary manually — no reply cycle fires automatically for any filing in a criminal cause.
+                                                                </p>
+                                                            </div>
+                                                        );
+                                                    })()}
+                                                    {!hasVerifiedCoverage && !(() => {
+                                                        const instrument2 = (document as any).processType || (matter as any)?.originatingProcess || '';
+                                                        return isCriminalProcess(instrument2);
+                                                    })() && (
                                                         <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/40">
                                                             <p className="text-2xs text-amber-800 dark:text-amber-200 leading-relaxed">
                                                                 No built-in rule window for this court yet — the built-in windows cover the High Courts of Lagos and the FCT, the Federal High Court and the appellate periods. Set this court's deadline manually below (and verify it against your division's rules).

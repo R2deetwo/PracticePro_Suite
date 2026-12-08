@@ -121,6 +121,75 @@ export const PROCEDURAL_RULES: Record<string, Partial<Record<CourtType, Procedur
         },
     },
 
+    // ── ROUND 55 (owner spec Chunk 4): CRIMINAL INSTRUMENTS — a Charge Sheet
+    // starts NO civil filing clock. The arraignment proceeds by immediate
+    // oral steps (plea → bail → trial); every "deadline" below is a court-
+    // controlled posture, not a computed response window (cprWindows
+    // declines the civil windows for criminal instruments outright).
+    'Charge Sheet': {
+        [CourtType.StateHighCourt]: {
+            action: 'Charge Sheet',
+            jurisdiction: CourtType.StateHighCourt,
+            requirements: [
+                'Charge read to the defendant at arraignment (ACJA 2015 s.218-222)',
+                'Statement/Accusation particulars and the witnesses proof of evidence',
+                'Legal advice/OPD report where the defendant is legally aided',
+            ],
+            deadlines: {
+                // NO civil filing clock — the postures below are court-
+                // scheduled steps, never computed windows.
+                'Arraignment & plea': 'At the first sitting after the defendant is produced',
+                'Bail application': 'May be filed immediately after a not-guilty plea (no statutory waiting period)',
+            },
+            nextSteps: [
+                'Arraignment — charge read, plea taken',
+                'Bail application (or administrative/police bail review) where the plea is not guilty',
+                'Hearing dates — prosecution witnesses served and cross-examined',
+                'Final written addresses and judgment',
+            ],
+            complianceChecks: [
+                'No civil Statement-of-Defence window applies — never compute one against a criminal charge',
+                'Defendant\'s custodial status: detention period watched against the ACJA maximum',
+                'Witness availability for the trial dates taken',
+            ],
+            conditions: [
+                { if: 'plea == guilty', then: 'Proceed to allocutus and sentencing — no trial track' },
+                { if: 'offence is capital or bail-discretionary', then: 'Bail application goes to the judge in open court, with the application notice served on the prosecution' },
+            ],
+            strategicFlags: [
+                'Plea bargain (ACJA 2015 s.270+) can resolve the charge without trial where appropriate',
+                'Preliminary objection on the charge\'s validity is argued orally at arraignment — no reply cycle',
+            ],
+        },
+        [CourtType.FederalHighCourt]: {
+            action: 'Charge Sheet',
+            jurisdiction: CourtType.FederalHighCourt,
+            requirements: [
+                'Charge read to the defendant at arraignment (ACJA 2015)',
+                'Witness statements / summary of evidence',
+                'Proof of the federal element of the offence (jurisdiction of the FHC)',
+            ],
+            deadlines: {
+                'Arraignment & plea': 'At the first sitting after the defendant is produced',
+                'Bail application': 'May be filed immediately after a not-guilty plea (no statutory waiting period)',
+            },
+            nextSteps: [
+                'Arraignment — charge read, plea taken',
+                'Bail application (EFCC/ICPC-era practice: move formally, serve the prosecution)',
+                'Hearing dates — prosecution witnesses',
+                'Final written addresses and judgment',
+            ],
+            complianceChecks: [
+                'No civil response window applies to a criminal charge',
+                'Detention clock watched against the ACJA maximum',
+            ],
+            strategicFlags: [
+                'Plea bargaining available (ACJA 2015 s.270+)',
+                'No automatic reply cycle exists for any filing in a criminal cause — every step is moved by application or oral request',
+            ],
+        },
+    },
+
     // ── 2. ORIGINATING SUMMONS ──────────────────────────────────────────────
     'Originating Summons': {
         [CourtType.StateHighCourt]: {
