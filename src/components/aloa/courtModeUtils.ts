@@ -236,6 +236,11 @@ export interface DiaryEntry {
   title: string;
   /** First ~90 chars of the matter's latest endorsement. */
   lastOrderSnippet: string | null;
+  /** ROUND 55 (Remove-from-My-diary): true when the viewer is on the
+   *  MATTER's roster — the file itself is theirs. A hearing that reached
+   *  My diary only via MOVE TO MY DIARY (event attendee, not matter team)
+   *  has this false and carries the Remove action. */
+  viewerOwnsMatter?: boolean;
 }
 
 export interface DiaryGroup {
@@ -408,6 +413,7 @@ export function getCourtDiary(
         timeLabel: hearing.id.startsWith(SYNTHESIZED_HEARING_ID_PREFIX) ? null : timeLabelFor(hearing.date),
         title: hearing.title,
         lastOrderSnippet: snippet,
+        viewerOwnsMatter: matterIsMine,
       });
     }
 

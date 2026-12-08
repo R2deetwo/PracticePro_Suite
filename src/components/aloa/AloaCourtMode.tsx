@@ -172,6 +172,35 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
     }
   };
 
+  // ── ROUND 55 (owner spec §3c): REMOVE FROM MY DIARY — the inverse of the
+  // move: the viewer leaves the hearing's attendee list (never the matter
+  // roster — a matter-team member manages that on the matter). Alerts and
+  // reminders keyed on attendance stop immediately; the optimistic write
+  // is instant feedback.
+  const handleRemoveFromMyDiary = async (payload: { matterId: string; hearingId: string }) => {
+    const event = (executionState.events || []).find(
+      (candidate) => candidate.id === payload.hearingId || (candidate as { _id?: string })._id === payload.hearingId,
+    );
+    if (!event) {
+      addToast("That entry is no longer available — reopen the diary.", { type: "error" });
+      return;
+    }
+    try {
+      await updateItem(
+        "events",
+        {
+          id: event.id,
+          assignedUsers: (event.assignedUsers || []).filter((id: string) => id !== viewerId),
+          updatedAt: new Date().toISOString(),
+        },
+        "Diary entry",
+      );
+      addToast("Removed from your diary — alerts for it stop.", { type: "success" });
+    } catch {
+      addToast("Could not remove that entry. Try again.", { type: "error" });
+    }
+  };
+
   // ROUND 22: keep the panel's Vox switcher informed — a live dictation
   // take locks the Consultation / Note segment until it is finished or
   // discarded (nothing is silently dropped).
@@ -280,6 +309,7 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
       documentCountByMatter={documentCountByMatter}
       headingRef={headingRef}
       onMoveToMyDiary={handleMoveToMyDiary}
+      onRemoveFromMyDiary={handleRemoveFromMyDiary}
       onPullToRefresh={handlePullToRefresh}
     />
   );

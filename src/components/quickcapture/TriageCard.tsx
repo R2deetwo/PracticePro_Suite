@@ -104,7 +104,7 @@ import { generateDraftBundle } from "../../services/draftProBlueprintService";
 import { saveDraft } from "../../utils/draftSession";
 // ROUND 54 (owner spec 2026-12-07, unified dates): Lagos-anchored composition
 // + the duplicate-sitting guard for dictated diary entries.
-import { composeLagosEventDate } from "../../utils/lagosDate";
+import { composeLagosEventDate, lagosDayKeyOf } from "../../utils/lagosDate";
 import { findActiveCourtEventOnDay, isCourtTypeLike } from "../../utils/courtDateSync";
 import { openDraftProNewTab, isMobileOrNative } from "../../utils/tabNavigation";
 import {
@@ -399,6 +399,19 @@ export const TriageCard: React.FC<TriageCardProps> = ({
   const [savedNote, setSavedNote] = useState(false);
   const [savedNotePageId, setSavedNotePageId] = useState<string | null>(null);
   const [savedEvents, setSavedEvents] = useState<string[]>([]);
+  // ── ROUND 55 (owner report: reopening a saved note re-prompted every
+  //    candidate): the ALREADY-SAVED event ids by draft key (title+day) —
+  //    read back from the capture's persisted links + the events store, so
+  //    a reopened card shows "Saved" rows with an Update action instead of
+  //    re-offering them, and only NEW candidates surface Add buttons.
+  const [savedEventIds, setSavedEventIds] = useState<Record<string, string>>({});
+  // ── ROUND 55 (owner spec §3a): guard against accidental re-filing — a
+  // matter change on a note that ALREADY belongs to a matter (or already
+  // has saved items) asks for a brief confirmation first: associated items
+  // MOVE with the newly selected matter.
+  const [matterMoveConfirm, setMatterMoveConfirm] = useState<{ from: string; to: string } | null>(null);
+  const [matterMoving, setMatterMoving] = useState(false);
+  const linkedItemsExist = Boolean(capture.matterId) || Boolean(capture.notePageId) || Boolean(capture.eventId) || savedNote || savedEvents.length > 0;
   const [askResult, setAskResult] = useState<QuickAskResult | null>(null);
   const [asking, setAsking] = useState(false);
   const [unifiedBusy, setUnifiedBusy] = useState(false);
@@ -434,9 +447,34 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       dateISO: tomorrowISO(),
       time: "09:00",
     });
-    setSavedNote(false);
-    setSavedNotePageId(null);
-    setSavedEvents([]);
+    // ── ROUND 55 (owner spec §3a/§3b): READ the persisted links back —
+    // a capture that already belongs to a matter shows THAT matter under
+    // File under matter (never "standalone"), a saved note shows as saved,
+    // and diary entries already created from this transcript show as
+    // Saved with Update — only genuinely new candidates prompt Add.
+    const persistedMatterId = String(capture.matterId || "");
+    setSelectedMatterId(persistedMatterId || preselectedMatterId);
+    setSavedNote(Boolean(capture.notePageId));
+    setSavedNotePageId(capture.notePageId || null);
+    const transcriptKey = String(capture.verbatimText || "").slice(0, 400);
+    const ids: Record<string, string> = {};
+    if (transcriptKey) {
+      for (const e of ((appState.events as any[]) || [])) {
+        if (String(e.rawTranscript || "").slice(0, 400) === transcriptKey && e.id) {
+          const day = lagosDayKeyOf(String(e.date || "")) || "";
+          ids[`${String(e.title || "")}${day}`] = String(e.id);
+        }
+      }
+    }
+    if (capture.eventId && Object.keys(ids).length === 0) {
+      const linked = ((appState.events as any[]) || []).find((e) => String(e.id) === String(capture.eventId));
+      if (linked) {
+        const day = lagosDayKeyOf(String(linked.date || "")) || "";
+        ids[`${String(linked.title || "")}${day}`] = String(linked.id);
+      }
+    }
+    setSavedEventIds(ids);
+    setSavedEvents(Object.keys(ids));
     setAskResult(null);
     setAdjournedAdded(false);
     setConfirmDiscard(false);
@@ -450,6 +488,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     setBlueprintExpanded(false);
     setBlueprintReliefsText("");
     setGeneratingMsg("");
+    setMatterMoveConfirm(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capture.clientLocalId]);
 
@@ -533,6 +572,88 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     }
   };
 
+  // ── ROUND 55 (owner spec §3a): the guarded matter reassignment. Confirm
+  // moves the capture AND every item already saved from it (the case note
+  // page + the diary entries this transcript created) under the newly
+  // selected matter — the warning said they move, so they really move.
+  const handleSelectMatter = (value: string) => {
+    if (value === selectedMatterId) return;
+    if (linkedItemsExist) {
+      setMatterMoveConfirm({ from: selectedMatterId, to: value });
+      return;
+    }
+    setSelectedMatterId(value);
+  };
+
+  const confirmMatterMove = async (): Promise<void> => {
+    if (!matterMoveConfirm) return;
+    const to = matterMoveConfirm.to;
+    const toLabel = to ? matters.find((m) => m.id === to)?.title || "the selected matter" : "standalone (no matter)";
+    setMatterMoving(true);
+    try {
+      const moveIds = new Set<string>(Object.values(savedEventIds));
+      if (capture.eventId) moveIds.add(String(capture.eventId));
+      for (const id of moveIds) {
+        await actions.updateItem("events", { id, matterId: to || null }, "Diary entry");
+      }
+      if (savedNotePageId) {
+        await actions.updateItem("notePages", { id: savedNotePageId, matterId: to || null }, "Case Note");
+      }
+      await linkCapture({
+        clientLocalId: capture.clientLocalId,
+        matterId: to || undefined,
+        ...(savedNotePageId ? { notePageId: savedNotePageId } : {}),
+      }).catch(() => undefined);
+      setSelectedMatterId(to);
+      setMatterMoveConfirm(null);
+      addToast(`Filed under ${toLabel} — saved items moved with it.`, { type: "success" });
+    } catch (err: any) {
+      addToast(err?.message || "Could not move the items — try again.", { type: "error" });
+    } finally {
+      setMatterMoving(false);
+    }
+  };
+
+  // ── ROUND 55 (owner spec §3b): already-saved diary drafts show an Update
+  // action — editing the inline fields persists onto the SAME event instead
+  // of creating a duplicate row.
+  const handleUpdateEvent = async (draft: {
+    title: string;
+    type?: string;
+    dateISO: string;
+    time: string;
+    location?: string;
+    note?: string;
+  }): Promise<void> => {
+    const key = draft.title + draft.dateISO;
+    const eventId = savedEventIds[key];
+    if (!eventId) return;
+    const time = draft.time && /^\d{2}:\d{2}$/.test(draft.time) ? draft.time : "09:00";
+    const date = composeLagosEventDate(draft.dateISO, time);
+    if (!date || isNaN(new Date(date).getTime())) {
+      addToast("That date could not be parsed — adjust it and try again.", { type: "error" });
+      return;
+    }
+    try {
+      await actions.updateItem(
+        "events",
+        {
+          id: eventId,
+          title: draft.title,
+          type: coerceEventType(draft.type, eventTypeNames),
+          date,
+          ...(draft.location ? { location: draft.location } : {}),
+          ...(draft.note ? { note: draft.note } : {}),
+          updatedAt: new Date().toISOString(),
+        },
+        "Diary entry"
+      );
+      addToast("Diary entry updated.", { type: "success" });
+    } catch (err: any) {
+      addToast(err?.message || "Could not update the entry.", { type: "error" });
+    }
+  };
+
   const handleAddEvent = async (draft: {
     title: string;
     type?: string;
@@ -611,6 +732,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
         draft.title || "Calendar entry"
       );
       setSavedEvents((prev) => [...prev, key]);
+      if (created?.id) setSavedEventIds((prev) => ({ ...prev, [key]: String(created.id) }));
       await linkCapture({
         clientLocalId: capture.clientLocalId,
         eventId: created?.id,
@@ -1932,7 +2054,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     className="!max-w-full"
                     icon={active ? CheckIcon : undefined}
                     title={match.reason || "Matched from your note"}
-                    onClick={() => setSelectedMatterId(match.matterId)}
+                    onClick={() => handleSelectMatter(match.matterId)}
                   >
                     <span className="truncate max-w-[180px]">
                       {matter?.title || "Matter"}
@@ -1954,8 +2076,31 @@ export const TriageCard: React.FC<TriageCardProps> = ({
             aria-label="File under matter"
             options={matterOptions}
             value={selectedMatterId}
-            onChange={(e) => setSelectedMatterId((e.target as HTMLSelectElement).value)}
+            onChange={(e) => handleSelectMatter((e.target as HTMLSelectElement).value)}
           />
+          {capture.matterId && (
+            <p className="text-2xs text-primary-600 dark:text-primary-300 font-semibold" title="This voice note already belongs to a matter">
+              Linked to {matters.find((m) => m.id === capture.matterId)?.title || "a matter"} — changing it moves the saved items too
+            </p>
+          )}
+          {matterMoveConfirm && (
+            <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 text-xs leading-relaxed">
+              <p className="font-bold text-amber-800 dark:text-amber-300">
+                Move this note under “{matterMoveConfirm.to ? matters.find((m) => m.id === matterMoveConfirm.to)?.title || "the selected matter" : "No matter (standalone)"}”?
+              </p>
+              <p className="text-amber-700 dark:text-amber-400/90 mt-1">
+                Associated items and notes already saved from this voice note (the case note, diary entries) will move under the newly selected matter.
+              </p>
+              <div className="flex gap-2 mt-2">
+                <Button variant="primary" size="sm" minTouchTarget disabled={matterMoving} onClick={() => { void confirmMatterMove(); }}>
+                  {matterMoving ? "Moving…" : "Move items"}
+                </Button>
+                <Button variant="outline" size="sm" minTouchTarget disabled={matterMoving} onClick={() => setMatterMoveConfirm(null)}>
+                  Keep {matterMoveConfirm.from ? matters.find((m) => m.id === matterMoveConfirm.from)?.title || "current" : "standalone"}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <p className="text-sm text-slate-500 dark:text-zinc-400">No matters yet — the note will be saved standalone.</p>
@@ -2049,8 +2194,8 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     </span>
                   </p>
                   {added ? (
-                    <span className="inline-flex items-center gap-1 text-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-1 shrink-0">
-                      <CheckIcon className="w-3 h-3" /> Added
+                    <span className="inline-flex items-center gap-1 text-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-1 shrink-0" title="Already saved from this note — edit the fields and press Update to change the same entry">
+                      <CheckIcon className="w-3 h-3" /> Saved
                     </span>
                   ) : null}
                 </div>
@@ -2083,21 +2228,51 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     styleVariant="modern"
                     containerClassName="flex-1 min-w-0"
                   />
-                  <Button
-                    variant={added ? "success" : "primary"}
-                    size="sm"
-                    minTouchTarget
-                    icon={added ? CheckIcon : CalendarIcon}
-                    disabled={added}
-                    onClick={() =>
-                      void handleAddEvent({
-                        ...ev,
-                        dateISO: undated ? quickForm.dateISO : ev.dateISO,
-                      })
-                    }
-                  >
-                    {added ? "Added" : "Add"}
-                  </Button>
+                  {added ? (
+                    // ROUND 55: saved rows stay EDITABLE — Update persists the
+                    // inline edits onto the SAME event (no duplicate row); a
+                    // date/time change re-keys the saved map so the state
+                    // tracks the move.
+                    <Button
+                      variant="success"
+                      size="sm"
+                      minTouchTarget
+                      icon={CalendarIcon}
+                      onClick={() => {
+                        const nextDate = undated ? quickForm.dateISO : ev.dateISO;
+                        void handleUpdateEvent({ ...ev, dateISO: nextDate }).then(() => {
+                          const newKey = ev.title + nextDate;
+                          const id = savedEventIds[key];
+                          if (id && newKey !== key) {
+                            setSavedEventIds((m) => {
+                              const next = { ...m };
+                              delete next[key];
+                              next[newKey] = id;
+                              return next;
+                            });
+                            setSavedEvents((keys) => keys.map((k) => (k === key ? newKey : k)));
+                          }
+                        });
+                      }}
+                    >
+                      Update
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      minTouchTarget
+                      icon={CalendarIcon}
+                      onClick={() =>
+                        void handleAddEvent({
+                          ...ev,
+                          dateISO: undated ? quickForm.dateISO : ev.dateISO,
+                        })
+                      }
+                    >
+                      Add
+                    </Button>
+                  )}
                 </div>
                 {/* ROUND 37: the date's colour-coded calendar dots (what that
                     day already carries — hearings, deadlines, lease expiry …). */}
