@@ -23439,3 +23439,13 @@ Work Log:
 
 Stage Summary:
 - matters.parties is the reference implementation of the widen→migrate→narrow discipline: every stored row migrates leniently (idempotent, counts honest), the schema refuses untyped parties from now on, every writer carries the same gate, and the seventh CI guard forces every future toucher to make an explicit, written choice — the recipe the remaining v.any() debt will follow.
+---
+Task ID: 88 (round 2-D6 closeout — the parties backfill deploy instrument: the dispatchable workflow)
+Agent: Super Z (main)
+
+Work Log:
+- NEW .github/workflows/convex-backfill-matter-parties.yml — the D6 MIGRATE step's production instrument (the convex-backfill-matter-links pattern verbatim): workflow_dispatch with a batch_size input (default 5000), runs `npx convex run litigationParties:backfillMatterParties` against the production deployment with CONVEX_DEPLOY_KEY; concurrency-grouped with the other backfills; safe to re-run (the stableStringify idempotency — a second run migrates zero, the counts tell the truth).
+- Committed with the D6 closeout; the dispatch follows the production deploys.
+
+Stage Summary:
+- The migration ships with its own instrument: after the deploys, one dispatch rewrites every stored parties array into the typed shape — and the counts it prints are the audit.
