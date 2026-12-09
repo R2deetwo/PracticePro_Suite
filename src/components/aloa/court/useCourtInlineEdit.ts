@@ -4,35 +4,38 @@
  *
  *   saveEndorsement — edits the saved endorsement (the LAST ENDORSEMENT note)
  *     via updateItem('notePages'), then writes a firmActivity row naming
- *     the editor, the matter and the moment.
+ *     the editor, the matter and the moment. When the edited jacket's
+ *     "Next Adjourned Date:" line changed, the re-fix goes through the
+ *     proceedings transaction (ROUND 1 — Workstream B2).
  *   saveNextDate — edits the upcoming matter date. A real diary event is
  *     moved via updateItem('events') (its original duration preserved);
- *     a synthesized next-adjourned date (no event yet) patches the matter
- *     itself — and, since ROUND 25 (owner bug report 2026-11-28), an EMPTY
- *     date on a synthesized hearing RESETS the matter's next date (the
- *     matter drops back to "Needs a new date" in the diary, cleanly). A
- *     real diary event always keeps a date (cancel instead). Then the
- *     audit row.
+ *     the matter's next date itself — a synthesized hearing's date, or the
+ *     field-follow when the moved hearing was the matter's next date — is
+ *     written ONLY by the server transaction now (recordProceeding, kind
+ *     'refix', source 'inline_edit'): the proceedings row, the mechanical
+ *     case note, the linked diary row, the field and the audit trail land
+ *     atomically. Since ROUND 25, an EMPTY date on a synthesized hearing
+ *     RESETS the matter's next date ("Needs a new date"); a real diary
+ *     event always keeps a date (cancel instead).
  *
- * Errors: updateItem already surfaces the server's verbatim rejection and
- * rolls back; the actions return false so the editor STAYS OPEN (nothing is
- * silently discarded). Success toasts name the audit trail.
+ * Errors: updateItem / the transaction surface the server's verbatim
+ * rejection and roll back; the actions return false so the editor STAYS
+ * OPEN (nothing is silently discarded). Success toasts name the audit trail.
  */
 import { useCallback, useState } from "react";
 import type { CalendarEvent, Matter, NotePage } from "../../../types";
 import { useDataActions } from "../../../contexts/DataContext";
-import { useExecutionState } from "../../../contexts/ExecutionContext";
 import { useUI } from "../../../contexts/UIContext";
 import { useEndorsementNotify } from "../../../hooks/useEndorsementNotify";
+import { useRecordProceeding } from "../../../hooks/useRecordProceeding";
 import { endorsementBodyOf, isRecurringInstanceId, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
 import { dayKeyOf } from "./format";
-// ROUND 54 (owner spec 2026-12-07, unified dates): the canonical writer +
-// the Lagos composer + the endorsement date-line parser.
-import { composeLagosEventDate } from "../../../utils/lagosDate";
-import {
-  parseNextAdjournedDayKey,
-  syncMatterNextDate,
-} from "../../../utils/courtDateSync";
+// ROUND 54 (owner spec 2026-12-07, unified dates): the Lagos composer + the
+// endorsement date-line parser. ROUND 1 (workstream B2): the canonical
+// court-date writer is the server transaction (convex/proceedings.ts).
+import { composeLagosEventDate, lagosToday } from "../../../utils/lagosDate";
+import { parseNextAdjournedDayKey } from "../../../utils/courtDateSync";
+import { buildRefixArgs } from "../../../utils/proceedingRefix";
 
 /** The exact event object to patch, matched the way updateItem does (id/_id —
  * Convex rows carry _id at runtime even though the client type omits it). */
@@ -43,12 +46,10 @@ const findEvent = (events: CalendarEvent[], eventId: string): CalendarEvent | nu
   ) || null;
 
 export function useCourtInlineEdit() {
-  const { updateItem, addItem, logActivity } = useDataActions();
+  const { updateItem, logActivity } = useDataActions();
   const { addToast } = useUI();
   const notifyEndorsement = useEndorsementNotify();
-  // ROUND 54 (unified dates): the endorsement save's date-line sync needs the
-  // firm's events (the canonical guard pool).
-  const { executionState } = useExecutionState();
+  const recordProceeding = useRecordProceeding();
   const [isSaving, setIsSaving] = useState(false);
 
   const saveEndorsement = useCallback(
@@ -80,28 +81,26 @@ export function useCourtInlineEdit() {
           snippet: endorsementBodyOf(trimmed),
         });
         addToast("Endorsement updated — logged to the firm activity trail.", { type: "success" });
-        // ROUND 54 (owner spec 2026-12-07, unified dates): the endorsement's
-        // "Next Adjourned Date:" line is now a FIRST-CLASS write — editing it
-        // moves the matter's next date AND the canonical diary row in step
-        // (in place, never duplicated). Best-effort: the note itself is
-        // already saved; a sync failure is surfaced, never fatal.
+        // ROUND 54 (owner spec 2026-12-07, unified dates) → ROUND 1 (B2): the
+        // endorsement's "Next Adjourned Date:" line is a FIRST-CLASS write —
+        // editing it re-fixes the matter's next date through the ONE server
+        // transaction (proceedings row + mechanical case note + linked diary
+        // row + field + audit, atomic). Best-effort: the note itself is
+        // already saved; a transaction failure is surfaced, never fatal.
         try {
           const endorsedDay = parseNextAdjournedDayKey(trimmed);
           const currentField = (matter.nextAdjournedDate || "").slice(0, 10);
           if (endorsedDay && endorsedDay !== currentField) {
-            const outcome = await syncMatterNextDate({
-              matter,
-              events: (executionState.events as CalendarEvent[]) || [],
-              newDayKey: endorsedDay,
-              updateItem,
-              addItem,
-            });
-            if (outcome !== "noop") {
-              addToast(
-                `Endorsement next date (${endorsedDay}) synced to the matter and the diary.`,
-                { type: "success" },
-              );
-            }
+            await recordProceeding(
+              buildRefixArgs(
+                { matter, newDayKey: endorsedDay, source: "inline_edit" },
+                lagosToday(),
+              ),
+            );
+            addToast(
+              `Endorsement next date (${endorsedDay}) synced to the matter and the diary.`,
+              { type: "success" },
+            );
           }
         } catch {
           addToast("The endorsement saved, but its next date could not be synced to the diary.", {
@@ -117,7 +116,7 @@ export function useCourtInlineEdit() {
         setIsSaving(false);
       }
     },
-    [updateItem, addItem, logActivity, notifyEndorsement, addToast, isSaving, executionState],
+    [updateItem, logActivity, notifyEndorsement, addToast, recordProceeding, isSaving],
   );
 
   const saveNextDate = useCallback(
@@ -148,32 +147,20 @@ export function useCourtInlineEdit() {
       try {
         if (isSynthesized) {
           // No STORED diary event — the date lived only on the matter field.
-          // ROUND 54 (unified dates): the save now funnels through the ONE
-          // canonical writer: the field moves AND the linked diary row is
-          // created / moved in step (visible on the main calendar, My/Firm
-          // Diary and the reminder pipeline alike — the pseudo-hearing
-          // synthesis stands down once the real row exists). "" clears the
-          // field and cancels ONLY a sync-created row — never a real sitting.
-          const outcome = await syncMatterNextDate({
-            matter,
-            events,
-            newDayKey: dateISO,
-            timeHHmm,
-            updateItem,
-            addItem,
-            createdTitle: `${matter.title} — Next Hearing`,
-          });
-          logActivity(
-            dateISO ? "Updated the next court date" : "Cleared the next court date",
-            "Matter",
-            matter.id,
-            matter.title,
-            matter.id,
+          // ROUND 1 (B2): the canonical writer is the server transaction
+          // (refix): the field moves AND the linked diary row is created /
+          // moved / ghost-cancelled in step, atomically, with the proceedings
+          // row + mechanical case note + audit trail.
+          const result = await recordProceeding(
+            buildRefixArgs(
+              { matter, newDayKey: dateISO, timeHHmm, source: "inline_edit" },
+              lagosToday(),
+            ),
           );
           addToast(
             dateISO
               ? `Next date updated — logged to the firm activity trail.${
-                  outcome === "event_created" ? " (Added to the diary.)" : outcome === "event_moved" ? " (Diary date moved.)" : ""
+                  result?.eventCreated ? " (Added to the diary.)" : result?.eventMoved ? " (Diary date moved.)" : ""
                 }`
               : "Next date cleared — the matter needs a new date.",
             { type: "success" },
@@ -201,10 +188,17 @@ export function useCourtInlineEdit() {
           }
           await updateItem("events", patch, "Court date");
           // Keep the matter's next-adjourned flag in step when it pointed at
-          // the hearing that just moved (never left stale by a silent write).
+          // the hearing that just moved (never left stale by a silent write) —
+          // through the transaction, which LINKS the just-moved row (never a
+          // duplicate) and writes the proceedings + audit trail.
           if (matter.nextAdjournedDate && dayKeyOf(matter.nextAdjournedDate) === dayKeyOf(hearing.date)) {
             try {
-              await updateItem("matters", { id: matter.id, nextAdjournedDate: dateISO }, "Matter next date");
+              await recordProceeding(
+                buildRefixArgs(
+                  { matter, newDayKey: dateISO, timeHHmm, source: "inline_edit" },
+                  lagosToday(),
+                ),
+              );
             } catch {
               addToast("The diary date moved; the matter's next date could not be updated.", {
                 type: "warning",
@@ -212,17 +206,17 @@ export function useCourtInlineEdit() {
             }
           }
         }
-        logActivity("Updated the next court date", "Matter", matter.id, matter.title, matter.id);
         addToast("Next date updated — logged to the firm activity trail.", { type: "success" });
         return true;
       } catch {
-        // updateItem surfaced the server's verbatim rejection and rolled back.
+        // updateItem / the transaction surfaced the server's verbatim
+        // rejection and rolled back.
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [updateItem, addItem, logActivity, addToast, isSaving],
+    [updateItem, addToast, recordProceeding, isSaving],
   );
 
   return { isSaving, saveEndorsement, saveNextDate };

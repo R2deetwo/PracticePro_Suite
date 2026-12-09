@@ -29,7 +29,12 @@ import { OriginatingProcessUpload, ORIGINATING_PROCESS_TYPES, OriginatingProcess
 // ROUND 54 (owner spec 2026-12-07, unified dates): the matter form's
 // next-adjourned-date input is a canonical write — the linked court diary
 // row is created / moved in step by the single sync writer.
-import { syncMatterNextDate } from '../../utils/courtDateSync';
+// ROUND 1 — Workstream B2: the matter form's next-date input is routed
+// through the server proceedings transaction (recordProceeding — the
+// field's sole writer); the old client-side canonical sync is retired.
+import { buildRefixArgs } from '../../utils/proceedingRefix';
+import { useRecordProceeding } from '../../hooks/useRecordProceeding';
+import { lagosToday } from '../../utils/lagosDate';
 // ROUND 49 (owner spec 2026-12-03): the Nigerian legal nomenclature matrix —
 // dynamic party labels / Firm-Reps toggles / quick-add presets / placeholders
 // per matter family (criminal ACJA/ACJL, civil, matrimonial/petition,
@@ -298,6 +303,7 @@ interface MatterFormProps {
 
 export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const { bearerToken } = useAuth();
+    const recordProceeding = useRecordProceeding();
     const { contacts, matters, workflows, onAddMatter, onUpdateMatter, onClose, currentUser, matterToEdit, appMode, initialContext, openModal, handleAddWorkflow, handleAddWorkflowSubCategory } = props;
     const { addToast } = useUI();
     const { executionState } = useExecutionState();
@@ -859,7 +865,13 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.judicialDivision = judicialDivision;
                 matterData.presidingJudge = presidingJudge;
                 matterData.courtRoom = courtRoom;
-                matterData.nextAdjournedDate = nextAdjournedDate;
+                // ROUND 1 — Workstream B2: the matter row is BORN with an empty
+                // next-adjourned date — the initial date (create) and every
+                // change (edit) is recorded by the proceedings transaction
+                // immediately after the save (recordProceeding, the field's
+                // sole writer). Only the offline queue's replay copy may
+                // carry the typed date (no transaction can run offline).
+                matterData.nextAdjournedDate = '';
                 matterData.originatingProcess = originatingProcess;
                 // ROUND 54: the nominal complainant is CRIMINAL-only internal
                 // metadata — it is stored on the matter row and NEVER fed
@@ -955,29 +967,43 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
             const newDateKeyForCreate = (nextAdjournedDate || '').slice(0, 10);
 
             if (isEditing && matterToEdit) {
+                // ROUND 1 (B2): the edit payload NEVER carries the field — the
+                // spread preserves the matter's stored date, and every change
+                // (or the litigation→non-litigation clear) goes through the
+                // proceedings transaction below (the field's sole writer).
+                delete matterData.nextAdjournedDate;
                 await onUpdateMatter({ ...matterToEdit, ...matterData });
-                // ─── ROUND 54 (owner spec 2026-12-07, unified dates) ─────────
-                // The form's next-adjourned-date input is now a CANONICAL write:
-                // when it changes, the linked court diary row is created / moved
-                // in step through the single court-date sync writer (never a
-                // duplicate row, never a stale field). Non-blocking — the
-                // matter itself already saved.
+                // ─── ROUND 1 (Workstream B2) — the canonical date write ───────
+                // The form's next-adjourned-date input is a recorded re-fix
+                // now: ONE server transaction (recordProceeding) creates /
+                // moves the linked court diary row in step (never a duplicate
+                // row, never a stale field), writes the proceedings row + the
+                // mechanical case note + the audit trail, and moves the field
+                // itself. Non-blocking — the matter already saved. A
+                // litigation→non-litigation type switch CLEARS the date
+                // through the same transaction.
                 const oldDateKey = (matterToEdit.nextAdjournedDate || '').slice(0, 10);
                 const newDateKey = (nextAdjournedDate || '').slice(0, 10);
-                if (isLitigation && newDateKey && newDateKey !== oldDateKey) {
+                const dateChanged = isLitigation
+                    ? !!newDateKey && newDateKey !== oldDateKey
+                    : !!oldDateKey; // switching OFF litigation clears a held date
+                if (dateChanged) {
                     try {
-                        const outcome = await syncMatterNextDate({
-                            matter: { ...matterToEdit, ...matterData },
-                            events: (executionState.events as any[]) || [],
-                            newDayKey: newDateKey,
-                            updateItem: dataHandlers.updateItem,
-                            addItem: dataHandlers.addItem,
-                        });
-                        if (outcome === 'event_created' || outcome === 'event_moved') {
+                        const result = await recordProceeding(
+                            buildRefixArgs(
+                                {
+                                    matter: { ...matterToEdit, ...matterData },
+                                    newDayKey: isLitigation ? newDateKey : '',
+                                    source: 'matter_form',
+                                },
+                                lagosToday(),
+                            ),
+                        );
+                        if (result?.eventCreated || result?.eventMoved) {
                             addToast('Next hearing date synced to the diary.', { type: 'success' });
                         }
                     } catch (e) {
-                        console.warn('[MatterForm] Court-date sync failed:', e);
+                        console.warn('[MatterForm] Proceeding record failed:', e);
                         addToast("The matter saved, but its next hearing date could not be synced to the diary.", { type: 'warning' });
                     }
                 }
@@ -1043,7 +1069,10 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 if (!isOnline) {
                     queueMutation({
                         table: 'matters',
-                        data: { ...matterData, userEmail: currentUser?.email },
+                        // ROUND 1 (B2): the OFFLINE replay copy carries the typed
+                        // date (no transaction can run offline); the online
+                        // path records it through recordProceeding instead.
+                        data: { ...matterData, nextAdjournedDate, userEmail: currentUser?.email },
                         itemName: 'Matter',
                         userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
                     });
@@ -1092,22 +1121,25 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
 
                 const res = await onAddMatter(matterData, clientToCreate);
                 const newMatter = res as any; // onAddMatter returns the matter
-                // ROUND 54 (unified dates): a NEW matter created with a next
-                // hearing date gets its canonical linked diary row immediately
-                // (visible on the main calendar, My/Firm Diary and the
-                // reminder pipeline — no date set in one surface and missing
-                // from the others). Non-blocking — the matter already saved.
+                // ROUND 1 (Workstream B2): a NEW matter created with a next
+                // hearing date gets it RECORDED immediately — one server
+                // transaction (recordProceeding, kind 'refix', source
+                // 'matter_form') writes the field (born empty above), the
+                // canonical linked diary row (visible on the main calendar,
+                // My/Firm Diary and the reminder pipeline — no date set in
+                // one surface and missing from the others), the proceedings
+                // row + the mechanical case note + the audit trail. Non-
+                // blocking — the matter already saved.
                 if (isLitigation && newDateKeyForCreate && newMatter?.id) {
                     try {
-                        await syncMatterNextDate({
-                            matter: newMatter,
-                            events: (executionState.events as any[]) || [],
-                            newDayKey: newDateKeyForCreate,
-                            updateItem: dataHandlers.updateItem,
-                            addItem: dataHandlers.addItem,
-                        });
+                        await recordProceeding(
+                            buildRefixArgs(
+                                { matter: newMatter, newDayKey: newDateKeyForCreate, source: 'matter_form' },
+                                lagosToday(),
+                            ),
+                        );
                     } catch (e) {
-                        console.warn('[MatterForm] Court-date sync failed on create:', e);
+                        console.warn('[MatterForm] Proceeding record failed on create:', e);
                     }
                 }
                 if (!isEditing && originatingFile && originatingRawFile && originatingProcessType) {

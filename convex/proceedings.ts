@@ -64,6 +64,22 @@ export function lagosTodayDayKey(): string {
   return new Date(Date.now() + LAGOS_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** HH:mm wall-clock of a stored date string as seen in Lagos, or null —
+ * the server mirror of src/utils/lagosDate.ts lagosTimeOf (zone-less ISO
+ * values read their literal HH:mm; no time part → null). */
+export function lagosTimeOfServer(value?: string | null): string | null {
+  const text = String(value || "");
+  if (!text || !text.includes("T")) return null;
+  if (/(?:Z|[+-]\d{2}:?\d{2})\s*$/i.test(text) === false) {
+    const m = /T(\d{2}):(\d{2})/.exec(text);
+    return m ? `${m[1]}:${m[2]}` : null;
+  }
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return null;
+  const shifted = new Date(date.getTime() + LAGOS_OFFSET_MS);
+  return `${String(shifted.getUTCHours()).padStart(2, "0")}:${String(shifted.getUTCMinutes()).padStart(2, "0")}`;
+}
+
 /** Real-calendar validation of a YYYY-MM-DD day key (a "2026-13-45" fails
  * even though the shape passes — the ROUND 25 discipline). */
 export function isRealDayKey(dayKey: string): boolean {
@@ -156,6 +172,10 @@ export const recordProceeding = mutation({
     nextAdjournedDate: v.optional(v.string()),
     /** HH:mm Lagos wall clock of the recorded next date. */
     nextAdjournedTime: v.optional(v.string()),
+    /** Set the matter's field to the recorded date (default true). False =
+     * record the proceeding + diary row WITHOUT moving the official field
+     * (the Court Mode "record but don't re-point the matter" toggle). */
+    updateMatterNextDate: v.optional(v.boolean()),
     /** Hearing purpose label ('Hearing', 'Mention', …). */
     purpose: v.optional(v.string()),
     /** The jacket's Appearances line ('sitting' rows). */
@@ -227,8 +247,10 @@ export const recordProceeding = mutation({
 
     let sittingDay: string | null = null;
     if (kind === KIND_SITTING) {
-      const day = String(args.sittingDate || "");
-      if (!day || !isRealDayKey(day)) {
+      // The sitting being recorded is today's unless explicitly backdated
+      // (a missed endorsement records with its own sitting day).
+      const day = String(args.sittingDate || "") || today;
+      if (!isRealDayKey(day)) {
         throw new Error("The sitting date must be a real calendar date (YYYY-MM-DD).");
       }
       if (day > today) {
@@ -250,6 +272,8 @@ export const recordProceeding = mutation({
     if (nextTime && !isValidTimeHHmm(nextTime)) {
       throw new Error(`The next adjourned time (${nextTime}) must be HH:mm.`);
     }
+    const updateField = args.updateMatterNextDate !== false;
+    const oldFieldKey = String((matter as any).nextAdjournedDate || "").slice(0, 10);
 
     // ── 4. The five writes — ONE transaction (any throw rolls back all) ───
 
@@ -276,41 +300,108 @@ export const recordProceeding = mutation({
       updatedAt: now,
     });
 
-    // 4b. The diary row for the recorded next date — guarded against
-    // duplicates: an ACTIVE court-type row already on that day is LINKED
-    // (never duplicated); no next date (a clear) or addToDiary off → none.
+    // 4b. The diary row — the FULL Round 54 unified-dates semantics, now
+    // enforced IN the transaction (this is where the client-side
+    // courtDateSync plumbing is absorbed):
+    //   (i)   an ACTIVE court-type row already on the target day → LINKED
+    //         (never a second row for the same sitting);
+    //   (ii)  the upcoming hearing the field pointed at (active court row
+    //         on the OLD date, not in the past) → MOVED in place to the
+    //         new date (time preserved unless a new one is given, endDate
+    //         duration preserved);
+    //   (iii) nothing on the target day → ONE canonical linked row created;
+    //   (iv)  CLEARING cancels ONLY a sync-created row (adjournment_sync /
+    //         record_proceeding provenance) pointing at the old date in the
+    //         future — a real sitting the lawyer scheduled is NEVER touched.
+    // No next date (a clear) or addToDiary off → no new row is created.
     let eventId: string | null = null;
     let eventCreated = false;
+    let eventMoved = false;
     if (nextDate && args.addToDiary !== false) {
       const existing = await activeCourtEventsOnDay(ctx, String(args.firmId), String(args.matterId), nextDate);
       if (existing.length > 0) {
         eventId = String(existing[0]._id);
       } else {
-        const eventDate = composeLagosInstant(nextDate, nextTime || "09:00");
-        eventId = await ctx.db.insert("events", {
-          firmId: String(args.firmId),
-          title:
-            args.eventTitle ||
-            `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
-          description:
-            "Next court date for this matter — recorded with its proceeding.",
-          matterId: String(args.matterId),
-          matterTitle: (matter as any).title || undefined,
-          type: args.eventType || "Court Hearing",
-          date: eventDate,
-          endDate: new Date(new Date(eventDate).getTime() + 60 * 60_000).toISOString(),
-          status: "Active",
-          court: (matter as any).court || undefined,
-          judicialDivision: (matter as any).judicialDivision || undefined,
-          assignedUsers: assigned.length > 0 ? assigned : [viewerId],
-          createdAt: now,
-          updatedAt: now,
-          // Provenance: created by the proceedings transaction (the Round 54
-          // adjournment_sync convention's successor on this path).
-          source: "record_proceeding",
-          courtModeEligible: true,
-        });
-        eventCreated = true;
+        // The upcoming hearing the field pointed at — the move candidate
+        // (same day as the matter's current nextAdjournedDate, future).
+        const allMatter = (await ctx.db
+          .query("events")
+          .withIndex("by_matter", (q: any) => q.eq("matterId", String(args.matterId)))
+          .collect()) as any[];
+        const moveCandidate = allMatter.find(
+          (e: any) =>
+            String(e.firmId || "") === String(args.firmId) &&
+            e.status !== "Cancelled" &&
+            isCourtTypeLike(e.type) &&
+            oldFieldKey &&
+            String(e.date || "").slice(0, 10) === oldFieldKey &&
+            String(e.date || "").slice(0, 10) >= today
+        );
+        if (moveCandidate) {
+          const preservedTime = nextTime || lagosTimeOfServer(String(moveCandidate.date || "")) || "09:00";
+          const newInstant = composeLagosInstant(nextDate, preservedTime);
+          const patch: Record<string, unknown> = {
+            date: newInstant,
+            updatedAt: now,
+          };
+          const oldInstant = new Date(String(moveCandidate.date || "")).getTime();
+          const oldEnd = new Date(String(moveCandidate.endDate || "")).getTime();
+          if (Number.isFinite(oldInstant) && Number.isFinite(oldEnd) && oldEnd > oldInstant) {
+            const durationMs = oldEnd - oldInstant;
+            const newMs = new Date(newInstant).getTime();
+            if (Number.isFinite(newMs)) {
+              patch.endDate = new Date(newMs + durationMs).toISOString();
+            }
+          }
+          await ctx.db.patch(moveCandidate._id, patch);
+          eventId = String(moveCandidate._id);
+          eventMoved = true;
+        } else {
+          const eventDate = composeLagosInstant(nextDate, nextTime || "09:00");
+          eventId = await ctx.db.insert("events", {
+            firmId: String(args.firmId),
+            title:
+              args.eventTitle ||
+              `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
+            description:
+              "Next court date for this matter — recorded with its proceeding.",
+            matterId: String(args.matterId),
+            matterTitle: (matter as any).title || undefined,
+            type: args.eventType || "Court Hearing",
+            date: eventDate,
+            endDate: new Date(new Date(eventDate).getTime() + 60 * 60_000).toISOString(),
+            status: "Active",
+            court: (matter as any).court || undefined,
+            judicialDivision: (matter as any).judicialDivision || undefined,
+            assignedUsers: assigned.length > 0 ? assigned : [viewerId],
+            createdAt: now,
+            updatedAt: now,
+            // Provenance: created by the proceedings transaction (the Round 54
+            // adjournment_sync convention's successor on this path).
+            source: "record_proceeding",
+            courtModeEligible: true,
+          });
+          eventCreated = true;
+        }
+      }
+    } else if (!nextDate && updateField) {
+      // CLEARED — cancel ONLY the sync-created ghost (never a real sitting).
+      const allMatter = (await ctx.db
+        .query("events")
+        .withIndex("by_matter", (q: any) => q.eq("matterId", String(args.matterId)))
+        .collect()) as any[];
+      const ghost = allMatter.find(
+        (e: any) =>
+          String(e.firmId || "") === String(args.firmId) &&
+          e.status !== "Cancelled" &&
+          (String(e.source || "") === "adjournment_sync" ||
+            String(e.source || "") === "record_proceeding") &&
+          oldFieldKey &&
+          String(e.date || "").slice(0, 10) === oldFieldKey &&
+          String(e.date || "").slice(0, 10) >= today
+      );
+      if (ghost) {
+        await ctx.db.patch(ghost._id, { status: "Cancelled", updatedAt: now });
       }
     }
 
@@ -339,11 +430,14 @@ export const recordProceeding = mutation({
       updatedAt: now,
     });
 
-    // 4d. THE field — this transaction is its only writer.
-    await ctx.db.patch(matter._id, {
-      nextAdjournedDate: nextDate,
-      updatedAt: now,
-    });
+    // 4d. THE field — this transaction is its only writer (unless the
+    // caller explicitly records without re-pointing the matter).
+    if (updateField) {
+      await ctx.db.patch(matter._id, {
+        nextAdjournedDate: nextDate,
+        updatedAt: now,
+      });
+    }
 
     // 4e. The audit row.
     try {
@@ -364,8 +458,10 @@ export const recordProceeding = mutation({
           sittingDate: sittingDay,
           nextAdjournedDate: nextDate,
           cleared: !nextDate,
+          fieldUpdated: updateField,
           source: args.source || null,
           eventCreated,
+          eventMoved,
         },
       });
     } catch {
@@ -381,6 +477,8 @@ export const recordProceeding = mutation({
       noteId,
       eventId,
       eventCreated,
+      eventMoved,
+      fieldUpdated: updateField,
       nextAdjournedDate: nextDate,
     };
   },

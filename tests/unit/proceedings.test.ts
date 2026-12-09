@@ -456,3 +456,83 @@ describe("B1: sole-writer source contracts", () => {
     expect(src).toContain("proceedings: defineTable");
   });
 });
+
+describe("B2: recordProceeding — the Round 54 semantics absorbed server-side", () => {
+  // A future-dated world: the matter's field points at 2999-01-01 with an
+  // active court row on it — the upcoming hearing.
+  const FUTURE_WORLD = () => {
+    const w = world();
+    const m = w.tables.matters.find((r: Row) => r._id === "m-1")!;
+    m.nextAdjournedDate = "2999-01-01";
+    return w;
+  };
+
+  it("MOVES the upcoming hearing in place — never a second row, time preserved", async () => {
+    const { ctx, tables } = FUTURE_WORLD();
+    tables.events.push({
+      _id: "ev-up", firmId: "f1", matterId: "m-1", type: "Court Hearing",
+      date: "2999-01-01T10:30:00.000Z", endDate: "2999-01-01T11:30:00.000Z",
+      status: "Active", title: "Okoro v Eze — Hearing",
+    });
+    const res = await call(recordProceeding, ctx, REC({ nextAdjournedDate: "2999-02-01", nextAdjournedTime: undefined }));
+    expect(res.eventMoved).toBe(true);
+    expect(res.eventCreated).toBe(false);
+    expect(tables.events).toHaveLength(1); // ONE row — moved, not duplicated
+    const ev = tables.events[0];
+    expect(String(ev._id)).toBe("ev-up");
+    expect(String(ev.date).slice(0, 10)).toBe("2999-02-01");
+    // the stored instant's Lagos wall-clock time is preserved through the
+    // move (10:30 UTC = 11:30 Lagos → recomposed at +01:00 = 10:30 UTC)
+    expect(String(ev.date).slice(11, 16)).toBe("10:30");
+    expect(String(ev.endDate).slice(0, 10)).toBe("2999-02-01");
+    const matter = tables.matters.find((r: Row) => r._id === "m-1")!;
+    expect(matter.nextAdjournedDate).toBe("2999-02-01");
+    expect(tables.proceedings[0].eventId).toBe("ev-up");
+  });
+
+  it("a fresh date creates the canonical row when nothing occupies the old day", async () => {
+    const { ctx, tables } = FUTURE_WORLD();
+    const res = await call(recordProceeding, ctx, REC({ nextAdjournedDate: "2999-03-01" }));
+    expect(res.eventCreated).toBe(true);
+    expect(tables.events).toHaveLength(1);
+  });
+
+  it("CLEARING cancels ONLY the sync-created ghost — a real sitting is never touched", async () => {
+    const { ctx, tables } = FUTURE_WORLD();
+    tables.events.push(
+      { _id: "ev-ghost", firmId: "f1", matterId: "m-1", type: "Court Hearing",
+        date: "2999-01-01T09:00:00.000Z", status: "Active", source: "adjournment_sync", title: "Ghost" },
+      { _id: "ev-real", firmId: "f1", matterId: "m-1", type: "Court Hearing",
+        date: "2999-06-01T09:00:00.000Z", status: "Active", title: "A real sitting the lawyer scheduled" },
+    );
+    const res = await call(recordProceeding, ctx, REC({
+      nextAdjournedDate: "",
+      endorsementText: "Date: 14/01/2026\nEndorsement:\nMatter struck out.",
+    }));
+    expect(res.success).toBe(true);
+    const ghost = tables.events.find((e: Row) => e._id === "ev-ghost")!;
+    const real = tables.events.find((e: Row) => e._id === "ev-real")!;
+    expect(ghost.status).toBe("Cancelled");
+    expect(real.status).toBe("Active"); // untouched
+    const matter = tables.matters.find((r: Row) => r._id === "m-1")!;
+    expect(matter.nextAdjournedDate).toBe("");
+  });
+
+  it("updateMatterNextDate=false records the proceeding + diary without re-pointing the field", async () => {
+    const { ctx, tables } = world();
+    const res = await call(recordProceeding, ctx, REC({ updateMatterNextDate: false }));
+    expect(res.fieldUpdated).toBe(false);
+    expect(tables.events).toHaveLength(1); // the diary row still lands
+    const matter = tables.matters.find((r: Row) => r._id === "m-1")!;
+    expect(matter.nextAdjournedDate).toBe(""); // the official field is untouched
+    expect(tables.proceedings[0].nextAdjournedDate).toBe(NEXT_DATE); // the row records the stated date
+  });
+
+  it("an absent sitting date records TODAY's sitting", async () => {
+    const { ctx, tables } = world();
+    const today = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
+    const res = await call(recordProceeding, ctx, REC({ sittingDate: undefined }));
+    expect(res.success).toBe(true);
+    expect(tables.proceedings[0].sittingDate).toBe(today);
+  });
+});

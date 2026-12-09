@@ -23164,3 +23164,21 @@ Work Log:
 
 Stage Summary:
 - The court proceeding is now a recorded, atomic, server-guarded event: one transaction writes the hearing record, the endorsement, the diary row, the matter's next date and the audit trail — and nothing else writes that field. The eight audited client sites still write directly (B2 routes them).
+---
+Task ID: 69 (round 1-B2 — the eight audited writer sites routed through the transaction)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/hooks/useRecordProceeding.ts — the single sanctioned client entry to the server transaction (bearer sessionToken identity, firm-scoped); NEW src/utils/proceedingRefix.ts — the pure builder for administrative re-fixes (the mechanical note: "Next court date re-fixed from X to Y", typed code, zero invented legal content; lands as a 'user' case note, never a fake endorsement).
+- W1 useOutcomeSave (Court Mode Record outcome): the ROUND 19 three-step client sequence (note → event → field, with the partial-failure retry machinery) replaced by ONE recordProceeding call (kind 'sitting', source 'court_mode'); the toggles' semantics preserved exactly (setAsMatterNextDate + a picked date → the field moves; no date picked → the note records and the field is NEVER cleared — updateMatterNextDate: setAsMatterNextDate && dateISO). The partial-failure banner + retry state retired from OutcomeComposer (a state that can no longer occur — the call lands whole or fails whole).
+- W2 TriageCard (Vox triage "Add adjourned date to Diary"): the two-step pair (handleAddEvent then a bare field patch) replaced by ONE call (kind 'sitting', source 'triage'); a duplicate day now LINKS the existing diary row and still moves the field (Round 54 semantics) instead of refusing the whole record.
+- W3/W4 useCourtInlineEdit: the endorsement-edit date-line sync and the synthesized/real next-date edits route through recordProceeding (refix, source 'inline_edit'); the note-edit itself keeps its own path; the diary row's in-place move (duration preserved) stays a diary edit.
+- W5/W6 MatterForm: the matter row is BORN with nextAdjournedDate '' (the online path never carries a typed date on the row); the create path records the initial date as a refix transaction right after addItem returns; the edit payload DELETES the key (the spread preserves the stored date — a wipe-through-spread bug caught and designed out) and records every change (including the litigation→non-litigation switch clear) as a refix transaction. The OFFLINE queue replay copy keeps the typed date (no transaction can run offline — the one documented field deferral).
+- W7 EventForm: the hearing-move field-follow now runs AFTER the row save (the transaction LINKS the just-moved row — never a duplicate) as a refix (source 'event_form').
+- W8 courtDateSync: syncMatterNextDate DELETED (zero callers) — its full semantics (duplicate-day link, move-in-place with time/duration preserved, canonical row creation, ghost-cancel on clear) absorbed by the server transaction in B1+B2; the module keeps its pure read-side helpers (classifier, guard pool, on-day probe, jacket parser); its 5 sync tests retired (the semantics re-pinned server-side in proceedings.test.ts's "Round 54 semantics absorbed server-side" block).
+- Source contracts re-pinned: courtDateIntegrity (the synthesized clear → refix builder), courtModeInlineEdit (the inline date write → transaction; the save is ONE transaction, no partial state exists).
+- VERIFICATION: convex tsc 0; frontend tsc 0; vitest 4838 passed + 1 skipped / 0 failed (net: +5 server-semantics tests, -5 retired client-writer tests, 3 source contracts re-pinned); npm run lint green (ratchet held 2159; allowlist gate green); production build green.
+- COMMIT: feat(round1-b2). B3 (edge behaviours + reader coherence) next — mostly already landed with the transaction (idempotency, dedupe, backdating, ghost-cancel): B3 will verify reader coherence + the surfaced-toggling contracts and close the remaining edges.
+
+Stage Summary:
+- No client code writes the next-adjourned date anymore: every audited surface records through the one server transaction, with the proceedings row + audit trail landing with every change. The field's writers are now exactly two: the transaction, and the offline queue's replay copy (documented).

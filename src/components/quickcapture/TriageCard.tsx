@@ -106,6 +106,7 @@ import { saveDraft } from "../../utils/draftSession";
 // + the duplicate-sitting guard for dictated diary entries.
 import { composeLagosEventDate, lagosDayKeyOf } from "../../utils/lagosDate";
 import { findActiveCourtEventOnDay, isCourtTypeLike } from "../../utils/courtDateSync";
+import { useRecordProceeding } from "../../hooks/useRecordProceeding";
 import { openDraftProNewTab, isMobileOrNative } from "../../utils/tabNavigation";
 import {
   addDictionaryTerms,
@@ -245,6 +246,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
   const { coreState } = useCoreState();
   const { currentUser } = useAuth();
   const { appState } = useDataState();
+  const recordProceeding = useRecordProceeding();
 
   const triage = capture.triageMeta || {};
 
@@ -2452,36 +2454,46 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 ]
                   .filter(Boolean)
                   .join("\n\n");
-                const ok = await handleAddEvent({
-                  title: adjournedTitle,
-                  type: "Court Hearing",
-                  dateISO: endorsement.nextAdjournedDate!,
-                  time: endorsement.nextAdjournedTime || "09:00",
-                  location: endorsement.court,
-                  // Concise Notes field for the diary entry (§A): the
-                  // readable adjournment line + the formal endorsement
-                  // block, not the raw transcript.
-                  note: adjournedNote || undefined,
-                });
-                if (ok) {
+                // ROUND 1 — Workstream B2: the dictated adjournment is ONE
+                // server transaction now (recordProceeding — kind 'sitting',
+                // source 'triage'): the proceeding row, the endorsement note
+                // (the adjournment line + the formal block, verbatim), the
+                // matter-anchored diary row (duplicate days LINK the existing
+                // row, never a second sitting), the matter's next date and
+                // the audit trail land atomically. The old two-step pair
+                // (handleAddEvent then a bare field patch) is superseded.
+                try {
+                  const result = await recordProceeding({
+                    matterId: matchedMatter?.id || selectedMatterId || "",
+                    kind: "sitting",
+                    endorsementText: adjournedNote,
+                    noteType: "endorsement",
+                    nextAdjournedDate: endorsement.nextAdjournedDate!,
+                    nextAdjournedTime: endorsement.nextAdjournedTime || "09:00",
+                    addToDiary: true,
+                    eventType: coerceEventType("Court Hearing", eventTypeNames),
+                    eventTitle: adjournedTitle,
+                    source: "triage",
+                    idempotencyKey: crypto.randomUUID(),
+                  });
                   setAdjournedAdded(true);
-                  // ROUND 54 (unified dates): the adjourned date now lands in
-                  // ONE canonical place — the matter's nextAdjournedDate moves
-                  // to the same day the diary row was just created on (the
-                  // field and the row are never allowed to drift apart). The
-                  // just-created event occupies that day, so this is a pure
-                  // field write — no second row, no duplicate.
-                  if (matchedMatter?.id) {
-                    try {
-                      await actions.updateItem(
-                        "matters",
-                        { id: matchedMatter.id, nextAdjournedDate: endorsement.nextAdjournedDate! },
-                        "Matter next date",
-                      );
-                    } catch {
-                      addToast("Added to the diary, but the matter's next date could not be updated.", { type: "warning" });
-                    }
+                  setSavedEvents((prev) => [
+                    ...prev,
+                    `adjourned:${endorsement.nextAdjournedDate}`,
+                  ]);
+                  if (result?.eventCreated === false && result?.eventId) {
+                    addToast(
+                      `Adjourned date recorded — the diary already had ${endorsement.nextAdjournedDate}; the matter's next date moved to it.`,
+                      { type: "success" },
+                    );
+                  } else {
+                    addToast(
+                      `Adjourned date added to the diary (${endorsement.nextAdjournedDate}).`,
+                      { type: "success" },
+                    );
                   }
+                } catch (err: any) {
+                  addToast(err?.message || "Could not record the adjourned date.", { type: "error" });
                 }
               }}
             >

@@ -267,20 +267,11 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
           canRunCleanup={Boolean(text.trim()) && cleanupPhase !== "cleaning" && !captureBusy}
         />
 
-        {saveState.partialFailure ? (
-          <div className="flex items-center justify-between gap-2 rounded-sm border border-status-warning/40 bg-status-warning/10 px-3 py-2">
-            <p className="min-w-0 flex-1 text-xs font-semibold text-status-warning">Note saved. Diary not updated.</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              type="button"
-              loading={saveState.isSaving}
-              onClick={() => void saveState.retry(captureBusy)}
-            >
-              Retry
-            </Button>
-          </div>
-        ) : null}
+        {/* ROUND 1 — Workstream B2: the save is ONE server transaction
+            (proceeding + note + diary + field + audit, atomic). The old
+            partial-failure banner ("Note saved. Diary not updated." with a
+            Retry button) is retired — a save either lands whole or fails
+            whole, and a failure keeps the draft for the retry press. */}
 
         {/* ROUND 25 — the NEXT DATE container: the one-tap detected-date
             banner (Set as next date / Dismiss), risk chips, toggles. */}
