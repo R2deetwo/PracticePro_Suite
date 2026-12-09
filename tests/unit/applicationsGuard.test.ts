@@ -51,7 +51,7 @@ describe("D2: the static sole-writer guard", () => {
   it("npm run lint wires it after checkCourtOrderWriters (CI-enforced)", () => {
     const pkg = JSON.parse(read("package.json"));
     expect(pkg.scripts.lint).toBe(
-      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs"
+      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs"
     );
   });
 

@@ -1,0 +1,139 @@
+/**
+ * Round 2 — Workstream D3: the fee guard + the surface contracts.
+ *
+ * The battery pins:
+ *   1. the guard runs GREEN from a clean invocation (the register is
+ *      truthful in both directions);
+ *   2. npm run lint wires it after checkApplicationWriters (CI-enforced —
+ *      the chain is now SIX gates);
+ *   3. the register is complete (found == listed, re-scanned in-test);
+ *   4. chain coherence source-wide: convex/fees.ts is the ONLY inserter
+ *      into fee_templates / fee_entries across ALL of convex/;
+ *   5. the client family is the ONE api.fees consumer and every naira
+ *      amount converts with toKobo BEFORE submit;
+ *   6. the surfaces: the FeesCard reads through the sanctioned family,
+ *      formats kobo through fromKobo + formatNaira (never a float), rolls
+ *      up totals in INTEGER kobo, and is mounted on the matter detail
+ *      beside the applications card.
+ */
+import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve as resolvePath, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolvePath(here, "../..");
+const read = (p: string) => readFileSync(resolvePath(repoRoot, p), "utf8");
+
+function stripComments(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length))
+    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+}
+
+describe("D3: the static sole-writer guard (the money domain's teeth)", () => {
+  it("runs GREEN from a clean invocation (the register is truthful)", () => {
+    const out = execFileSync("node", ["scripts/checkFeeWriters.mjs"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(out).toContain("feeWriters: sole-writer guard green");
+    expect(out).toContain("2 convex + 1 src files");
+  });
+
+  it("npm run lint wires it after checkApplicationWriters (CI-enforced)", () => {
+    const pkg = JSON.parse(read("package.json"));
+    expect(pkg.scripts.lint).toBe(
+      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs"
+    );
+  });
+
+  it("the register is complete in BOTH directions (found == listed)", () => {
+    const tokens = ["fee_templates", "fee_entries", "./fees"];
+    const convexFound: string[] = [];
+    for (const f of readdirSync(resolvePath(repoRoot, "convex"))) {
+      if (!f.endsWith(".ts") || f === "_generated") continue;
+      const src = stripComments(read(`convex/${f}`));
+      if (tokens.some((t) => src.includes(t))) convexFound.push(f.replace(/\.ts$/, ""));
+    }
+    const srcFound: string[] = [];
+    const walk = (dir: string, rel: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(resolvePath(dir, entry.name), `${rel}/${entry.name}`);
+        else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
+          const src = stripComments(readFileSync(resolvePath(dir, entry.name), "utf8"));
+          if (src.includes("api.fees")) srcFound.push(`${rel}/${entry.name}`.replace(/^\//, ""));
+        }
+      }
+    };
+    walk(resolvePath(repoRoot, "src"), "");
+    const allowlist = JSON.parse(read("convex/feeWriters.allowlist.json"));
+    expect(convexFound.sort()).toEqual(Object.keys(allowlist.convex || {}).sort());
+    expect(srcFound.sort()).toEqual(Object.keys(allowlist.src || {}).sort());
+  });
+
+  it("chain coherence, source-wide: convex/fees.ts is the ONLY inserter into either table", () => {
+    const offenders: string[] = [];
+    for (const f of readdirSync(resolvePath(repoRoot, "convex"))) {
+      if (!f.endsWith(".ts") || f === "_generated") continue;
+      if (f === "fees.ts") continue;
+      const src = stripComments(read(`convex/${f}`));
+      if (src.includes('insert("fee_templates"') || src.includes('insert("fee_entries"')) {
+        offenders.push(f);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("the client family is the ONE api.fees consumer with the toKobo discipline", () => {
+    const hooks = stripComments(read("src/hooks/useFees.ts"));
+    expect((hooks.match(/toKobo\(args\.amountNaira\)/g) ?? []).length).toBe(2);
+    const offenders: string[] = [];
+    const walk = (dir: string, rel: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(resolvePath(dir, entry.name), `${rel}/${entry.name}`);
+        else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
+          const src = stripComments(readFileSync(resolvePath(dir, entry.name), "utf8"));
+          if (src.includes("api.fees") && `${rel}/${entry.name}`.replace(/^\//, "") !== "hooks/useFees.ts") {
+            offenders.push(`${rel}/${entry.name}`);
+          }
+        }
+      }
+    };
+    walk(resolvePath(repoRoot, "src"), "");
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("D3: the surfaces", () => {
+  it("the FeesCard reads through the sanctioned family and mounts on the matter detail", () => {
+    const card = read("src/components/details/FeesCard.tsx");
+    expect(card).toContain("useFeeEntriesForMatter(");
+    expect(card).toContain("useFeeTemplates(");
+    expect(card).toContain("useRecordFeeEntry(");
+    expect(card).toContain('from "../ui"');
+    const view = read("src/components/details/MatterDetailView.tsx");
+    expect(view).toContain("import { FeesCard } from './FeesCard';");
+    expect(view).toContain("<FeesCard matterId={matterData.id} />");
+  });
+
+  it("the card never formats money without the kobo converters", () => {
+    const card = read("src/components/details/FeesCard.tsx");
+    expect(card).toContain('from "../../utils/money"');
+    expect(card).toContain("fromKobo(");
+    expect(card).toContain("formatNaira(");
+    // the rollups are integer sums of kobo — never a float path
+    expect(card).toContain("incurred += k");
+    expect(card).toContain("outstanding: incurred - paid");
+    // the naira input is converted before submit — the wire carries kobo
+    expect(card).toContain("amountNaira: Number(form.amountNaira)");
+    expect(card).toContain("amountNaira: Number(templateForm.amountNaira)");
+  });
+
+  it("the schedule is authored, never preset — the card states it and the picker carries no invented fees", () => {
+    const card = read("src/components/details/FeesCard.tsx");
+    expect(card).toContain("nothing is preset");
+    expect(card).toContain('placeholder="Filing fee / Service fee / Registry search"');
+  });
+});

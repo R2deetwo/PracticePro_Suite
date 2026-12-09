@@ -967,6 +967,69 @@ export default defineSchema({
     .index("by_application", ["applicationId"])
     .index("by_firm", ["firmId"]),
 
+  // ─── ROUND 2 — Workstream D3: kobo fee templates + fee entries ───────────
+  // The firm's own fee schedule and the per-matter fee record. MONEY
+  // DISCIPLINE (the house rule, made enforceable): every amount is an
+  // INTEGER KOBO — the client converts naira with toKobo (src/utils/money.ts)
+  // before submit, the server REJECTS non-integers and negatives — no float
+  // money ever lands. The schedules are FIRM-AUTHORED and seeded EMPTY: the
+  // court filing fees of Nigeria are NOT hardcoded here (the anti-
+  // fabrication rule — an invented fee is worse than no fee). The invoice
+  // fence (convex/invoiceFence.ts) and the estate charge-types module are
+  // untouched: a fee entry is a RECORD, never a ledger write.
+  fee_templates: defineTable({
+    firmId: nullableString,
+    // What the fee is — a free label ('Filing fee', 'Service fee',
+    // 'Registry search', … — bounded length, never interpreted server-side).
+    name: nullableString,
+    // A free grouping label ('Filing', 'Registry', 'Counsel', …).
+    category: nullableString,
+    // The fee amount in INTEGER KOBO (₦50,000.00 → 5_000_000).
+    amountKobo: nullableNumber,
+    description: nullableString,
+    // Soft-disable only: a template that entries reference is never
+    // hard-deleted (the ledger-only-grows spirit).
+    isActive: nullableBoolean,
+    createdById: nullableString,
+    createdByName: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_active", ["firmId", "isActive"]),
+
+  // One recorded fee on a matter — a record of money the matter incurs,
+  // never a ledger movement (F4: the invoice fence is untouched).
+  fee_entries: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The template this entry came from (fee_templates._id) — null when
+    // the lawyer typed a one-off amount.
+    templateId: nullableString,
+    // What the fee was — defaults from the template's name, editable.
+    label: nullableString,
+    // The fee amount in INTEGER KOBO.
+    amountKobo: nullableNumber,
+    // The day the fee was incurred (YYYY-MM-DD, today-or-past — the
+    // Round 22 backdating discipline).
+    incurredOn: nullableString,
+    // The day it was paid (YYYY-MM-DD, today-or-past, ≥ incurredOn);
+    // null = unpaid.
+    paidOn: nullableString,
+    notes: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
   chatMessages: defineTable({
     firmId: nullableString,
     id: nullableString,
