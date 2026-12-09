@@ -23195,3 +23195,15 @@ Work Log:
 
 Stage Summary:
 - Reader coherence is pinned: the sole-writer migration changed WHO writes the field, provably not WHAT the field's every consumer reads.
+---
+Task ID: 71 (round 1-B4 — workstream-B closure: the static sole-writer guard + master battery)
+Agent: Super Z (main)
+
+Work Log:
+- scripts/checkProceedingsWriters.mjs — the static guard, wired into npm run lint (after checkMatterVisibilityAllowlist): comment-stripped scan of convex (top level) + src (recursive) for every nextAdjournedDate mention; diffed against convex/proceedingsWriters.allowlist.json — 8 convex files + 17 src files, every one registered with an honest disposition: the server transaction (the sole writer), the sanctioned wrapper family (useRecordProceeding, proceedingRefix, useOutcomeSave, TriageCard, useCourtInlineEdit, EventForm, MatterForm), the read-only consumers (projections, chips, portals, template/draft types), and the ONE documented deferral (MatterForm's offline-queue replay copy — no transaction can run offline). Fails BOTH drift directions (new unregistered toucher / stale entry) and VERIFIES the dispositions in source: every writer site consumes recordProceeding / buildRefixArgs / useRecordProceeding; MatterForm keeps the born-empty convention AND the delete-before-edit spread discipline.
+- Master battery (+5 tests in proceedingsReaders.test.ts): the guard is green from a clean invocation; npm run lint wires it after the visibility allowlist; the register is complete (writer + readers + the one deferral); chain coherence (the transaction patches the field, the wrapper targets api.proceedings.recordProceeding with bearer identity, the refix builder only ever claims kind 'refix' with a mechanical user-note, and the guard scans for exactly this field); the forbidden pattern scan — no direct updateItem carrying the field anywhere in src/.
+- VERIFICATION: vitest 4851 passed + 1 skipped / 0 failed (5 new); convex tsc 0; frontend tsc 0; npm run lint green (ratchet held 2159; matterVisibility allowlist green; proceedingsWriters guard green); production build green.
+- COMMIT: feat(round1-b4). WORKSTREAM B COMPLETE: B0 audit (6abb2167) → B1 transaction + proceedings table (1b411ae8) → B2 all eight audited writer sites routed (3b71ce49) → B3 reader coherence (8374adf5) → B4 static guard + master battery.
+
+Stage Summary:
+- The court proceeding is now a system property: ONE server transaction records it (proceedings row + endorsement note + linked diary row + the field + the audit trail, atomic and server-guarded), no client code writes the next-adjourned date, and a CI gate forces every future toucher of the field to make an explicit, written choice — route through the transaction or register the read. Gate B is satisfied for workstream B; workstream C (court orders + deterministic deadlines) is next per the master plan.
