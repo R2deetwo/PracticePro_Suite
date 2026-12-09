@@ -23097,3 +23097,17 @@ Work Log:
 
 Stage Summary:
 - Private matters and their linked rows no longer reach any client read surface for callers who cannot see them — lists, full state, search, conflict screening, onboarding, voice/Vox context, event reminders and founder aggregates all enforce server-side; conflict screening keeps evaluating private matters but answers with the restricted advisory only.
+
+---
+Task ID: 64 (round 1-A3 — non-silent truncation)
+Agent: Super Z (main)
+
+Work Log:
+- getFirmMetadata: every table read = take(cap + 1) probe; surviving probe row → overflowTables (additive return field, same shape as getFirmData V7-B). METADATA_CAPS: matters 2000 (was 500 — the audit's list-view ceiling; desc index scan so the cap keeps the FRESHEST rows) + updatedAt-desc projection order (_creationTime tiebreak); contacts/properties/tasks 500; events/invoices 300; ledger/service charges 1000; workflows 200.
+- getFirmData: matters fetch aligned to the same 2000 cap (rowLimit = matters ? 2000 : FIRM_ROW_LIMIT — index path, probe row, AND the index-failure fallback scan); all other tables keep 1000.
+- Client: DataProvider Phase A now reads firmMetadata.overflowTables (marker surfaced BEFORE Phase B lands; skipped from AppState merge like Phase B's). DataOverflowBanner: number-free copy ("Some lists are truncated — showing the first records only for {names}…") + NON-DISMISSIBLE when the overflow includes matters/documents/tasks (substantive work lists cannot be silently dismissed); other tables keep the dismiss button.
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,805 passed + 1 skipped / 0 failed — NEW tests/unit/privateMatterA3.test.ts (9 source contracts + 6 behavioural on the real handler: 2001→2000+marker; exactly-2000 no marker; private row drops after cap with honest overflow flag; updatedAt-desc ordering; events 301→300+marker); roundV7WorkflowAcceptance updated to the 2000 matters cap; A2 source contracts re-pinned to the probe-composed chains. npm run lint green (ratchet 2159); production build green.
+- COMMIT: feat(round1-a3). A4 (final test battery + static allowlist guard) next.
+
+Stage Summary:
+- No read silently truncates anymore: every firm list that hits its cap carries an explicit, client-visible overflow marker; matters cap 2000 keeps the freshest rows; a truncated matters/documents/tasks list pins a non-dismissible notice.
