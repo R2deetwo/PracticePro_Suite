@@ -358,6 +358,10 @@ export default defineSchema({
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .index("by_status", ["firmId", "status"])
     .index("by_client", ["firmId", "clientId"])
+    // ROUND 1-A1 (private-matter visibility): scope lookups seek a firm's
+    // private matters directly instead of scanning the firm's rows —
+    // optional-boolean index, docs without the field are excluded.
+    .index("by_firm_private", ["firmId", "isPrivate"])
     // ROUND 57 (appeals chunk): parent-chain lookups — appellate matters
     // linked to their originating/parent matter (multi-tier appeal chains).
     .index("by_parent", ["firmId", "parentMatterId"])
