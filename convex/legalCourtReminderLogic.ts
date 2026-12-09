@@ -208,3 +208,136 @@ export function buildEventReminderMessage(args: {
     `This is an automated reminder from PracticePro.`
   );
 }
+
+// ─── ROUND 1 — C3 (owner spec): order-compliance deadline reminders ─────────
+//
+// The third sibling scan (after the Round 49 hearing leg and the Round 53
+// event leg), with a deliberately DIFFERENT cadence: 7 / 2 / 0 days
+// BEFORE the compliance deadline, plus an OVERDUE pass AFTER it lapses —
+// an order past its deadline with no compliance recorded is a louder
+// alarm than an approaching one (a missed compliance deadline is the
+// same malpractice-level risk a missed hearing is, and the court's own
+// order gave the date). Recipients: the matter's assigned lawyers (the
+// internal leg — the order's specifics may ride); the client-safe leg
+// follows in C4 with the Round 49 client-safe text discipline.
+// Pure helpers only — pinned by tests and imported by convex/proactive.ts
+// (sendOrderDeadlineReminders).
+
+/** Reminder offsets BEFORE an order's compliance deadline. */
+export const ORDER_DEADLINE_OFFSETS: readonly number[] = [7, 2, 0];
+
+/** The overdue sentinel — the pass AFTER the deadline lapsed unmet. */
+export const ORDER_OVERDUE_OFFSET: "overdue" = "overdue";
+
+/**
+ * C3 dedup key: order + deadline day key + offset + recipient. The
+ * deadline day INSIDE the key means a corrected deadline legitimately
+ * re-arms its reminders, while a re-scan of the same deadline is
+ * suppressed (the Round 49 discipline, carried over).
+ */
+export function orderDeadlineDedupKey(args: {
+  orderId: string;
+  deadlineDayKey: string;
+  offset: number | "overdue";
+  recipientKey: string;
+}): string {
+  return `order:${args.orderId}:deadline:${args.deadlineDayKey}:offset:${args.offset}:to:${args.recipientKey}`;
+}
+
+/**
+ * Whole days between today and a compliance deadline — both inputs are
+ * bare YYYY-MM-DD day keys (orders store day keys, not instants), so the
+ * arithmetic is pure Date.UTC math with ZERO timezone drift. Positive =
+ * days until the deadline; 0 = the deadline is TODAY; negative = the
+ * deadline has lapsed by that many days.
+ */
+export function orderDaysUntilDeadline(
+  deadlineDayKey: string,
+  todayDayKey: string
+): number {
+  const parse = (key: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((key || "").trim());
+    if (!m) return null;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  };
+  const deadline = parse(deadlineDayKey);
+  const today = parse(todayDayKey);
+  if (deadline === null || today === null) return Number.NaN;
+  return Math.round((deadline - today) / 86_400_000);
+}
+
+/** Which milestone (if any) fires today for an order's deadline —
+ *  7/2/0 days before it lapses, or the overdue pass after it has. */
+export function orderDeadlineMilestoneFor(
+  daysUntil: number
+): { offset: number | "overdue"; label: string } | null {
+  if (daysUntil === 7) return { offset: 7, label: "7 days" };
+  if (daysUntil === 2) return { offset: 2, label: "2 days" };
+  if (daysUntil === 0) return { offset: 0, label: "today" };
+  if (daysUntil < 0) return { offset: ORDER_OVERDUE_OFFSET, label: "overdue" };
+  return null;
+}
+
+/** A bounded preview of the order's own text (the verbatim order, never
+ *  re-worded — just clipped for the reminder). */
+export function orderPreviewOf(description: string | null | undefined): string {
+  const text = (description || "").toString().trim();
+  if (!text) return "";
+  const firstLine = text.split("\n")[0] || text;
+  const clipped = firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine;
+  return clipped;
+}
+
+/** INTERNAL WhatsApp text for an approaching order deadline (the assigned
+ *  lawyers — may carry the order's own verbatim text; never advice). */
+export function buildOrderDeadlineReminderMessage(args: {
+  matterTitle: string;
+  orderType?: string | null;
+  madeOnLabel: string;
+  deadlineLabel: string;
+  daysLabel: string;
+  orderPreview?: string;
+}): string {
+  const kind = (args.orderType || "Order").toString().trim();
+  const lines: string[] = [];
+  lines.push(`📋 ORDER DEADLINE — ${args.daysLabel}`);
+  lines.push("");
+  lines.push(`Matter: ${args.matterTitle}`);
+  lines.push(`Order made: ${args.madeOnLabel} (${kind})`);
+  lines.push(`Compliance deadline: ${args.deadlineLabel}`);
+  if (args.orderPreview) {
+    lines.push("");
+    lines.push(`The order: "${args.orderPreview}"`);
+  }
+  lines.push("");
+  lines.push("This is an automated reminder from PracticePro.");
+  return lines.join("\n");
+}
+
+/** INTERNAL WhatsApp text for the overdue pass — the deadline lapsed with
+ *  the order still active (compliance not recorded). The firm must mark
+ *  the order complied or address the lapse; the reminder never advises
+ *  what to do (the determinism rule). */
+export function buildOrderOverdueReminderMessage(args: {
+  matterTitle: string;
+  orderType?: string | null;
+  deadlineLabel: string;
+  overdueDaysLabel: string;
+  orderPreview?: string;
+}): string {
+  const kind = (args.orderType || "Order").toString().trim();
+  const lines: string[] = [];
+  lines.push(`⚠️ ORDER DEADLINE OVERDUE — ${args.overdueDaysLabel} ago`);
+  lines.push("");
+  lines.push(`Matter: ${args.matterTitle}`);
+  lines.push(`Order (${kind}) compliance deadline was: ${args.deadlineLabel}`);
+  lines.push("Compliance is not yet recorded on this order.");
+  if (args.orderPreview) {
+    lines.push("");
+    lines.push(`The order: "${args.orderPreview}"`);
+  }
+  lines.push("");
+  lines.push("Record compliance or review the order's status.");
+  lines.push("This is an automated reminder from PracticePro.");
+  return lines.join("\n");
+}

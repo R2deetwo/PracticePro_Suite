@@ -273,7 +273,22 @@ crons.daily(
   {}
 );
 
-// ─── MONTHLY WHATSAPP QUOTA RESET ────────────────────────────────────────────
+// ─── ROUND 1 — C3: ORDER-DEADLINE REMINDERS ──────────────────────────────
+// Daily at 6:15 UTC (7:15 AM WAT), right after the event scan. The third
+// sibling scan: active court orders with a computed compliance deadline
+// fire 7 / 2 / 0 days BEFORE the deadline plus an OVERDUE pass AFTER it
+// lapses unmet (docs/audit/court-orders.md — deliberately distinct from the
+// hearings' 7/3/1: a missed compliance deadline is the louder alarm).
+// In-app notification + WhatsApp to the matter's assigned lawyers, same
+// dispatcher + opt-out discipline as the court/event rows.
+crons.daily(
+  "orderDeadlineReminders",
+  { hourUTC: 6, minuteUTC: 15 },
+  internal.proactive.sendOrderDeadlineReminders,
+  {}
+);
+
+// ─── MONTHLY WHATSAPP QUOTA RESET ──────────────────────────────────────────────
 // 1st of each month at 0:15 UTC. Resets whatsappMessagesSent to 0 for all firms.
 // Fixes the bug where "per month" tier limits (100/500) were effectively lifetime
 // caps because the counter was never reset.

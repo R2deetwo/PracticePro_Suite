@@ -879,7 +879,9 @@ export type LeadPipelineStage = 'Inquiry' | 'Vetted' | 'Lease_Generated' | 'Clos
 // ROUND 49: court_reminder (automated 7/3/1-day hearing reminders) and
 // court_update (manual post-court / adjournment / filing / fee-milestone
 // client updates) — the legal WhatsApp pipeline message types.
-export type AutomationMessageType = 'rent_reminder' | 'late_notice' | 'payment_receipt' | 'service_charge_alert' | 'access_restriction' | 'penalty_notice' | 'lease_renewal' | 'welcome_note' | 'promotion' | 'vendor_update' | 'general_announcement' | 'maintenance_update' | 'court_reminder' | 'court_update' | 'event_reminder' | 'delivery_test' | 'custom';
+// ROUND 1 — C3: order_deadline (the 7/2/0-day pre-deadline + overdue
+// order-compliance reminder scan).
+export type AutomationMessageType = 'rent_reminder' | 'late_notice' | 'payment_receipt' | 'service_charge_alert' | 'access_restriction' | 'penalty_notice' | 'lease_renewal' | 'welcome_note' | 'promotion' | 'vendor_update' | 'general_announcement' | 'maintenance_update' | 'court_reminder' | 'court_update' | 'event_reminder' | 'order_deadline' | 'delivery_test' | 'custom';
 export type AutomationChannel = 'whatsapp' | 'email' | 'portal' | 'in-app';
 
 // ── Communication Integration ────────────────────────────────────────────

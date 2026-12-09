@@ -18,7 +18,18 @@ import {
   // ROUND 53 (owner spec 2026-12-06): scheduled-event reminder helpers.
   eventReminderDedupKey,
   buildEventReminderMessage,
+  // ROUND 1 — C3: order-compliance deadline reminder helpers (the third
+  // sibling scan: 7/2/0-day pre-deadline + the overdue pass).
+  orderDeadlineDedupKey,
+  orderDaysUntilDeadline,
+  orderDeadlineMilestoneFor,
+  orderPreviewOf,
+  buildOrderDeadlineReminderMessage,
+  buildOrderOverdueReminderMessage,
 } from "./legalCourtReminderLogic";
+// ROUND 1 — C1/C3: the Lagos wall-clock day key (the single definition of
+// "now" for the order-deadline scan's day arithmetic).
+import { lagosTodayDayKey } from "./proceedings";
 // ROUND 53: per-user reminder channel preferences (default-true) + the
 // assigned user's WhatsApp destination.
 import { userInAppRemindersOn, userWhatsAppNumber } from "./reminderChannels";
@@ -1287,6 +1298,240 @@ export const sendEventReminders = internalMutation({
               tenantName: userName,
               messageText: eventTitle,
               dueDate: dateLabel,
+            },
+            automationLogId: logId,
+            createdAt: now,
+            updatedAt: now,
+          });
+          created++;
+        }
+      }
+    }
+
+    return { created };
+  },
+});
+
+// ─── ROUND 1 — C3: ORDER-DEADLINE REMINDERS ───────────────────────────────
+//
+// The third sibling scan (docs/audit/court-orders.md): a court order with
+// a compliance deadline is a malpractice-level alarm the hearing scans
+// never covered — "written address within 30 days" computes to a date, and
+// nothing watched that date. Cadence (owner spec, deliberately distinct
+// from the hearings' 7/3/1): 7 / 2 / 0 days BEFORE the deadline plus an
+// OVERDUE pass AFTER it lapses unmet — an order past its deadline with no
+// compliance recorded is a LOUDER alarm than an approaching one.
+//
+// Recipients: the matter's assigned lawyers (the internal leg — the
+// order's own verbatim text may ride; the client-safe leg is C4). The
+// scan reads court_orders by firm+status ('active'), uses the same
+// per-recipient resolution + dedup + opt-out-at-dispatch discipline as
+// the event leg, and applies the A2 private-matter recipient rule
+// absolutely (a cron carries no caller): an order on a private matter
+// may only notify the matter's own assignees.
+
+export const sendOrderDeadlineReminders = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const todayDayKey = lagosTodayDayKey();
+    let created = 0;
+
+    const firms = await ctx.db.query("firms").take(500);
+
+    for (const firm of firms) {
+      const firmId = firm._id as string;
+
+      // ── TIER GATE — same safety-net posture as the court/event scans.
+      const plan = (firm as any).subscriptionPlan;
+      const trialPlan = (firm as any).trialPlan;
+      const effectivePlan = trialPlan || plan;
+      if (effectivePlan !== 'Growth' && effectivePlan !== 'Pro' && effectivePlan !== 'Enterprise' && effectivePlan !== 'Komplete') continue;
+
+      // Active orders only — complied/vacated orders owe nobody a nudge.
+      const orders = (await ctx.db
+        .query("court_orders")
+        .withIndex("by_firm_status", (q: any) =>
+          q.eq("firmId", firmId).eq("status", "active")
+        )
+        .take(2000)) as any[];
+
+      for (const order of orders) {
+        const deadlineDayKey = String(order.complianceDeadline || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(deadlineDayKey)) continue; // no deadline tracked
+
+        const daysUntil = orderDaysUntilDeadline(deadlineDayKey, todayDayKey);
+        if (Number.isNaN(daysUntil)) continue;
+        const milestone = orderDeadlineMilestoneFor(daysUntil);
+        if (!milestone) continue; // not a 7/2/0-day approach, not yet lapsed
+
+        const orderId = String(order._id);
+        const orderType = (order.orderType || "").toString().trim();
+        const matterId = String(order.matterId || "");
+        const madeOnDayKey = String(order.madeOn || "").slice(0, 10);
+        const deadlineLabel = hearingDateLabel(deadlineDayKey);
+        const madeOnLabel = hearingDateLabel(madeOnDayKey) || madeOnDayKey;
+        const orderPreview = orderPreviewOf(order.description);
+        const overdueDays = daysUntil < 0 ? Math.abs(daysUntil) : 0;
+        const overdueLabel =
+          overdueDays === 1 ? "1 day" : `${overdueDays} days`;
+
+        // The matter's roster — recipients + the A2 private-matter rule.
+        let matterRow: any = null;
+        if (matterId) {
+          try {
+            matterRow = await ctx.db
+              .query("matters")
+              .withIndex("by_firm", (q) => q.eq("firmId", firmId))
+              .filter((q) => q.eq(q.field("id"), matterId))
+              .first();
+            if (!matterRow) matterRow = (await ctx.db.get(matterId as any)) || null;
+          } catch { /* invalid id shape — treated as no matter link */ }
+        }
+        // No resolvable matter row — nothing to notify: never fall back to
+        // a firm-wide blast (the A2 privacy rule: silence beats a leak).
+        if (!matterRow) continue;
+        const matterTitle = (matterRow.title || "a matter").toString();
+        let assignedUsers: string[] = Array.isArray(matterRow.assignedUsers)
+          ? (matterRow.assignedUsers || []).map((a: any) => String(a))
+          : [];
+        if (assignedUsers.length === 0) continue;
+
+        // Duplicate check — same bounded pattern as the other legs.
+        const existing = await ctx.db
+          .query("scheduled_messages")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .filter((q) => q.eq(q.field("messageType"), "order_deadline"))
+          .filter((q) => q.eq(q.field("status"), "scheduled"))
+          .take(500);
+        const alreadyScheduledFor = (key: string) =>
+          existing.some((msg: any) => msg.dedupKey === key || msg.content?.includes(key));
+
+        for (const assigneeId of assignedUsers) {
+          // Resolve the assigned user — custom id first, then Convex _id.
+          let user: any = null;
+          try {
+            user = await ctx.db
+              .query("users")
+              .withIndex("by_custom_id", (q: any) => q.eq("id", String(assigneeId)))
+              .first();
+          } catch { /* invalid shape — try the _id form below */ }
+          if (!user) {
+            try { user = await ctx.db.get(assigneeId as any); } catch { /* not an _id either */ }
+          }
+          if (!user) continue;
+
+          const userName = (user.name || "there").toString();
+          const recipientKey = `user:${String(user.id || user._id)}`;
+          const dedupKey = orderDeadlineDedupKey({
+            orderId,
+            deadlineDayKey,
+            offset: milestone.offset,
+            recipientKey,
+          });
+
+          // ── In-app leg (notification centre) ──
+          // Idempotent on its OWN table (C3 discipline): the WhatsApp leg's
+          // scheduled-row dedup does not cover a no-WhatsApp assignee — the
+          // event scan's gap, designed out here. The link context carries
+          // orderId + deadline + reminderType, so a re-scan sends nothing
+          // twice while a CORRECTED deadline (new day in the context)
+          // legitimately re-notifies.
+          if (userInAppRemindersOn(user) && !alreadyScheduledFor(dedupKey)) {
+            const priorNotifications = (await ctx.db
+              .query("notifications")
+              .withIndex("by_user", (q: any) => q.eq("userId", String(assigneeId)))
+              .take(200)) as any[];
+            const alreadyNotified = priorNotifications.some(
+              (n: any) =>
+                n.link &&
+                String(n.link.context?.orderId) === orderId &&
+                String(n.link.context?.deadlineDayKey) === deadlineDayKey &&
+                String(n.link.context?.reminderType) === String(milestone.offset)
+            );
+            if (!alreadyNotified) {
+              const notificationId = crypto.randomUUID();
+              const headline = milestone.offset === "overdue"
+                ? `Order deadline OVERDUE: ${matterTitle}`
+                : `Order deadline ${milestone.label}: ${matterTitle}`;
+              const message = milestone.offset === "overdue"
+                ? `The ${orderType || "order"} made ${madeOnLabel} required compliance by ${deadlineLabel || deadlineDayKey} — ${overdueLabel} ago, and compliance is not yet recorded.`
+                : `The ${orderType || "order"} made ${madeOnLabel} requires compliance by ${deadlineLabel || deadlineDayKey} — ${milestone.label}.`;
+              await ctx.db.insert("notifications", {
+                id: notificationId,
+                firmId,
+                userId: String(assigneeId),
+                title: headline,
+                message,
+                type: "order_deadline",
+                isRead: false,
+                link: {
+                  view: "matter",
+                  id: matterId,
+                  context: { orderId, deadlineDayKey, reminderType: String(milestone.offset) },
+                },
+                timestamp: Date.now(),
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+              });
+            }
+          }
+
+          // ── WhatsApp leg — the dispatcher resolves whatsappNumber +
+          //     notificationPreferences.whatsapp (and message_opt_outs) at
+          //     delivery time, exactly like the event leg.
+          if (!userWhatsAppNumber(user)) continue;
+          if (alreadyScheduledFor(dedupKey)) continue;
+
+          const content =
+            (milestone.offset === "overdue"
+              ? buildOrderOverdueReminderMessage({
+                  matterTitle,
+                  orderType,
+                  deadlineLabel: deadlineLabel || deadlineDayKey,
+                  overdueDaysLabel: overdueLabel,
+                  orderPreview,
+                })
+              : buildOrderDeadlineReminderMessage({
+                  matterTitle,
+                  orderType,
+                  madeOnLabel: madeOnLabel || madeOnDayKey,
+                  deadlineLabel: deadlineLabel || deadlineDayKey,
+                  daysLabel: milestone.label,
+                  orderPreview,
+                })) + `\n<!--${dedupKey}-->`;
+
+          const logId = await ctx.db.insert("automation_logs", {
+            firmId,
+            matterId,
+            matterTitle,
+            messageType: "order_deadline",
+            channel: "whatsapp",
+            recipient: `${matterTitle} — ${userName}`,
+            messagePreview: content.slice(0, 120),
+            messageContent: content,
+            direction: "outbound",
+            senderName: "Order Deadlines",
+            sentAt: now,
+            status: "sending",
+          });
+
+          await ctx.db.insert("scheduled_messages", {
+            firmId,
+            messageType: "order_deadline",
+            channel: "whatsapp",
+            content,
+            scheduledFor: now, // deliver on the next 5-minute dispatch pass
+            status: "scheduled",
+            isAutomation: true,
+            tenantIds: [String(user.id || user._id)],
+            recipientName: userName,
+            skipConversation: true, // internal lawyer reminder — not a portal message
+            dedupKey,
+            templateData: {
+              tenantName: userName,
+              messageText: `Order deadline — ${matterTitle}`,
+              dueDate: deadlineLabel || deadlineDayKey,
             },
             automationLogId: logId,
             createdAt: now,

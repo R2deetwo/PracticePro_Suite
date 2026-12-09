@@ -2021,7 +2021,11 @@ export default defineSchema({
       // ROUND 53 — lawyer calendar-event reminders (the 7/3/1 sendEvent-
       // Reminders scan in proactive.ts; logged alongside its WhatsApp send
       // exactly like court_reminder rows are).
-      v.literal("event_reminder")
+      v.literal("event_reminder"),
+      // ROUND 1 — C3: order-compliance deadline reminders (the 7/2/0-day
+      // pre-deadline + overdue pass — sendOrderDeadlineReminders in
+      // proactive.ts; logged exactly like court_reminder rows are).
+      v.literal("order_deadline")
     ),
     // 'in-app' added 2026-09-08: ComposeModal's in-app channel previously
     // failed logAutomation validation (the union rejected it), so in-app
