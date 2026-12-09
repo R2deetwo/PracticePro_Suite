@@ -808,6 +808,90 @@ export default defineSchema({
     .index("by_firm_idempotency", ["firmId", "idempotencyKey"])
     .index("by_firm_sitting", ["firmId", "sittingDate"]),
 
+  // ─── ROUND 1 — Workstream C1 (court orders) ────────────────────────────
+  // The structured order the court made, with its own compliance deadline
+  // and an APPEND-ONLY status chain (docs/audit/court-orders.md is the
+  // audit). Before C1 an order lived only as prose inside the
+  // endorsement/case note — nothing computed "comply by X+N", nothing
+  // tracked whether compliance happened. Status transitions NEVER mutate
+  // history: every change inserts a court_order_events row carrying a
+  // MANDATORY reason (convex/courtOrders.ts is the status's only writer).
+  court_orders: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The sitting's proceeding row this order was recorded at
+    // (proceedings._id) — null when recorded standalone.
+    proceedingId: nullableString,
+    // What the court handed down — a free label ('Order', 'Ruling',
+    // 'Judgment', 'Direction', 'Decree', … — never interpreted server-side).
+    orderType: nullableString,
+    // The order VERBATIM — the lawyer's dictated/typed text, inserted as
+    // received (the B1 determinism rule: the server never re-words legal
+    // content).
+    description: nullableString,
+    // The day the court made the order (YYYY-MM-DD, today-or-past — the
+    // Round 22 backdating discipline).
+    madeOn: nullableString,
+    // The compliance deadline (YYYY-MM-DD) — client-computed by the
+    // deterministic engine (src/legal/courtOrderDeadlines.ts, C2) or set
+    // manually by counsel; ''/null = no deadline tracked.
+    complianceDeadline: nullableString,
+    // 'verbatim' (the order's own stated window — the court's term, typed
+    // by the lawyer) | 'manual' (counsel set the deadline by hand) | null.
+    deadlineSource: nullableString,
+    // The order's own window as recorded verbatim: windowDays + counting
+    // ('days' | 'months') — kept alongside the computed deadline so the
+    // C2 engine can mechanically verify the arithmetic, and the entry can
+    // recompute if the deadline is ever corrected.
+    windowDays: nullableNumber,
+    counting: nullableString,
+    // 'active' (compliance outstanding — the birth status, the only value
+    // recordCourtOrder ever writes) | 'complied' | 'vacated'. Changes land
+    // ONLY through updateOrderStatus → an appended court_order_events row.
+    status: nullableString,
+    // When compliance was recorded (YYYY-MM-DD), 'complied' rows only.
+    compliedOn: nullableString,
+    // Which surface recorded it: court_mode | triage | matter_detail |
+    // inline_edit (source vocabulary mirrors the proceedings convention).
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_deadline", ["firmId", "complianceDeadline"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
+  // The append-only status chain of a court order — one row per transition
+  // (birth included). History is never edited: a correction is a NEW row
+  // with a reason, so the audit trail always tells the truth about what
+  // the firm believed and when.
+  court_order_events: defineTable({
+    firmId: nullableString,
+    // The order this event belongs to (court_orders._id).
+    orderId: nullableString,
+    // The status BEFORE the transition (null on the birth event).
+    fromStatus: nullableString,
+    // The status AFTER the transition.
+    toStatus: nullableString,
+    // MANDATORY — why the status changed. The transition is refused
+    // without it (the owner rule: no silent status changes).
+    reason: nullableString,
+    // Compliance date, when the transition is to 'complied'.
+    compliedOn: nullableString,
+    actorId: nullableString,
+    actorName: nullableString,
+    createdAt: nullableString,
+  })
+    .index("by_order", ["orderId"])
+    .index("by_firm", ["firmId"]),
+
   chatMessages: defineTable({
     firmId: nullableString,
     id: nullableString,
