@@ -23311,3 +23311,14 @@ Work Log:
 
 Stage Summary:
 - The court order is now a system property with teeth: born 'active' in one transaction, its compliance deadline computed by the verified calculator and REFUSED server-side if the arithmetic disagrees, watched 7/2/0 days before and every day after it lapses, transitioned only through append-only events with mandatory reasons, and a CI gate forces every future toucher of the order tables to make an explicit, written choice — route through the sole writer and the client family, or register the read. Gate C is satisfied for workstream C; Round 1 (A+B+C) is complete, and Round 2 (D0→D6) is next per the master plan.
+---
+Task ID: 79 (round 1 — WORKSTREAM C SHIPPED END-TO-END, live in production)
+Agent: Super Z (main)
+
+Work Log:
+- PRODUCTION PUSH (the C closure): workstream C's commits (C0 audit → C5 guard, b52d9369→a7a0ef74 rebased to 98fa03bc) pushed to main; convex-production-deploy (run 48298823783) + vercel-production-deploy (run 48298834100) + the Tests workflow (run 48298806111) all COMPLETED success on 98fa03bc. Production verification, literal: https://practice-pro-vega.vercel.app/version.json → {"sha": "98fa03bce6d70c443639c01cf404ea90f3cf573e", "branch": "main", "status": "healthy", "builtAt": "2026-12-09T12:13:37.671Z"}; frontend root HTTP 200.
+- Round 1 is now COMPLETE end-to-end and LIVE: workstream A (private-matter visibility, a39ea741-adjacent → v1.0.979 deploy), workstream B (proceedings + the nextAdjournedDate sole writer, live on 68219000), the appeal-chip containment UI fix (live on 68219000), and workstream C (court orders + deterministic deadlines + the 7/2/0/overdue reminder scan + surfaces + the guard, live on 98fa03bc).
+- Gates at every phase, literal: final state vitest 4973 passed + 1 skipped / 0 failed (C added 110 tests: C1 35 + C2 20 + C3 25 + C4 22 + C5 8); convex tsc 0; frontend tsc 0; npm run lint green with FOUR static gates (ratchet 2159 held; matterVisibility; proceedingsWriters; courtOrderWriters); production build green at every commit.
+
+Stage Summary:
+- Round 1 done and live. Round 2 (D0→D6: the matter status engine, applications sub-records, kobo fee templates/entries, LitigationParty/externalCounsel, versioned rule packs, widen→migrate→narrow) is next per the master plan, gated on the Round 1 gate check below.
