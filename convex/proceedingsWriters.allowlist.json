@@ -24,6 +24,8 @@
     "components/modals/DockedModal.tsx": "read — MatterForm prefill propagation",
     "components/MatterList.tsx": "read — the matter list's next-date chip",
     "components/client/ClientDashboard.tsx": "read — the client dashboard deadline line",
+    "components/dashboard/FocusMatterWidget.tsx": "read — the D1 posture chip feeds the field into the matterStatusEngine (never writes)",
+    "legal/matterStatusEngine.ts": "read — the D1 posture engine derives posture FROM the field (pure, no writes)",
     "services/voice/draftUtils.ts": "read — the endorsement draft projection (NEXT ADJOURNED DATE line)",
     "services/voice/voiceCaptureService.ts": "read — the extraction type declaration",
     "types.ts": "read — the Matter interface field",
