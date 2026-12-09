@@ -23410,3 +23410,16 @@ Work Log:
 
 Stage Summary:
 - The parties on the record are now a server-enforced contract: the form's word is validated on every save, the external-counsel linkage rides the read without inventing a join the firm never made, and the one shape every surface renders is the one interface the client already declared — nothing new invented.
+---
+Task ID: 86 (round 2-D5 — versioned rule packs: the legal registries become reproducible, monotonic, frozen)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/legal/rulePackRegistry.ts — the versioning layer for the legal data registries: registerRulePack (monotonic — a version that does not advance the pack's register is REFUSED; malformed meta refused: a pack without verifyBy NEVER registers — unverified legal data is not a pack; real-calendar effectiveFrom enforced by the round-trip check), getRulePack (latest by default, pinned where a computation must be reproducible, unknown pack/version → null — never a guess), listRulePacks (the register). THE SNAPSHOT DISCIPLINE: a version is a deep-frozen structuredClone — a version never aliases the live registry, so a later edit never rewrites history; frozen objects survive mutation attempts (pinned by test).
+- THE THREE PACKS DECLARED (consumers unchanged — the registry modules keep their live exports; the pack layer wraps them): 'cpr-windows' v1 (effectiveFrom 2026-11-22 — the registry header's verified-coverage date; four citations incl. Order 17 Rule 1(2) HCLS 2019 and the Court of Appeal Act ss.24(2)&(3)); 'limitation-periods' v1 (effectiveFrom 2026-11-16 — the SAFE_STOP discipline's origin; the Lagos Limitation Law + POPA citations; the table rides the snapshot with the causes vocabulary + the equitable exceptions); 'procedural-rules' v1 (effectiveFrom 2026-12-10 — the advisory library snapshotted as last verified through the Round 57/Task 80 edits). A substantive change to any registry now DECLARES v2 with its own snapshot — the change is tracked, dated, cited, and old computations stay reproducible.
+- tests/unit/rulePackRegistry.test.ts (8 tests): monotonicity + malformed-meta refusals (no reset games — unique pack ids, the three import-time declarations stay registered); the deep-frozen snapshot semantics (not-an-alias + survives a mutation attempt); latest/pinned/unknown; the register listing (sorted, the three packs present); each pack's citation/verifyBy/effectiveFrom + SNAPSHOT COHERENCE (the v1 snapshot must equal the shipped registry — window ids, windowDays, citations, the limitation vocabulary, the procedural rules count — a declared version that lies about the registry is worse than none).
+- VERIFICATION: vitest 5148 passed + 1 skipped / 0 failed (8 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; six guards); production build green.
+- COMMIT: feat(round2-d5). Next: D6 (widen→migrate→narrow EXECUTED on matters.parties — the reference recipe for the remaining v.any() debt).
+
+Stage Summary:
+- The legal registries are now versioned with the same teeth their entries always had: every pack frozen, monotonic, cited, counsel-verified — a rule change is a new version with its own snapshot, and yesterday's computation can be reproduced under the rules it ran on.

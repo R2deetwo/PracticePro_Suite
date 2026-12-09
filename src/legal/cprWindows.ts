@@ -286,3 +286,28 @@ export function addCalendarMonths(from: Date, months: number, customHolidays: st
 export function courtJurisdictionProfile(court: string | null | undefined): JurisdictionProfile {
   return resolveJurisdictionProfile(court || "");
 }
+
+// ─── ROUND 2 — D5: the versioned rule pack ──────────────────────────────────
+// The registry is now ALSO declared as a versioned pack: v1 is the
+// deep-frozen snapshot of the windows as verified on 2026-11-22 (the header's
+// verified-coverage date), each carrying its citation. A future change to a
+// window declares v2 with its own snapshot — history is reproducible, never
+// rewritten. Consumers reading CPR_WINDOWS directly are unchanged.
+import { registerRulePack } from "./rulePackRegistry";
+
+registerRulePack({
+  meta: {
+    packId: "cpr-windows",
+    version: 1,
+    effectiveFrom: "2026-11-22",
+    verifyBy: "counsel",
+    sources: [
+      "Order 17 Rule 1(2), High Court of Lagos State (Civil Procedure) Rules 2019 — statement of defence 42 days from service",
+      "Order 11 Rule 1 & Order 15 Rule 1(2)&(3), Federal Capital Territory High Court (Civil Procedure) Rules 2025 — memorandum of appearance and statement of defence 21 days",
+      "Order 7 Rule 1, Federal High Court (Civil Procedure) Rules 2019 — memorandum of appearance 30 days from service",
+      "Sections 24(2)&(3), Court of Appeal Act — notice of appeal 14 days (interlocutory) / 3 months (final)",
+    ],
+    description: "The initial verified register of the Nigerian CPR response windows (Lagos HC, FCT HC, FHC, Court of Appeal) — each window carries its citation + verifyBy: 'counsel' on its face.",
+  },
+  data: CPR_WINDOWS,
+});

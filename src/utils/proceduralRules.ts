@@ -660,3 +660,26 @@ export const JURISDICTIONS = [
     CourtType.CourtOfAppeal,
     CourtType.SupremeCourt,
 ];
+
+// ─── ROUND 2 — D5: the versioned rule pack ──────────────────────────────────
+// The procedural-guidance library is declared as a versioned pack: v1 is the
+// deep-frozen snapshot of the registry as last touched before this
+// declaration (the library has evolved through the hardening rounds; its
+// content was verified with the Round 57/Task 80 edits through 2026-12-09).
+// Advisory content changes declare v2 with their own snapshot.
+import { registerRulePack } from "../legal/rulePackRegistry";
+
+registerRulePack({
+  meta: {
+    packId: "procedural-rules",
+    version: 1,
+    effectiveFrom: "2026-12-10",
+    verifyBy: "counsel",
+    sources: [
+      "The per-matter-type procedural guidance encoded in PROCEDURAL_RULES (requirements, deadlines, next steps, compliance checks) — advisory content referenced by the ALOA engine",
+      "LEGAL_ACTIONS / JURISDICTIONS — the action and jurisdiction vocabularies the engine reads",
+    ],
+    description: "The initial verified snapshot of the per-matter-type procedural guidance library — advisory only (a guidance reference, never a record of a filed step); substantive edits declare v2.",
+  },
+  data: { rules: PROCEDURAL_RULES, actions: LEGAL_ACTIONS, jurisdictions: JURISDICTIONS },
+});

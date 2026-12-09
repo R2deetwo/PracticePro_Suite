@@ -195,3 +195,26 @@ export function calculateLimitation(input: {
         exceptionsToExplore: status === 'TIME_BARRED' ? TIME_BAR_EXCEPTIONS : [],
     };
 }
+
+// ─── ROUND 2 — D5: the versioned rule pack ──────────────────────────────────
+// The limitation table is declared as a versioned pack: v1 is the
+// deep-frozen snapshot of the typed table as introduced on 2026-11-16 (the
+// SAFE_STOP + VERIFY discipline's origin commit), every entry carrying its
+// statute citation. A period change declares v2 with its own snapshot.
+import { registerRulePack } from "./rulePackRegistry";
+
+registerRulePack({
+  meta: {
+    packId: "limitation-periods",
+    version: 1,
+    effectiveFrom: "2026-11-16",
+    verifyBy: "counsel",
+    sources: [
+      "Limitation Law of Lagos State (Cap. L52, Laws of Lagos State 2003)",
+      "Public Officers Protection Act (federal), s. 2",
+      "The per-cause citations carried on every LIMITATION_TABLE entry",
+    ],
+    description: "The initial verified register of the statutory limitation periods (simple contract, tort, specialty, land recovery, public-officer actions) — the SAFE_STOP discipline's typed table; periods not in the table are UNKNOWN + verify note, never guessed.",
+  },
+  data: { causes: LIMITATION_CAUSES, table: LIMITATION_TABLE, exceptions: TIME_BAR_EXCEPTIONS },
+});
