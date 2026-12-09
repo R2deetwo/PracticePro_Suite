@@ -108,6 +108,34 @@ export function appealTierLabel(matter: Matter): string {
   return 'Originating matter';
 }
 
+/**
+ * UI polish round (owner spec): the CLEAN chip tier for the Linked-Matters
+ * pills — 'High Court' · 'Court of Appeal' · 'Supreme Court'. No
+ * '(originating)' suffix, no 'State ' prefix, no casing gymnastics: the
+ * pill names the COURT RUNG only, the matter's identity rides the
+ * identifier (appealChipIdentifier) and the full title lives on the chip's
+ * tooltip — the pill never repeats the matter title.
+ */
+export function appealChipTier(matter: Matter): string {
+  if (isAppellateCourt(matter.court)) return String(matter.court || '').trim();
+  const court = String(matter.court || '').trim();
+  if (!court) return 'Originating matter';
+  // 'State High Court' (and its Commercial Division) reads as 'High Court'.
+  if (/^State High Court\b/i.test(court)) return 'High Court';
+  return court;
+}
+
+/**
+ * The chip's identifier: the appellate matter's own Appeal No, the
+ * trial-level matter's Suit No — whichever the matter actually carries
+ * (an appellate matter's suit number is born blank by construction).
+ */
+export function appealChipIdentifier(matter: Matter): string {
+  const appealNumber = String(matter.appealNumber || '').trim();
+  if (appealNumber) return appealNumber;
+  return String(matter.suitNumber || '').trim();
+}
+
 // ─── Who appealed / appeal type (Nigerian appellate posture) ────────────────
 
 export type AppealWho = 'client' | 'opposing' | 'cross';

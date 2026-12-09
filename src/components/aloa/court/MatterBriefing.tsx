@@ -20,7 +20,7 @@ import type { CourtMatter } from "../courtModeUtils";
 import { canSeeMatter, endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
 // ROUND 57 (appeals chunk): the appeal chain shown on the briefing card —
 // Appeal No, on-appeal marker and the one-tap tier chips.
-import { appealChainOf, appealTierLabel, appealWhoLabel, isOnAppeal } from "../../../utils/matterAppeals";
+import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, isOnAppeal } from "../../../utils/matterAppeals";
 // ROUND 1 — C4: the matter's orders on the briefing card — active order
 // deadline chips (the drawer's compact read of the Court Orders card).
 import { useCourtOrders } from "../../../hooks/useCourtOrders";
@@ -256,10 +256,16 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                             : "border-slate-200 bg-white text-slate-700 hover:border-primary-300 hover:text-primary-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-primary-300"
                         }`}
                       >
-                        <span className="min-w-0 max-w-full break-words font-black uppercase tracking-wide opacity-80">{appealTierLabel(chainMatter)}</span>
-                        <span className="min-w-0 max-w-full truncate">{chainMatter.title}</span>
-                        {chainMatter.appealNumber ? (
-                          <span className="min-w-0 max-w-full break-words font-mono opacity-75">{chainMatter.appealNumber}</span>
+                        {/* UI polish (owner spec): the clean court rung + identifier
+                            — 'High Court · LSD/54321/2026', 'Court of Appeal ·
+                            CA/LAG/CV/1206/2026'; the matter title lives on the
+                            tooltip, never repeated inside the pill. */}
+                        <span className="min-w-0 max-w-full break-words font-black opacity-80">{appealChipTier(chainMatter)}</span>
+                        {appealChipIdentifier(chainMatter) ? (
+                          <>
+                            <span className="shrink-0 opacity-40" aria-hidden="true">·</span>
+                            <span className="min-w-0 max-w-full break-words font-mono opacity-75">{appealChipIdentifier(chainMatter)}</span>
+                          </>
                         ) : null}
                       </Button>
                     </React.Fragment>

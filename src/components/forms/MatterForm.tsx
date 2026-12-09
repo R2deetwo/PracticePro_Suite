@@ -47,7 +47,8 @@ import {
     APPEAL_TYPE_OPTIONS,
     APPEAL_WHO_OPTIONS,
     appealChainOf,
-    appealTierLabel,
+    appealChipTier,
+    appealChipIdentifier,
     appealTypeLabel,
     appealWhoLabel,
     appellateChildren,
@@ -2519,10 +2520,13 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                                                             : '!border-slate-200 !bg-white hover:!border-primary-300 hover:!bg-slate-50 dark:!border-zinc-700 dark:!bg-zinc-800 dark:hover:!bg-zinc-700/60'
                                                     }`}
                                                 >
-                                                    <span className="text-2xs font-black uppercase tracking-wide text-slate-500 dark:text-zinc-400 shrink-0">{appealTierLabel(chainMatter)}</span>
+                                                    {/* UI polish (owner spec): the clean court rung — no
+                                                        '(originating)', no 'State ' prefix; the identifier is the
+                                                        appeal/suit number the matter carries. */}
+                                                    <span className="text-2xs font-black tracking-wide text-slate-500 dark:text-zinc-400 shrink-0">{appealChipTier(chainMatter)}</span>
                                                     <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 truncate flex-1 min-w-0">{chainMatter.title}</span>
-                                                    {chainMatter.appealNumber ? (
-                                                        <span className="text-2xs font-mono text-slate-500 dark:text-zinc-400 shrink-0">{chainMatter.appealNumber}</span>
+                                                    {appealChipIdentifier(chainMatter) ? (
+                                                        <span className="text-2xs font-mono text-slate-500 dark:text-zinc-400 shrink-0">{appealChipIdentifier(chainMatter)}</span>
                                                     ) : null}
                                                     <span className="text-2xs font-bold text-primary-600 dark:text-primary-400 shrink-0">
                                                         {chainMatter.id === matterToEdit?.id ? 'Editing' : 'Open'}

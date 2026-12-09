@@ -288,6 +288,18 @@ crons.daily(
   {}
 );
 
+// ─── UI POLISH ROUND: FILE-REVIEW REMINDER NOTIFICATIONS ────────────────────
+// Daily at 6:20 UTC (7:20 AM WAT), right after the order scan. The fourth
+// sibling scan: matters.reviewReminder reaches the notification centre —
+// 3/2/1-day pre-due, due-day and every overdue-day passes, in-app only
+// (no WhatsApp leg, no tier gate — the notifications table is free).
+crons.daily(
+  "reviewReminders",
+  { hourUTC: 6, minuteUTC: 20 },
+  internal.proactive.sendReviewReminders,
+  {}
+);
+
 // ─── MONTHLY WHATSAPP QUOTA RESET ──────────────────────────────────────────────
 // 1st of each month at 0:15 UTC. Resets whatsappMessagesSent to 0 for all firms.
 // Fixes the bug where "per month" tier limits (100/500) were effectively lifetime

@@ -341,3 +341,69 @@ export function buildOrderOverdueReminderMessage(args: {
   lines.push("This is an automated reminder from PracticePro.");
   return lines.join("\n");
 }
+
+// ─── UI polish round (owner spec): FILE-REVIEW reminder notifications ───────
+//
+// The review reminders (matters.reviewReminder — the bell presets) were
+// visible ONLY on the matter's list chip and the dashboard Review tab; an
+// overdue or imminent file review never reached the notification centre.
+// These pure helpers drive the fourth sibling scan
+// (proactive.sendReviewReminders — IN-APP ONLY, no WhatsApp leg): a
+// reminder fires 3 / 2 / 1 days BEFORE its date, on the day itself, and on
+// EVERY day it stays overdue uncompleted — an overdue review is the louder
+// alarm (the same asymmetry the order-deadline scan uses).
+
+/** Reminder offsets BEFORE a file review comes due. */
+export const REVIEW_REMINDER_OFFSETS: readonly number[] = [3, 2, 1, 0];
+
+/** Which milestone (if any) fires today for a review reminder. */
+export function reviewReminderMilestoneFor(
+  daysUntil: number
+): { kind: "pre" | "due" | "overdue"; offset: number | "overdue"; label: string } | null {
+  if (daysUntil === 3) return { kind: "pre", offset: 3, label: "in 3 days" };
+  if (daysUntil === 2) return { kind: "pre", offset: 2, label: "in 2 days" };
+  if (daysUntil === 1) return { kind: "pre", offset: 1, label: "tomorrow" };
+  if (daysUntil === 0) return { kind: "due", offset: 0, label: "today" };
+  if (daysUntil < 0) {
+    const ago = Math.abs(daysUntil);
+    return { kind: "overdue", offset: "overdue", label: `${ago === 1 ? "1 day" : `${ago} days`} ago` };
+  }
+  return null;
+}
+
+/** A stored remindAt instant → its Lagos-local YYYY-MM-DD day key (the
+ *  same +01:00 wall-clock anchor every other scan uses; no UTC drift). */
+export function lagosDayKeyOfIso(iso: string | null | undefined): string {
+  const value = String(iso || "").trim();
+  if (!value) return "";
+  const ms = new Date(value).getTime();
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms + 60 * 60_000).toISOString().slice(0, 10);
+}
+
+/** The review-notification title line (internal — the matter's own title). */
+export function buildReviewReminderTitle(args: {
+  matterTitle: string;
+  kind: "pre" | "due" | "overdue";
+  label: string;
+}): string {
+  if (args.kind === "overdue") return `File review overdue: ${args.matterTitle}`;
+  if (args.kind === "due") return `File review due today: ${args.matterTitle}`;
+  return `File review ${args.label}: ${args.matterTitle}`;
+}
+
+/** The review-notification body line. */
+export function buildReviewReminderMessage(args: {
+  matterTitle: string;
+  dateLabel: string;
+  kind: "pre" | "due" | "overdue";
+  label: string;
+}): string {
+  if (args.kind === "overdue") {
+    return `The file review set for ${args.dateLabel} is ${args.label} and has not been marked reviewed. Open the matter and mark it reviewed when done.`;
+  }
+  if (args.kind === "due") {
+    return `The file review on ${args.matterTitle} comes up today (${args.dateLabel}). Open the matter and mark it reviewed when done.`;
+  }
+  return `The file review on ${args.matterTitle} comes up ${args.label}, on ${args.dateLabel}.`;
+}

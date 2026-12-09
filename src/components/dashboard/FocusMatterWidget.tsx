@@ -3,8 +3,11 @@ import React from 'react';
 import { Matter, FirmActivity, User, View, Contact, ModalType } from '../../types';
 import { timeAgo } from '../../utils/colorUtils';
 import { sanitize } from '../../utils/sanitization';
-import { MattersIcon } from '../../constants';
+import { CheckCircleIcon, MattersIcon } from '../../constants';
+import { Button } from '../ui';
 import { Skeleton } from '../ui/Skeleton';
+import { useDataActions } from '../../contexts/DataContext';
+import { useUI } from '../../contexts/UIContext';
 
 interface RecentMattersWidgetProps {
     matters: Matter[];
@@ -18,6 +21,8 @@ interface RecentMattersWidgetProps {
 }
 
 const RecentMattersWidget: React.FC<RecentMattersWidgetProps> = ({ matters, contacts, firmActivity, users, currentUser, onNavigateToDetail, openModal, isLoading = false }) => {
+    const { updateItem } = useDataActions();
+    const { addToast } = useUI();
     const categories = ['Recent', 'Review', 'Stale'] as const;
     const [activeCategory, setActiveCategory] = React.useState<typeof categories[number]>(() => {
         return (localStorage.getItem(`recent_matters_cat_${currentUser.id}`) as any) || 'Recent';
@@ -221,8 +226,47 @@ const RecentMattersWidget: React.FC<RecentMattersWidgetProps> = ({ matters, cont
                                             {item.matter.referenceNumber}
                                         </div>
                                         {activeCategory === 'Review' && item.matter.reviewReminder && (
-                                            <div className="text-3xs font-bold text-red-500 uppercase tracking-tight">
-                                                Due {new Date(item.matter.reviewReminder.remindAt).toLocaleDateString('en-GB')}
+                                            <div className="flex items-center gap-1">
+                                                {/* UI polish round: overdue-aware colour + a one-tap
+                                                    completion — the widget row resolves the review
+                                                    without a round-trip to the matter. */}
+                                                <span
+                                                    className={`text-3xs font-bold uppercase tracking-tight ${
+                                                        new Date(item.matter.reviewReminder.remindAt) <= new Date()
+                                                            ? 'text-red-500'
+                                                            : 'text-amber-500'
+                                                    }`}
+                                                    title={
+                                                        new Date(item.matter.reviewReminder.remindAt) <= new Date()
+                                                            ? 'Review overdue'
+                                                            : 'Review upcoming'
+                                                    }
+                                                >
+                                                    {new Date(item.matter.reviewReminder.remindAt) <= new Date() ? 'Overdue ' : 'Due '}
+                                                    {new Date(item.matter.reviewReminder.remindAt).toLocaleDateString('en-GB')}
+                                                </span>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    type="button"
+                                                    iconOnly
+                                                    icon={CheckCircleIcon}
+                                                    onClick={(e: React.MouseEvent) => {
+                                                        e.stopPropagation();
+                                                        updateItem('matters', {
+                                                            ...item.matter,
+                                                            reviewReminder: {
+                                                                ...item.matter.reviewReminder,
+                                                                dismissed: true,
+                                                                completedAt: new Date().toISOString(),
+                                                            },
+                                                        }, item.matter.title);
+                                                        addToast(`Marked as reviewed — the review badge clears for “${item.matter.title}”.`, { type: 'success' });
+                                                    }}
+                                                    className="p-1 rounded text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/30 transition-colors"
+                                                    title="Mark as reviewed — completes this reminder (the badge clears)"
+                                                    aria-label={`Mark ${item.matter.title} as reviewed`}
+                                                />
                                             </div>
                                         )}
                                     </div>

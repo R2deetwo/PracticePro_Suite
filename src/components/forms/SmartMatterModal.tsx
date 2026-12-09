@@ -103,7 +103,6 @@ const COURTS = [
     // ROUND 21 (owner directive): the commercial / specialist divisions.
     { value: CourtType.StateHighCourtCommercialDivision,      label: 'State High Court (Commercial Division)' },
     { value: CourtType.FederalHighCourt,                      label: 'Federal High Court' },
-    { value: CourtType.FederalHighCourtCommercialDivision,    label: 'Federal High Court (Commercial Division)' },
     { value: CourtType.NationalIndustrialCourt,               label: 'National Industrial Court' },
     { value: CourtType.MagistrateCourt,                       label: 'Magistrate Court' },
     { value: CourtType.CourtOfAppeal,                         label: 'Court of Appeal' },

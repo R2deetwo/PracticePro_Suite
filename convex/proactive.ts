@@ -26,6 +26,12 @@ import {
   orderPreviewOf,
   buildOrderDeadlineReminderMessage,
   buildOrderOverdueReminderMessage,
+  // UI polish round (owner spec): file-review reminder helpers — the
+  // fourth sibling scan (in-app only).
+  reviewReminderMilestoneFor,
+  lagosDayKeyOfIso,
+  buildReviewReminderTitle,
+  buildReviewReminderMessage,
 } from "./legalCourtReminderLogic";
 // ROUND 1 — C1/C3: the Lagos wall-clock day key (the single definition of
 // "now" for the order-deadline scan's day arithmetic).
@@ -1778,6 +1784,136 @@ export const scanPropertyPortfolio = internalMutation({
             createdAt: now,
           });
           existingDedupKeys.add(dedupKey);
+          created++;
+        }
+      }
+    }
+
+    return { created };
+  },
+});
+
+// ─── UI polish round (owner spec): FILE-REVIEW REMINDER NOTIFICATIONS ──────
+//
+// The fourth sibling scan: matters.reviewReminder (the bell presets) now
+// reaches the NOTIFICATION CENTRE — an overdue or imminent file review is
+// unmistakable (bell badge), not just a quiet chip on the list row. Cadence
+// (mirroring the order-deadline scan's asymmetry): 3 / 2 / 1 days BEFORE
+// the review date, ON the day, and on EVERY day it stays overdue
+// uncompleted — completing the review (the "Mark as reviewed" action) is
+// what stops it.
+//
+// IN-APP ONLY by design: no WhatsApp leg, no scheduled_messages row, no
+// automation log — the notifications table is free, so this scan carries
+// NO tier gate (practice hygiene, not a paid safety-net channel).
+// Recipients are EXACTLY the matter's roster (the A2 private-matter rule,
+// by construction — the same recipient discipline as the event scan).
+
+export const sendReviewReminders = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const todayDayKey = lagosTodayDayKey();
+    let created = 0;
+
+    const firms = await ctx.db.query("firms").take(500);
+
+    for (const firm of firms) {
+      const firmId = firm._id as string;
+
+      const matters = (await ctx.db
+        .query("matters")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+        .take(2000)) as any[];
+
+      for (const matter of matters) {
+        const reminder = (matter as any).reviewReminder;
+        // Active reminders only — a completed (dismissed) or cleared review
+        // owes nobody a notification.
+        if (!reminder || !reminder.remindAt || reminder.dismissed) continue;
+
+        const remindDayKey = lagosDayKeyOfIso(String(reminder.remindAt));
+        if (!remindDayKey) continue;
+
+        const daysUntil = orderDaysUntilDeadline(remindDayKey, todayDayKey);
+        if (Number.isNaN(daysUntil)) continue;
+        const milestone = reviewReminderMilestoneFor(daysUntil);
+        if (!milestone) continue; // quiet until the 3-day window opens
+
+        const matterId = String(matter._id);
+        const matterTitle = (matter.title || "a matter").toString();
+        const assignedUsers = Array.isArray(matter.assignedUsers)
+          ? (matter.assignedUsers || []).map((a: any) => String(a))
+          : [];
+        // The roster is the recipient set — an unrostered firm member (or an
+        // empty roster) is never notified; a private matter's own assignees
+        // are exactly the roster (A2 by construction).
+        if (assignedUsers.length === 0) continue;
+
+        const dateLabel = hearingDateLabel(remindDayKey) || remindDayKey;
+        const title = buildReviewReminderTitle({
+          matterTitle,
+          kind: milestone.kind,
+          label: milestone.label,
+        });
+        const message = buildReviewReminderMessage({
+          matterTitle,
+          dateLabel,
+          kind: milestone.kind,
+          label: milestone.label,
+        });
+
+        for (const assigneeId of assignedUsers) {
+          // Resolve the assigned user — custom id first, then Convex _id.
+          let user: any = null;
+          try {
+            user = await ctx.db
+              .query("users")
+              .withIndex("by_custom_id", (q: any) => q.eq("id", String(assigneeId)))
+              .first();
+          } catch { /* invalid shape — try the _id form below */ }
+          if (!user) {
+            try { user = await ctx.db.get(assigneeId as any); } catch { /* not an _id either */ }
+          }
+          if (!user) continue;
+          if (!userInAppRemindersOn(user)) continue;
+
+          // Idempotent on the notifications table itself (the C3 in-app
+          // discipline): the link context carries matterId + the reminder's
+          // day key + the milestone kind, so a same-day re-scan double-sends
+          // nothing while a RESCHEDULED reminder (new day key) legitimately
+          // re-notifies, and each overdue day is a fresh, honest nag.
+          const priorNotifications = (await ctx.db
+            .query("notifications")
+            .withIndex("by_user", (q: any) => q.eq("userId", String(assigneeId)))
+            .take(200)) as any[];
+          const alreadyNotified = priorNotifications.some(
+            (n: any) =>
+              n.link &&
+              String(n.link.context?.matterId) === matterId &&
+              String(n.link.context?.remindAtDayKey) === remindDayKey &&
+              String(n.link.context?.kind) === milestone.kind
+          );
+          if (alreadyNotified) continue;
+
+          const notificationId = crypto.randomUUID();
+          await ctx.db.insert("notifications", {
+            id: notificationId,
+            firmId,
+            userId: String(assigneeId),
+            title,
+            message,
+            type: "review_reminder",
+            isRead: false,
+            link: {
+              view: "matter",
+              id: matterId,
+              context: { matterId, remindAtDayKey: remindDayKey, kind: milestone.kind },
+            },
+            timestamp: now,
+            createdAt: now,
+            updatedAt: now,
+          });
           created++;
         }
       }

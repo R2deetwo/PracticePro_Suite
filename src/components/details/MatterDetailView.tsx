@@ -44,10 +44,14 @@ import { useProduct } from '../../contexts/ProductContext';
 // ROUND 57 (owner spec 2026-12-09, appeals chunk): the appeal-chain strip —
 // Linked Matters navigation (originating matter → Court of Appeal → Supreme
 // Court) and the derived "On appeal" marker.
-import { appealChainOf, appealTierLabel, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
+import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
 // ROUND 1 — C4: the court-orders surface (read + record + the append-only
 // status transitions) — the orders timeline lives under Endorsements.
 import { CourtOrdersCard } from './CourtOrdersCard';
+// UI polish round (owner spec): the review-reminder banner — overdue /
+// imminent file reviews are unmistakable on the matter header, with the
+// explicit Mark-as-reviewed vs Clear actions.
+import ReviewReminderBanner from './ReviewReminderBanner';
 
 const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, ...rest }) => (
     <button
@@ -654,10 +658,16 @@ const MatterDetailViewContent: React.FC = () => {
                                                     : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-primary-300 hover:text-primary-700 dark:hover:text-primary-300'
                                             }`}
                                         >
-                                            <span className="min-w-0 max-w-full break-words uppercase tracking-wide font-black opacity-80">{appealTierLabel(chainMatter)}</span>
-                                            <span className="min-w-0 max-w-full truncate">{chainMatter.title}</span>
-                                            {chainMatter.appealNumber ? (
-                                                <span className="min-w-0 max-w-full break-words font-mono opacity-75">{chainMatter.appealNumber}</span>
+                                            {/* UI polish (owner spec): the pill is the clean
+                                                COURT RUNG + its identifier — 'High Court · LSD/54321/2026',
+                                                'Court of Appeal · CA/LAG/CV/1206/2026'. The matter title is
+                                                NEVER repeated inside the pill — it lives on the tooltip. */}
+                                            <span className="min-w-0 max-w-full break-words font-black opacity-80">{appealChipTier(chainMatter)}</span>
+                                            {appealChipIdentifier(chainMatter) ? (
+                                                <>
+                                                    <span className="shrink-0 opacity-40" aria-hidden="true">·</span>
+                                                    <span className="min-w-0 max-w-full break-words font-mono opacity-75">{appealChipIdentifier(chainMatter)}</span>
+                                                </>
                                             ) : null}
                                         </Button>
                                     </React.Fragment>
@@ -665,6 +675,12 @@ const MatterDetailViewContent: React.FC = () => {
                             </div>
                         );
                     })()}
+                    {/* UI polish round (owner spec): the review-reminder banner —
+                        overdue / imminent file reviews, unmistakable, with the
+                        explicit completion flow. Renders only when the reminder
+                        is due within 3 days or lapsed (a distant review stays
+                        the quiet list chip). */}
+                    <ReviewReminderBanner matter={matterData} />
                     {showWorkflow && (
                         <div className="mb-2">
                             {stages && stages.length > 0 ? (
