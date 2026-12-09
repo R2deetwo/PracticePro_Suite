@@ -23068,3 +23068,17 @@ Work Log:
 
 Stage Summary:
 - A0 complete; A1 (matterVisibility.ts) next. No code paths changed in this phase.
+
+---
+Task ID: 62 (round 1-A1 — private-matter visibility module)
+Agent: Super Z (main)
+
+Work Log:
+- convex/matterVisibility.ts: the A1 helper — VisibilityScope { callerIds, seesAll, hiddenMatterIds, canSee }, loadVisibility (seeks the firm's private matters through the NEW by_firm_private ["firmId","isPrivate"] optional-boolean index — docs without the field are excluded from the index so the seek is exactly the firm's private rows; in-memory firm-scan fallback for index deploy windows), filterByMatter (drops matter-linked rows ONLY when the row's reference — either id convention — names a hidden private matter; unlinked rows untouched per spec). Rule semantics copied 1:1 from getMatterDetails (myFunctions.ts:978): isPrivate falsy → all firm staff; truthy → only assignedUsers alias matches (_id, legacy id, email — stringified, empty dropped).
+- convex/schema.ts: matters += .index("by_firm_private", ["firmId", "isPrivate"]) — the optional-boolean index pattern already used by the retainer billing index.
+- tests/unit/matterVisibility.test.ts: 13 tests — alias construction, hidden set carries BOTH id conventions, firm scoping precedes privacy, null assignedUsers on a private matter hides it from everyone, index path vs fallback path produce IDENTICAL hidden sets, filterByMatter (seesAll fast path identity, linked-row drop by either convention, unlinked rows stay, snapshot-object accessor), canSee matrix (public to anyone; private to assigned by any alias).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,766 passed + 1 skipped / 0 failed (13 new); npm run lint green (ratchet held 2159); production build green.
+- COMMIT: feat(round1-a1) — A1 landed; A2 (enforce at every audited read site) next.
+
+Stage Summary:
+- The privacy rule now exists as a reusable, index-seeking, test-locked server module; no read site consumes it yet — A2 wires the 240 audited callables.
