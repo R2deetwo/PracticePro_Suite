@@ -48,6 +48,7 @@ import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, is
 // ROUND 1 — C4: the court-orders surface (read + record + the append-only
 // status transitions) — the orders timeline lives under Endorsements.
 import { CourtOrdersCard } from './CourtOrdersCard';
+import { ApplicationsCard } from './ApplicationsCard';
 // UI polish round (owner spec): the review-reminder banner — overdue /
 // imminent file reviews are unmistakable on the matter header, with the
 // explicit Mark-as-reviewed vs Clear actions.
@@ -745,6 +746,11 @@ const MatterDetailViewContent: React.FC = () => {
                                 deterministic engine, and its append-only status chain
                                 (complied / vacated with mandatory reasons). */}
                             <CourtOrdersCard matterId={matterData.id} />
+                            {/* ROUND 2 — D2: the structured applications — what the firm
+                                filed, its return date as the court gave it, and its
+                                append-only status chain (decided / withdrawn with
+                                mandatory reasons). */}
+                            <ApplicationsCard matterId={matterData.id} />
                             </div>
                     ) : activeTab === 'schedule_tasks' ? (
                         <div className="space-y-3">

@@ -22,6 +22,9 @@ import { lagosToday } from "../../../utils/lagosDate";
 // ROUND 1 — C4: the sitting's order rides the record — recordCourtOrder,
 // linked to the landed proceeding row.
 import { useRecordCourtOrder } from "../../../hooks/useCourtOrders";
+// ROUND 2 — D2: the application the firm filed at/for this sitting rides the
+// record too — recordApplication, linked to the landed proceeding row.
+import { useRecordApplication } from "../../../hooks/useApplications";
 import { buildOutcomePlan, diaryDayLabel, endorsementBodyOf, OutcomeDraft } from "../courtModeUtils";
 
 export interface SavedNotePlan {
@@ -42,6 +45,17 @@ export interface SittingOrderCapture {
   manualDeadline?: string;
 }
 
+/** ROUND 2 — D2: the application the firm filed (or moved) at THIS sitting,
+ *  captured in the composer and recorded right after the proceeding lands
+ *  (proceedingId linkage). The description is the lawyer's verbatim
+ *  typing/dictation; the return date is the court's own date, recorded as
+ *  given — never computed, never guessed. */
+export interface SittingApplicationCapture {
+  applicationType?: string;
+  description: string;
+  returnDate?: string;
+}
+
 export interface UseOutcomeSaveArgs {
   matter: Matter;
   events: CalendarEvent[];
@@ -56,9 +70,13 @@ export interface UseOutcomeSaveArgs {
   /** ROUND 1 — C4: the order made at this sitting (recorded after the
    *  proceeding lands, linked by proceedingId). */
   order?: SittingOrderCapture | null;
+  /** ROUND 2 — D2: the application filed/moved at this sitting (recorded
+   *  after the proceeding lands, linked by proceedingId). */
+  application?: SittingApplicationCapture | null;
   onTextCleared: () => void;
   onNextDateCleared: () => void;
   onOrderCleared?: () => void;
+  onApplicationCleared?: () => void;
   onSaved: () => void;
 }
 
@@ -76,6 +94,7 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
   const notifyEndorsement = useEndorsementNotify();
   const recordProceeding = useRecordProceeding();
   const recordCourtOrder = useRecordCourtOrder();
+  const recordApplication = useRecordApplication();
   const [isSaving, setIsSaving] = useState(false);
 
   const buildPlan = (draft: OutcomeDraft): SavedNotePlan =>
@@ -150,6 +169,39 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
         }
       }
 
+      // ROUND 2 — D2: the application filed/moved at this sitting, recorded
+      // right after the proceeding landed and LINKED to its row. The
+      // proceeding and the application are each atomic; if the application
+      // is refused (a bad return date, say), the SITTING stands and the
+      // application is honestly reported as not recorded — recoverable from
+      // the matter's Applications card (the proceedingId linkage is
+      // optional).
+      if (args.application && result?.proceedingId) {
+        try {
+          await recordApplication({
+            matterId: matter.id,
+            proceedingId: String(result.proceedingId),
+            applicationType: args.application.applicationType,
+            description: args.application.description,
+            // The composer records TODAY's sitting — the application was
+            // filed (or moved) today.
+            filedOn: lagosToday(),
+            returnDate: args.application.returnDate || "",
+            source: "court_mode",
+            note: "Application recorded at the sitting",
+          });
+        } catch (applicationError) {
+          addToast(
+            `The sitting recorded, but the application did not — ${
+              serverMessage(applicationError) || "check the return date"
+            } You can record it from the matter's Applications card.`,
+            { type: "error" }
+          );
+          // The sitting stands; the application capture stays for a retry.
+          return;
+        }
+      }
+
       const diarySuffix =
         result?.eventCreated && result?.eventId
           ? ` · added to diary for ${diaryDayLabel(nextDate?.dateISO || "")}`
@@ -159,12 +211,13 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
       addToast(
         `${noteType === "endorsement" ? "Endorsement" : "Case notes"} saved${
           args.order ? " · order recorded" : ""
-        }${diarySuffix}`,
+        }${args.application ? " · application recorded" : ""}${diarySuffix}`,
         { type: "success" },
       );
       args.onTextCleared();
       args.onNextDateCleared();
       args.onOrderCleared?.();
+      args.onApplicationCleared?.();
       args.onSaved();
     } catch (error) {
       // The server's verbatim rejection — nothing landed (atomic rollback);

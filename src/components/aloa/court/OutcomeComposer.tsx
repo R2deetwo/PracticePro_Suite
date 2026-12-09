@@ -34,7 +34,7 @@ import { classifyCourtIntent } from "../courtModeUtils";
 import { computeOrderComplianceDeadline, ORDER_WINDOWLESS_VERIFY_NOTE } from "../../../legal/courtOrderDeadlines";
 import { lagosToday } from "../../../utils/lagosDate";
 import { formatLagosDayKeyLong } from "../../../utils/lagosDate";
-import { SittingOrderCapture } from "./useOutcomeSave";
+import { SittingOrderCapture, SittingApplicationCapture } from "./useOutcomeSave";
 import type { EndorsementCleanupPhase } from "./useCourtDictation";
 
 export interface DictationBarState {
@@ -127,6 +127,29 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
     setOrderManualDeadline("");
   };
 
+  // ROUND 2 — D2: the application filed/moved at this sitting — captured
+  // alongside the endorsement, recorded after the proceeding lands
+  // (proceedingId linkage). The description is the lawyer's verbatim text;
+  // the return date is the court's own date, recorded as given.
+  const [applicationEnabled, setApplicationEnabled] = useState(false);
+  const [applicationType, setApplicationType] = useState("Motion on Notice");
+  const [applicationDescription, setApplicationDescription] = useState("");
+  const [applicationReturnDate, setApplicationReturnDate] = useState("");
+
+  const applicationCapture: SittingApplicationCapture | null = applicationEnabled && applicationDescription.trim()
+    ? {
+        applicationType: applicationType.trim() || undefined,
+        description: applicationDescription,
+        returnDate: applicationReturnDate || undefined,
+      }
+    : null;
+  const clearApplicationCapture = () => {
+    setApplicationEnabled(false);
+    setApplicationType("Motion on Notice");
+    setApplicationDescription("");
+    setApplicationReturnDate("");
+  };
+
   const text = draft?.text ?? "";
   const nextDate = draft?.nextDate ?? null;
 
@@ -168,9 +191,12 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
     // ROUND 1 — C4: the sitting's order rides the save — linked by
     // proceedingId once the proceeding transaction lands.
     order: orderCapture,
+    // ROUND 2 — D2: the application filed at the sitting rides the save too.
+    application: applicationCapture,
     onTextCleared: () => onTextChange(""),
     onNextDateCleared: () => onNextDateChange(null),
     onOrderCleared: clearOrderCapture,
+    onApplicationCleared: clearApplicationCapture,
     onSaved,
   });
 
@@ -429,6 +455,62 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
                   The order is recorded with the sitting and linked to it — the matter's lawyers get the 7 / 2 / 0-day and overdue reminders.
                 </p>
               </div>
+            </div>
+          ) : null}
+        </div>
+
+        {/* ROUND 2 — D2: THE APPLICATION FILED AT THIS SITTING — the
+            structured capture recorded with the sitting. The application
+            text is the lawyer's verbatim typing/dictation (never re-worded);
+            the return date is the court's own date, recorded as given —
+            never computed, never guessed. */}
+        <div className="rounded-md border border-hairline bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              variant={applicationEnabled ? "primary" : "secondary"}
+              size="sm"
+              type="button"
+              aria-pressed={applicationEnabled}
+              onClick={() => setApplicationEnabled((v) => !v)}
+              title="Capture the application the firm filed or moved at this sitting"
+            >
+              {applicationEnabled ? "✓ Application filed at this sitting" : "An application was filed at this sitting"}
+            </Button>
+            {applicationEnabled ? (
+              <Button variant="ghost" size="sm" type="button" onClick={clearApplicationCapture}>
+                Clear
+              </Button>
+            ) : null}
+          </div>
+          {applicationEnabled ? (
+            <div className="mt-2 space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Input
+                  label="Application type"
+                  value={applicationType}
+                  onChange={(e) => setApplicationType(e.target.value)}
+                  placeholder="Motion on Notice / Ex Parte / Summon"
+                  inputClassName="text-sm"
+                />
+                <Input
+                  type="date"
+                  label="Return date the court gave (optional)"
+                  value={applicationReturnDate}
+                  onChange={(e) => setApplicationReturnDate(e.target.value)}
+                  inputClassName="h-[38px] text-sm"
+                  hint="The court's own date — recorded as given"
+                />
+              </div>
+              <Textarea
+                label="The application — verbatim"
+                value={applicationDescription}
+                onChange={(e) => setApplicationDescription(e.target.value)}
+                rows={2}
+                placeholder="Type or dictate the application exactly as filed — what was moved and on what grounds."
+              />
+              <p className="text-2xs text-subtle">
+                The application is recorded with the sitting and linked to it — its status lives on the matter's Applications card.
+              </p>
             </div>
           ) : null}
         </div>

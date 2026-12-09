@@ -15,6 +15,7 @@ import type * as aiModels from "../aiModels.js";
 import type * as alox from "../alox.js";
 import type * as analytics from "../analytics.js";
 import type * as authHelpers from "../authHelpers.js";
+import type * as applications from "../applications.js";
 import type * as authUtils from "../authUtils.js";
 import type * as authorityLibrary from "../authorityLibrary.js";
 import type * as automationEngine from "../automationEngine.js";
@@ -133,6 +134,7 @@ declare const fullApi: ApiFromModules<{
   aiModels: typeof aiModels;
   alox: typeof alox;
   analytics: typeof analytics;
+  applications: typeof applications;
   authHelpers: typeof authHelpers;
   authUtils: typeof authUtils;
   authorityLibrary: typeof authorityLibrary;

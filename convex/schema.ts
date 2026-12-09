@@ -892,6 +892,81 @@ export default defineSchema({
     .index("by_order", ["orderId"])
     .index("by_firm", ["firmId"]),
 
+  // ─── ROUND 2 — Workstream D2: matter applications ─────────────────────────
+  // The structured record of an application the firm files in a matter
+  // ("Motion on Notice", "Ex Parte", "Summon"…) — until D2 these lived only
+  // as PROSE (endorsement notes, diary-event titles, tasks; the D0 audit's
+  // A1-A5). The description/outcome are the lawyer's VERBATIM text, inserted
+  // as received (the B1 determinism rule); the application type is a firm-
+  // authored label, never interpreted server-side.
+  matter_applications: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The sitting's proceeding row this application was recorded at
+    // (proceedings._id) — null when recorded standalone.
+    proceedingId: nullableString,
+    // What was filed — a free label ('Motion on Notice', 'Ex Parte',
+    // 'Originating Motion', 'Summon', 'Bail Application', … — bounded
+    // length, never interpreted server-side).
+    applicationType: nullableString,
+    // The application VERBATIM — the lawyer's dictated/typed text
+    // (what was moved and on what grounds), inserted as received.
+    description: nullableString,
+    // The day the application was filed (YYYY-MM-DD, today-or-past —
+    // the Round 22 backdating discipline).
+    filedOn: nullableString,
+    // The return/adjourned date the court gave the application
+    // (YYYY-MM-DD; null = none given). May be future (the hearing to
+    // come) or past (recorded later); never before filedOn.
+    returnDate: nullableString,
+    // 'pending' (before the court — the birth status, the only value
+    // recordApplication ever writes) | 'decided' | 'withdrawn'. Changes
+    // land ONLY through updateApplicationStatus → an appended
+    // application_events row.
+    status: nullableString,
+    // When the court decided it (YYYY-MM-DD), 'decided' rows only.
+    decidedOn: nullableString,
+    // What the court ruled — verbatim, 'decided' rows only.
+    outcome: nullableString,
+    // Which surface recorded it: court_mode | matter_detail (the
+    // proceedings source vocabulary).
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
+  // The append-only status chain of an application — one row per
+  // transition (birth included). History is never edited: a correction is
+  // a NEW row with a reason (the C1 discipline verbatim).
+  application_events: defineTable({
+    firmId: nullableString,
+    // The application this event belongs to (matter_applications._id).
+    applicationId: nullableString,
+    // The status BEFORE the transition (null on the birth event).
+    fromStatus: nullableString,
+    // The status AFTER the transition.
+    toStatus: nullableString,
+    // MANDATORY — why the status changed. The transition is refused
+    // without it (the owner rule: no silent status changes).
+    reason: nullableString,
+    // Decision date, when the transition is to 'decided'.
+    decidedOn: nullableString,
+    actorId: nullableString,
+    actorName: nullableString,
+    createdAt: nullableString,
+  })
+    .index("by_application", ["applicationId"])
+    .index("by_firm", ["firmId"]),
+
   chatMessages: defineTable({
     firmId: nullableString,
     id: nullableString,
