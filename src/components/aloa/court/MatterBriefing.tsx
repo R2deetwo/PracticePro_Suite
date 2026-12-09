@@ -221,10 +221,15 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
               // ROUND 57 (appeals chunk): the appeal chain on the briefing
               // card — one-tap moves between the originating matter, the
               // Court of Appeal matter and any Supreme Court matter.
+              // CONTAINMENT (UI polish round): the row and every chip carry
+              // min-w-0 + max-w-full and the chips wrap/truncate INSIDE the
+              // pill — a long tier label (“COURT OF APPEAL”) never clips its
+              // first letter on the drawer's left edge or spills past the
+              // card's right edge in the narrow ALOA pullout drawer.
               const chain = appealChainOf(matter, matters);
               if (chain.length === 0 || !onOpenMatter) return null;
               return (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                   <span className="text-2xs font-black uppercase tracking-widest text-subtle mr-0.5">Appeal chain</span>
                   {chain.map((chainMatter, index) => (
                     <React.Fragment key={chainMatter.id}>
@@ -236,16 +241,16 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                         disabled={chainMatter.id === matter.id}
                         onClick={() => chainMatter.id !== matter.id && onOpenMatter(chainMatter.id)}
                         title={chainMatter.title}
-                        className={`inline-flex max-w-[200px] items-center gap-1.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                        className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
                           chainMatter.id === matter.id
                             ? "border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
                             : "border-slate-200 bg-white text-slate-700 hover:border-primary-300 hover:text-primary-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-primary-300"
                         }`}
                       >
-                        <span className="shrink-0 font-black uppercase tracking-wide opacity-80">{appealTierLabel(chainMatter)}</span>
-                        <span className="min-w-0 truncate">{chainMatter.title}</span>
+                        <span className="min-w-0 max-w-full break-words font-black uppercase tracking-wide opacity-80">{appealTierLabel(chainMatter)}</span>
+                        <span className="min-w-0 max-w-full truncate">{chainMatter.title}</span>
                         {chainMatter.appealNumber ? (
-                          <span className="shrink-0 font-mono opacity-75">{chainMatter.appealNumber}</span>
+                          <span className="min-w-0 max-w-full break-words font-mono opacity-75">{chainMatter.appealNumber}</span>
                         ) : null}
                       </Button>
                     </React.Fragment>
