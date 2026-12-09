@@ -23149,3 +23149,18 @@ Work Log:
 
 Stage Summary:
 - B0 complete; B1 (convex/proceedings.ts + schema + tests) next. No code paths changed in this phase.
+---
+Task ID: 68 (round 1-B1 — the proceedings table + recordProceeding, the sole writer)
+Agent: Super Z (main)
+
+Work Log:
+- convex/schema.ts: NEW proceedings table — the hearing record (kind sitting|refix, sittingDate, recordedAt, endorsementNoteId, eventId, nextAdjournedDate/Time as recorded, purpose, appearances, court/division/judge snapshots, source, recordedBy, idempotencyKey; typed nullable* validators only, no v.any on new fields) with by_firm / by_matter / by_firm_idempotency / by_firm_sitting indexes.
+- convex/proceedings.ts — recordProceeding, the sole writer of matters.nextAdjournedDate: ONE transaction inserting the proceedings row + the endorsement note (notePages, verbatim client-computed jacket — never re-worded server-side) + the diary event (dedupe-guarded: an ACTIVE court-type row already on that day is LINKED, never duplicated) + the field patch (set OR clear '' — concluded/sine die) + the firmActivity audit row; any validation failure rolls back every table. Server-enforced: requireFirmUser bearer session, firm ownership, private-matter visibility (a caller who cannot SEE the matter cannot RECORD on it), real-calendar date validation, sittings must be today-or-past (backdated entries allowed — the Round 22 backdating discipline), HH:mm shape checks, idempotency-key double-submit protection. kind='refix' (administrative date moves) records a 'user' case note — never a fake endorsement — and may not claim a sitting date.
+- getProceedingsForMatter: the visibility-filtered read (canSee gate + filterByMatter defence-in-depth), BOTH matter-id conventions seeked, deterministic newest-first timeline order, non-silent overflow marker past 500 rows (the A3 discipline).
+- Determinism: the server never composes legal content — endorsement text/purpose/appearances/title arrive as client-computed deterministic strings and are inserted verbatim; date math is mechanical (Lagos UTC+01:00 anchor, mirrors src/utils/lagosDate.ts).
+- tests/unit/proceedings.test.ts: 22 real-handler tests — the five-write transaction lands atomically; clear semantics; full rollback on validation failure; idempotent double-submit; no-session/cross-firm/private-matter rejections (with the firm-scoped resolution confirming no cross-firm existence leak); assignee succeeds on a private matter; malformed/future dates rejected, backdated accepted; duplicate diary guard links-not-duplicates; cancelled rows are history; refix discipline; timeline ordering across both id conventions; overflow flag; two source-contract pins (the field is patched ONLY inside convex/proceedings.ts; the four indexes exist).
+- VERIFICATION: convex tsc 0 errors; frontend tsc 0 errors; vitest 4838 passed + 1 skipped / 0 failed (22 new + 1 writeFreeQueries it.each case for the new query: 4815 + 23); npm run lint green (ratchet held 2159; allowlist gate green); production build green.
+- COMMIT: feat(round1-b1). B2 (route the eight audited writer sites through the transaction) next.
+
+Stage Summary:
+- The court proceeding is now a recorded, atomic, server-guarded event: one transaction writes the hearing record, the endorsement, the diary row, the matter's next date and the audit trail — and nothing else writes that field. The eight audited client sites still write directly (B2 routes them).

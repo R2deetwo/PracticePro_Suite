@@ -751,6 +751,63 @@ export default defineSchema({
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"]),
 
+  // ─── ROUND 1 — Workstream B1 (court proceedings) ────────────────────────
+  // The hearing record. Every change to a matter's nextAdjournedDate is a
+  // recorded proceeding (convex/proceedings.ts recordProceeding — the
+  // field's sole writer): a SITTING (the court met; the endorsement note,
+  // the diary row, the next date and the audit trail land in ONE
+  // transaction) or an administrative RE-FIX (the date moved without a
+  // sitting — the matter form, a diary edit, a re-fixing registry notice).
+  // Rows carry the CALLER's matter-id convention (the app surfaces pass the
+  // legacy custom UUID; A2's filterByMatter blocks both conventions).
+  proceedings: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // 'sitting' (a real court sitting — endorsement recorded) | 'refix'
+    // (administrative date move — no sitting is claimed).
+    kind: nullableString,
+    // The day the court sat, YYYY-MM-DD. Required for 'sitting' (must be
+    // today or in the past — you cannot record a sitting that has not
+    // happened); null for 'refix'.
+    sittingDate: nullableString,
+    // ISO instant the proceeding was recorded.
+    recordedAt: nullableString,
+    // The endorsement/case note this proceeding created (notePages._id).
+    endorsementNoteId: nullableString,
+    // The diary row for the recorded next date (events._id) — the EXISTING
+    // row's id when one already occupied that day (no duplicate sittings),
+    // null when no event was requested/needed.
+    eventId: nullableString,
+    // What THIS proceeding set the matter's next date to ('' = cleared —
+    // concluded or adjourned sine die).
+    nextAdjournedDate: nullableString,
+    // HH:mm Lagos wall clock of the recorded next date, when timed.
+    nextAdjournedTime: nullableString,
+    // Hearing purpose ('Hearing', 'Mention', … — free label, never
+    // interpreted by the server).
+    purpose: nullableString,
+    // The jacket's Appearances line ('sitting' rows).
+    appearances: nullableString,
+    // Court / division / judge snapshots taken at record time.
+    court: nullableString,
+    judicialDivision: nullableString,
+    judge: nullableString,
+    // Which surface recorded it: court_mode | triage | inline_edit |
+    // matter_form | event_form | date_sync.
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"])
+    .index("by_firm_sitting", ["firmId", "sittingDate"]),
+
   chatMessages: defineTable({
     firmId: nullableString,
     id: nullableString,
