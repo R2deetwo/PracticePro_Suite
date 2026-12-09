@@ -1,0 +1,23 @@
+{
+  "_comment": "ROUND 1-A4 static guard: every convex module that DIRECTLY reads the `matters` table must appear here with an honest disposition. The guard (scripts/checkMatterVisibilityAllowlist.mjs) fails CI when a module reads matters without being listed — adding a module means consciously choosing one of the dispositions below and writing it down. Dispositions: `self` (the visibility module itself), `enforced` (consumes loadVisibility/canSee/filterByMatter/loadVisibilityForAliases — server-enforced private-matter visibility), or a free-text documented deferral referencing docs/audit/private-matters.md. The A0 audit is the full enumeration (240 callables across 40 modules); this file pins the DIRECT matters readers.",
+  "modules": {
+    "matterVisibility": "self — the visibility module (its own by_firm_private index seek)",
+    "myFunctions": "enforced — getFirmMetadata/getFirmData/searchAll/getGettingStartedChecklist scope-filtered (A2); getMatterDetails the reference rule",
+    "search": "enforced — searchAll filters hidden matters + linked rows (A2)",
+    "conflictCheck": "enforced — screenForConflicts returns the restricted stub for hidden matters (A2)",
+    "voiceCaptureInternal": "enforced — callerAliases fail-closed (A2)",
+    "voxSessionsInternal": "enforced — callerAliases fail-closed (A2)",
+    "proactive": "enforced-inline — sendEventReminders restricts private-matter event recipients to event-assignees ∩ matter-assignedUsers (A2); court-reminder team leg + notifyMatterEndorsement are assignedUsers-only by construction",
+    "founderMetrics": "enforced-inline — private matters (!m.isPrivate filter) excluded from every founder aggregate (A2)",
+    "analytics": "deferred — aggregateDailyMetrics (cron) computes internal daily COUNT aggregates only; no client read surface, no row content",
+    "automationRules": "deferred — rule-engine sweeps/trigger evaluation; recipient resolution already prefers matter.assignedUsers when in context (automationRules.ts:471); write-channel per audit deferral",
+    "backups": "deferred — data-durability artifact, no caller, no client read path; filtering would lose private matters on restore (audit A2 decisions)",
+    "contactIntegrity": "deferred — server-side contact merge/dedup linkage; integrity mutations, not client read payloads",
+    "emailE2ETest": "deferred — live email test harness (internal test action, owner-triggered)",
+    "matterLifecycle": "deferred — lifecycle status mutations (write path; the audit's read-surface contract)",
+    "migrations": "deferred — data migration backfills (write path)",
+    "portals": "deferred — portal client reads are the matter's OWN client (clientId-scoped, a party not firm staff); invite flows are write paths (audit A2 decisions)",
+    "retainerBilling": "deferred — retainer-cycle cron messaging the matter's represented client (external recipient) per audit reminder-recipient note",
+    "round54LiveTest": "deferred — internal live-test harness (WhatsApp→Brevo pipeline proof, owner-triggered)"
+  }
+}

@@ -537,3 +537,7 @@ Deliberately NOT row-filtered (documented decisions):
 - Portal client reads (`getClientActivity`, `getClientInvoices`): the portal caller is the matter's OWN client (scoped by clientId filter) — a party, not firm staff.
 - Write channels (automation_logs/audit rows) and entity mutations (delete/link/patch by id): read-surface enforcement is this phase's contract; write-path enforcement is its own future round.
 - `http.ts` agent-inspect: admin break-glass — explicitly deferred per the A0 scope note.
+
+## A4 closure (2026-12-09)
+
+The static guard shipped: `convex/matterVisibility.allowlist.json` + `scripts/checkMatterVisibilityAllowlist.mjs` (now part of `npm run lint`). Every module that DIRECTLY reads `matters` is registered with a disposition — 7 module-consuming enforced, 2 enforced-inline (deterministic no-caller rules), 10 documented deferrals (durability/integrity/write-path/test-harness classes above). A NEW matters reader fails CI until it consumes the visibility module or writes down a deferral. The master battery `tests/unit/privateMatterVisibility.test.ts` proves the workstream end-to-end: conflict restricted response (real handler), overflow 501, guard green, and the A1→A3 chain cohering in one source.
