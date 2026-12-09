@@ -23125,3 +23125,16 @@ Work Log:
 
 Stage Summary:
 - Private-matter visibility is a system property now: one audited rule, enforced at every read surface, truncation always visible, and a CI gate that forces every future matters reader to make an explicit, written choice — consume the scope or document why not.
+
+---
+Task ID: 66 (round 1 — workstream A SHIPPED end-to-end)
+Agent: Super Z (main)
+
+Work Log:
+- SHIPPED: the full workstream-A stack (A0 audit 21e262fc → A1 3c2a7afd → A2 42805ad9 → A3 646753c9 → A4 77a26a4e) pushed → main. First push's Tests run failed ONLY on the R16 identity audit — the matterVisibility.ts docstring usage example read requireStaffCaller(ctx, { … }) and audit-identity.py V2 scans raw text for guard calls without a literal sessionToken; fixed e8ad3652 (the example now shows the real call shape). Lesson applied: run scripts/audit-identity.py (and both design-token/primitives gates) LOCALLY before every push — they are CI steps beyond the local gate battery.
+- Re-push on e8ad3652: Tests + E2E smoke + CodeQL + Build Android APK + Deploy to Staging ALL SUCCESS. APK build #1395 → PracticePro v1.0.979/10979 released (artifact reachable, HTTP 200). Bot commits f793f387 (bump) + 4000e350 (version.json) landed.
+- Production promote run 48211229632 (e8ad3652, full 40-char SHA): quality gate + Vercel + Convex + Cloudflare mirror ALL SUCCESS — the Convex production deploy carries the NEW by_firm_private ["firmId","isPrivate"] index + the visibility-enforced function set live.
+- Final promote run 48212547659 (4000e350): all three jobs green. Live https://practice-pro-vega.vercel.app/version.json: sha 4000e350, healthy, apkVersion 1.0.979/10979, apkStatus healthy, apkSha256 d0b651b1…a44cb. User's phone picks up v1.0.979 within the 10-min poll.
+
+Stage Summary:
+- Workstream A (private-matter visibility) is LIVE in production end-to-end: audited → module → enforced at every read surface → truncation visible → CI-guarded.
