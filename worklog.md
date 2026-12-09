@@ -23449,3 +23449,16 @@ Work Log:
 
 Stage Summary:
 - The migration ships with its own instrument: after the deploys, one dispatch rewrites every stored parties array into the typed shape — and the counts it prints are the audit.
+---
+Task ID: 89 (round 2 — WORKSTREAM D SHIPPED END-TO-END, live in production)
+Agent: Super Z (main)
+
+Work Log:
+- PRODUCTION PUSH (the D closure): workstream D's commits (D0 audit → D6 narrow, e0a656e5→e5f9108c + the backfill workflow at 91a66200) pushed to main; the Tests workflow ran green on e5f9108c; convex-production-deploy (run 48373626570) + vercel-production-deploy (run 48373710530) both COMPLETED success on 91a66200.
+- THE D6 MIGRATE STEP RAN AGAINST PRODUCTION (literal, from the backfill run 48375504692's log): { "scanned": 5, "withParties": 3, "migrated": 3, "droppedRows": 0, "complete": true } — every stored parties array is now the typed LitigationParty shape; zero rows dropped; the second run migrates zero (idempotency holds in production too).
+- Production verification, literal: https://practice-pro-vega.vercel.app/version.json → {"sha": "91a66200c8e830d51686f173a144b489923f64a3", "branch": "main", "status": "healthy", "builtAt": "2026-12-09T18:28:54.460Z"}; frontend root HTTP 200.
+- Gates at every phase, literal: final state vitest 5166 passed + 1 skipped / 0 failed (Round 2 added 174 tests: D1 35 + D2 51 + D3 37 + D4 22 + D5 8 + D6 18 + the D0 docs-only); convex tsc 0; frontend tsc 0; npm run lint green with SEVEN static gates (ratchet 2159 held; matterVisibility — 19 readers registered incl. the enforced litigationParties entry; proceedingsWriters; courtOrderWriters; applicationWriters; feeWriters; partiesWriters); production build green at every commit.
+- Round 2 is now COMPLETE end-to-end and LIVE: D0 the audit (the six domains inventoried), D1 the deterministic matter-posture engine (the dashboard as the first reader), D2 the applications sub-records (the sole-writer family + the composer capture + the matter card + the guard), D3 the kobo fee templates/entries (the firm's own schedule, integer kobo end to end, the money guard), D4 the LitigationParty server contract + the external-counsel read linkage, D5 the versioned rule packs (cpr-windows / limitation-periods / procedural-rules v1, frozen snapshots), D6 the widen→migrate→narrow on matters.parties (migrated in production, the narrow live).
+
+Stage Summary:
+- Round 2 done and live. The matter now answers "what is happening, what is filed, what will it cost, who is on record" with structured, guarded, typed records — and every legal rule the app reasons with is versioned, cited, and frozen. Next per the master plan: the remaining v.any() debt follows the D6 recipe; the owner directs the next round.
