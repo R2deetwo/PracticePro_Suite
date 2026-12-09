@@ -20,7 +20,7 @@
     "deploy": "npx convex deploy && vite build",
     "deploy:staging": "npx convex dev --once --env-file .env.staging && npm run build:staging",
     "deploy:prod": "npx convex dev --once --env-file .env.production && npm run build:prod",
-    "lint": "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs",
+    "lint": "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs",
     "preview": "vite preview",
     "cap:sync": "npm run build && npx cap sync android",
     "cap:open": "npx cap open android",

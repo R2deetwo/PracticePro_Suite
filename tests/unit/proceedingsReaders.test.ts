@@ -244,3 +244,81 @@ describe("B3: reader-side source contracts", () => {
     expect(src).not.toContain("recordProceeding");
   });
 });
+
+// ─── B4: the sole-writer closure battery ────────────────────────────────────
+
+describe("B4: the sole-writer guard (the register + the script)", () => {
+  const read = (p: string) =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("node:fs").readFileSync(`${repoRoot}/${p}`, "utf8");
+  const { spawnSync } = // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("node:child_process");
+
+  it("the guard script is green from a clean invocation (now part of npm run lint)", () => {
+    const res = spawnSync(process.execPath, [`${repoRoot}/scripts/checkProceedingsWriters.mjs`], {
+      encoding: "utf8",
+    });
+    expect(res.status).toBe(0);
+    expect(String(res.stdout)).toContain("sole-writer guard green");
+  });
+
+  it("npm run lint wires the guard in after the visibility allowlist", () => {
+    const pkg = read("package.json");
+    expect(pkg).toContain("node scripts/checkProceedingsWriters.mjs");
+    expect(pkg.indexOf("checkMatterVisibilityAllowlist")).toBeLessThan(
+      pkg.indexOf("checkProceedingsWriters")
+    );
+  });
+
+  it("the register is complete: writer + readers + the one deferral", () => {
+    const reg = JSON.parse(read("convex/proceedingsWriters.allowlist.json"));
+    expect(reg.convex.proceedings).toContain("sole writer");
+    expect(reg.convex.schema).toContain("definition");
+    // the sanctioned client wrapper family
+    for (const w of [
+      "hooks/useRecordProceeding.ts",
+      "utils/proceedingRefix.ts",
+      "components/aloa/court/useOutcomeSave.ts",
+      "components/quickcapture/TriageCard.tsx",
+      "components/aloa/court/useCourtInlineEdit.ts",
+      "components/forms/EventForm.tsx",
+      "components/forms/MatterForm.tsx",
+    ]) {
+      expect(reg.src[w]).toMatch(/^writer/);
+    }
+    // the one documented deferral: the offline queue's replay copy
+    const matterForm = reg.src["components/forms/MatterForm.tsx"];
+    expect(matterForm).toContain("offline");
+  });
+
+  it("chain coherence: the transaction, the wrapper, the refix builder and the guard cohere", () => {
+    const proceedings = read("convex/proceedings.ts");
+    const wrapper = read("src/hooks/useRecordProceeding.ts");
+    const refix = read("src/utils/proceedingRefix.ts");
+    // the server transaction exists and patches the field
+    expect(proceedings).toContain("recordProceeding");
+    expect(proceedings).toContain("patch(matter._id");
+    // the wrapper targets it with session identity
+    expect(wrapper).toContain("api.proceedings.recordProceeding");
+    expect(wrapper).toContain("sessionToken");
+    // the refix builder only ever claims kind 'refix' + a mechanical note
+    expect(refix).toContain('kind: "refix" as const');
+    expect(refix).toContain("noteType: \"user\" as const");
+    expect(refix).toContain("re-fixed");
+    // and the guard scans for exactly this field
+    expect(read("scripts/checkProceedingsWriters.mjs")).toContain('"nextAdjournedDate"');
+  });
+
+  it("no client surface writes the field directly (the scan the guard enforces)", () => {
+    // The forbidden pattern: a direct update carrying the field, anywhere in
+    // src/ outside the registered wrapper family. The guard script enforces
+    // registration; this pin enforces the WRITE pattern itself.
+    const { execSync } = // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require("node:child_process");
+    const hits = execSync(
+      `grep -rn "updateItem(\\\\"matters\\\\"\\|updateItem('matters'\\|updateItem(\\"matters\\"" src --include='*.ts' --include='*.tsx' | grep nextAdjournedDate || true`,
+      { cwd: repoRoot, encoding: "utf8", shell: "/bin/bash" },
+    ).trim();
+    expect(hits).toBe("");
+  });
+});

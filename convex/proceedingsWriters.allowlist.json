@@ -1,0 +1,32 @@
+{
+  "_doc": "ROUND 1 — Workstream B4: the sole-writer register. convex/proceedings.ts recordProceeding is the ONLY writer of matters.nextAdjournedDate. Every convex/src file mentioning the field is registered here with an honest disposition (writer = constructs the transaction's arguments; read = consumes the field without writing; deferral = a documented exception). The guard (scripts/checkProceedingsWriters.mjs, wired into npm run lint) fails CI in BOTH directions: a new unregistered toucher must route writes through src/hooks/useRecordProceeding.ts or register its read; a stale entry must be removed.",
+  "convex": {
+    "proceedings": "writer — recordProceeding's transaction is the sole writer of matters.nextAdjournedDate (validated, atomic, audited)",
+    "schema": "read — the field's definition (matters.nextAdjournedDate: nullableString) and the proceedings table",
+    "myFunctions": "read — the matter projection returns the field to the client",
+    "portals": "read — the client-portal deadline projection",
+    "proactive": "read — the court reminder scan over matters carrying the field",
+    "legalCourtReminderLogic": "read — hearing day-key milestones (typing + parsing)",
+    "voiceCapture": "read — the gated endorsement extraction projection (the dictated nextAdjournedDate/Time)",
+    "round54LiveTest": "read — the Round 54 live diagnostic tool"
+  },
+  "src": {
+    "hooks/useRecordProceeding.ts": "writer — the sanctioned wrapper: the only module whose args reach the field through the transaction",
+    "utils/proceedingRefix.ts": "writer — the pure refix args builder (mechanical note + newDayKey)",
+    "components/aloa/court/useOutcomeSave.ts": "writer — the Court Mode outcome save is ONE recordProceeding call",
+    "components/quickcapture/TriageCard.tsx": "writer — the Vox triage adjournment is ONE recordProceeding call",
+    "components/aloa/court/useCourtInlineEdit.ts": "writer — the endorsement date-line sync + the next-date edits are refix transactions",
+    "components/forms/EventForm.tsx": "writer — the hearing-move field-follow is ONE refix transaction after the row save",
+    "components/forms/MatterForm.tsx": "writer — born-empty row + a refix transaction after every save; the offline-queue replay copy is the one documented deferral (offline queue replay — no transaction can run offline)",
+    "components/aloa/courtModeUtils.ts": "read — the pure outcome plan's matterPatch construction + hearing synthesis (never a direct write; consumed only as transaction args)",
+    "utils/courtEventLabels.ts": "read — hearing-row synthesis from events (projection)",
+    "overlays/layers/ModalLayer.tsx": "read — MatterForm prefill propagation",
+    "components/modals/DockedModal.tsx": "read — MatterForm prefill propagation",
+    "components/MatterList.tsx": "read — the matter list's next-date chip",
+    "components/client/ClientDashboard.tsx": "read — the client dashboard deadline line",
+    "services/voice/draftUtils.ts": "read — the endorsement draft projection (NEXT ADJOURNED DATE line)",
+    "services/voice/voiceCaptureService.ts": "read — the extraction type declaration",
+    "types.ts": "read — the Matter interface field",
+    "utils/legalMessageTemplates.ts": "read — the message-template args type + the day label"
+  }
+}
