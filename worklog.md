@@ -23182,3 +23182,16 @@ Work Log:
 
 Stage Summary:
 - No client code writes the next-adjourned date anymore: every audited surface records through the one server transaction, with the proceedings row + audit trail landing with every change. The field's writers are now exactly two: the transaction, and the offline queue's replay copy (documented).
+---
+Task ID: 70 (round 1-B3 — reader coherence: the field's consumers are provably untouched)
+Agent: Super Z (main)
+
+Work Log:
+- The B3 edge behaviours themselves (clear semantics, backdated sittings, same-day dedupe, idempotent double-submit, ghost-cancel) landed WITH the transaction in B1/B2 and are pinned in proceedings.test.ts; this phase pins the remaining contract — READER COHERENCE: every consumer of matters.nextAdjournedDate receives byte-identical shapes and semantics from the transaction's writes as from the retired client writers.
+- tests/unit/proceedingsReaders.test.ts (8 tests): the written field is a bare YYYY-MM-DD day key parsed by the REAL reader modules (legalCourtReminderLogic.hearingDayKey/hearingDateLabel on the literal field; the proactive scan's new Date(...) contract; a cleared field is '' — falsy everywhere); the transaction's diary row satisfies the diary/reminder readers (court-ish type per isCourtTypeLike, Active, matter-linked, 09:00 LAGOS wall-clock — read back through lagosTimeOf, never the raw UTC hour); the Court Mode hearing synthesis STANDS DOWN when the transaction's real row occupies the field's day (getCourtHearings on the real function — exactly ONE hearing, never a double-rendered next date); the jacket round-trip (the inserted note re-parses via parseNextAdjournedDayKey to the SAME date the proceedings row + the field carry — the three artifacts can never disagree); the refix mechanical note carries NO jacket date line (the Endorsements tab stays pure — real sittings only).
+- Reader-side source contracts: proactive.ts and portals.ts still read the field they always read and never write through the transaction (readers, never writers).
+- VERIFICATION: vitest 4846 passed + 1 skipped / 0 failed (8 new); convex tsc 0; frontend tsc 0; npm run lint green (ratchet 2159 held; allowlist green); production build green. No production source changed in this phase (test battery + worklog only).
+- COMMIT: test(round1-b3). B4 (the static writer guard + master battery) next.
+
+Stage Summary:
+- Reader coherence is pinned: the sole-writer migration changed WHO writes the field, provably not WHAT the field's every consumer reads.
