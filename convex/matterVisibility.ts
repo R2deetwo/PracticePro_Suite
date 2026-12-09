@@ -8,11 +8,14 @@
  *
  * Usage pattern for every firm-scoped read path (A2):
  *
- *   const caller = await requireStaffCaller(ctx, { … });
+ *   const caller = await requireStaffCaller(ctx, { sessionToken, userEmail, firmId });
  *   const scope  = await loadVisibility(ctx, caller, firmId);
  *   const matters = rows.filter(m => scope.canSee(m));            // matters
  *   const tasks   = filterByMatter(rows, scope, r => r.matterId);  // linked rows
  *   const contacts = filterByMatterRefs(rows, scope, r => [...(r.matterIds||[]), r.matterId]); // array refs
+ *
+ * The guard call ALWAYS resolves identity from the verified bearer
+ * sessionToken (R16 identity rule) — never caller-supplied identity.
  *
  * `loadVisibility` seeks the firm's private matters through the
  * `by_firm_private ["firmId","isPrivate"]` index — never a full scan.
