@@ -23082,3 +23082,18 @@ Work Log:
 
 Stage Summary:
 - The privacy rule now exists as a reusable, index-seeking, test-locked server module; no read site consumes it yet — A2 wires the 240 audited callables.
+
+---
+Task ID: 63 (round 1-A2 — private-matter visibility enforced at every audited read site)
+Agent: Super Z (main)
+
+Work Log:
+- ENFORCED (server-side, caller-relative): getFirmMetadata (staff caller → scope; matters canSee; tasks/events/properties matterId; invoices canonical-or-snapshot id; contacts all-links-hidden), getFirmData (full-state payload — matters + 15 matter-linked tables filtered before projection/return), searchAll (hidden matters never match title/suit; linked rows filtered), screenForConflicts (restricted stub for hidden matters — evaluates but returns only { restricted: true, name: 'Restricted matter', detail: 'Possible conflict on a restricted matter. Speak to the responsible lawyer.' }; ConflictReviewDialog renders the stub non-interactive), getGettingStartedChecklist (NO caller identity → fail-closed: private matters never tick onboarding), voice/vox context builders (6 voiceCaptureInternal helpers + listFirmMattersForVoxInternal take callerAliases through args — FAIL-CLOSED when absent; all in-flight callers pass [...callerIdAliases(auth.user)]; voiceCapture listRecentCaptures/getCaptureByLocalId drop hidden-linked captures), sendEventReminders (private-matter event recipients = event-assignees ∩ matter-assignedUsers; empty → skip; sendCourtReminders team leg + notifyMatterEndorsement already assignedUsers-only), founderMetrics ×4 surfaces (private matters excluded from every founder aggregate — founder is never an assignee).
+- DELIBERATELY NOT row-filtered (documented in docs/audit/private-matters.md "A2 enforcement decisions"): backups.runBackup (durability artifact, no caller, no client read path — filtering would lose private matters on restore), portal client reads (getClientActivity/getClientInvoices — the portal caller is the matter's own client, scoped by clientId), write channels + entity mutations (read-surface contract this phase; write-path enforcement is its own future round), http.ts agent-inspect (admin break-glass, deferred per A0).
+- module additions: loadVisibilityForAliases (internal-helper entry — empty alias set = every private matter hidden), filterByMatterRefs (array references; drop only when EVERY ref hidden; null refs dropped before stringification).
+- BUG CAUGHT BY THE NEW TESTS: String(null) === "null" — null refs in matterIds arrays masqueraded as real references and un-dropped hidden-only contacts; fixed by filtering null refs BEFORE .map(String).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,789 passed + 1 skipped / 0 failed — 23 NEW (matterVisibility.test.ts 13→18 incl. fail-closed + refs suites; NEW tests/unit/privateMatterA2.test.ts 18 source-contract tests; kompleteSearch property-shape contract updated to pin the filtered projection); npm run lint green (ratchet held 2159); production build green.
+- COMMIT: feat(round1-a2). A3 (non-silent truncation: .take(n+1) probing, matter cap 2000) next.
+
+Stage Summary:
+- Private matters and their linked rows no longer reach any client read surface for callers who cannot see them — lists, full state, search, conflict screening, onboarding, voice/Vox context, event reminders and founder aggregates all enforce server-side; conflict screening keeps evaluating private matters but answers with the restricted advisory only.
