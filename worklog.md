@@ -23054,3 +23054,17 @@ Work Log:
 Stage Summary:
 - The account menu runs its real actions: My Profile opens the profile section, Settings opens Settings, Lock Workspace locks, Sign out signs out — each on the first click, reliably, because no mousedown handler unmounts the portaled menu mid-click anymore.
 - Every unified-dropdown item across the app is provably wired to a handler; the regression suite now fails CI if a future menu row ships without an onClick.
+
+---
+Task ID: 61 (round 1-A0 — private-matter read audit)
+Agent: Super Z (main)
+
+Work Log:
+- A0 deliverable docs/audit/private-matters.md: every Convex callable (query/mutation/action/internal*/httpAction/cron) transitively reading `matters` or the 28 matter-linked tables, enumerated with file:line, tables read, caller type, FILTERS-PRIVATE verdict and leak fields.
+- Scanner scripts/auditPrivateMatters.mjs (deterministic, re-runnable, --md regenerates the table): call-graph closure over 1,234 defs — direct + multiline ctx.db.query reads, ctx.db.get on matter vars, insert writes, dynamic dispatch (getFirmData fetchByFirm("matters"), backups ALL_TABLES, handleAgentInspect), import + internal/api run-call edges, cron + HTTP-route resolution. Comment-stripping is length-preserving so structural walks map 1:1 to raw offsets.
+- Headline: only getMatterDetails (myFunctions.ts:978) enforces privacy today (assignedUsers vs session-caller id/email aliases); setMatterPrivacy is the flag writer; every list/search/reminder/export surface reads private matters unfiltered — 240 callable rows across 40 modules, 21 crons, 2 of 10 HTTP routes.
+- getFirmMetadata even returns isPrivate itself (line 732): any staff caller can enumerate which matters are private.
+- 501-verified rows (source-checked) for the enforcement plan (A1 helper + A2 sites + A3 overflow/cap) are in the doc.
+
+Stage Summary:
+- A0 complete; A1 (matterVisibility.ts) next. No code paths changed in this phase.
