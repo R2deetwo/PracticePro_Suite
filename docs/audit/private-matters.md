@@ -514,3 +514,26 @@ FILTERS-PRIVATE: `yes @ line` = enforced at that line; `no` = reads `matters`/li
 - Edges are name-matched on sanitized (comment-free) bodies — a rare same-name collision across scopes could over-attribute reads; over-inclusion is the safe direction for a security audit and all key rows above are source-verified.
 - The quoted-`"matters"` dynamic rule can in principle match a display string; none found on hand-check (all current hits are real table dispatches: `getFirmData`, `backups`, `handleAgentInspect`).
 - `FILTERS-PRIVATE` "no" rows that only write audit/log tables carry no read exposure; their classification is in the leaks column.
+
+---
+
+## A2 enforcement decisions (Round 1, 2026-12-09 — what shipped and why)
+
+Enforced (server-side, caller-relative where a caller exists):
+
+- `getFirmMetadata`: caller = requireStaffCaller → scope filter on matters projection; tasks/events/properties by `matterId`; invoices by canonical `matterId` OR legacy `matter` snapshot id; contacts by the all-links-hidden rule (`filterByMatterRefs` over `matterIds` + legacy `matterId`).
+- `getFirmData`: caller = requireFirmUser → same scope; matters + every matter-linked table fetched there (tasks, documents (either convention), events, invoices, timeEntries, expenses, noteNotebooks, notePages, researchNotebooks, chatConversations, clientMessages, properties, externalCounselInvites, contacts).
+- `searchAll`: title/suit matches filtered by `scope.canSee` before merge; linked rows filtered per table.
+- `screenForConflicts`: private matters still EVALUATE; matches for hidden matters collapse to the restricted stub `{ kind: "matter", restricted: true, name: "Restricted matter", detail: "Possible conflict on a restricted matter. Speak to the responsible lawyer." }` — no title, no id, no matched name. Contact matches stay (firm directory data, not matter content).
+- `getGettingStartedChecklist`: NO caller identity exists on this query (firmId-only) — fail-closed deterministic rule: private matters never satisfy onboarding checks; court events linked to private matters don't tick "add a court date".
+- Voice/Vox context builders (`voiceCaptureInternal.listFirmMattersInternal`, `listFirmContactsInternal`, `listFirmNotePagesInternal`, `listFirmEventsInternal`, `listFirmPropertiesInternal`, `listFirmOpenTasksInternal`, `voxSessionsInternal.listFirmMattersForVoxInternal`): new optional `callerAliases` arg carries the session caller's id/email aliases through `ctx.runQuery`; FAIL-CLOSED when absent (all private matters hidden). All in-flight callers (voiceCapture.ts, voxSessions.ts) pass `[...callerIdAliases(auth.user)]`.
+- `voiceCapture.listRecentCaptures` / `getCaptureByLocalId`: captures linked to hidden matters drop / read as not-found.
+- `proactive.sendEventReminders`: events linked to a private matter notify only the intersection of event assignees and matter `assignedUsers`; empty intersection skips the event. (`sendCourtReminders` team leg already notifies only matter `assignedUsers`; its client leg goes to the matter's represented CLIENT — an external party, not a firm-staff leak; `notifyMatterEndorsement` recipients are already matter `assignedUsers` minus the actor.)
+- `founderMetrics` (getFounderMetrics, getFounderAlerts, getFirmHealthDetails, getExportData): private matters excluded from every founder aggregate — the founder is never an assignee.
+
+Deliberately NOT row-filtered (documented decisions):
+
+- `backups.runBackup`: a data-durability artifact with no caller and no client read path (R2/GitHub/Telegram targets, restore-only consumer). Filtering would drop private matters from restores — data loss. Artifact confidentiality is access control (private repo/founder channel), same trust level as the DB itself.
+- Portal client reads (`getClientActivity`, `getClientInvoices`): the portal caller is the matter's OWN client (scoped by clientId filter) — a party, not firm staff.
+- Write channels (automation_logs/audit rows) and entity mutations (delete/link/patch by id): read-surface enforcement is this phase's contract; write-path enforcement is its own future round.
+- `http.ts` agent-inspect: admin break-glass — explicitly deferred per the A0 scope note.

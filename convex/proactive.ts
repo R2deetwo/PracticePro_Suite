@@ -1145,8 +1145,38 @@ export const sendEventReminders = internalMutation({
         .take(2000);
 
       for (const ev of events as any[]) {
-        const assignedUsers: string[] = Array.isArray(ev.assignedUsers) ? ev.assignedUsers : [];
+        let assignedUsers: string[] = Array.isArray(ev.assignedUsers) ? ev.assignedUsers : [];
         if (assignedUsers.length === 0) continue;
+
+        // ROUND 1-A2 (private-matter visibility — reminder recipient rule):
+        // an event linked to a PRIVATE matter may only notify the matter's
+        // own assignedUsers. Crons carry no caller, so the rule is absolute
+        // (not caller-relative): non-assigned event assignees are dropped,
+        // and an event whose recipient set empties is skipped entirely.
+        if (ev.matterId) {
+          let matterRow: any = null;
+          try {
+            matterRow = await ctx.db
+              .query("matters")
+              .withIndex("by_firm", (q) => q.eq("firmId", firmId))
+              .filter((q) => q.eq(q.field("id"), String(ev.matterId)))
+              .first();
+            if (!matterRow) matterRow = (await ctx.db.get(ev.matterId as any)) || null;
+          } catch { /* invalid id shape — treated as no matter link */ }
+          if (matterRow && matterRow.isPrivate) {
+            const matterAssignees = new Set(
+              (matterRow.assignedUsers || []).map((a: any) => String(a))
+            );
+            const restricted = assignedUsers.filter((a) => matterAssignees.has(String(a)));
+            if (restricted.length === 0) continue;
+            if (restricted.length < assignedUsers.length) {
+              console.log(
+                `[A2] sendEventReminders: private matter ${String(matterRow._id)} — event ${String(ev._id)} recipients restricted to ${restricted.length}/${assignedUsers.length} assigned lawyers`
+              );
+              assignedUsers = restricted;
+            }
+          }
+        }
 
         const type = (ev.type || "").toString().toLowerCase();
         const isCourtType = courtEventAliases.some((a) => type.includes(a));

@@ -171,12 +171,16 @@ export const getFounderMetrics = query({
     // client billing.
     // Bounded platform reads (Item 4): KPIs are computed from at most these
     // caps — documented truncation, never an unbounded scan.
-    const [events, firms, users, matters] = await Promise.all([
+    const [events, firms, users, mattersAll] = await Promise.all([
       ctx.db.query("analytics_events").take(2000),
       ctx.db.query("firms").take(500),
       ctx.db.query("users").take(5000),
       ctx.db.query("matters").take(5000)
     ]);
+    // ROUND 1-A2 (private-matter visibility): PRIVATE matters are excluded
+    // from every founder aggregate — the founder is never an assignee, so
+    // a private matter's existence is not platform data.
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     // 2. Core KPIs
     // Filter out Founder role users — they're platform staff, not customers.
@@ -545,12 +549,17 @@ export const getFounderAlerts = query({
     // PRIVACY: We do NOT fetch the invoices table. Platform revenue is
     // calculated from subscription plans, not from client billing.
     // Bounded platform reads (Item 4): documented caps, never unbounded.
-    const [firms, users, matters, presence] = await Promise.all([
+    // ROUND 1-A2: private matters are excluded from alert aggregates (same
+    // founder rule as getFounderMetrics).
+    const [firms, users, mattersAll, presence] = await Promise.all([
       ctx.db.query("firms").take(500),
       ctx.db.query("users").take(5000),
       ctx.db.query("matters").take(5000),
       ctx.db.query("presence").take(5000),
     ]);
+    // ROUND 1-A2: private matters are excluded from alert aggregates (same
+    // founder rule as getFounderMetrics).
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     // ─── New users / firms ────────────────────────────────────────────
     // ONLY count firm team signups (Admin, Lawyer, Paralegal) — NOT portal
@@ -999,7 +1008,7 @@ export const getFirmHealthDetails = query({
   handler: async (ctx, args) => {
     await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
-    const [firm, users, matters, presence, events, properties] = await Promise.all([
+    const [firm, users, mattersAll, presence, events, properties] = await Promise.all([
       ctx.db.get(args.firmId as any),
       ctx.db.query("users").withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId)).take(200),
       ctx.db.query("matters").withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId)).take(500),
@@ -1007,6 +1016,8 @@ export const getFirmHealthDetails = query({
       ctx.db.query("analytics_events").filter((q: any) => q.eq(q.field("firmId"), args.firmId)).take(200),
       ctx.db.query("properties").withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId)).take(500),
     ]);
+    // ROUND 1-A2: private matters are excluded from firm-health aggregates.
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
@@ -1264,11 +1275,16 @@ export const getExportData = query({
     await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
     // Bounded platform reads (Item 4): documented caps, never unbounded.
-    const [firms, users, matters] = await Promise.all([
+    // ROUND 1-A2: private matters are excluded from the export (same
+    // founder rule as getFounderMetrics).
+    const [firms, users, mattersAll] = await Promise.all([
       ctx.db.query("firms").take(500),
       ctx.db.query("users").take(5000),
       ctx.db.query("matters").take(5000),
     ]);
+    // ROUND 1-A2: private matters are excluded from the export (same
+    // founder rule as getFounderMetrics).
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;

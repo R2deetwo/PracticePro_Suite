@@ -12,6 +12,7 @@
  *   const scope  = await loadVisibility(ctx, caller, firmId);
  *   const matters = rows.filter(m => scope.canSee(m));            // matters
  *   const tasks   = filterByMatter(rows, scope, r => r.matterId);  // linked rows
+ *   const contacts = filterByMatterRefs(rows, scope, r => [...(r.matterIds||[]), r.matterId]); // array refs
  *
  * `loadVisibility` seeks the firm's private matters through the
  * `by_firm_private ["firmId","isPrivate"]` index — never a full scan.
@@ -69,7 +70,33 @@ export async function loadVisibility(
   caller: Caller,
   firmId: string
 ): Promise<VisibilityScope> {
-  const callerIds = callerIdAliases(caller);
+  return buildScope(ctx, callerIdAliases(caller), firmId);
+}
+
+/**
+ * Same scope computation, for callers already reduced to alias strings.
+ * Internal Convex helpers (voice/vox context builders) receive the
+ * session caller's aliases through args because they cannot re-resolve
+ * the caller themselves. An EMPTY alias set is fail-closed: every
+ * private matter is hidden — a helper invoked without caller
+ * information must not leak private rows.
+ */
+export async function loadVisibilityForAliases(
+  ctx: { db: any },
+  callerIds: Iterable<string>,
+  firmId: string
+): Promise<VisibilityScope> {
+  const set = new Set(
+    [...callerIds].map((a) => String(a || "")).filter(Boolean)
+  );
+  return buildScope(ctx, set, firmId);
+}
+
+async function buildScope(
+  ctx: { db: any },
+  callerIds: ReadonlySet<string>,
+  firmId: string
+): Promise<VisibilityScope> {
   const fid = String(firmId);
 
   // Index seek: only the firm's PRIVATE matters (docs missing the field are
@@ -129,5 +156,31 @@ export function filterByMatter<T>(
     const mid = matterIdOf(row);
     if (mid == null || String(mid) === "") return true;
     return !scope.hiddenMatterIds.has(String(mid));
+  });
+}
+
+/**
+ * Filter rows whose matter link is an ARRAY of references
+ * (contacts.matterIds + the legacy singular matterId): drop the row only
+ * when it references at least one matter AND every referenced matter is
+ * hidden. A contact shared with any visible matter stays; a contact whose
+ * only links are hidden private matters is dropped.
+ */
+export function filterByMatterRefs<T>(
+  rows: readonly T[],
+  scope: VisibilityScope,
+  matterIdsOf: (row: T) => (string | null | undefined)[] | null | undefined
+): T[] {
+  if (scope.seesAll) return rows as T[];
+  return rows.filter((row) => {
+    const refs = matterIdsOf(row) || [];
+    // Drop null/undefined refs BEFORE stringification — String(null)
+    // is "null", which would masquerade as a real reference.
+    const ids = refs
+      .filter((r) => r != null)
+      .map(String)
+      .filter((r) => r !== "");
+    if (ids.length === 0) return true; // unlinked rows untouched per spec
+    return ids.some((id) => !scope.hiddenMatterIds.has(id));
   });
 }

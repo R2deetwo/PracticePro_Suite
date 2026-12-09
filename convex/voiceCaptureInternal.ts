@@ -16,6 +16,7 @@
 
 import { internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { loadVisibilityForAliases, filterByMatter, filterByMatterRefs } from "./matterVisibility";
 
 /** Firm-scap cap for list queries (mirrors the FIRM_SCAN_CAP in voiceCapture). */
 const SCAN_CAP = 300;
@@ -204,12 +205,18 @@ export const deleteCaptureInternal = internalMutation({
  * just title/suit-number containment. ACTIVE matters sort first so the
  * prompt's cap keeps the ones a lawyer is most likely working on. */
 export const listFirmMattersInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2 (private-matter visibility): the session caller's
+  // id/email aliases flow through args (internal helpers cannot re-resolve
+  // the caller). FAIL-CLOSED — no aliases means every private matter is
+  // hidden; a caller passing its own aliases sees the private matters
+  // they are assigned to.
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const rows: any[] = await ctx.db
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const rows: any[] = (await ctx.db
       .query("matters")
       .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
+      .collect()).filter((m: any) => scope.canSee(m));
     // Client-name join for semantic matching.
     const contacts: any[] = await ctx.db
       .query("contacts")
@@ -261,12 +268,19 @@ export const listFirmMattersInternal = internalQuery({
 
 /** Slim firm contact list for client-name matching. */
 export const listFirmContactsInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2: contacts whose ONLY matter links are hidden private
+  // matters drop (fail-closed without callerAliases).
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const rows: any[] = await ctx.db
-      .query("contacts")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const rows: any[] = filterByMatterRefs(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .collect(),
+      scope,
+      (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]
+    );
     return rows.slice(0, SCAN_CAP).map((c) => ({
       id: String(c.id ?? c._id),
       name: c.name,
@@ -276,12 +290,18 @@ export const listFirmContactsInternal = internalQuery({
 
 /** Firm note pages (title + head of content) for quick ask grounding. */
 export const listFirmNotePagesInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2: notes of hidden private matters drop (fail-closed).
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const rows: any[] = await ctx.db
-      .query("notePages")
-      .filter((q) => q.eq(q.field("firmId"), args.firmId))
-      .collect();
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const rows: any[] = filterByMatter(
+      await ctx.db
+        .query("notePages")
+        .filter((q) => q.eq(q.field("firmId"), args.firmId))
+        .collect(),
+      scope,
+      (n: any) => n.matterId
+    );
     return rows.slice(0, SCAN_CAP).map((n) => ({
       id: String(n.id ?? n._id),
       title: n.title,
@@ -292,12 +312,18 @@ export const listFirmNotePagesInternal = internalQuery({
 
 /** Firm calendar events for quick ask schedule questions. */
 export const listFirmEventsInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2: events of hidden private matters drop (fail-closed).
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const rows: any[] = await ctx.db
-      .query("events")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const rows: any[] = filterByMatter(
+      await ctx.db
+        .query("events")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .collect(),
+      scope,
+      (e: any) => e.matterId
+    );
     return rows.slice(0, SCAN_CAP).map((e) => ({
       id: String(e.id ?? e._id),
       title: e.title,
@@ -316,12 +342,18 @@ export const listFirmEventsInternal = internalQuery({
 /** Properties with their embedded units flattened for prompt rendering:
  * one row per property with a units directory line per unit. */
 export const listFirmPropertiesInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2: properties linked to hidden private matters drop (fail-closed).
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const rows: any[] = await ctx.db
-      .query("properties")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const rows: any[] = filterByMatter(
+      await ctx.db
+        .query("properties")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .collect(),
+      scope,
+      (p: any) => p.matterId
+    );
     return rows.slice(0, 80).map((p) => {
       const units: any[] = Array.isArray(p.units) ? p.units : [];
       return {
@@ -347,16 +379,27 @@ export const listFirmPropertiesInternal = internalQuery({
  * and Active calendar events, newest first, capped. Each row carries the
  * table kind so a status update lands on the right collection. */
 export const listFirmOpenTasksInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2: tasks of hidden private matters drop (fail-closed);
+  // the events half of the union is filtered the same way.
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const taskRows: any[] = await ctx.db
-      .query("tasks")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
-    const eventRows: any[] = await ctx.db
-      .query("events")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const taskRows: any[] = filterByMatter(
+      await ctx.db
+        .query("tasks")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .collect(),
+      scope,
+      (t: any) => t.matterId
+    );
+    const eventRows: any[] = filterByMatter(
+      await ctx.db
+        .query("events")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .collect(),
+      scope,
+      (e: any) => e.matterId
+    );
     const tasks = taskRows
       .filter((t) => {
         const s = String(t.status || "").toLowerCase();

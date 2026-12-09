@@ -43,6 +43,7 @@ import { v, ConvexError } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { canUseVox, effectiveFirmPlan } from "./tierLimits";
 import { QUALITY_MODEL } from "./aiModels";
+import { callerIdAliases, loadVisibility, filterByMatter } from "./matterVisibility";
 // Pure, dependency-free formatting helpers shared with the CLIENT bundle
 // (TriageCard / QuickCaptureView). Safe to import here: draftUtils has zero
 // imports of its own, so the Convex function bundler just inlines the text
@@ -2072,14 +2073,18 @@ export const finalizeCapture = action({
     //    offers combined actions ("Save Case Note & Add to Diary").
     if (row.kind === "quick" && gemini) {
       try {
+        // ROUND 1-A2: the session caller's aliases flow to the internal
+        // directory queries so private-matter visibility is enforced
+        // fail-closed server-side.
+        const callerAliases = [...callerIdAliases(auth.user)];
         const matters: any[] = await ctx.runQuery(
           internal.voiceCaptureInternal.listFirmMattersInternal,
-          { firmId: auth.firmId }
+          { firmId: auth.firmId, callerAliases }
         );
         mattersDir = matters;
         const contacts: any[] = await ctx.runQuery(
           internal.voiceCaptureInternal.listFirmContactsInternal,
-          { firmId: auth.firmId }
+          { firmId: auth.firmId, callerAliases }
         );
         // WORKSPACE DIRECTORIES (owner spec 2026-11-19, Part 1): properties
         // and open tasks/ reminders join matters + contacts so estate notes
@@ -2091,11 +2096,11 @@ export const finalizeCapture = action({
         try {
           properties = await ctx.runQuery(
             internal.voiceCaptureInternal.listFirmPropertiesInternal,
-            { firmId: auth.firmId }
+            { firmId: auth.firmId, callerAliases }
           );
           openTasks = await ctx.runQuery(
             internal.voiceCaptureInternal.listFirmOpenTasksInternal,
-            { firmId: auth.firmId }
+            { firmId: auth.firmId, callerAliases }
           );
           snippets = await ctx.runQuery(
             internal.voiceCaptureInternal.listFirmUserSnippetsInternal,
@@ -2333,7 +2338,7 @@ export const finalizeCapture = action({
           if (mattersDir === null) {
             mattersDir = await ctx.runQuery(
               internal.voiceCaptureInternal.listFirmMattersInternal,
-              { firmId: auth.firmId }
+              { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
             );
           }
           // The best-matched matter from the analysis (or null).
@@ -2440,6 +2445,11 @@ export const getCaptureByLocalId = query({
   handler: async (ctx, args) => {
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     const row: any = await loadOwnedCapture(ctx, auth, args.clientLocalId);
+    // ROUND 1-A2: a capture linked to a matter hidden from this caller
+    // is unreadable — it reads as not-found, same as a tombstone.
+    const scope = await loadVisibility(ctx, auth.user, auth.firmId);
+    const visible = filterByMatter([row], scope, (r: any) => r.matterId);
+    if (visible.length === 0) throw new Error("Capture not found.");
     return projectCapture(row, false);
   },
 });
@@ -2453,12 +2463,16 @@ export const listRecentCaptures = query({
   },
   handler: async (ctx, args) => {
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ROUND 1-A2: captures linked to hidden private matters drop from
+    // the history strip (fail-closed — the strip shows only what the
+    // caller may see).
+    const scope = await loadVisibility(ctx, auth.user, auth.firmId);
     const rows: any[] = await ctx.db
       .query("voiceCaptures")
       .withIndex("by_firm_user", (q: any) => q.eq("firmId", auth.firmId).eq("userId", auth.userId))
       .order("desc")
       .collect();
-    return rows
+    return filterByMatter(rows, scope, (r: any) => r.matterId)
       .filter((r) => r.deleted !== true) // tombstoned deletes never reappear
       .slice(0, Math.min(args.limit ?? 15, 30))
       .map((r) => projectCapture(r, true));
@@ -2809,15 +2823,15 @@ export const quickAsk = action({
 
     const matters: any[] = await ctx.runQuery(
       internal.voiceCaptureInternal.listFirmMattersInternal,
-      { firmId: auth.firmId }
+      { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
     );
     const notePages: any[] = await ctx.runQuery(
       internal.voiceCaptureInternal.listFirmNotePagesInternal,
-      { firmId: auth.firmId }
+      { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
     );
     const events: any[] = await ctx.runQuery(
       internal.voiceCaptureInternal.listFirmEventsInternal,
-      { firmId: auth.firmId }
+      { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
     );
 
     const nowIso = new Date().toISOString();

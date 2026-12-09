@@ -1,6 +1,7 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
+import { loadVisibility, filterByMatter, filterByMatterRefs } from "./matterVisibility";
 
 /**
  * UNIFIED SERVER-SIDE SEARCH — Phase 4 (Performance & Database)
@@ -68,6 +69,12 @@ export const searchAll = query({
     const term = args.query.trim();
     const perTypeLimit = Math.min(Math.max(args.limit ?? 10, 1), 25);
 
+    // ROUND 1-A2 (private-matter visibility): search must not surface
+    // private matters hidden from this caller — titles/suit numbers of
+    // hidden matters never match, and matter-linked rows (documents,
+    // tasks, contacts, properties) referencing hidden matters drop.
+    const scope = await loadVisibility(ctx, auth.user, firmId);
+
     if (!firmId || term.length < MIN_TERM_LENGTH) {
       return { matters: [], contacts: [], documents: [], tasks: [], properties: [] };
     }
@@ -116,11 +123,13 @@ export const searchAll = query({
       ]);
 
     // Merge the two matter searches (title + suitNumber), dedupe by _id
+    // (A2: private matters the caller cannot see are dropped first —
+    // they must not match by title or suit number).
     const matterMap = new Map<
       string,
       { id: string; title: string; suitNumber?: string }
     >();
-    for (const m of [...mattersByTitle, ...mattersBySuit]) {
+    for (const m of [...mattersByTitle, ...mattersBySuit].filter((m: any) => scope.canSee(m))) {
       const id = String(m._id);
       if (!matterMap.has(id)) {
         matterMap.set(id, {
@@ -133,20 +142,22 @@ export const searchAll = query({
 
     return {
       matters: Array.from(matterMap.values()).slice(0, perTypeLimit),
-      contacts: contacts.map((c) => ({
+      // A2: matter-linked rows referencing hidden private matters drop —
+      // either id convention (canonical matterId / legacy matter snapshot).
+      contacts: filterByMatterRefs(contacts, scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]).map((c) => ({
         id: String(c._id),
         name: c.name || "",
         email: c.email || undefined,
       })),
-      documents: documents.map((d) => ({
+      documents: filterByMatter(documents, scope, (d: any) => d.matterId || (d.matter ? (typeof d.matter === "object" ? d.matter.id : d.matter) : null)).map((d) => ({
         id: String(d._id),
         title: d.title || "",
       })),
-      tasks: tasks.map((t) => ({
+      tasks: filterByMatter(tasks, scope, (t: any) => t.matterId).map((t) => ({
         id: String(t._id),
         title: t.title || "",
       })),
-      properties: properties.map((p) => ({
+      properties: filterByMatter(properties, scope, (p: any) => p.matterId).map((p) => ({
         id: String(p._id),
         address: p.address || "",
         status: p.status || undefined,

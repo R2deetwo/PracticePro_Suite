@@ -28,6 +28,7 @@ import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./code
 import { pickUserRecord, stripAuthFields, userLookupArgs } from "./userResolution";
 import { requireFirmUser, requireAdmin } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, requireFounderCaller, assertSameFirm, resolveCaller } from "./callerAuth";
+import { loadVisibility, filterByMatter, filterByMatterRefs } from "./matterVisibility";
 // ALOA X round (2026-11-19): changeOwnPassword resolves the caller from
 // their session token and hashes the current token to protect it from the
 // revoke-other-sessions sweep (convex/sessions.ts).
@@ -575,6 +576,38 @@ export const getFirmData = query({
 
     // Nested tables are now fetched directly by firmId to catch items outside notebooks (e.g. endorsements)
 
+    // ── ROUND 1-A2 (private-matter visibility) ────────────────────────────
+    // The full-state payload is filtered through the caller's visibility
+    // scope before any projection: private matters hidden from this caller
+    // drop from `matters`, and every matter-LINKED table drops rows whose
+    // matter reference (canonical matterId, legacy `matter` snapshot id,
+    // or the contacts matterIds array) names a hidden private matter.
+    // Unlinked rows are untouched (filterByMatter contract).
+    const scope = await loadVisibility(ctx, authUser, targetFirmId);
+    const fMatters = (matters || []).filter((m: any) => scope.canSee(m));
+    const fContacts = filterByMatterRefs(
+      contacts || [], scope,
+      (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]
+    );
+    const fTasks = filterByMatter(tasks || [], scope, (t: any) => t.matterId);
+    // Documents match EITHER convention (getMatterDetails' matchMatterRef).
+    const docMatterRef = (d: any) =>
+      d.matterId || (d.matter ? (typeof d.matter === "object" ? d.matter.id : d.matter) : null);
+    const fDocuments = filterByMatter(documents || [], scope, docMatterRef);
+    const fEvents = filterByMatter(events || [], scope, (e: any) => e.matterId);
+    const invoiceMatterRef = (i: any) =>
+      i.matterId || (i.matter ? (typeof i.matter === "object" ? i.matter.id : i.matter) : null);
+    const fInvoices = filterByMatter(invoices || [], scope, invoiceMatterRef);
+    const fTimeEntries = filterByMatter(timeEntries || [], scope, (t: any) => t.matterId);
+    const fExpenses = filterByMatter(expenses || [], scope, (e: any) => e.matterId);
+    const fNoteNotebooks = filterByMatter(noteNotebooks || [], scope, (n: any) => n.matterId);
+    const fNotePages = filterByMatter(notePages || [], scope, (n: any) => n.matterId);
+    const fResearchNotebooks = filterByMatter(researchNotebooks || [], scope, (n: any) => n.matterId);
+    const fChatConversations = filterByMatter(chatConversations || [], scope, (c: any) => c.matterId);
+    const fClientMessages = filterByMatter(clientMessages || [], scope, (c: any) => c.matterId);
+    const fProperties = filterByMatter(properties || [], scope, (p: any) => p.matterId);
+    const fExternalCounselInvites = filterByMatter(externalCounselInvites || [], scope, (e: any) => e.matterId);
+
     // --- PHASE 1: DATA MINIMIZATION (SERVER-SIDE PROJECTIONS) ---
     // NOTE: We NO LONGER strip 'content' from documents. Previously this
     // was stripped to reduce bandwidth, but it caused documents to appear
@@ -582,7 +615,7 @@ export const getFirmData = query({
     // not the actual content. The content field is essential for the
     // DocumentDetailView to render the document.
     // We still strip AI analysis fields (those are fetched on-demand).
-    const lightDocuments = (documents || []).map((doc: any) => {
+    const lightDocuments = (fDocuments || []).map((doc: any) => {
       const { summary, riskAnalysis, extractedMetadata, dataProtectionAnalysis, rpcReview, intakeAnalysis, ...lightDoc } = doc;
       return lightDoc;
     });
@@ -610,27 +643,27 @@ export const getFirmData = query({
 
     return {
       firmDetails: redactFirmAiKey(firmDetails),
-      matters: matters || [],
-      contacts: contacts || [],
-      tasks: tasks || [],
+      matters: fMatters,
+      contacts: fContacts,
+      tasks: fTasks,
       documents: lightDocuments,
       users: users || [],
       workflows: workflows || [],
       leads: lightLeads,
       notifications: notifications || [],
-      chatConversations: chatConversations || [],
+      chatConversations: fChatConversations,
       // Note: chatMessages is NO longer here. Loaded separately via getChatMessages.
       chatMessages: [], // keep key to avoid breaking StateProvider destructuring
-      clientMessages: clientMessages || [],
-      events: events || [],
-      invoices: invoices || [],
-      timeEntries: timeEntries || [],
-      expenses: expenses || [],
+      clientMessages: fClientMessages,
+      events: fEvents,
+      invoices: fInvoices,
+      timeEntries: fTimeEntries,
+      expenses: fExpenses,
       // Note: firmActivity is NO longer here. Loaded separately via getFirmActivity.
       firmActivity: [], // keep key for backward compatibility
-      noteNotebooks: noteNotebooks || [],
+      noteNotebooks: fNoteNotebooks,
       notePages: lightNotePages,
-      researchNotebooks: researchNotebooks || [],
+      researchNotebooks: fResearchNotebooks,
       researchSources: lightResearchSources,
       // Note: researchMessages excluded. Loaded separately via getResearchMessages.
       researchMessages: [], // keep key for backward compatibility
@@ -641,11 +674,11 @@ export const getFirmData = query({
       checklistTemplates: checklistTemplates || [],
       documentTemplates: documentTemplates || [],
       documentTemplateCategories: documentTemplateCategories || [],
-      externalCounselInvites: externalCounselInvites || [],
+      externalCounselInvites: fExternalCounselInvites,
       automationRules: automationRules || [],
       intakeForms: intakeForms || [],
       archive: archive || [],
-      properties: properties || [],
+      properties: fProperties,
       ledgerEntries: ledgerEntries || [],
       serviceCharges: serviceCharges || [],
       documentFolders: documentFolders || [],
@@ -717,16 +750,24 @@ export const getFirmMetadata = query({
     // contact, property, task, invoice…). The caller must be firm staff
     // of the requested firm, derived from the verified session — the
     // caller-supplied firmId alone previously proved nothing.
-    await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId });
+    // ROUND 1-A2 (private-matter visibility): every projection below is
+    // filtered through the caller's visibility scope — private matters
+    // hidden from this caller drop out of the matters projection AND
+    // their linked rows drop out of the linked tables (tasks/events/
+    // invoices/properties by matterId, invoices by the legacy matter
+    // snapshot id, contacts by the all-links-hidden rule).
+    const caller = await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId });
+    const scope = await loadVisibility(ctx, caller, firmId);
 
     const fid = firmId.toString();
 
     const [matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges] = await Promise.all([
-      // Matters — essential list fields only
+      // Matters — essential list fields only (A2: private matters this
+      // caller cannot see are dropped before projection).
       ctx.db.query("matters")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
         .take(500)
-        .then((rows: any[]) => rows.map((m: any) => ({
+        .then((rows: any[]) => rows.filter((m: any) => scope.canSee(m)).map((m: any) => ({
           _id: m._id,
           id: m.id || m._id,
           isPrivate: m.isPrivate,
@@ -748,11 +789,13 @@ export const getFirmMetadata = query({
           updatedAt: m.updatedAt,
         }))),
 
-      // Contacts — core fields only
+      // Contacts — core fields only (A2: a contact whose ONLY matter links
+      // are hidden private matters is dropped; one shared with any visible
+      // matter stays).
       ctx.db.query("contacts")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
         .take(500)
-        .then((rows: any[]) => rows.map((c: any) => ({
+        .then((rows: any[]) => filterByMatterRefs(rows, scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]).map((c: any) => ({
           _id: c._id,
           id: c.id || c._id,
           firmId: c.firmId,
@@ -770,11 +813,12 @@ export const getFirmMetadata = query({
           archivedAt: c.archivedAt || null,
         }))),
 
-      // Properties — address + status + rent info only
+      // Properties — address + status + rent info only (A2: properties
+      // linked to hidden private matters drop).
       ctx.db.query("properties")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
         .take(500)
-        .then((rows: any[]) => rows.map((p: any) => ({
+        .then((rows: any[]) => filterByMatter(rows, scope, (p: any) => p.matterId).map((p: any) => ({
           _id: p._id,
           id: p.id || p._id,
           firmId: p.firmId,
@@ -791,11 +835,12 @@ export const getFirmMetadata = query({
           updatedAt: p.updatedAt,
         }))),
 
-      // Tasks — title + status + due date only
+      // Tasks — title + status + due date only (A2: tasks of hidden
+      // private matters drop).
       ctx.db.query("tasks")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
         .take(500)
-        .then((rows: any[]) => rows.map((t: any) => ({
+        .then((rows: any[]) => filterByMatter(rows, scope, (t: any) => t.matterId).map((t: any) => ({
           _id: t._id,
           id: t.id || t._id,
           firmId: t.firmId,
@@ -810,11 +855,11 @@ export const getFirmMetadata = query({
           createdAt: t.createdAt,
         }))),
 
-      // Events — date + title only
+      // Events — date + title only (A2: events of hidden private matters drop).
       ctx.db.query("events")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
         .take(300)
-        .then((rows: any[]) => rows.map((e: any) => ({
+        .then((rows: any[]) => filterByMatter(rows, scope, (e: any) => e.matterId).map((e: any) => ({
           _id: e._id,
           firmId: e.firmId,
           title: e.title,
@@ -826,11 +871,13 @@ export const getFirmMetadata = query({
           assignedUsers: e.assignedUsers,
         }))),
 
-      // Invoices — status + amounts only
+      // Invoices — status + amounts only (A2: invoices referencing hidden
+      // private matters drop — either id convention: canonical matterId or
+      // the legacy `matter` snapshot id).
       ctx.db.query("invoices")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
         .take(300)
-        .then((rows: any[]) => rows.map((i: any) => ({
+        .then((rows: any[]) => filterByMatter(rows, scope, (i: any) => i.matterId || (i.matter && typeof i.matter === "object" ? i.matter.id : null)).map((i: any) => ({
           _id: i._id,
           id: i.id || i._id,
           firmId: i.firmId,
@@ -11452,10 +11499,28 @@ export const getGettingStartedChecklist = query({
       : [];
     const hasBankAccount = bankAccounts.length > 0;
 
+    // ROUND 1-A2 (private-matter visibility): this query carries NO
+    // caller identity (first-run onboarding widget, firmId only), so the
+    // fail-closed deterministic rule applies: private matters never
+    // satisfy onboarding checks — no existence/count/tick-off signal may
+    // derive from them. Court events linked to private matters are
+    // likewise excluded (they would tick "add a court date").
+    const publicMatters = allMatters.filter((m: any) => !m.isPrivate);
+    const privateMatterRefs = new Set<string>();
+    for (const m of allMatters as any[]) {
+      if (m.isPrivate) {
+        privateMatterRefs.add(String(m._id));
+        if (m.id) privateMatterRefs.add(String(m.id));
+      }
+    }
+    const publicCourtEvents = allCourtEvents.filter(
+      (e: any) => !e.matterId || !privateMatterRefs.has(String(e.matterId))
+    );
+
     // PHASE 1.5 FIX: hasBillingRate was a dead item — it checked allMatters.length > 0
     // which is the same as hasMatter. Now checks if ANY matter has a billingRate
     // or if the firm has aiSettings configured (signals the user touched billing).
-    const hasBillingRate = allMatters.some((m: any) =>
+    const hasBillingRate = publicMatters.some((m: any) =>
       !!(m.billingRate || m.hourlyRate || m.assignedRate)
     ) || !!(firm as any).aiSettings?.billingConfigured;
 
@@ -11465,8 +11530,8 @@ export const getGettingStartedChecklist = query({
     // exist in the schema, and never queried the events table — so creating a
     // court date event never ticked off the checklist item.
     const hasCourtDateOnMatter =
-      allMatters.some((m: any) => !!m.nextAdjournedDate) ||
-      allCourtEvents.length > 0;
+      publicMatters.some((m: any) => !!m.nextAdjournedDate) ||
+      publicCourtEvents.length > 0;
 
     // Invited at least one teammate. Three signals count:
     //   1. usersInFirm.length > 1            → a teammate actually joined
@@ -11555,7 +11620,7 @@ export const getGettingStartedChecklist = query({
       // every update refresh. The UI treats this flag exactly like the old
       // localStorage key; Settings → Help "Restore Setup Checklist" clears it.
       dismissed: !!(firm as any).checklistDismissedAt,
-      hasMatter: allMatters.length > 0,
+      hasMatter: publicMatters.length > 0,
       hasProperty: allProperties.length > 0,
       hasContact: !!firstContact,
       hasServiceCharge: allServiceCharges.length > 0,
@@ -11576,7 +11641,7 @@ export const getGettingStartedChecklist = query({
       skippedTeamInvite,
       // DEEP AUDIT FIX: Return the first matter/property IDs so the checklist
       // can deep-link directly to the detail view instead of the bare list page.
-      firstMatterId: allMatters.length > 0 ? String((allMatters[0] as any)._id || (allMatters[0] as any).id) : null,
+      firstMatterId: publicMatters.length > 0 ? String((publicMatters[0] as any)._id || (publicMatters[0] as any).id) : null,
       firstPropertyId: allProperties.length > 0 ? String((allProperties[0] as any)._id || (allProperties[0] as any).id) : null,
     };
   },

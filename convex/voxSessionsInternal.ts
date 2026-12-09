@@ -14,6 +14,7 @@
 
 import { internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { loadVisibilityForAliases } from "./matterVisibility";
 
 // ─── Session row lifecycle ─────────────────────────────────────────────────
 
@@ -408,12 +409,15 @@ export const patchSessionInternal = internalMutation({
 
 /** The firm's matters (titles + people) for session context prompts. */
 export const listFirmMattersForVoxInternal = internalQuery({
-  args: { firmId: v.string() },
+  // ROUND 1-A2 (private-matter visibility): the session caller's aliases
+  // flow through args; FAIL-CLOSED without them (all private matters hidden).
+  args: { firmId: v.string(), callerAliases: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
-    const rows: any[] = await ctx.db
+    const scope = await loadVisibilityForAliases(ctx, args.callerAliases || [], args.firmId);
+    const rows: any[] = (await ctx.db
       .query("matters")
       .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .collect();
+      .collect()).filter((m: any) => scope.canSee(m));
     return rows.slice(0, 300).map((m) => ({
       id: String(m.id ?? m._id),
       title: String(m.title || ""),

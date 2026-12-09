@@ -23,7 +23,9 @@ import { describe, it, expect } from "vitest";
 import {
   callerIdAliases,
   loadVisibility,
+  loadVisibilityForAliases,
   filterByMatter,
+  filterByMatterRefs,
 } from "../../convex/matterVisibility";
 
 // ─── in-memory Convex double ─────────────────────────────────────────────
@@ -264,5 +266,67 @@ describe("VisibilityScope.canSee", () => {
     expect(scope.canSee({ _id: "m1" as any, isPrivate: true, assignedUsers: [CALLER.email] })).toBe(true);
     expect(scope.canSee({ _id: "m1" as any, isPrivate: true, assignedUsers: ["someone-else"] })).toBe(false);
     expect(scope.canSee({ _id: "m1" as any, isPrivate: true, assignedUsers: null })).toBe(false);
+  });
+});
+
+// ─── A2 additions: filterByMatterRefs + loadVisibilityForAliases ─────────
+
+describe("filterByMatterRefs (array references)", () => {
+  it("drops a contact whose ONLY links are hidden private matters", async () => {
+    const db = makeDb([
+      { _id: "m-priv", firmId: "f1", id: "legacy-priv", isPrivate: true, assignedUsers: ["someone-else"] },
+    ]);
+    const scope = await loadVisibility(db, CALLER, "f1");
+    const rows = [
+      { matterIds: ["m-priv"], matterId: null }, // only hidden → dropped
+      { matterIds: ["m-priv", "m-open"], matterId: null }, // shared with visible → kept
+      { matterIds: [], matterId: null }, // unlinked → kept
+      { matterIds: ["legacy-priv"] }, // legacy convention → dropped
+      { matterId: "m-priv" }, // legacy singular field → dropped
+      { matterIds: ["m-open"] },
+    ];
+    const kept = filterByMatterRefs(rows, scope, (r: any) => [...(r.matterIds || []), r.matterId]);
+    expect(kept).toEqual([
+      { matterIds: ["m-priv", "m-open"], matterId: null },
+      { matterIds: [], matterId: null },
+      { matterIds: ["m-open"] },
+    ]);
+  });
+
+  it("seesAll fast path returns rows untouched", async () => {
+    const db = makeDb([{ _id: "m1", firmId: "f1", id: null }]);
+    const scope = await loadVisibility(db, CALLER, "f1");
+    const rows = [{ matterIds: ["anything"] }];
+    expect(filterByMatterRefs(rows, scope, (r: any) => r.matterIds)).toEqual(rows);
+  });
+});
+
+describe("loadVisibilityForAliases (internal-helper entry, fail-closed)", () => {
+  it("hides every private matter when NO aliases are passed (fail-closed)", async () => {
+    const db = makeDb([
+      { _id: "m-priv", firmId: "f1", id: "legacy-priv", isPrivate: true, assignedUsers: ["anyone"] },
+    ]);
+    const scope = await loadVisibilityForAliases(db, [], "f1");
+    expect(scope.seesAll).toBe(false);
+    expect(scope.hiddenMatterIds.has("m-priv")).toBe(true);
+    expect(scope.canSee({ _id: "m-priv" as any, isPrivate: true, assignedUsers: ["anyone"] })).toBe(false);
+  });
+
+  it("assignee aliases see their private matter", async () => {
+    const db = makeDb([
+      { _id: "m-priv", firmId: "f1", id: "legacy-priv", isPrivate: true, assignedUsers: [String(CALLER._id)] },
+    ]);
+    const scope = await loadVisibilityForAliases(
+      db,
+      [String(CALLER._id), String(CALLER.id || ""), String(CALLER.email || "")].filter(Boolean),
+      "f1"
+    );
+    expect(scope.seesAll).toBe(true);
+  });
+
+  it("empty-string and null aliases are dropped", async () => {
+    const db = makeDb([]);
+    const scope = await loadVisibilityForAliases(db, ["", null as any, undefined as any], "f1");
+    expect(scope.callerIds.size).toBe(0);
   });
 });

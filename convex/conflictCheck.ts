@@ -36,6 +36,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { normalizeEmail } from "./contactIntegrity";
+import { loadVisibility } from "./matterVisibility";
 
 // ─── Name normalisation ──────────────────────────────────────────────────────
 
@@ -94,6 +95,10 @@ export interface ConflictMatch {
   matchType: string;   // 'client name' | 'opposing party' | 'counsel' | 'email'
   strength: MatchStrength;
   matchedValue: string;
+  // ROUND 1-A2: set when the underlying matter is private and hidden from
+  // this caller — the row is a RESTRICTED STUB (no title, id or matched
+  // name leaves the server; only the fixed advisory message below).
+  restricted?: boolean;
 }
 
 // ─── Screening query ─────────────────────────────────────────────────────────
@@ -116,6 +121,13 @@ export const screenForConflicts = query({
   },
   handler: async (ctx, args) => {
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+
+    // ROUND 1-A2 (private-matter visibility): conflicts are still EVALUATED
+    // against private matters (the ethical duty of screening does not
+    // shrink), but for a caller who cannot see a private matter the match
+    // collapses to the restricted stub — one advisory row, no matter
+    // identity, no matched name, no role detail.
+    const scope = await loadVisibility(ctx, auth.user, auth.firmId);
 
     const inputs: Array<{ label: string; value: string }> = [];
     if (args.clientName && args.clientName.trim()) {
@@ -146,6 +158,28 @@ export const screenForConflicts = query({
       if (seen.has(key)) return;
       seen.add(key);
       matches.push(m);
+    };
+
+    // ROUND 1-A2: the restricted stub — exactly one advisory row per
+    // match type, carrying only the fixed message (never a title/id/name).
+    const RESTRICTED_MESSAGE =
+      "Possible conflict on a restricted matter. Speak to the responsible lawyer.";
+    const seenRestricted = new Set<string>();
+    const pushRestricted = (input: { label: string; value: string }) => {
+      const key = `matter:restricted:${input.label}`;
+      if (seenRestricted.has(key)) return;
+      seenRestricted.add(key);
+      matches.push({
+        kind: "matter",
+        id: "",
+        name: "Restricted matter",
+        detail: RESTRICTED_MESSAGE,
+        matchedOn: input.value,
+        matchType: input.label,
+        strength: "possible",
+        matchedValue: "",
+        restricted: true,
+      });
     };
 
     // 1. CONTACTS — the firm's known people and companies.
@@ -195,6 +229,9 @@ export const screenForConflicts = query({
     for (const m of matters as any[]) {
       const matterKey = String(m.id || m._id);
       const matterLabel = m.title || "untitled matter";
+      // ROUND 1-A2: hidden private matters still evaluate, but every hit
+      // collapses to the restricted stub below — never the real row.
+      const matterVisible = scope.canSee(m);
 
       const matterCandidates: Array<{ name: string; role: string }> = [];
       // Litigation parties (claimant + opposing side).
@@ -223,6 +260,11 @@ export const screenForConflicts = query({
         for (const input of inputs) {
           const hit = nameMatchStrength(input.value, cand.name);
           if (hit) {
+            if (!matterVisible) {
+              // ROUND 1-A2: restricted stub — advisory only, no identity.
+              pushRestricted(input);
+              continue;
+            }
             push({
               kind: "matter",
               id: matterKey,
