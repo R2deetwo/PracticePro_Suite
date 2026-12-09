@@ -290,7 +290,7 @@ describe('V3 — the matter status state machine (V-MATTER-1)', () => {
 // 1. MATTER CREATION AND ASSIGNMENT (acceptance #1)
 // ═══════════════════════════════════════════════════════════════════════════
 describe('V3 — matter creation and assignment through the REAL createItem', () => {
-    it('criminal matter creation strips representative-only party fields server-side', async () => {
+    it('criminal matter creation strips representative-only party fields server-side (D6: the strip feeds the typed contract — the flags land as explicit false/null, never dropped keys)', async () => {
         const { ctx, tables } = makeWorld();
         await call(createItem, ctx, {
             table: 'matters',
@@ -307,8 +307,14 @@ describe('V3 — matter creation and assignment through the REAL createItem', ()
             sessionToken: 'tok-lawyer',
         });
         const created = tables.matters.find((m: any) => m.id === 'cust-m-criminal');
+        // ROUND 2 — D6: the strip runs first (the representative flag and its
+        // capacity are removed), then the create gate normalizes into the
+        // typed LitigationParty shape the narrowed schema believes. The
+        // Round 54 SEMANTIC holds: a criminal matter's parties carry no
+        // representative information (isRepresentative false, capacity null)
+        // — and no key the contract does not model survives.
         expect(created.parties).toEqual([
-            { id: 'party-1', name: 'John Doe', role: 'Defendant' },
+            { id: 'party-1', name: 'John Doe', contactId: null, role: 'Defendant', isRepresentative: false, capacity: null, isRepresented: false },
         ]);
     });
 

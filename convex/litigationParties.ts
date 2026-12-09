@@ -43,170 +43,32 @@
  */
 
 import { v } from "convex/values";
-import { query, mutation } from "./_generated/server";
+import { query, mutation, internalMutation } from "./_generated/server";
 import { requireFirmUser } from "./authHelpers";
 import { resolveMatterAnyId, insertFirmActivity } from "./matterLifecycle";
 import { loadVisibility, filterByMatter } from "./matterVisibility";
+// ROUND 2 — D6: the pure contract lives in its own dependency-free module so
+// EVERY writer of matters.parties (schema narrow, the generic paths, the
+// restore, the merge sweep) can import it without a cycle.
+import {
+  normalizeLitigationParty,
+  normalizeLitigationParties,
+  normalizeLitigationPartiesLenient,
+  stableStringify,
+  PARTY_LIMITS,
+} from "./litigationPartyContract";
 
-// ─── The P1 contract, server-side ───────────────────────────────────────────
-
-/** The limits — bounded, so a party row can never become a data dump. */
-export const PARTY_LIMITS = {
-  id: 100,
-  name: 300,
-  contactId: 100,
-  role: 100,
-  capacity: 200,
-  maxParties: 100,
-} as const;
-
-export interface NormalizedLitigationParty {
-  id: string;
-  name: string;
-  contactId: string | null;
-  role: string;
-  isRepresentative: boolean;
-  capacity: string | null;
-  isRepresented: boolean;
-}
-
-function cleanString(value: unknown, limit: number): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  return trimmed.slice(0, limit);
-}
-
-/** Strict mode refuses an over-limit field (truncation would INVENT a
- *  different role/name than the lawyer typed); lenient mode truncates. */
-function cleanStringChecked(
-  value: unknown,
-  limit: number,
-  what: string,
-  lenient: boolean
-): { value: string | null; overLimit: boolean } {
-  if (typeof value !== "string") return { value: null, overLimit: false };
-  const trimmed = value.trim();
-  if (!trimmed) return { value: null, overLimit: false };
-  if (!lenient && trimmed.length > limit) return { value: null, overLimit: true };
-  return { value: trimmed.slice(0, limit), overLimit: false };
-}
-
-function coerceBoolean(value: unknown, lenient: boolean): boolean | "invalid" {
-  if (value === undefined || value === null) return false;
-  if (typeof value === "boolean") return value;
-  if (lenient && typeof value === "string") {
-    if (value === "true") return true;
-    if (value === "false") return false;
-  }
-  return "invalid";
-}
-
-/**
- * The ONE validator for the P1 shape. Strict mode (writes): a party that
- * does not match the contract is an ERROR — the server never repairs a
- * write it does not trust. Lenient mode (the D6 migration): legacy junk
- * (string booleans, over-limit fields, missing contact ids) is coerced or
- * dropped, never invented.
- */
-export function normalizeLitigationParty(
-  raw: unknown,
-  options: { lenient?: boolean } = {}
-): { ok: true; party: NormalizedLitigationParty } | { ok: false; error: string } {
-  const lenient = Boolean(options.lenient);
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return { ok: false, error: "A party must be an object with id and name." };
-  }
-  const row = raw as Record<string, unknown>;
-
-  const idCheck = cleanStringChecked(row.id, PARTY_LIMITS.id, "id", lenient);
-  if (idCheck.overLimit) {
-    return { ok: false, error: `A party's id exceeds the ${PARTY_LIMITS.id}-character limit.` };
-  }
-  const id = idCheck.value;
-  if (!id) {
-    return { ok: false, error: `A party is missing its id${lenient ? " — dropped" : " (the editor assigns one)"}.` };
-  }
-  const nameCheck = cleanStringChecked(row.name, PARTY_LIMITS.name, "name", lenient);
-  if (nameCheck.overLimit) {
-    return { ok: false, error: `Party "${id}"'s name exceeds the ${PARTY_LIMITS.name}-character limit.` };
-  }
-  const name = nameCheck.value;
-  if (!name) {
-    return { ok: false, error: `Party "${id}" is missing its name — who is on the record?` };
-  }
-  const roleCheck = cleanStringChecked(row.role, PARTY_LIMITS.role, "role", lenient);
-  if (roleCheck.overLimit) {
-    return { ok: false, error: `Party "${name}"'s role exceeds the ${PARTY_LIMITS.role}-character limit.` };
-  }
-  const role = roleCheck.value;
-  if (!role) {
-    return { ok: false, error: `Party "${name}" is missing its role (Claimant / Defendant / Applicant / Respondent…).` };
-  }
-  const contactCheck = cleanStringChecked(row.contactId, PARTY_LIMITS.contactId, "contactId", lenient);
-  if (contactCheck.overLimit) {
-    return { ok: false, error: `Party "${name}"'s contactId exceeds the ${PARTY_LIMITS.contactId}-character limit.` };
-  }
-  const contactId = contactCheck.value;
-  const capacityCheck = cleanStringChecked(row.capacity, PARTY_LIMITS.capacity, "capacity", lenient);
-  if (capacityCheck.overLimit) {
-    return { ok: false, error: `Party "${name}"'s capacity exceeds the ${PARTY_LIMITS.capacity}-character limit.` };
-  }
-  const capacity = capacityCheck.value;
-
-  const repCheck = coerceBoolean(row.isRepresentative, lenient);
-  if (repCheck === "invalid") {
-    return { ok: false, error: `Party "${name}" has a non-boolean isRepresentative flag.` };
-  }
-  const representedCheck = coerceBoolean(row.isRepresented, lenient);
-  if (representedCheck === "invalid") {
-    return { ok: false, error: `Party "${name}" has a non-boolean isRepresented flag.` };
-  }
-
-  // Anything the contract does not model is stripped — the server does not
-  // store fields it cannot validate (and MatterForm carries none today).
-  return {
-    ok: true,
-    party: {
-      id,
-      name,
-      contactId,
-      role,
-      isRepresentative: repCheck,
-      capacity,
-      isRepresented: representedCheck,
-    },
-  };
-}
-
-export function normalizeLitigationParties(
-  raw: unknown,
-  options: { lenient?: boolean } = {}
-): { ok: true; parties: NormalizedLitigationParty[] } | { ok: false; error: string } {
-  if (raw === undefined || raw === null) return { ok: true, parties: [] };
-  if (!Array.isArray(raw)) {
-    return { ok: false, error: "The parties must be an array of LitigationParty records." };
-  }
-  if (raw.length > PARTY_LIMITS.maxParties) {
-    return { ok: false, error: `A matter carries at most ${PARTY_LIMITS.maxParties} parties — split complex multi-party records into capacity notes.` };
-  }
-  const parties: NormalizedLitigationParty[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const check = normalizeLitigationParty(raw[i], options);
-    if (!check.ok) return { ok: false, error: `Parties[${i}]: ${check.error}` };
-    parties.push(check.party);
-  }
-  // Duplicate party ids would make the editor's keyed updates ambiguous.
-  const seen = new Set<string>();
-  for (const p of parties) {
-    if (seen.has(p.id)) {
-      return { ok: false, error: `Duplicate party id "${p.id}" — each party needs its own id.` };
-    }
-    seen.add(p.id);
-  }
-  return { ok: true, parties };
-}
+// The public surface (D4) — the contract re-exported for every consumer.
+export {
+  normalizeLitigationParty,
+  normalizeLitigationParties,
+  normalizeLitigationPartiesLenient,
+  stableStringify,
+  PARTY_LIMITS,
+};
+export type { NormalizedLitigationParty } from "./litigationPartyContract";
+import type { NormalizedLitigationParty } from "./litigationPartyContract";
+export { litigationPartyValidator } from "./litigationPartyContract";
 
 // ─── setMatterParties — the sanctioned writer ───────────────────────────────
 
@@ -359,5 +221,68 @@ export const getMatterParties = query({
     }
 
     return { parties, externalCounsel: accepted, counselLinks, overflow };
+  },
+});
+
+// ─── backfillMatterParties — the D6 MIGRATE step ────────────────────────────
+
+/**
+ * The one-shot parties backfill (the widen→migrate→narrow recipe's MIGRATE):
+ * sweeps matters and rewrites every parties array LENIENTLY into the typed
+ * shape — legacy junk (string booleans, unknown keys) coerced/stripped,
+ * unfixable rows (missing id/name) DROPPED-and-counted, never invented.
+ *
+ * IDEMPOTENT: a row whose content is already the normalized shape is
+ * detected by the key-sorted stable stringify and NOT rewritten — running
+ * the backfill twice migrates zero the second time (pinned by test).
+ *
+ * BOUNDED: a single invocation sweeps at most `batchSize` matters (default
+ * 5000); re-run until `migrated === 0` for a full sweep. Internal only (no
+ * session gate — it is the deploy-time migration; firm scoping is
+ * unnecessary because it normalizes rows in place, it never moves data
+ * across firms).
+ */
+export const backfillMatterParties = internalMutation({
+  args: {
+    batchSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const batchSize = Math.min(Math.max(args.batchSize ?? 5000, 1), 10000);
+    const rows = (await ctx.db.query("matters").take(batchSize)) as any[];
+
+    let scanned = 0;
+    let withParties = 0;
+    let migrated = 0;
+    let droppedRows = 0;
+    const skippedMatterIds: string[] = [];
+
+    for (const matter of rows) {
+      scanned++;
+      const raw = (matter as any).parties;
+      if (!Array.isArray(raw)) continue;
+      withParties++;
+      const result = normalizeLitigationPartiesLenient(raw);
+      if (result.dropped > 0) {
+        droppedRows++;
+        if (skippedMatterIds.length < 20) {
+          skippedMatterIds.push(String((matter as any).id || matter._id));
+        }
+      }
+      // Rewrite ONLY when the content actually changes (the stability check
+      // is key-sorted, so a re-run never rewrites — idempotency).
+      if (stableStringify(result.parties) !== stableStringify(raw)) {
+        await ctx.db.patch(matter._id, { parties: result.parties, updatedAt: new Date().toISOString() });
+        migrated++;
+      }
+    }
+
+    return {
+      scanned,
+      withParties,
+      migrated,
+      droppedRows,
+      skippedMatterIds,
+      complete: rows.length < batchSize,
+    };
   },
 });

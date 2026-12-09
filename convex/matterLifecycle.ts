@@ -39,6 +39,8 @@
  * never edit history rows.
  */
 import { mutation, query } from "./_generated/server";
+// ROUND 2 — D6: the restore gate normalizes the snapshot's parties leniently.
+import { normalizeLitigationPartiesLenient } from "./litigationPartyContract";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { resolveUserBySessionToken } from "./sessions";
@@ -501,6 +503,16 @@ export const restoreMatter = mutation({
       const { _id, _creationTime, ...snapshot } = (row.originalData as any) || {};
       if (!snapshot || snapshot.title === undefined) {
         throw new Error("Cannot restore: the archive record has no data snapshot.");
+      }
+      // ROUND 2 — D6: the restore gate. The narrowed parties validator (the
+      // typed LitigationParty shape) would refuse an OLD archive snapshot
+      // that predates the migration — so the snapshot's parties normalize
+      // LENIENTLY before the re-insert (junk coerced, unfixable rows
+      // dropped-and-counted, never invented). A restore is never blocked by
+      // its archive's age.
+      if (Array.isArray((snapshot as any).parties)) {
+        const lenient = normalizeLitigationPartiesLenient((snapshot as any).parties);
+        (snapshot as any).parties = lenient.parties;
       }
       await ctx.db.insert("matters", {
         ...snapshot,

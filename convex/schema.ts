@@ -1,5 +1,6 @@
 
 import { defineSchema, defineTable } from "convex/server";
+import { litigationPartyValidator } from "./litigationPartyContract";
 import { v } from "convex/values";
 import {
   legalScrapeQueue,
@@ -339,7 +340,15 @@ export default defineSchema({
     isPrivate: v.optional(v.boolean()),
     processTracking: v.optional(v.any()),
     reviewReminder: v.optional(v.any()),
-    parties: v.optional(v.array(v.any())),
+    // ROUND 2 — D6: THE NARROW. The field was v.optional(v.array(v.any()))
+    // (the widen was implicit — v.any is maximally wide); the MIGRATE step
+    // (litigationParties.backfillMatterParties) rewrites every stored row
+    // into the typed shape, and this validator now REFUSES untyped parties:
+    // the LitigationParty contract (src/types.ts:432) is the only shape the
+    // schema believes. The optional flags keep the criminal-representative
+    // strip (Round 54) valid; contactId/capacity are null-or-string (the
+    // normalized writer shape).
+    parties: v.optional(v.array(litigationPartyValidator)),
     specialtyData: v.optional(v.any()),
     // ─── V3 MATTER LIFECYCLE INTEGRITY (2026-11-11) ─────────────────────
     // Additive audit fields for the server-enforced lifecycle (V-MATTER-1).

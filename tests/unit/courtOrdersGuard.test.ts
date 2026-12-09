@@ -52,7 +52,7 @@ describe("C5: the static sole-writer guard", () => {
     // applications sole-writer guard) after checkCourtOrderWriters; D3:
     // checkFeeWriters.mjs (the money domain's guard).
     expect(pkg.scripts.lint).toBe(
-      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs"
+      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs && node scripts/checkPartiesWriters.mjs"
     );
   });
 

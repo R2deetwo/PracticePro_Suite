@@ -45,7 +45,7 @@ describe("D3: the static sole-writer guard (the money domain's teeth)", () => {
   it("npm run lint wires it after checkApplicationWriters (CI-enforced)", () => {
     const pkg = JSON.parse(read("package.json"));
     expect(pkg.scripts.lint).toBe(
-      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs"
+      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs && node scripts/checkPartiesWriters.mjs"
     );
   });
 

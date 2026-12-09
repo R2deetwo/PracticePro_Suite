@@ -348,7 +348,7 @@ describe("D4: getMatterParties — the read + the external-counsel linkage", () 
 describe("D4: the updateItem gate — the server stops trusting the form", () => {
   it("myFunctions validates parties on every matter save carrying them", () => {
     const src = readFileSync(resolvePath(repoRoot, "convex/myFunctions.ts"), "utf8");
-    expect(src).toContain('import { normalizeLitigationParties } from "./litigationParties";');
+    expect(src).toContain('import { normalizeLitigationParties } from "./litigationPartyContract";');
     expect(src).toContain("const partiesCheck = normalizeLitigationParties((data as any).parties);");
     expect(src).toContain("if (!partiesCheck.ok) throw new Error(partiesCheck.error);");
   });

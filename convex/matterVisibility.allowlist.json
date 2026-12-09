@@ -18,6 +18,7 @@
     "migrations": "deferred — data migration backfills (write path)",
     "portals": "deferred — portal client reads are the matter's OWN client (clientId-scoped, a party not firm staff); invite flows are write paths (audit A2 decisions)",
     "retainerBilling": "deferred — retainer-cycle cron messaging the matter's represented client (external recipient) per audit reminder-recipient note",
-    "round54LiveTest": "deferred — internal live-test harness (WhatsApp→Brevo pipeline proof, owner-triggered)"
+    "round54LiveTest": "deferred — internal live-test harness (WhatsApp→Brevo pipeline proof, owner-triggered)",
+    "litigationParties": "enforced — getMatterParties/setMatterParties gate on loadVisibility + canSee (the D4 party contract reads and writes are invisible-caller-proof); backfillMatterParties is the internal deploy-time migration (normalizes rows in place, never moves data across firms)"
   }
 }

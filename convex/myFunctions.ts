@@ -67,7 +67,9 @@ import {
 } from "./matterLifecycle";
 // ROUND 2 — D4: the server stops trusting the form's parties array — every
 // party is validated against the LitigationParty contract (the P1 shape).
-import { normalizeLitigationParties } from "./litigationParties";
+// ROUND 2 — D6: the import is the contract module itself (the dependency-
+// free home) — the createItem + updateItem gates carry the typed path.
+import { normalizeLitigationParties } from "./litigationPartyContract";
 import { normalizeEmail } from "./contactIntegrity";
 // V4 DOCUMENT INTEGRITY: server-side file/versions fences for the
 // documents table (V-DOC-5/13) — no base64 data URLs in rows, validated
@@ -4370,6 +4372,15 @@ export const createItem = mutation({
       if (isCriminalMatterType(sanitizedData.type) && Array.isArray(sanitizedData.parties)) {
         sanitizedData.parties = stripCriminalRepresentativeFields(sanitizedData.parties);
       }
+      // ROUND 2 — D6: the CREATE gate. The schema narrow (parties is now the
+      // typed LitigationParty validator) makes untyped parties fail schema
+      // validation — this gate gives the honest error and the normalized
+      // shape instead. Strict: a bad party refuses the create.
+      if (sanitizedData.parties !== undefined) {
+        const partiesCheck = normalizeLitigationParties(sanitizedData.parties);
+        if (!partiesCheck.ok) throw new Error(partiesCheck.error);
+        sanitizedData.parties = partiesCheck.parties;
+      }
     }
 
     // ─── V3 CONTACT DEDUP FENCE (V-MATTER-5/16) ───────────────────────
@@ -5756,6 +5767,15 @@ export const updateItem = mutation({
         if (Array.isArray(parties)) {
           patchData.parties = stripCriminalRepresentativeFields(parties);
         }
+      }
+      // ROUND 2 — D6: the parties re-normalize on the update path — the
+      // criminal strip (above) must never produce a shape the narrowed
+      // schema refuses, and a patch carrying parties passes the SAME gate
+      // the D4 updateItem gate applies.
+      if (Array.isArray(patchData.parties)) {
+        const partiesCheck = normalizeLitigationParties(patchData.parties);
+        if (!partiesCheck.ok) throw new Error(partiesCheck.error);
+        patchData.parties = partiesCheck.parties;
       }
     }
 
