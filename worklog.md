@@ -23138,3 +23138,14 @@ Work Log:
 
 Stage Summary:
 - Workstream A (private-matter visibility) is LIVE in production end-to-end: audited → module → enforced at every read surface → truncation visible → CI-guarded.
+---
+Task ID: 67 (round 1-B0 — court-proceedings writer audit)
+Agent: Super Z (main)
+
+Work Log:
+- B0 deliverable docs/audit/court-proceedings.md: every writer of matters.nextAdjournedDate enumerated with file:line, surface, write shape, transport and B2 routing verdict — 8 client sites (useOutcomeSave's 3-step Court Mode sequence; TriageCard's diary-then-field pair; useCourtInlineEdit's endorsement-line sync + synthesized/real next-date edits; MatterForm create + edit; EventForm hearing move; courtDateSync's 4 branch writes) over 5 surfaces, all through the GENERIC createItem/updateItem mutations; zero dedicated server writers; zero transactionality (the Court Mode flow models a partial-failure retry — three writes that can half-land).
+- Verified every site by reading the calling context (not grep alone); enumerated the proceedings-adjacent readers that stay untouched (matter projection, proactive reminders, reminder milestones, portal deadlines, pseudo-hearing synthesis, list/dashboard labels, message templates, Vox draft utils).
+- Enforcement plan recorded: B1 proceedings table + recordProceeding five-write transaction (sole writer), B2 route all 8 sites, B3 edge behaviours (clear/backdate/dedupe/idempotency/reader coherence), B4 static writer guard wired into lint.
+
+Stage Summary:
+- B0 complete; B1 (convex/proceedings.ts + schema + tests) next. No code paths changed in this phase.
