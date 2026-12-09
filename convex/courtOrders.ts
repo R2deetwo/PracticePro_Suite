@@ -57,6 +57,11 @@ import { requireFirmUser } from "./authHelpers";
 import { resolveMatterAnyId, insertFirmActivity } from "./matterLifecycle";
 import { loadVisibility, filterByMatter } from "./matterVisibility";
 import { lagosTodayDayKey, isRealDayKey } from "./proceedings";
+// ROUND 1 — C2: the deterministic deadline engine. THE SAME pure module the
+// client runs — imported here so the transaction recomputes the deadline
+// from the order's own recorded window and refuses a mismatch. Never
+// re-implemented server-side (the determinism rule, enforceable).
+import { computeOrderComplianceDeadline } from "../src/legal/courtOrderDeadlines";
 
 // ─── The status vocabulary + the typed transition table ────────────────────
 
@@ -234,6 +239,33 @@ export const recordCourtOrder = mutation({
     }
     if (counting && windowDays === null) {
       throw new Error("A counting requires its window in days/months.");
+    }
+    // C2 (months cap): a months window is a month count, not a day count —
+    // 120 months (10 years) is the ceiling the engine enforces.
+    if (windowDays !== null && counting === "months" && windowDays > 120) {
+      throw new Error("A months window cannot exceed 120 months.");
+    }
+
+    // ── THE C2 RECOMPUTE-VERIFY (the determinism rule, enforceable) ──────
+    // A 'verbatim' deadline must BE the deadline the order's own window
+    // computes to — the same pure engine the client ran, imported here, so
+    // a hand-mangled or hallucinated date math never lands. Manual
+    // deadlines are counsel's own and skip the recompute (the cprWindows
+    // contract: unverified windows are set manually, never guessed).
+    if (deadlineSource === "verbatim" && deadline && windowDays !== null && counting) {
+      const expected = computeOrderComplianceDeadline({
+        madeOn,
+        windowDays,
+        counting: counting as "days" | "months",
+      });
+      if (expected.status === "computed" && expected.deadlineDayKey !== deadline) {
+        throw new Error(
+          `The compliance deadline does not match the order's own recorded window — ` +
+          `${madeOn} + ${windowDays} ${counting} computes to ${expected.deadlineDayKey} ` +
+          `(weekend/public-holiday rollover included by the verified calculator). ` +
+          `Re-run the deadline computation and resubmit.`
+        );
+      }
     }
 
     // ── 4. The proceeding linkage is REAL or refused ──────────────────────

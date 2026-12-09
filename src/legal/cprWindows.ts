@@ -262,8 +262,12 @@ export const CRIMINAL_NEXT_STEPS: string[] = [
 ];
 
 /** Calendar-month arithmetic (3 months from 22 Nov is 22 Feb, not 90 days),
- *  with the last day rolled off weekends/public holidays. */
-function addCalendarMonths(from: Date, months: number, customHolidays: string[]): Date {
+ *  with the last day rolled off weekends/public holidays.
+ *
+ *  ROUND 1 — C2: exported for reuse by legal/courtOrderDeadlines.ts (the
+ *  order-compliance engine's months path). The arithmetic itself is
+ *  unchanged — one implementation, two honest consumers. */
+export function addCalendarMonths(from: Date, months: number, customHolidays: string[]): Date {
   const d = new Date(from);
   const day = d.getDate();
   d.setDate(1); // avoid month-length overflow (Jan 31 + 1 month)

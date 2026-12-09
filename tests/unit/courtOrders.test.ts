@@ -39,6 +39,7 @@ import {
   COURT_ORDER_BIRTH_STATUS,
   isAllowedTransition,
 } from "../../convex/courtOrders";
+import { computeOrderComplianceDeadline } from "../../src/legal/courtOrderDeadlines";
 import { hashSessionToken } from "../../convex/sessions";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -286,12 +287,15 @@ describe("C1: recordCourtOrder — deterministic date discipline", () => {
     );
   });
 
-  it("accepts today (Lagos) as the order day", async () => {
+  it("accepts today (Lagos) as the order day (a MANUAL deadline — counsel's own)", async () => {
     const { ctx, tables } = world();
     const todayLagos = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
     const res = await call(recordCourtOrder, ctx, ORD({
       madeOn: todayLagos,
       complianceDeadline: "2030-01-01",
+      deadlineSource: "manual",
+      windowDays: null,
+      counting: null,
     }));
     expect(res.success).toBe(true);
     expect(tables.court_orders[0].madeOn).toBe(todayLagos);
@@ -578,8 +582,21 @@ describe("C1: updateOrderStatus — the append-only chain", () => {
 describe("C1: getOrdersForMatter — the visibility-filtered read", () => {
   it("returns the orders + their event chains for a visible matter", async () => {
     const { ctx, tables } = world();
-    const a = await call(recordCourtOrder, ctx, ORD({ madeOn: "2026-01-10" }));
-    await call(recordCourtOrder, ctx, ORD({ idempotencyKey: "k2", madeOn: "2026-01-20" }));
+    // C2: the deadlines are computed by the SAME engine the mutation verifies with.
+    const deadlineFor = (madeOn: string) =>
+      computeOrderComplianceDeadline({ madeOn, windowDays: 30, counting: "days" });
+    const first = deadlineFor("2026-01-10");
+    const second = deadlineFor("2026-01-20");
+    expect(first.status).toBe("computed");
+    expect(second.status).toBe("computed");
+    const a = await call(recordCourtOrder, ctx, ORD({
+      madeOn: "2026-01-10",
+      complianceDeadline: (first as { deadlineDayKey: string }).deadlineDayKey,
+    }));
+    await call(recordCourtOrder, ctx, ORD({
+      idempotencyKey: "k2", madeOn: "2026-01-20",
+      complianceDeadline: (second as { deadlineDayKey: string }).deadlineDayKey,
+    }));
     await call(updateOrderStatus, ctx, {
       sessionToken: "tok-counsel", firmId: "f1", matterId: "m-1",
       orderId: a.orderId, fromStatus: "active", toStatus: "complied", reason: "Filed.",
