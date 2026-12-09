@@ -23111,3 +23111,17 @@ Work Log:
 
 Stage Summary:
 - No read silently truncates anymore: every firm list that hits its cap carries an explicit, client-visible overflow marker; matters cap 2000 keeps the freshest rows; a truncated matters/documents/tasks list pins a non-dismissible notice.
+
+---
+Task ID: 65 (round 1-A4 — workstream-A closure: allowlist static guard + master battery)
+Agent: Super Z (main)
+
+Work Log:
+- convex/matterVisibility.allowlist.json: the register of every module that DIRECTLY reads `matters` — 18 entries: 7 module-consuming enforced (myFunctions, search, conflictCheck, voiceCaptureInternal, voxSessionsInternal + the module itself), 2 enforced-inline (proactive event-reminder recipient ∩ assignedUsers; founderMetrics !isPrivate aggregates), 10 documented deferrals (backups durability, analytics counts, write/integrity/migration paths, portal own-client reads, test harnesses).
+- scripts/checkMatterVisibilityAllowlist.mjs — now wired into npm run lint: comment-stripped scan of convex/**.ts for direct matters reads; fails CI BOTH ways (new unlisted reader must consume matterVisibility or document a deferral; stale entries must go); validates enforced dispositions against source (module-consumption markers / isPrivate for inline).
+- tests/unit/privateMatterVisibility.test.ts (10 tests, REAL handlers): conflict restricted response (assignee sees the real private match; non-assigned caller gets ONLY the fixed advisory stub — the private title provably absent from the whole payload); overflow 501 (501 contacts → 500 + marker; 500 → no marker); guard script green from clean invocation; allowlist dispositions; chain coherence (by_firm_private index, getMatterDetails reference rule intact, A2+A3 in the guarded source).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,815 passed + 1 skipped / 0 failed (10 new); npm run lint green (ratchet 2159 + allowlist gate green); production build green.
+- COMMIT: feat(round1-a4). WORKSTREAM A COMPLETE: A0 audit → A1 module → A2 enforcement → A3 non-silent truncation → A4 static guard. Gate A passed.
+
+Stage Summary:
+- Private-matter visibility is a system property now: one audited rule, enforced at every read surface, truncation always visible, and a CI gate that forces every future matters reader to make an explicit, written choice — consume the scope or document why not.
