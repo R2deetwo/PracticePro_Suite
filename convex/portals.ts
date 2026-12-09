@@ -4965,14 +4965,41 @@ export const getClientMattersByUserId = query({
     const contactIds = new Set<string>([String(clientContact._id)]);
     if ((clientContact as any).id) contactIds.add(String((clientContact as any).id));
 
-    return matters
+    const clientMatters = matters
       .filter(m => contactIds.has(String(m.clientId ?? "")))
       // V3 (V-MATTER-4): archived matters are deliberately hidden from the
       // client portal — they exist for the firm's audit/restore workflow,
       // not as active client work.
-      .filter(m => m.status !== "Archived")
-      .map(m => ({
-        id: String(m._id),
+      .filter(m => m.status !== "Archived");
+
+    // ROUND 1 — C4 (client-safe order status, read-only): the client sees
+    // ONLY counts (active + overdue compliance deadlines) — matter progress
+    // the same way nextAdjournedDate is. The order's own text is INTERNAL
+    // (the verbatim order + the chain's reasons never enter the portal
+    // projection) — the D8 discipline of docs/audit/court-orders.md.
+    const todayDayKey = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
+    const orderCountsByMatter = new Map<string, { active: number; overdue: number }>();
+    const orderRows = (await ctx.db
+      .query("court_orders")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", String(args.firmId)))
+      .take(5000)) as any[];
+    for (const order of orderRows) {
+      const key = String(order.matterId || "");
+      if (!key || String(order.firmId || "") !== String(args.firmId)) continue;
+      if ((order.status || "active") !== "active") continue;
+      const counts = orderCountsByMatter.get(key) ?? { active: 0, overdue: 0 };
+      counts.active += 1;
+      const deadline = String(order.complianceDeadline || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayDayKey) counts.overdue += 1;
+      orderCountsByMatter.set(key, counts);
+    }
+
+    return clientMatters
+      .map(m => {
+        const idKey = String(m._id);
+        const counts = orderCountsByMatter.get(idKey) ?? { active: 0, overdue: 0 };
+        return ({
+        id: idKey,
         title: m.title,
         suitNumber: m.suitNumber,
         referenceNumber: m.referenceNumber,
@@ -4987,7 +5014,11 @@ export const getClientMattersByUserId = query({
         // action-items checklist — previously this field was missing from the
         // mapping, so the tab always showed empty for portal users.
         clientActionItems: (m as any).clientActionItems,
-      }));
+        // ROUND 1 — C4: client-safe order compliance counts (read-only).
+        activeOrderCount: counts.active,
+        overdueOrderCount: counts.overdue,
+        }) as any;
+      });
   },
 });
 

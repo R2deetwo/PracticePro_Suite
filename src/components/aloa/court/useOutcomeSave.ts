@@ -16,12 +16,30 @@ import { useDataActions } from "../../../contexts/DataContext";
 import { useUI } from "../../../contexts/UIContext";
 import { useEndorsementNotify } from "../../../hooks/useEndorsementNotify";
 import { useRecordProceeding } from "../../../hooks/useRecordProceeding";
+// ROUND 1 — C4: the composer records TODAY's sitting — the lagos wall-clock
+// day key mirrors the server's lagosTodayDayKey.
+import { lagosToday } from "../../../utils/lagosDate";
+// ROUND 1 — C4: the sitting's order rides the record — recordCourtOrder,
+// linked to the landed proceeding row.
+import { useRecordCourtOrder } from "../../../hooks/useCourtOrders";
 import { buildOutcomePlan, diaryDayLabel, endorsementBodyOf, OutcomeDraft } from "../courtModeUtils";
 
 export interface SavedNotePlan {
   note: { matterId: string; title: string; content: string; type: "endorsement" | "user" };
   event: Record<string, unknown> | null;
   matterPatch: { nextAdjournedDate: string } | null;
+}
+
+/** ROUND 1 — C4: the order the court made at THIS sitting, captured in the
+ *  composer and recorded right after the proceeding lands (proceedingId
+ *  linkage). The order text is the lawyer's verbatim typing/dictation; the
+ *  deadline is computed by the same engine the server verifies with. */
+export interface SittingOrderCapture {
+  orderType?: string;
+  description: string;
+  windowDays?: number | null;
+  counting?: "days" | "months" | null;
+  manualDeadline?: string;
 }
 
 export interface UseOutcomeSaveArgs {
@@ -35,8 +53,12 @@ export interface UseOutcomeSaveArgs {
   setAsMatterNextDate: boolean;
   /** ROUND 49: extracted action items — bullet lines in the case-note jacket. */
   actionItems?: string[];
+  /** ROUND 1 — C4: the order made at this sitting (recorded after the
+   *  proceeding lands, linked by proceedingId). */
+  order?: SittingOrderCapture | null;
   onTextCleared: () => void;
   onNextDateCleared: () => void;
+  onOrderCleared?: () => void;
   onSaved: () => void;
 }
 
@@ -53,6 +75,7 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
   const { addToast } = useUI();
   const notifyEndorsement = useEndorsementNotify();
   const recordProceeding = useRecordProceeding();
+  const recordCourtOrder = useRecordCourtOrder();
   const [isSaving, setIsSaving] = useState(false);
 
   const buildPlan = (draft: OutcomeDraft): SavedNotePlan =>
@@ -93,6 +116,40 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
         snippet: endorsementBodyOf(plan.note.content),
       });
 
+      // ROUND 1 — C4: the order made at this sitting, recorded right after
+      // the proceeding landed and LINKED to its row. The proceeding and the
+      // order are each atomic; if the order is refused (a deadline mismatch
+      // the recompute-verify caught, say), the SITTING stands and the order
+      // is honestly reported as not recorded — recoverable from the
+      // matter's Court Orders card (the proceedingId linkage is optional).
+      if (args.order && result?.proceedingId) {
+        try {
+          await recordCourtOrder({
+            matterId: matter.id,
+            proceedingId: String(result.proceedingId),
+            orderType: args.order.orderType,
+            description: args.order.description,
+            // The composer records TODAY's sitting — the same today the
+            // proceeding's sittingDate defaulted to server-side.
+            madeOn: lagosToday(),
+            windowDays: args.order.windowDays ?? null,
+            counting: args.order.counting ?? null,
+            manualDeadline: args.order.manualDeadline,
+            source: "court_mode",
+            note: "Order made at the sitting",
+          });
+        } catch (orderError) {
+          addToast(
+            `The sitting recorded, but the order did not — ${
+              serverMessage(orderError) || "check the order's window and deadline"
+            } You can record it from the matter's Court Orders card.`,
+            { type: "error" }
+          );
+          // The sitting stands; the order capture stays for a retry from the card.
+          return;
+        }
+      }
+
       const diarySuffix =
         result?.eventCreated && result?.eventId
           ? ` · added to diary for ${diaryDayLabel(nextDate?.dateISO || "")}`
@@ -100,11 +157,14 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
             ? ` · diary date moved to ${diaryDayLabel(nextDate?.dateISO || "")}`
             : "";
       addToast(
-        `${noteType === "endorsement" ? "Endorsement" : "Case notes"} saved${diarySuffix}`,
+        `${noteType === "endorsement" ? "Endorsement" : "Case notes"} saved${
+          args.order ? " · order recorded" : ""
+        }${diarySuffix}`,
         { type: "success" },
       );
       args.onTextCleared();
       args.onNextDateCleared();
+      args.onOrderCleared?.();
       args.onSaved();
     } catch (error) {
       // The server's verbatim rejection — nothing landed (atomic rollback);

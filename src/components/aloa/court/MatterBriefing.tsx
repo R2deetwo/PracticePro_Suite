@@ -21,6 +21,10 @@ import { canSeeMatter, endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from 
 // ROUND 57 (appeals chunk): the appeal chain shown on the briefing card —
 // Appeal No, on-appeal marker and the one-tap tier chips.
 import { appealChainOf, appealTierLabel, appealWhoLabel, isOnAppeal } from "../../../utils/matterAppeals";
+// ROUND 1 — C4: the matter's orders on the briefing card — active order
+// deadline chips (the drawer's compact read of the Court Orders card).
+import { useCourtOrders } from "../../../hooks/useCourtOrders";
+import { orderDaysUntilDeadline } from "../../../../convex/legalCourtReminderLogic";
 import { copyToClipboard } from "../../../utils/clipboard";
 import { useUI } from "../../../contexts/UIContext";
 import { formatDayKeyLong, safeDayKeyOf, timeLabelOf } from "./format";
@@ -93,6 +97,11 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
   onCalendarFocus,
 }) => {
   const { addToast } = useUI();
+  // ROUND 1 — C4: the matter's orders (the compact drawer read — status +
+  // deadline chips only; the full timeline lives on the matter detail card).
+  // `today` is the prop day key — the same wall-clock definition.
+  const { orders } = useCourtOrders(matter.id);
+  const activeOrders = orders.filter((o) => (o.status || "active") === "active");
   // ROUND 23: "No next date recorded." opens the SAME inline editor directly
   // — one press, no round-trip through Record outcome.
   const [settingNextDate, setSettingNextDate] = useState(false);
@@ -273,6 +282,46 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                       .map((part) => part[0]?.toUpperCase())
                       .join("") || "—"}
                   </Badge>
+                ) : null}
+              </div>
+            ) : null}
+            {/* ROUND 1 — C4: the matter's ACTIVE orders — the compact drawer
+                read (status + deadline chips only; the full timeline and the
+                transitions live on the matter detail's Court Orders card).
+                Containment grammar follows the appeal chips: min-w-0 +
+                max-w-full, wrapping INSIDE the card, never clipping or
+                spilling past the drawer's edges. */}
+            {activeOrders.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                <span className="text-2xs font-black uppercase tracking-widest text-subtle mr-0.5">Orders</span>
+                {activeOrders.slice(0, 4).map((order) => {
+                  const deadline = String(order.complianceDeadline || "").slice(0, 10);
+                  const days = deadline
+                    ? orderDaysUntilDeadline(deadline, today)
+                    : Number.NaN;
+                  const label = deadline
+                    ? Number.isNaN(days)
+                      ? "deadline set"
+                      : days < 0
+                        ? `overdue ${Math.abs(days) === 1 ? "1 day" : `${Math.abs(days)} days`}`
+                        : days === 0
+                          ? "due today"
+                          : `${days} days`
+                    : "no deadline";
+                  const tone = !deadline || Number.isNaN(days) ? "neutral" : days <= 0 ? "danger" : "info";
+                  return (
+                    <span
+                      key={String(order._id)}
+                      className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 rounded-full border px-2 py-0.5 text-2xs font-semibold min-w-0 max-w-full break-words"
+                      title={`${order.orderType || "Order"} made ${order.madeOn || ""} — ${(order.description || "").split("\n")[0] || "recorded order"}`}
+                    >
+                      <span className="font-bold">{order.orderType || "Order"}</span>
+                      <Badge tone={tone as "danger" | "info" | "neutral"} size="xs">{label}</Badge>
+                    </span>
+                  );
+                })}
+                {activeOrders.length > 4 ? (
+                  <span className="text-2xs text-subtle">+{activeOrders.length - 4} more</span>
                 ) : null}
               </div>
             ) : null}

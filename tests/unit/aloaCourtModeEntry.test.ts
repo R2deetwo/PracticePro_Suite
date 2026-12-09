@@ -202,10 +202,10 @@ describe('ALOA Court Mode — guards, privacy and hygiene', () => {
     }
   });
 
-  it('each view file stays under its cap (ROUND 49: OutcomeComposer rises to 350 — ROUND 57: MatterBriefing rises to 380 — the appeal-chain row (Appeal No, on-appeal marker, one-tap tier chips) landed on it — it gained the intent segmented control (Endorsement | Case Note, classifier-suggested) + the Open-in-Vox bridge; MatterBriefing 300; MiniCalendar 350 (ROUND 48 CHECK DATES wiring); ROUND 54: DiaryView rises to 320, MatterBriefing to 330 — the courtroom capture bar, the strict-privacy CHECK DATES filter and the lead-counsel moniker badge landed on it — it gained the real-names attribution, the Move-to-My-diary action on rows and cards, pull-to-refresh and the recent-updates badge reservation)', () => {
+  it('each view file stays under its cap (ROUND 49: OutcomeComposer rises to 350 — ROUND 57: MatterBriefing rises to 380 — the appeal-chain row (Appeal No, on-appeal marker, one-tap tier chips) landed on it — it gained the intent segmented control (Endorsement | Case Note, classifier-suggested) + the Open-in-Vox bridge; MatterBriefing 300; MiniCalendar 350 (ROUND 48 CHECK DATES wiring); ROUND 54: DiaryView rises to 320, MatterBriefing to 330 — the courtroom capture bar, the strict-privacy CHECK DATES filter and the lead-counsel moniker badge landed on it — it gained the real-names attribution, the Move-to-My-diary action on rows and cards, pull-to-refresh and the recent-updates badge reservation; ROUND 1 — C4: MatterBriefing rises to 420 — the matter ACTIVE orders chips (deadline/days/overdue, the same pure helper the scan uses) landed on the briefing card; OutcomeComposer rises to 440 — the structured sitting-order capture (order type, the verbatim text, the window + counting with the engine live computed-deadline preview, the manual-deadline fallback) rides the save, linked by proceedingId)', () => {
     for (const rel of COURT_FILES.filter((f) => !f.includes('/AloaCourtMode.tsx'))) {
       const lines = read(rel).split('\n').length - 1;
-      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 380 : rel.includes('/OutcomeComposer.tsx') ? 350 : rel.includes('/DiaryView.tsx') ? 320 : 250;
+      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 420 : rel.includes('/OutcomeComposer.tsx') ? 440 : rel.includes('/DiaryView.tsx') ? 320 : 250;
       expect(lines, `${rel} has ${lines} lines`).toBeLessThan(cap);
     }
   });

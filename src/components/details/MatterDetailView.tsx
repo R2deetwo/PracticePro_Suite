@@ -45,6 +45,9 @@ import { useProduct } from '../../contexts/ProductContext';
 // Linked Matters navigation (originating matter → Court of Appeal → Supreme
 // Court) and the derived "On appeal" marker.
 import { appealChainOf, appealTierLabel, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
+// ROUND 1 — C4: the court-orders surface (read + record + the append-only
+// status transitions) — the orders timeline lives under Endorsements.
+import { CourtOrdersCard } from './CourtOrdersCard';
 
 const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, ...rest }) => (
     <button
@@ -721,6 +724,11 @@ const MatterDetailViewContent: React.FC = () => {
                                     lastViewedAt={getTabBaseline('notes')}
                                     filterType="all"
                                 />
+                            {/* ROUND 1 — C4: the structured court orders — the order the
+                                court made, its own compliance window computed by the
+                                deterministic engine, and its append-only status chain
+                                (complied / vacated with mandatory reasons). */}
+                            <CourtOrdersCard matterId={matterData.id} />
                             </div>
                     ) : activeTab === 'schedule_tasks' ? (
                         <div className="space-y-3">

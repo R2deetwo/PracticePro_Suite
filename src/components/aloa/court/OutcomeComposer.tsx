@@ -18,7 +18,7 @@
  */
 import PaneLayout from "../PaneLayout";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Button, SectionErrorBoundary, Textarea } from "../../ui";
+import { Button, SectionErrorBoundary, Textarea, Input, Select } from "../../ui";
 import type { CalendarEvent, Matter } from "../../../types";
 import type { StoredCourtDraft } from "./courtDrafts";
 import { useOutcomeSave } from "./useOutcomeSave";
@@ -29,6 +29,12 @@ import { DictationReviewPanel } from "./DictationReviewPanel";
 import { DetectedActionsList } from "./DetectedActionsList";
 import { extractCourtroomActions } from "../../../services/voice/courtroomExtraction";
 import { classifyCourtIntent } from "../courtModeUtils";
+// ROUND 1 — C4: the sitting's structured order capture (type/window/
+// verbatim description) — recorded with the sitting, linked by proceedingId.
+import { computeOrderComplianceDeadline, ORDER_WINDOWLESS_VERIFY_NOTE } from "../../../legal/courtOrderDeadlines";
+import { lagosToday } from "../../../utils/lagosDate";
+import { formatLagosDayKeyLong } from "../../../utils/lagosDate";
+import { SittingOrderCapture } from "./useOutcomeSave";
 import type { EndorsementCleanupPhase } from "./useCourtDictation";
 
 export interface DictationBarState {
@@ -85,6 +91,42 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
   const [extraction, setExtraction] = useState<ReturnType<typeof extractCourtroomActions> | null>(null);
   const { createdActions, createAction } = useCourtroomActions({ matter, viewerId });
 
+  // ROUND 1 — C4: the order made at this sitting — captured alongside the
+  // endorsement, recorded after the proceeding lands (proceedingId linkage).
+  const [orderEnabled, setOrderEnabled] = useState(false);
+  const [orderType, setOrderType] = useState("Order");
+  const [orderDescription, setOrderDescription] = useState("");
+  const [orderWindow, setOrderWindow] = useState("");
+  const [orderCounting, setOrderCounting] = useState<"days" | "months">("days");
+  const [orderManualDeadline, setOrderManualDeadline] = useState("");
+
+  const orderCapture: SittingOrderCapture | null = orderEnabled && orderDescription.trim()
+    ? {
+        orderType: orderType.trim() || undefined,
+        description: orderDescription,
+        windowDays: orderWindow ? Number(orderWindow) : null,
+        counting: orderWindow ? orderCounting : null,
+        manualDeadline: orderManualDeadline || undefined,
+      }
+    : null;
+  const orderDeadlinePreview = useMemo(() => {
+    const days = Number(orderWindow);
+    if (!orderWindow || !Number.isInteger(days) || days < 1) return null;
+    try {
+      return computeOrderComplianceDeadline({ madeOn: lagosToday(), windowDays: days, counting: orderCounting });
+    } catch {
+      return { status: "error" as const };
+    }
+  }, [orderWindow, orderCounting]);
+  const clearOrderCapture = () => {
+    setOrderEnabled(false);
+    setOrderType("Order");
+    setOrderDescription("");
+    setOrderWindow("");
+    setOrderCounting("days");
+    setOrderManualDeadline("");
+  };
+
   const text = draft?.text ?? "";
   const nextDate = draft?.nextDate ?? null;
 
@@ -123,8 +165,12 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
     addToDiary,
     setAsMatterNextDate,
     actionItems: actionItemTexts,
+    // ROUND 1 — C4: the sitting's order rides the save — linked by
+    // proceedingId once the proceeding transaction lands.
+    order: orderCapture,
     onTextCleared: () => onTextChange(""),
     onNextDateCleared: () => onNextDateChange(null),
+    onOrderCleared: clearOrderCapture,
     onSaved,
   });
 
@@ -299,6 +345,93 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
           createdActions={createdActions}
           onCreate={(action) => void createAction(action)}
         />
+
+        {/* ROUND 1 — C4: THE ORDER THE COURT MADE — the structured capture
+            recorded with this sitting. The order text is the lawyer's verbatim
+            typing/dictation (never re-worded); a stated window computes its
+            deadline with the SAME engine the server verifies with; no stated
+            window surfaces the verify note and offers the manual deadline. */}
+        <div className="rounded-md border border-hairline bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              variant={orderEnabled ? "primary" : "secondary"}
+              size="sm"
+              type="button"
+              aria-pressed={orderEnabled}
+              onClick={() => setOrderEnabled((v) => !v)}
+              title="Capture the order the court made at this sitting — its own window and compliance deadline"
+            >
+              {orderEnabled ? "✓ Order made at this sitting" : "An order was made at this sitting"}
+            </Button>
+            {orderEnabled ? (
+              <Button variant="ghost" size="sm" type="button" onClick={clearOrderCapture}>
+                Clear
+              </Button>
+            ) : null}
+          </div>
+          {orderEnabled ? (
+            <div className="mt-2 space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <Input
+                  label="Order type"
+                  value={orderType}
+                  onChange={(e) => setOrderType(e.target.value)}
+                  placeholder="Order / Ruling / Judgment"
+                  inputClassName="text-sm"
+                />
+                <Input
+                  type="number"
+                  label="The window the court stated"
+                  value={orderWindow}
+                  onChange={(e) => setOrderWindow(e.target.value)}
+                  placeholder="e.g. 30"
+                  min={1}
+                  inputClassName="text-sm"
+                />
+                <Select
+                  label="Counting"
+                  value={orderCounting}
+                  onChange={(e) => setOrderCounting(e.target.value as "days" | "months")}
+                  selectClassName="h-[38px] text-sm"
+                >
+                  <option value="days">days</option>
+                  <option value="months">months</option>
+                </Select>
+              </div>
+              <Textarea
+                label="The order — verbatim"
+                value={orderDescription}
+                onChange={(e) => setOrderDescription(e.target.value)}
+                rows={2}
+                placeholder="Type or dictate the order exactly as the court made it — never re-worded."
+              />
+              {orderDeadlinePreview?.status === "computed" ? (
+                <p className="text-xs font-medium text-status-info">
+                  Computed deadline: {formatLagosDayKeyLong(orderDeadlinePreview.deadlineDayKey)} — verified by the same calculator on save.
+                </p>
+              ) : null}
+              {orderDeadlinePreview && orderDeadlinePreview.status === "error" ? (
+                <p className="text-xs font-medium text-status-danger">That window is not computable — check the number and counting.</p>
+              ) : null}
+              {orderDeadlinePreview === null && !orderManualDeadline ? (
+                <p className="text-xs text-subtle">{ORDER_WINDOWLESS_VERIFY_NOTE}</p>
+              ) : null}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Input
+                  type="date"
+                  label="No stated window — set deadline manually"
+                  value={orderManualDeadline}
+                  onChange={(e) => setOrderManualDeadline(e.target.value)}
+                  inputClassName="h-[38px] text-sm"
+                  hint="Counsel's own date — no window needed"
+                />
+                <p className="self-end text-2xs text-subtle">
+                  The order is recorded with the sitting and linked to it — the matter's lawyers get the 7 / 2 / 0-day and overdue reminders.
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
     </PaneLayout>
   );
 };
