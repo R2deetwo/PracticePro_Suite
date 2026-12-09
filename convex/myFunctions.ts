@@ -65,6 +65,9 @@ import {
   insertFirmActivity,
   appendStageHistory,
 } from "./matterLifecycle";
+// ROUND 2 — D4: the server stops trusting the form's parties array — every
+// party is validated against the LitigationParty contract (the P1 shape).
+import { normalizeLitigationParties } from "./litigationParties";
 import { normalizeEmail } from "./contactIntegrity";
 // V4 DOCUMENT INTEGRITY: server-side file/versions fences for the
 // documents table (V-DOC-5/13) — no base64 data URLs in rows, validated
@@ -5695,6 +5698,15 @@ export const updateItem = mutation({
         const stageCheck = validateMatterStage((data as any).stage);
         if (!stageCheck.ok) throw new Error(stageCheck.error);
         (data as any).stage = stageCheck.stage;
+      }
+      // ROUND 2 — D4: the parties array is validated against the
+      // LitigationParty contract on EVERY save that carries it — an invalid
+      // party refuses the whole save (nothing partial lands), and anything
+      // the contract does not model is stripped before storage.
+      if ((data as any).parties !== undefined) {
+        const partiesCheck = normalizeLitigationParties((data as any).parties);
+        if (!partiesCheck.ok) throw new Error(partiesCheck.error);
+        (data as any).parties = partiesCheck.parties;
       }
     }
 

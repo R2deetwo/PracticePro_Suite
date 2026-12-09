@@ -67,6 +67,7 @@ import type * as legal_search from "../legal/search.js";
 import type * as legal_seedCoreInstruments from "../legal/seedCoreInstruments.js";
 import type * as legal_shared from "../legal/shared.js";
 import type * as legal_worker from "../legal/worker.js";
+import type * as litigationParties from "../litigationParties.js";
 import type * as legalCorpus from "../legalCorpus.js";
 import type * as legalKnowledge from "../legalKnowledge.js";
 import type * as legalRepo from "../legalRepo.js";
@@ -188,6 +189,7 @@ declare const fullApi: ApiFromModules<{
   "legal/seedCoreInstruments": typeof legal_seedCoreInstruments;
   "legal/shared": typeof legal_shared;
   "legal/worker": typeof legal_worker;
+  litigationParties: typeof litigationParties;
   legalCorpus: typeof legalCorpus;
   legalKnowledge: typeof legalKnowledge;
   legalRepo: typeof legalRepo;
