@@ -171,15 +171,25 @@ function overflowWorld(matterCount: number) {
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('V7 §B/H-4 — getFirmData overflow markers (visible truncation)', () => {
-    it('a firm with 1001 matters gets EXACTLY 1000 rows AND a visible overflow marker', async () => {
-        const w = overflowWorld(1001);
+    // ROUND 1-A3: the MATTERS cap is 2000 (the audit's list-view ceiling,
+    // aligned with getFirmMetadata); every other table keeps 1000. The
+    // probe semantics are unchanged — take(cap + 1), the probe row decides.
+    it('a firm with 2001 matters gets EXACTLY 2000 rows AND a visible overflow marker', async () => {
+        const w = overflowWorld(2001);
         const res: any = await call(getFirmData, w.ctx, { ...UNIFIED_AUTH, firmId: 'firm-u' });
         expect(res).toBeTruthy();
-        expect(res.matters).toHaveLength(1000); // the probe row is dropped
+        expect(res.matters).toHaveLength(2000); // the probe row is dropped
         expect(res.overflowTables).toEqual(['matters']);
         // Other tables below the cap are NOT flagged.
         expect(res.overflowTables).not.toContain('properties');
         expect(res.properties).toHaveLength(3);
+    });
+
+    it('1001 matters is NOT an overflow anymore — the matters cap is 2000 (A3)', async () => {
+        const w = overflowWorld(1001);
+        const res: any = await call(getFirmData, w.ctx, { ...UNIFIED_AUTH, firmId: 'firm-u' });
+        expect(res.matters).toHaveLength(1001);
+        expect(res.overflowTables).toEqual([]);
     });
 
     it('a firm at 999 matters gets no marker — truncation must not be claimed falsely', async () => {
@@ -189,10 +199,10 @@ describe('V7 §B/H-4 — getFirmData overflow markers (visible truncation)', () 
         expect(res.overflowTables).toEqual([]);
     });
 
-    it('exactly 1000 rows is NOT an overflow (the probe row decides, not the count)', async () => {
-        const w = overflowWorld(1000);
+    it('exactly 2000 rows is NOT an overflow (the probe row decides, not the count)', async () => {
+        const w = overflowWorld(2000);
         const res: any = await call(getFirmData, w.ctx, { ...UNIFIED_AUTH, firmId: 'firm-u' });
-        expect(res.matters).toHaveLength(1000);
+        expect(res.matters).toHaveLength(2000);
         expect(res.overflowTables).toEqual([]);
     });
 });
@@ -214,8 +224,10 @@ describe('V7 §B/H-10 — getFirmData dead-query removal + unified payload shape
     it('the recovery full-scan is gone from the source (no RECOVERY_TABLES)', () => {
         const src = read('convex/myFunctions.ts');
         expect(src).not.toContain('RECOVERY_TABLES');
-        // The overflow probe is the new truncation mechanism.
-        expect(src).toContain('FIRM_ROW_LIMIT + 1');
+        // The overflow probe is the new truncation mechanism (A3: matters
+        // ride rowLimit = 2000; other tables FIRM_ROW_LIMIT = 1000).
+        expect(src).toContain('.take(rowLimit + 1)');
+        expect(src).toContain('const rowLimit = tableName === "matters" ? 2000 : FIRM_ROW_LIMIT');
         expect(src).toContain('overflowTables');
     });
 

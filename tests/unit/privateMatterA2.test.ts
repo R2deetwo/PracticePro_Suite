@@ -33,15 +33,18 @@ describe("A2: getFirmMetadata filters through the caller's scope", () => {
   });
 
   it("filters matters + tasks + events + invoices + properties + contacts", () => {
-    expect(myFunctions).toContain("rows.filter((m: any) => scope.canSee(m))");
+    // A3 threaded the probe through the same chains: matters reads
+    // probeAndCap("matters", rows).filter(canSee)… — the privacy filter
+    // still gates every row before projection.
+    expect(myFunctions).toContain('probeAndCap("matters", rows)\n          .filter((m: any) => scope.canSee(m))');
     expect(myFunctions).toContain(
-      "filterByMatterRefs(rows, scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId])"
+      'filterByMatterRefs(probeAndCap("contacts", rows), scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId])'
     );
-    expect(myFunctions).toContain("filterByMatter(rows, scope, (p: any) => p.matterId)");
-    expect(myFunctions).toContain("filterByMatter(rows, scope, (t: any) => t.matterId)");
-    expect(myFunctions).toContain("filterByMatter(rows, scope, (e: any) => e.matterId)");
+    expect(myFunctions).toContain('filterByMatter(probeAndCap("properties", rows), scope, (p: any) => p.matterId)');
+    expect(myFunctions).toContain('filterByMatter(probeAndCap("tasks", rows), scope, (t: any) => t.matterId)');
+    expect(myFunctions).toContain('filterByMatter(probeAndCap("events", rows), scope, (e: any) => e.matterId)');
     expect(myFunctions).toContain(
-      'filterByMatter(rows, scope, (i: any) => i.matterId || (i.matter && typeof i.matter === "object" ? i.matter.id : null))'
+      'filterByMatter(probeAndCap("invoices", rows), scope, (i: any) => i.matterId || (i.matter && typeof i.matter === "object" ? i.matter.id : null))'
     );
   });
 });

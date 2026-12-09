@@ -1072,9 +1072,16 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
         // Phase A: metadata arrives — unlock UI immediately
         if (firmMetadata && !isDataLoaded) {
+            // ROUND 1-A3: the metadata payload carries its own overflow
+            // marker (probe = take(cap + 1)); surface it immediately so
+            // truncation is visible BEFORE Phase B lands. It is a marker,
+            // never AppState data — skip it in the merge loop below.
+            const metaOverflow = (firmMetadata as any).overflowTables;
+            if (Array.isArray(metaOverflow)) setOverflowTables(metaOverflow);
             setAppState(prev => {
                 const newState = { ...prev };
                 for (const [key, value] of Object.entries(firmMetadata as any)) {
+                    if (key === 'overflowTables') continue; // marker, not data
                     if (Array.isArray(value) && Array.isArray(prev[key as keyof AppState])) {
                         (newState as any)[key] = value.map((item: any) => ({
                             ...item,

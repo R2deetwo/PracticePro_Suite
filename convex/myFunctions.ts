@@ -452,15 +452,19 @@ export const getFirmData = query({
       // by_firm — see the schema note. Without this mapping every
       // fetchByFirm("firm_licenses") threw and fell back to a full scan.
       const firmIndexName = tableName === "firm_licenses" ? "by_firmId" : "by_firm";
+      // ROUND 1-A3: matters carry the audit's list-view ceiling of 2000
+      // (aligned with getFirmMetadata) — the matters list keeps 2000 rows;
+      // every other table keeps the 1000-row cap.
+      const rowLimit = tableName === "matters" ? 2000 : FIRM_ROW_LIMIT;
       try {
         // 1. Primary Attempt: Use by_firm index for speed (limit + 1 to
         //    detect truncation without a second round-trip).
         const firmItems = await ctx.db.query(tableName as any)
           .withIndex(firmIndexName, (q: any) => q.eq("firmId", targetFirmId))
-          .take(FIRM_ROW_LIMIT + 1);
-        if (firmItems.length > FIRM_ROW_LIMIT) {
+          .take(rowLimit + 1);
+        if (firmItems.length > rowLimit) {
           overflowTables.push(tableName);
-          firmItems.length = FIRM_ROW_LIMIT; // drop the probe row
+          firmItems.length = rowLimit; // drop the probe row
         }
 
         // 2. Secondary Attempt: Fetch 'system' tagged items
@@ -488,7 +492,7 @@ export const getFirmData = query({
         // Ultimate fallback: Full scan (safe for small firms)
         try {
           console.warn(`[getFirmData] Index failure for ${tableName}, falling back to scan.`);
-          const all = await ctx.db.query(tableName as any).take(1000);
+          const all = await ctx.db.query(tableName as any).take(rowLimit);
            return all.filter((i: any) => {
              const iFirmId = i.firmId?.toString();
              return iFirmId === targetFirmId || iFirmId === "system";
@@ -761,13 +765,56 @@ export const getFirmMetadata = query({
 
     const fid = firmId.toString();
 
+    // ROUND 1-A3 (non-silent truncation): every table read below is capped
+    // and PROBED one row past the cap (take(cap + 1)); a probe row that
+    // survives means the table overflowed and is recorded in overflowTables
+    // so the client can say "showing the first N of more" instead of
+    // silently hiding rows. The MATTER cap rises 500 → 2000 (the audit's
+    // ceiling for list views) and keeps the FRESHEST rows: the index scan
+    // runs desc (newest-created first) and the projection then sorts by
+    // updatedAt so the list renders most-recently-updated first.
+    const METADATA_CAPS: Record<string, number> = {
+      matters: 2000,
+      contacts: 500,
+      properties: 500,
+      tasks: 500,
+      events: 300,
+      invoices: 300,
+      ledger_entries: 1000,
+      service_charges: 1000,
+      workflows: 200,
+    };
+    const overflowTables: string[] = [];
+    // probeAndCap: rows fetched with take(cap + 1); the probe row surviving
+    // means overflow — record the table, return only the capped rows.
+    const probeAndCap = (table: string, rows: any[]) => {
+      const cap = METADATA_CAPS[table] ?? 500;
+      if (rows.length > cap) {
+        overflowTables.push(table);
+        return rows.slice(0, cap);
+      }
+      return rows;
+    };
+    // Fresh-first ordering for the matters list (A3): updatedAt desc with a
+    // stable _creationTime tiebreak — most-recently-updated renders first.
+    const byUpdatedAtDesc = (a: any, b: any) => {
+      const ta = Date.parse(a.updatedAt || "") || 0;
+      const tb = Date.parse(b.updatedAt || "") || 0;
+      if (ta !== tb) return tb - ta;
+      return (b._creationTime || 0) - (a._creationTime || 0);
+    };
+
     const [matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges] = await Promise.all([
       // Matters — essential list fields only (A2: private matters this
       // caller cannot see are dropped before projection).
       ctx.db.query("matters")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => rows.filter((m: any) => scope.canSee(m)).map((m: any) => ({
+        .order("desc") // A3: newest-created first — the 2000-cap keeps the freshest
+        .take((METADATA_CAPS.matters ?? 2000) + 1)
+        .then((rows: any[]) => probeAndCap("matters", rows)
+          .filter((m: any) => scope.canSee(m))
+          .sort(byUpdatedAtDesc)
+          .map((m: any) => ({
           _id: m._id,
           id: m.id || m._id,
           isPrivate: m.isPrivate,
@@ -794,8 +841,8 @@ export const getFirmMetadata = query({
       // matter stays).
       ctx.db.query("contacts")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => filterByMatterRefs(rows, scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]).map((c: any) => ({
+        .take((METADATA_CAPS.contacts ?? 500) + 1)
+        .then((rows: any[]) => filterByMatterRefs(probeAndCap("contacts", rows), scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]).map((c: any) => ({
           _id: c._id,
           id: c.id || c._id,
           firmId: c.firmId,
@@ -817,8 +864,8 @@ export const getFirmMetadata = query({
       // linked to hidden private matters drop).
       ctx.db.query("properties")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => filterByMatter(rows, scope, (p: any) => p.matterId).map((p: any) => ({
+        .take((METADATA_CAPS.properties ?? 500) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("properties", rows), scope, (p: any) => p.matterId).map((p: any) => ({
           _id: p._id,
           id: p.id || p._id,
           firmId: p.firmId,
@@ -839,8 +886,8 @@ export const getFirmMetadata = query({
       // private matters drop).
       ctx.db.query("tasks")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => filterByMatter(rows, scope, (t: any) => t.matterId).map((t: any) => ({
+        .take((METADATA_CAPS.tasks ?? 500) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("tasks", rows), scope, (t: any) => t.matterId).map((t: any) => ({
           _id: t._id,
           id: t.id || t._id,
           firmId: t.firmId,
@@ -858,8 +905,8 @@ export const getFirmMetadata = query({
       // Events — date + title only (A2: events of hidden private matters drop).
       ctx.db.query("events")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(300)
-        .then((rows: any[]) => filterByMatter(rows, scope, (e: any) => e.matterId).map((e: any) => ({
+        .take((METADATA_CAPS.events ?? 300) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("events", rows), scope, (e: any) => e.matterId).map((e: any) => ({
           _id: e._id,
           firmId: e.firmId,
           title: e.title,
@@ -876,8 +923,8 @@ export const getFirmMetadata = query({
       // the legacy `matter` snapshot id).
       ctx.db.query("invoices")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(300)
-        .then((rows: any[]) => filterByMatter(rows, scope, (i: any) => i.matterId || (i.matter && typeof i.matter === "object" ? i.matter.id : null)).map((i: any) => ({
+        .take((METADATA_CAPS.invoices ?? 300) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("invoices", rows), scope, (i: any) => i.matterId || (i.matter && typeof i.matter === "object" ? i.matter.id : null)).map((i: any) => ({
           _id: i._id,
           id: i.id || i._id,
           firmId: i.firmId,
@@ -899,8 +946,8 @@ export const getFirmMetadata = query({
       // Ledger Entries - essential fields
       ctx.db.query("ledger_entries")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(1000)
-        .then((rows: any[]) => rows.map((e: any) => ({
+        .take((METADATA_CAPS.ledger_entries ?? 1000) + 1)
+        .then((rows: any[]) => probeAndCap("ledger_entries", rows).map((e: any) => ({
           _id: e._id,
           id: e.id || e._id,
           firmId: e.firmId,
@@ -923,8 +970,8 @@ export const getFirmMetadata = query({
       // Service Charges - essential fields
       ctx.db.query("service_charges")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(1000)
-        .then((rows: any[]) => rows.map((s: any) => ({
+        .take((METADATA_CAPS.service_charges ?? 1000) + 1)
+        .then((rows: any[]) => probeAndCap("service_charges", rows).map((s: any) => ({
           _id: s._id,
           id: s.id || s._id,
           firmId: s.firmId,
@@ -943,8 +990,8 @@ export const getFirmMetadata = query({
     const workflows = await ctx.db
       .query("workflows")
       .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-      .take(200)
-      .then((rows: any[]) => rows.map((w: any) => ({
+      .take((METADATA_CAPS.workflows ?? 200) + 1)
+      .then((rows: any[]) => probeAndCap("workflows", rows).map((w: any) => ({
         _id: w._id,
         id: w.id || w._id,
         firmId: w.firmId,
@@ -955,7 +1002,10 @@ export const getFirmMetadata = query({
         updatedAt: w.updatedAt,
       })));
 
-    return { matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges, workflows };
+    // ROUND 1-A3: the overflow marker (additive field) — firm tables whose
+    // metadata read hit the cap; the client surfaces it so truncation is
+    // VISIBLE, never silent.
+    return { matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges, workflows, overflowTables };
   },
 });
 

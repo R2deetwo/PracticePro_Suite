@@ -2250,10 +2250,16 @@ const TABLE_LABELS: Record<string, string> = {
     properties: 'properties', ledgerEntries: 'ledger entries', serviceCharges: 'service charges',
     archive: 'archived items', notifications: 'notifications',
 };
+// ROUND 1-A3: matters/documents/tasks are the substantive work records —
+// a truncated work list may NEVER be dismissed silently away; the notice
+// stays until the firm archives/tidies past the cap. Other tables
+// (reference/aux data) keep the dismissible form.
+const NON_DISMISSIBLE = new Set(['matters', 'documents', 'tasks']);
 const DataOverflowBanner: React.FC = () => {
     const { overflowTables } = useDataState();
     const [dismissed, setDismissed] = useState(false);
     if (!overflowTables.length || dismissed) return null;
+    const dismissible = overflowTables.every(t => !NON_DISMISSIBLE.has(t));
     const names = overflowTables
         .map(t => TABLE_LABELS[t] || t)
         .slice(0, 4)
@@ -2268,18 +2274,20 @@ const DataOverflowBanner: React.FC = () => {
             <div className="flex items-start gap-3">
                 <svg aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 <p className="flex-1">
-                    Showing the first 1,000 {names}{extra}. Records beyond that limit stay safe in
-                    your workspace but are not loaded in this view — archive or tidy old records to
-                    bring the rest into sync.
+                    Some lists are truncated — showing the first records only for {names}{extra}.
+                    Records beyond the cap stay safe in your workspace but are not loaded in this
+                    view — archive or tidy old records to bring the rest into sync.
                 </p>
-                <Button
-                    variant="bare"
-                    onClick={() => setDismissed(true)}
-                    className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-amber-100 dark:hover:bg-amber-900/60"
-                    aria-label="Dismiss data limit notice"
-                >
-                    Dismiss
-                </Button>
+                {dismissible && (
+                    <Button
+                        variant="bare"
+                        onClick={() => setDismissed(true)}
+                        className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                        aria-label="Dismiss data limit notice"
+                    >
+                        Dismiss
+                    </Button>
+                )}
             </div>
         </div>
     );
