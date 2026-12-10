@@ -190,44 +190,13 @@ const TaskRow: React.FC<{
                 </div>
             </TableCell>
 
-            {/* Delivery column */}
-            <TableCell className="whitespace-nowrap text-center">
-                {(() => {
-                    const deliveryStatus = (task as any).deliveryStatus || (task as any).notificationStatus || 'in_app';
-                    if (deliveryStatus === 'delivered' || deliveryStatus === 'sent') {
-                        return (
-                            <Tooltip text="WhatsApp/Email sent successfully">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
-                                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                                    </svg>
-                                    Sent
-                                </span>
-                            </Tooltip>
-                        );
-                    }
-                    if (deliveryStatus === 'failed') {
-                        return (
-                            <Tooltip text="Delivery failed — click to retry">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-bold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
-                                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                                    </svg>
-                                    Failed
-                                </span>
-                            </Tooltip>
-                        );
-                    }
-                    return (
-                        <Tooltip text="In-app notification only">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                In-App
-                            </span>
-                        </Tooltip>
-                    );
-                })()}
-            </TableCell>
+            {/* APP-16 (2026-12-10): the fake "Delivery" column is GONE. It read
+               task.deliveryStatus / notificationStatus — fields that exist on NO
+               task row in the schema (deliveryStatus belongs to retainer-billing
+               entries), so every task showed the same permanent amber "In-App"
+               badge promising a WhatsApp/Email delivery-tracking capability the
+               product does not have. Honest UI: the column is removed until
+               delivery tracking actually lands. */}
 
             <TableCell className="whitespace-nowrap text-right">
                 <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -874,7 +843,6 @@ const TaskList: React.FC<TaskListProps> = ({
                                     <TableHead sortable onClick={() => requestSort('dueDate')}>Due Date</TableHead>
                                     <TableHead sortable onClick={() => requestSort('priority')}>Priority</TableHead>
                                     <TableHead sortable onClick={() => requestSort('status')}>Status</TableHead>
-                                    <TableHead align="center">Delivery</TableHead>
                                     <TableHead className="relative">
                                         <span className="sr-only">Actions</span>
                                     </TableHead>

@@ -1,6 +1,8 @@
 
 import React, { useMemo, useCallback, useState } from 'react';
-import { DragDropContext, DropResult } from '@hello-pangea/dnd';
+// APP-17 (2026-12-10): @hello-pangea/dnd removed with the fake drag handles —
+// the onDragEnd below was a literal no-op, so "drag to reorder" reordered
+// nothing. See NoteColumn.tsx for the removal note.
 import { NoteNotebook, NotePage, ModalType, User, Matter, View } from '../types';
 import { NotesIcon, MATTERS_NOTEBOOK_ID, PRACTICE_NOTES_NOTEBOOK_ID } from '../constants';
 import { NoteColumn } from './notes/NoteColumn';
@@ -106,12 +108,6 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
     // action) went with the editor — Column 4 is now the read-only page
     // view with a single jump affordance.
 
-    // --- Drag & Drop ---
-    const onDragEnd = (result: DropResult) => {
-        const { source, destination } = result;
-        if (!destination || (source.droppableId === destination.droppableId && source.index === destination.index)) return;
-    };
-
     const confirmDeleteNotebook = (notebook: NoteNotebook) => {
         openModal('deleteConfirmation', notebook.id, {
             title: 'Delete Notebook?',
@@ -156,9 +152,8 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                     </div>
                 )}
 
-            <DragDropContext onDragEnd={onDragEnd}>
-                <div className={`flex-grow flex relative ${noBox ? '' : 'bg-white dark:bg-zinc-800 md:rounded-lg md:shadow-md md:border border-black/5 dark:border-white/5'} overflow-hidden`}>
-                    
+            <div className={`flex-grow flex relative ${noBox ? '' : 'bg-white dark:bg-zinc-800 md:rounded-lg md:shadow-md md:border border-black/5 dark:border-white/5'} overflow-hidden`}>
+                
                     {/* Column 1: Notebooks */}
                     <div className={`w-full md:w-72 flex-shrink-0 h-full md:border-r border-slate-200 dark:border-dim-700 ${isMobileCol1 ? 'block' : 'hidden md:block'}`}>
                         <NoteColumn 
@@ -293,7 +288,6 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                         )}
                 </div>
             </div>
-        </DragDropContext>
         </div>
     </div>
 );
