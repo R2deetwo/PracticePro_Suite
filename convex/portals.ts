@@ -2571,7 +2571,19 @@ export const findPropertyByCustomId = internalQuery({
 export const linkPortalUserToProperty = internalMutation({
   args: {
     propertyId: v.id("properties"),
-    updates: v.any(), // { units?: [...], currentTenantId?: string, tenantId?: string }
+    // OPS-14 (2026-12-10 audit, D6 widen step): the "updates" blob now has a
+    // REAL contract — exactly the tenant-link keys every call site uses,
+    // mirroring the properties table's nullable strings. Unknown keys are
+    // rejected at the boundary instead of being blind-patched onto a
+    // property document.
+    updates: v.object({
+      units: v.optional(v.array(v.any())),
+      currentTenantId: v.optional(v.string()),
+      tenantId: v.optional(v.string()),
+      tenantName: v.optional(v.string()),
+      tenantEmail: v.optional(v.string()),
+      tenantPhone: v.optional(v.string()),
+    }),
   },
   handler: async (ctx, args) => {
     await ctx.db.patch(args.propertyId, args.updates as any);

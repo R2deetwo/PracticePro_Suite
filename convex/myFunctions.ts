@@ -2688,7 +2688,19 @@ const BANK_ACCOUNT_PURPOSES = new Set(["law_firm", "estate_property", "unified"]
 export const manageBankAccount = mutation({
   args: {
     op: v.string(), // 'add' | 'update' | 'setDefault' | 'delete'
-    account: v.optional(v.any()), // { id, accountName, bankName, accountNumber, isDefault? }
+    // OPS-14 (2026-12-10 audit, D6 widen step): the input blob now has a real
+    // partial contract — each op requires different fields, so every key is
+    // optional here and the handler enforces per-op requirements (unchanged).
+    // Garbage types (accountNumber as an object, etc.) are rejected at the
+    // boundary instead of being String()-coerced silently.
+    account: v.optional(v.object({
+      id: v.optional(v.string()),
+      accountName: v.optional(v.string()),
+      bankName: v.optional(v.string()),
+      accountNumber: v.optional(v.string()),
+      isDefault: v.optional(v.boolean()),
+      purpose: v.optional(v.string()),
+    })),
     sessionToken: v.optional(v.string()),
     userEmail: v.optional(v.string()),
   },
@@ -2738,23 +2750,28 @@ export const manageBankAccount = mutation({
         }
         next = current.map(acc => {
           if (acc.id !== a.id) return acc;
-          const updated: any = {
-            ...acc,
+          // OPS-14 D6 canonical row: the row is CONSTRUCTED, not spread —
+          // unknown legacy fields are not re-persisted, so stored rows
+          // converge to the schema contract as firms touch them (the
+          // precondition for eventually narrowing the schema validator).
+          const canonical: Record<string, unknown> = {
+            id: acc.id,
             accountName: String(a.accountName).trim(),
             bankName: String(a.bankName).trim(),
             accountNumber: String(a.accountNumber).trim(),
+            isDefault: !!acc.isDefault,
           };
           // Purpose semantics: a present `purpose` key SETS a valid value or
           // CLEARS the designation (undefined/null/invalid); an absent key
           // leaves the stored designation untouched.
           if (Object.prototype.hasOwnProperty.call(a, "purpose")) {
             if (typeof a.purpose === "string" && BANK_ACCOUNT_PURPOSES.has(a.purpose)) {
-              updated.purpose = a.purpose;
-            } else {
-              delete updated.purpose;
+              canonical.purpose = a.purpose;
             }
+          } else if (typeof acc.purpose === "string" && BANK_ACCOUNT_PURPOSES.has(acc.purpose)) {
+            canonical.purpose = acc.purpose;
           }
-          return updated;
+          return canonical;
         });
         break;
       }
@@ -2782,6 +2799,63 @@ export const manageBankAccount = mutation({
       updatedAt: new Date().toISOString(),
     });
     return { success: true, count: next.length, accounts: next };
+  },
+});
+
+/**
+ * OPS-14 (2026-12-10 audit) — D6 step 2 PRECONDITION: a read-only audit of
+ * how many stored bankAccounts rows already match the canonical contract
+ * { id, accountName, bankName, accountNumber, isDefault, purpose? }.
+ *
+ * The schema field stays `v.array(v.any())` UNTIL this reports zero
+ * deviations: Convex validates the WHOLE document on every write, so a
+ * blind narrow would break ALL writes to any firm doc that still holds a
+ * legacy row (the classic widen→migrate→narrow trap). Run this (founder
+ * tooling / console), canonicalize the stragglers, THEN narrow.
+ */
+export const auditBankAccountShapeCompliance = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const REQUIRED_STRINGS = ["id", "bankName", "accountNumber"];
+    const KNOWN_KEYS = new Set(["id", "accountName", "bankName", "accountNumber", "isDefault", "purpose", "firmId"]);
+    const PURPOSES = BANK_ACCOUNT_PURPOSES;
+    const firms = await ctx.db.query("firms").take(5000);
+    let accountsScanned = 0;
+    let compliant = 0;
+    const deviating: Array<{ firmId: string; accountId: string; reasons: string[] }> = [];
+    for (const firm of firms) {
+      const rows: any[] = Array.isArray((firm as any).bankAccounts) ? (firm as any).bankAccounts : [];
+      for (const row of rows) {
+        accountsScanned++;
+        const reasons: string[] = [];
+        if (!row || typeof row !== "object") {
+          reasons.push("row is not an object");
+        } else {
+          for (const key of REQUIRED_STRINGS) {
+            if (typeof row[key] !== "string" || !row[key]) reasons.push(`${key} is not a non-empty string`);
+          }
+          if (row.accountName !== undefined && typeof row.accountName !== "string") reasons.push("accountName is not a string");
+          if (row.isDefault !== undefined && typeof row.isDefault !== "boolean") reasons.push("isDefault is not a boolean");
+          if (row.purpose !== undefined && !(typeof row.purpose === "string" && PURPOSES.has(row.purpose))) reasons.push("purpose is not a canonical value");
+          for (const key of Object.keys(row)) {
+            if (!KNOWN_KEYS.has(key)) reasons.push(`unknown key "${key}"`);
+          }
+        }
+        if (reasons.length > 0) {
+          deviating.push({ firmId: String(firm._id), accountId: String(row?.id ?? "?"), reasons });
+        } else {
+          compliant++;
+        }
+      }
+    }
+    return {
+      firmsScanned: firms.length,
+      accountsScanned,
+      compliant,
+      deviatingCount: deviating.length,
+      // Bounded evidence — enough to write the migration, never a dump.
+      deviating: deviating.slice(0, 50),
+    };
   },
 });
 
