@@ -81,6 +81,19 @@ ignore tokens entirely.
 - If either DSN is removed later, the app degrades gracefully to the
   no-DSN state — no code change needed.
 
+## PostHog (product analytics) — consent-gated, OPS-12/TRS-12/OPS-13 (2026-12-10 audit)
+- `initPostHog()` is **never called at boot**. It runs only when consent
+  exists: an authenticated session (ToS + Privacy accepted at signup) marks
+  the gate in `AuthContext`, a public visitor marks it by acknowledging the
+  cookie bar (`CookieConsent` → `practicepro_cookie_consent`).
+- With no `VITE_POSTHOG_KEY` configured the SDK never loads at all — the
+  default production state today.
+- The analytics identity is a **salted SHA-256 of the user id** (never the
+  raw id, email or name — OPS-13). Only `role` rides along as a property.
+- **Retention: set the PostHog project's event retention to 90 days**
+  (PostHog settings → Data management). The SDK cannot set this; the cookie
+  policy's analytics row promises 90 days, so the project setting must match.
+
 ## Related owner-only items
 - Licensed law-reporting vendor for LawReportsView (NigeriaLII / LawPavilion)
   — a vendor decision, then code wiring.

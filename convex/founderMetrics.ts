@@ -799,6 +799,26 @@ export const getFounderAlerts = query({
         detail: `${churnRisks.length} users haven't been seen in 14+ days. Reach out before they fully churn.`,
       });
     }
+
+    // OPS-18 (2026-12-10 audit): skipped/failed nightly backups surface as a
+    // CRITICAL founder signal — the platform may be running without any
+    // recoverable copy. backups.ts emits securityEvents(type "backup_failed")
+    // on skip (NO_TARGETS_CONFIGURED) or on any failed target, de-duplicated
+    // to one event per 12h, so this count stays meaningful.
+    const backupFailures24h = (await ctx.db
+      .query("securityEvents")
+      .withIndex("by_type", (q: any) => q.eq("eventType", "backup_failed"))
+      .order("desc")
+      .take(10))
+      .filter((e: any) => (e.timestamp || 0) > now - DAY);
+    if (backupFailures24h.length > 0) {
+      scalingSignals.push({
+        id: "backup-failed",
+        severity: "critical",
+        title: "Nightly backup failed or skipped",
+        detail: `${backupFailures24h.length} backup failure event${backupFailures24h.length !== 1 ? "s" : ""} in the last 24h. Latest: ${String(backupFailures24h[0]?.details || "unknown reason").slice(0, 160)}. Fix GITHUB_BACKUP_* / TELEGRAM_* config or the failing target before data loss.`,
+      });
+    }
     if (newFirms24h.length > 0) {
       scalingSignals.push({
         id: "new-firms",
@@ -844,6 +864,9 @@ export const getFounderAlerts = query({
       productBreakdown,
       pushProduct,
       scalingSignals,
+      // OPS-18: founder APK shows this beside the signal so the nightly
+      // backup health is glanceable.
+      backupFailures24hCount: backupFailures24h.length,
       lastUpdated: new Date().toISOString(),
     };
   },

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { openLegalDocument } from '../utils/legalLinks';
+import { initPostHog } from '../utils/analytics';
 
 import { Z_CLASS } from '../overlays/constants';
 const CookieConsent: React.FC = () => {
@@ -33,6 +34,10 @@ const CookieConsent: React.FC = () => {
     const handleAccept = () => {
         localStorage.setItem('practicepro_cookie_consent', 'true');
         setIsVisible(false);
+        // OPS-12 + TRS-12 (2026-12-10 audit): consent given — initialise the
+        // consent-gated analytics SDK (a no-op unless VITE_POSTHOG_KEY is
+        // configured; the SDK itself loads lazily).
+        initPostHog();
     };
 
     if (!isVisible) return null;

@@ -328,6 +328,16 @@ export const runBackup = internalAction({
       } catch (e: any) {
         console.warn("[Backup] Could not record the unconfigured run:", e?.message);
       }
+      // OPS-18 (2026-12-10 audit): a skipped backup is a SECURITY EVENT —
+      // the platform ran a night with no recoverable copy. Emit it (12h
+      // de-duplicated) so the founder signal fires, not just the log row.
+      try {
+        await ctx.runMutation(internal.backups.recordBackupSecurityEvent, {
+          reason: "NO_TARGETS_CONFIGURED — set GITHUB_BACKUP_* or TELEGRAM_* env vars",
+        });
+      } catch (e: any) {
+        console.warn("[Backup] Could not record the skip security event:", e?.message);
+      }
       return { success: false, reason: "NO_TARGETS_CONFIGURED" };
     }
 
@@ -439,6 +449,22 @@ export const runBackup = internalAction({
       }
     }
 
+    // OPS-18 (2026-12-10 audit): any FAILED target (a partial backup — e.g.
+    // GitHub shipped but Telegram dropped) is a security event too: the
+    // founder signal must fire, not just the backup_log row.
+    const failedTargets = Object.entries(results.targets)
+      .filter(([, t]: any) => t && t.success === false)
+      .map(([name]) => name);
+    if (failedTargets.length > 0) {
+      try {
+        await ctx.runMutation(internal.backups.recordBackupSecurityEvent, {
+          reason: `Backup target(s) failed: ${failedTargets.join(", ")} (backupKey ${backupKey})`,
+        });
+      } catch (e: any) {
+        console.warn("[Backup] Could not record the failure security event:", e?.message);
+      }
+    }
+
     return { success: true, ...results };
   },
 });
@@ -453,6 +479,38 @@ export const runBackup = internalAction({
  * and never touched by the per-target retention (which only deletes
  * SUCCESS rows by target).
  */
+/**
+ * OPS-18 (2026-12-10 audit): a skipped or failed nightly backup is a
+ * SECURITY EVENT. Writes one securityEvents row (eventType "backup_failed")
+ * for the founder signal to read — de-duplicated to one event per 12h so a
+ * persistently misconfigured pipeline cannot flood the signal feed.
+ */
+export const recordBackupSecurityEvent = internalMutation({
+  args: { reason: v.string() },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const DEDUP_WINDOW = 12 * 60 * 60 * 1000;
+    const recent = await ctx.db
+      .query("securityEvents")
+      .withIndex("by_type", (q: any) => q.eq("eventType", "backup_failed"))
+      .order("desc")
+      .take(5);
+    if (recent.some((e: any) => (e.timestamp || 0) > now - DEDUP_WINDOW)) {
+      return { recorded: false, deduped: true };
+    }
+    await ctx.db.insert("securityEvents", {
+      firmId: undefined,
+      userId: undefined,
+      eventType: "backup_failed",
+      email: undefined,
+      ip: undefined,
+      details: args.reason,
+      timestamp: now,
+    });
+    return { recorded: true };
+  },
+});
+
 export const recordUnconfiguredRun = internalMutation({
   args: {},
   handler: async (ctx) => {

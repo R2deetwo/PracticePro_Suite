@@ -9,13 +9,15 @@ import GlobalErrorBoundary from './components/GlobalErrorBoundary';
 import ConvexErrorBoundary from './components/ConvexErrorBoundary';
 import App from './components/App';
 import { initSentry } from './utils/sentry';
-import { initPostHog } from './utils/analytics';
 import { installNativeSafeAreaGuard } from './utils/nativeSafeAreaGuard';
 import { installAppHeightPublisher } from './utils/appHeight';
 
-// ─── Initialize crash reporting + analytics BEFORE anything else ────────
+// ─── Initialize crash reporting BEFORE anything else ────────────────────
+// OPS-12 + TRS-12 (2026-12-10 audit): analytics (PostHog) is NO LONGER
+// initialised at boot. It is consent-gated: an authenticated session
+// initialises it in AuthContext (ToS + Privacy accepted at signup), a public
+// visitor initialises it by acknowledging the cookie bar (CookieConsent).
 initSentry();
-initPostHog();
 
 // ─── Native safe-area guard (APK layout fix 2026-11-29) ─────────────────
 // Clamps impossibly large --native-safe-* values (physical-px bug class)

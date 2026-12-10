@@ -4,7 +4,7 @@ import { User, AppMode, UserRole, SubscriptionPlan } from '../types';
 import { useQuery, useMutation, useAction, useConvex } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { setSentryUser, clearSentryUser } from '../utils/sentry';
-import { identifyUser, resetUser as resetAnalyticsUser } from '../utils/analytics';
+import { identifyUser, resetUser as resetAnalyticsUser, initPostHog, markAnalyticsAuthenticated, clearAnalyticsAuthenticated } from '../utils/analytics';
 import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
 import { setInMemoryApiKey } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
@@ -1396,6 +1396,15 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 email: currentUser.email,
                 name: currentUser.name,
             });
+            // OPS-12 + TRS-12 (2026-12-10 audit): analytics init is consent-gated
+            // — an authenticated user accepted the ToS + Privacy Policy at
+            // signup, so their session marks the consent gate and initialises
+            // the (already key-gated, lazy) SDK here instead of at boot.
+            markAnalyticsAuthenticated();
+            initPostHog();
+            // OPS-13: only a salted SHA-256 of the user id and the role are
+            // sent — email/name are accepted by the signature but never leave
+            // the device.
             identifyUser(currentUser.id, {
                 email: currentUser.email,
                 name: currentUser.name,
@@ -1403,6 +1412,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             });
         } else {
             clearSentryUser();
+            clearAnalyticsAuthenticated();
             resetAnalyticsUser();
         }
     }, [currentUser]);
