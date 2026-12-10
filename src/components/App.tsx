@@ -153,7 +153,7 @@ import ToastContainer from './ToastContainer';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
-import TermsAcceptance, { hasAcceptedCurrentTerms } from './TermsAcceptance';
+import TermsAcceptance, { hasAcceptedCurrentTerms, expectedTermsVersionFor, TERMS_VERSION } from './TermsAcceptance';
 
 import BottomNav from './BottomNav';
 import FullScreenSearch from './FullScreenSearch';
@@ -1081,25 +1081,26 @@ export const App: React.FC = () => {
     const serverTermsRecord = useQuery(api.myFunctions.getTermsAcceptance,
         currentUser?.email ? { userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined), roleContext } : "skip");
 
-    // VERSION-GATED: The user has accepted if EITHER:
+    // VERSION-GATED (SET-11, 2026-12-10): The user has accepted if EITHER:
     //   - localStorage has the current version (fast path), OR
-    //   - The server has ANY acceptance record for this user (durable path).
-    //     This handles the case where localStorage was cleared (APK reinstall
-    //     or _refresh= cache-bust) but the user already accepted in a
-    //     previous session.
+    //   - The server has a DATED record for this role — the record's version
+    //     must MATCH what we now require (global TERMS_VERSION, or the role's
+    //     per-role version). The old code accepted ANY record for the role,
+    //     which made per-role version bumps dead letters: a stale portal-v1
+    //     record permanently satisfied a portal-v2 prompt. Still loading
+    //     (undefined) → don't block.
     //
     // DECOUPLED FROM CODE DEPLOYS: Routine code updates (version bumps,
     // _refresh params, APK updates) do NOT reset ToS acceptance. Only an
-    // explicit LEGAL_TERMS_VERSION increment in TermsAcceptance.tsx
-    // triggers re-acceptance. The server record is the source of truth.
-    //
-    // LOADING STATE: While the server query is loading (undefined),
-    // assume accepted (don't block the user). Only prompt if the query
-    // resolves and returns null (no record found).
+    // explicit version increment in TermsAcceptance.tsx triggers
+    // re-acceptance. The server record is the source of truth.
     const hasAcceptedTerms =
         hasAcceptedCurrentTerms() ||
         (serverTermsRecord === undefined) || // Still loading → don't block
-        (serverTermsRecord !== null);
+        (!!serverTermsRecord && (
+            serverTermsRecord.termsVersion === TERMS_VERSION ||
+            serverTermsRecord.roleTermsVersion === expectedTermsVersionFor(roleContext)
+        ));
 
     const isEditorMode = view === 'editor';
 

@@ -44,6 +44,14 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
         sessionToken: (bearerToken ?? undefined),
     });
 
+    // SET-06 (2026-12-10): Database Repair Mode is admin/firm-founder only in
+    // the UI, matching the new server gate on forceDeleteItem. The opaque-ID
+    // "nuclear option" is additionally development-build-only — bypassing
+    // cascade deletes on opaque IDs in production support is how corrupted
+    // ledgers get made, not fixed.
+    const isRepairAdmin = ['Admin', 'Founder'].includes(String(currentUser?.role || ''));
+    const IS_DEV = import.meta.env.DEV;
+
     const handleSwitchFirm = async (id: string) => {
         if (id === currentUser?.firmId) return;
         addToast("Switching firm...", { type: 'info' });
@@ -441,7 +449,10 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                 </div>
             </SettingsCard>
 
-            {/* 2. Repair Tools (Renamed) */}
+            {/* 2. Repair Tools — SET-06 (2026-12-10): admin-only in the UI (the
+               server gate is Admin/Founder too); the opaque-ID nuclear delete
+               inside is development-build-only. */}
+            {isRepairAdmin && (
             <SettingsCard title="Database Repair Mode" className="border-yellow-200 dark:border-yellow-900/50">
                 <div className="mb-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg border border-yellow-100 dark:border-yellow-900 flex gap-3 items-start">
                     <ShieldCheckIcon className="w-5 h-5 text-yellow-600 dark:text-yellow-500 flex-shrink-0 mt-0.5" />
@@ -453,8 +464,8 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     </div>
                 </div>
 
-                {/* MANUAL OVERRIDE SECTION */}
-                <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+                {/* MANUAL OVERRIDE SECTION — development builds only (SET-06) */}
+                {IS_DEV && (<div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
                     <h4 className="text-sm font-bold text-red-700 dark:text-red-300 mb-2">Manual Override (Nuclear Option)</h4>
                     <p className="text-xs text-slate-500 mb-3">If an item is so corrupted it doesn't appear in lists but throws errors, paste its ID here to delete it blindly.</p>
                     <div className="flex gap-2">
@@ -484,6 +495,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                         </button>
                     </div>
                 </div>
+                )}
 
                 <div className="flex gap-2 mb-4 border-b border-slate-200 dark:border-zinc-700 pb-1">
                     {(['matters', 'contacts', 'documents', 'properties'] as const).filter(t => t !== 'matters' || isLegal).map(tab => (
@@ -558,6 +570,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     )}
                 </div>
             </SettingsCard>
+            )}
 
             {/* 4. Danger Zone */}
             <SettingsCard title="Danger Zone" className="border-red-200 dark:border-red-900/50" onTitleClick={handleDangerTitleClick}>

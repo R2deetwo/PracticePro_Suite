@@ -63,6 +63,19 @@ const ROLE_TERMS_VERSIONS: Record<string, string> = {
 };
 
 /**
+ * SET-11 (2026-12-10): the ONE source of the "version a role must currently
+ * have accepted". A role's expected version is its per-role bump if one is
+ * declared, else the global TERMS_VERSION. Consumers:
+ *   - App.tsx compares the SERVER acceptance record against this (the old
+ *     code accepted "any record exists", which made per-role bumps no-ops —
+ *     a stale portal-v1 record permanently satisfied a portal-v2 prompt);
+ *   - TermsAcceptance/Sigup write exactly what this returns.
+ */
+export function expectedTermsVersionFor(roleContext: string): string {
+    return ROLE_TERMS_VERSIONS[roleContext] || TERMS_VERSION;
+}
+
+/**
  * Resolve the user's role context for terms acceptance.
  * Portal users (Tenant/Client) → 'portal_user'.
  * Firm Founder role → 'founder' (if @practicepro.ng or the owner's real

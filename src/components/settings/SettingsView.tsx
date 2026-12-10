@@ -247,7 +247,7 @@ const SidebarContents: React.FC<{
                 // so every firm member gets it — not just config managers.
                 { id: 'notifications', label: 'Notifications', visible: true },
                 { id: 'display', label: 'Display', visible: canManageConfig },
-                { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin },
+                { id: 'recovery', label: 'User Record Tools', visible: currentUser?.role === UserRole.Admin },
             ],
         },
         {
@@ -746,7 +746,7 @@ export const SettingsView: React.FC = () => {
         data: 'Data & Export',
         changelog: "What's New",
         legalIntel: 'Legal Intelligence',
-        recovery: 'Account Recovery',
+        recovery: 'User Record Tools',
         communications: 'Communications',
         notifications: 'Notifications',
         portal: isUnified ? 'Portal Access' : isProperty ? "Residents' Portal" : 'Client Portal',

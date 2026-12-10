@@ -2399,11 +2399,106 @@ export const changeOwnPassword = action({
 });
 
 export const updateUserSecurity = mutation({
-  args: { sessionToken: v.optional(v.string()), userId: v.id("users"), isMfaEnabled: v.boolean(), userEmail: v.optional(v.string()) },
+  // SET-01 (2026-12-10): this was the last caller-supplied-identity MFA switch —
+  // any firm member could pass ANY user's id (`userId: v.id("users")`) and flip
+  // that person's 2FA, and disabling needed no proof at all. The contract now:
+  //   - identity is DERIVED from the bearer session (self-service only — the
+  //     userId argument is gone, so "patch someone else" is unrepresentable);
+  //   - ENABLING stays a plain session-authenticated toggle;
+  //   - DISABLING requires password re-verification and lives in the
+  //     disableOwnMfa ACTION (a mutation cannot run the PBKDF2 verify —
+  //     actions have no ctx.db, mutations have no ctx.runAction).
+  args: { sessionToken: v.optional(v.string()), isMfaEnabled: v.boolean(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
     // RLS: Require firm user — only authenticated firm members can update security
-    await requireFirmUser(ctx, args.userEmail, args.sessionToken);
-    await ctx.db.patch(args.userId, { isMfaEnabled: args.isMfaEnabled });
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (!args.isMfaEnabled) {
+      throw new Error(
+        "REAUTH_REQUIRED: Disabling Two-Factor Authentication requires password re-verification. Use the disableOwnMfa flow."
+      );
+    }
+    await ctx.db.patch(auth.user._id, { isMfaEnabled: true });
+    return { success: true };
+  }
+});
+
+/**
+ * action: disableOwnMfa — the password-verified half of the MFA toggle
+ * (SET-01, 2026-12-10). A user may only drop THEIR OWN 2FA, and only after
+ * re-proving the password in this same request — a hijacked session (the
+ * unlocked-device scenario the idle-lock round documented) can no longer
+ * silently turn off the second factor.
+ *
+ * Mirrors changeOwnPassword: strict session resolution, fresh raw-row read
+ * for the PBKDF2 hash, verify via internal action, patch via internal
+ * mutation (actions have no ctx.db).
+ */
+export const disableOwnMfa = action({
+  args: { sessionToken: v.string(), password: v.string() },
+  handler: async (ctx, args) => {
+    const caller: any = await resolveUserBySessionToken(ctx, args.sessionToken);
+    if (!caller) {
+      return { success: false, message: "Your session has expired — please log in again." };
+    }
+    if (!args.password) {
+      return { success: false, message: "Re-enter your password to disable Two-Factor Authentication." };
+    }
+
+    // Fetch the RAW user record (the session resolver returns the user row,
+    // but read it fresh so the password hash is present).
+    const user: any = await ctx.runQuery(internal.myFunctions.getUserForAuth, {
+      tokenIdentifier: String(caller.email || caller.tokenIdentifier || ""),
+    });
+    if (!user) {
+      return { success: false, message: "Account not found." };
+    }
+
+    // Verify the password (PBKDF2-aware) BEFORE touching the flag.
+    const verify: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+      password: args.password,
+      storedHash: user.password || "",
+    });
+    if (!verify?.valid) {
+      return { success: false, message: "Password verification failed — Two-Factor Authentication stays enabled." };
+    }
+
+    await ctx.runMutation(internal.myFunctions.updateUserSecurityFields, {
+      userId: user._id,
+      fields: { isMfaEnabled: false },
+    });
+    return { success: true };
+  }
+});
+
+/**
+ * mutation: adminDisableUserMfa — the FIRM-ADMIN recovery path (SET-01/07,
+ * 2026-12-10), replacing the admin reuse of the old self-service
+ * updateUserSecurity (which took any caller-supplied userId). Session-resolved
+ * Admin only, same-firm target only, audited — a lost 2FA device is the one
+ * legitimate reason an admin reaches into another account's MFA flag, and the
+ * power is now shaped like every other D1 admin mutation.
+ */
+export const adminDisableUserMfa = mutation({
+  args: { sessionToken: v.optional(v.string()), userId: v.id("users"), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const auth = await requireAdmin(ctx, args.userEmail, args.sessionToken);
+    const target: any = await ctx.db.get(args.userId);
+    if (!target) throw new Error("User not found.");
+    if (target.firmId && target.firmId !== auth.firmId) {
+      throw new Error("Unauthorized. You can only manage users in your own firm.");
+    }
+    await ctx.runMutation(internal.myFunctions.updateUserSecurityFields, {
+      userId: args.userId,
+      fields: { isMfaEnabled: false },
+    });
+    try {
+      await ctx.db.insert("securityEvents", {
+        eventType: "admin_disable_mfa",
+        email: String(auth.user?.email || ""),
+        details: `Admin disabled 2FA for ${String(target.email || args.userId)} (same-firm recovery).`,
+        timestamp: Date.now(),
+      });
+    } catch { /* audit best-effort */ }
     return { success: true };
   }
 });
@@ -7481,7 +7576,15 @@ export const purgeFirmData = mutation({
 export const forceDeleteItem = mutation({
   args: { sessionToken: v.optional(v.string()), id: v.string(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // SET-06 (2026-12-10): a bare-id, bypass-the-cascades delete was gated on
+    // requireFirmUser — ANY member of the firm could nuke any row. The client
+    // UI is now admin-only (and the opaque-ID "nuclear option" additionally
+    // dev-flagged), so the server gate must match: Admin or firm Founder.
+    const caller = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (!isFirmAdminRole(caller.user)) {
+      throw new Error("Permission denied. Database repair tools require Administrator privileges.");
+    }
+    const { firmId } = caller;
     const { id } = args;
 
     // SECURITY FIX: Fail CLOSED — throw on empty firmId (same fix as deleteItem).
@@ -8518,10 +8621,25 @@ export const adminSearchUsersByEmail = query({
     const token = args.email.toLowerCase().trim();
     if (!token) return [];
     const allUsers = await ctx.db.query("users").take(500);
-    return allUsers.filter((u: any) => 
-      u.email.toLowerCase().includes(token) || 
-      (u.tokenIdentifier && u.tokenIdentifier.toLowerCase().includes(token))
-    );
+    // SET-07 (2026-12-10): this returned the RAW user rows — including the
+    // PBKDF2 password hash and the session tokenIdentifier — to the browser.
+    // Project the NDPA-minimal fields the User Record Tools screen renders.
+    return allUsers
+      .filter((u: any) =>
+        String(u.email || "").toLowerCase().includes(token) ||
+        (u.tokenIdentifier && String(u.tokenIdentifier).toLowerCase().includes(token))
+      )
+      .map((u: any) => ({
+        _id: u._id,
+        name: u.name,
+        email: u.email,
+        isVerified: u.isVerified,
+        product: u.product,
+        firmId: u.firmId,
+        isMfaEnabled: u.isMfaEnabled,
+        role: u.role,
+        _creationTime: u._creationTime,
+      }));
   }
 });
 
