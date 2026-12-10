@@ -23724,3 +23724,83 @@ Stage Summary:
   open their actual thread. Phases 0 and 1 remain live in production; the
   remaining known debt is the P1/P2 product backlog (SET-*/APP-*/TRS-* copy,
   OPS-14 v.any() per the D6 recipe) — owner directs the next round.
+
+---
+
+## Task 94 — "CONTINUE WITH THE REST": the P1/P2 audit backlog round (2026-12-10)
+
+**Owner direction (verbatim):** "CONTINUE WITH THE REST THEN!!??" — i.e. the
+remaining P1/P2 debt from the 2026-12-10 platform audit register (the
+SET-*/APP-*/TRS-*/OPS-* items), after Phases 0/1 and the open-chat fix.
+
+- METHOD: every finding was re-proven against LIVE main before touching code
+  (the register's line numbers had drifted through Phases 0/1 and the sites
+  split). Several were verified ALREADY FIXED upstream and left alone:
+  SET-12 (trial banner → messaging), SET-15 (settings deep links mapped),
+  SET-17 (dev block gone), APP-01/APP-03 (session-token fence on every
+  trust/billing mutation), APP-04 (V-FIN-10 totals contract), APP-07 (V5
+  advisory compliance engine), APP-13 (formatNaira contract), TRS-06
+  (WhatsApp template-fallback pipeline is real), TRS-09 (SLA retired, target
+  wording), OPS-20 (info.build), OPS-21 (version.properties single source),
+  OPS-22 (real bytes ARE 'branches: [ main ]' — the register's 'ain]' was
+  the tool-output artifact again), OPS-23 (force-push gone). OPS-08/09/10
+  were closed by the existing gates (tsc 0 in CI, lint ratchet, vitest).
+- COMMIT 1 fca22def — trust copy (TRS-07/08/10/14/16):
+  TRS-07 the property prompts no longer claim to be "trained on the laws of
+  all 36 states" (configured reference frameworks + a VERIFY flag tied to
+  the Lagos-2011-reviewed corpus); TRS-08 flutterwave dropped from the CSP
+  (referenced nowhere in code); TRS-10 one contact pair platform-wide
+  (support/billing practiceprosystems@gmail.com, privacy/DPO
+  practiceproindex@gmail.com — compliance@practicepro.esq,
+  practiceprovega@gmail.com and dpo@practicepro.ng aligned away); TRS-14
+  annualSavingsPct() computes the discount from the tier's own prices, used
+  by VegaPricing AND SoftGateModal (the Free card no longer claims a
+  discount; 7 new tests pin it); TRS-16 Resources "Talk to Sales" opens the
+  real ContactSalesDrawer in place instead of redirecting.
+- COMMIT 2 05e71cbc — app correctness (APP-05/10/12/14):
+  APP-05 the task-row `group` class moved to the row (hover actions reveal
+  from anywhere on the row); APP-10 TasksView drops malformed rows up front
+  (a legacy import can't crash the view); APP-12 a downgraded firm sees its
+  OWN data read-only with an honest banner (plan, seat count, Growth before
+  Pro) instead of a "Data Hidden" wall with zeroed stats; APP-14 the A/R
+  aging report gains a "Current (not yet due)" bucket, an NaN guard on
+  unparseable due dates and honest 1-30/31-60/61-90/90+ labels — not-yet-due
+  invoices no longer inflate the overdue buckets.
+- COMMIT 3 1e2ed8e1 — privacy + ops (OPS-12/13/18, TRS-12):
+  OPS-12 + TRS-12 PostHog is consent-gated (never initialised at boot;
+  authed sessions mark the gate, the cookie bar marks it for visitors; no
+  key = SDK never loads); OPS-13 the analytics identity is a salted SHA-256
+  of the user id — email/name never leave the device — and the CookiePolicy
+  analytics row now describes the real behaviour with a 90-day retention
+  promise (the ops doc records the PostHog project setting that must match);
+  OPS-18 a skipped (NO_TARGETS_CONFIGURED) or partially failed nightly
+  backup emits a securityEvents row (backup_failed, 12h de-duplicated) and a
+  CRITICAL founder signal with backupFailures24hCount.
+- COMMIT 4 e61f6828 — OPS-14 D6 steps 1-2: manageBankAccount's blob and
+  linkPortalUserToProperty's updates blob got REAL contracts (v.any() gone
+  from both writer boundaries); bank-account updates now construct canonical
+  rows (legacy extras never re-persisted); NEW
+  auditBankAccountShapeCompliance internalQuery counts rows matching the
+  canonical contract — the schema narrow is deliberately NOT done until it
+  reports zero deviations (Convex validates whole documents on write; a
+  blind narrow would break every write to any firm holding a legacy row).
+- Gates, literal (each commit): vitest 5222-5223 passed + 1 skipped / 0
+  failed (7 new in tests/unit/tierSavingsBadge.test.ts); root tsc 0; convex
+  tsc 0; npm run lint 0 errors (ratchet 2159 held, seven gates green); vite
+  build green at every sha.
+- PUSH BLOCKED: the PAT in the remote URL is dead again ("Invalid username
+  or token"). Four commits (fca22def, 05e71cbc, 1e2ed8e1, e61f6828) sit on
+  local main ahead of origin/main. Owner must supply a fresh token (then
+  `git push origin main` ships everything; production deploys from main).
+
+Stage Summary:
+- The audit register's P1/P2 "copy + correctness" debt is now either fixed,
+  verified already fixed, or explicitly gated behind a production data audit
+  (the OPS-14 narrow). Deferred with reasons: TRS-11 (AI data model — legal
+  alignment decision), TRS-13 (SEO infra — per-route meta/sitemap), TRS-15
+  (Komplete pricing card), SET-01/02/04/05 (2FA re-auth, Enterprise routing,
+  Starter entitlements, server-side export), SET-06..11, APP-02/09
+  (server-side caller derivation / matter visibility), APP-08 (credit notes),
+  APP-15..20 (P2 UI), OPS-05/06/07 (dependency bumps + APK rebuild),
+  OPS-11/15/16/17/19/24/25/26..30. These need either product decisions
+  (owner) or deploys/dep rebuilds — next round on request.
