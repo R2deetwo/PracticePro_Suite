@@ -10,7 +10,7 @@
     "dev": "vite --host",
     "dev:staging": "vite --host --mode staging",
     "dev:prod": "vite --host --mode production",
-    "prebuild": "node scripts/generate-version-manifest.cjs",
+    "prebuild": "node scripts/generate-version-manifest.cjs && node scripts/generate-sitemap.mjs",
     "build": "vite build && node scripts/bust-css-cache.cjs && node scripts/mark-healthy.cjs",
     "audit:app": "npx tsx scripts/agent-audit.ts",
     "audit:all": "npx tsx scripts/audit-master-suite.ts",

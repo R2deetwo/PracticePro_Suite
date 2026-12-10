@@ -12,6 +12,7 @@ import { useAuth } from './AuthContext';
 import { loadUserTheme, saveUserTheme, purgeLegacyThemeKey } from '../utils/themeStorage';
 // TASK 64 — collision-free toast ids (see utils/toastIds.ts).
 import { nextToastId } from '../utils/toastIds';
+import { applyRouteSeo } from '../utils/seo';
 
 export interface UIContextType {
     theme: Theme;
@@ -746,6 +747,16 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         
         return mappedView;
     }, [location.pathname]);
+
+    // TRS-13 (2026-12-10): per-route head metadata. The SPA shipped the hub's
+    // static <title>/<description> on EVERY URL with no canonical — crawlers
+    // saw identical metadata for the legal documents, product pages and
+    // tokenised setup screens. One effect, driven by the same mapping above:
+    // public routes get honest titles/canonicals/OG overrides, app-internal
+    // surface gets noindex (auth-gated) and its title left alone.
+    React.useEffect(() => {
+        applyRouteSeo({ pathname: location.pathname, view });
+    }, [location.pathname, view]);
 
     const selectedId = React.useMemo(() => {
         const pathParts = location.pathname.split('/').filter(Boolean);
