@@ -198,18 +198,21 @@ const MemberWelcome: React.FC<{
 };
 
 
-const TierAccessBanner: React.FC<{ plan: SubscriptionPlan, onUpgrade: () => void }> = ({ plan, onUpgrade }) => (
+const TierAccessBanner: React.FC<{ plan: SubscriptionPlan, onUpgrade: () => void, teamSize?: number }> = ({ plan, onUpgrade, teamSize }) => (
     // SPACING (2026-11-27): mb-4 sm:mb-6 removed — space-y-* on the content
     // container already provides the inter-child rhythm; a local mb doubled it.
+    // APP-12 (2026-12-10 audit): the banner now says what is true — the firm's
+    // OWN data stays visible below (read-only); only team collaboration is
+    // paused. Growth (5 seats) is named before Pro, matching the tier matrix.
     <div className="bg-slate-100 dark:bg-zinc-800 border-l-4 border-slate-500 rounded-r-lg p-3 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-fade-in">
         <div className="flex gap-3 min-w-0">
             <div className="p-2 bg-slate-200 dark:bg-zinc-700 rounded-full h-fit mt-0 sm:mt-1 flex-shrink-0">
                 <LockClosedIcon className="w-5 h-5 text-slate-500 dark:text-zinc-400" />
             </div>
             <div className="min-w-0">
-                <h4 className="font-bold text-slate-800 dark:text-white text-sm sm:text-base">Team Access Paused</h4>
+                <h4 className="font-bold text-slate-800 dark:text-white text-sm sm:text-base">Team Collaboration Paused</h4>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">
-                    Your firm has moved to the <strong>{plan}</strong> plan. Upgrade to <strong>Pro</strong> to restore full team collaboration.
+                    Your firm is on the <strong>{plan}</strong> plan{typeof teamSize === 'number' && teamSize > 1 ? <> with <strong>{teamSize} team members</strong></> : null}. Your data remains visible below — read-only. Upgrade to <strong>Growth</strong> (up to 5 seats) or <strong>Pro</strong> (unlimited) to restore full team collaboration.
                 </p>
             </div>
         </div>
@@ -407,7 +410,7 @@ const Dashboard: React.FC = () => {
 
             <div className="max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 animate-fade-in pb-24 md:pb-8">
                 {/* Downgrade Banner */}
-                {isDowngradedState && <TierAccessBanner plan={plan} onUpgrade={handleUpgrade} />}
+                {isDowngradedState && <TierAccessBanner plan={plan} onUpgrade={handleUpgrade} teamSize={internalUsers.length} />}
 
                 {/* CRO AUDIT Track C — C3: First-run welcome banner
                     SIMPLIFY FIX: the welcome banner is KEPT for zero-record firms
@@ -521,25 +524,31 @@ const Dashboard: React.FC = () => {
 
                 {/* Stats Row */}
                 <div className="flex-shrink-0">
+                    {/* APP-12 (2026-12-10 audit): the firm's own figures are never
+                        zeroed in a downgrade — the banner above explains the
+                        collaboration restriction, the data below stays honest. */}
                     <StatsWidget
-                        activeMattersCount={isDowngradedState ? 0 : activeMattersCount}
-                        overdueTasksCount={isDowngradedState ? 0 : overdueTasksCount}
-                        outstandingRevenue={isDowngradedState ? 0 : outstandingRevenue}
-                        contactsCount={isDowngradedState ? 0 : safeContacts.length}
-                        propertyCount={isDowngradedState ? 0 : propertyCount}
-                        managedUnits={isDowngradedState ? 0 : managedUnits}
-                        propertyRevenue={isDowngradedState ? 0 : outstandingRentLedger}
-                        activeLeasesCount={isDowngradedState ? 0 : activeLeasesCount}
-                        occupancyRate={isDowngradedState ? 0 : occupancyRate}
+                        activeMattersCount={activeMattersCount}
+                        overdueTasksCount={overdueTasksCount}
+                        outstandingRevenue={outstandingRevenue}
+                        contactsCount={safeContacts.length}
+                        propertyCount={propertyCount}
+                        managedUnits={managedUnits}
+                        propertyRevenue={outstandingRentLedger}
+                        activeLeasesCount={activeLeasesCount}
+                        occupancyRate={occupancyRate}
                         navigateTo={navigateTo}
                         isLoading={isLoading}
                         currentUser={currentUser}
                     />
                 </div>
 
-                {/* Main Content Grid */}
-                {!isDowngradedState ? (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 pb-20 md:pb-4">
+                {/* Main Content Grid — APP-12 (2026-12-10 audit): the widget
+                    grid renders in EVERY plan state; a downgraded firm sees
+                    its own data read-only (the banner above names the
+                    restriction) instead of the old "Data Hidden" wall, which
+                    read like data loss. */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 pb-20 md:pb-4">
                         {/* Column 1: Recent Matters / Properties */}
                         <div className="lg:col-span-1 h-auto min-h-[20rem] sm:min-h-[24rem] lg:h-[28rem] flex flex-col gap-2">
                             {isUnified && (
@@ -614,13 +623,6 @@ const Dashboard: React.FC = () => {
                             />
                         </div>
                     </div>
-                ) : (
-                    <div className="flex flex-col items-center justify-center py-20 text-center opacity-50">
-                        <LockClosedIcon className="w-16 h-16 text-slate-300 dark:text-zinc-700 mb-4" />
-                        <h3 className="text-xl font-bold text-slate-700 dark:text-zinc-300">Data Hidden</h3>
-                        <p className="max-w-md text-slate-500">Your dashboard data is currently hidden due to plan restrictions. It will reappear once you upgrade.</p>
-                    </div>
-                )}
             </div>
         </div>
     );

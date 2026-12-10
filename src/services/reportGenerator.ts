@@ -599,10 +599,13 @@ export const generateArAgingReport = async (data: ArAgingData, firmDetails: Firm
     y += 7;
 
     const summaryBody = [
-        ['Current (0-30 Days)', `N ${formatNaira(data.buckets['0-30'])}`],
-        ['31-60 Days', `N ${formatNaira(data.buckets['31-60'])}`],
-        ['61-90 Days', `N ${formatNaira(data.buckets['61-90'])}`],
-        ['Over 90 Days', `N ${formatNaira(data.buckets['90+'])}`],
+        // APP-14 (2026-12-10 audit): 'Current' = not yet due — no longer
+        // conflated with the 1-30-day OVERDUE band.
+        ['Current (not yet due)', `N ${formatNaira(data.buckets.current ?? 0)}`],
+        ['1-30 Days Overdue', `N ${formatNaira(data.buckets['0-30'])}`],
+        ['31-60 Days Overdue', `N ${formatNaira(data.buckets['31-60'])}`],
+        ['61-90 Days Overdue', `N ${formatNaira(data.buckets['61-90'])}`],
+        ['Over 90 Days Overdue', `N ${formatNaira(data.buckets['90+'])}`],
     ];
 
     autoTable(doc, {

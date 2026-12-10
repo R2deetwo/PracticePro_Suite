@@ -95,7 +95,7 @@ const TaskRow: React.FC<{
                 if (target.closest('button') || target.closest('input') || target.closest('.interactive-cell')) return;
                 onViewDetails(task.id, {});
             }}
-            className={`cursor-pointer relative overflow-visible transition-colors border-b border-slate-100 dark:border-zinc-800 last:border-0
+            className={`cursor-pointer group relative overflow-visible transition-colors border-b border-slate-100 dark:border-zinc-800 last:border-0
                 ${isKeyboardSelected ? 'bg-primary-50 dark:bg-primary-900/20 ring-1 ring-inset ring-primary-300 dark:ring-primary-700 z-10' : (isSelected ? 'bg-blue-50 dark:bg-zinc-800' : 'hover:bg-surface dark:hover:bg-zinc-800/50')}
             `}
         >
@@ -109,7 +109,11 @@ const TaskRow: React.FC<{
                     />
                 </div>
             </TableCell>
-            <TableCell className="cursor-pointer group" onClick={() => onViewDetails(task.id, {})}>
+            <TableCell className="cursor-pointer" onClick={() => onViewDetails(task.id, {})}>
+                {/* APP-05 (2026-12-10 audit): `group` lives on the ROW so the
+                    hover actions reveal from anywhere on the row — the old
+                    cell-scoped group made the actions appear only while
+                    hovering the title cell itself. */}
                 <div className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-primary-600 transition-colors">{task.title}</div>
                 {task.description && <div className="text-xs text-slate-500 dark:text-dim-400 truncate max-w-[300px] mt-0.5">{task.description}</div>}
             </TableCell>
