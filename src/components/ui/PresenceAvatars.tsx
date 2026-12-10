@@ -4,6 +4,7 @@ import { User, UserRole } from '../../types';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
+import { findExistingDirectConversation } from '../../messaging/model';
 import Tooltip from '../Tooltip';
 import { Button } from '../ui';
 import { CheckIcon } from '../../constants';
@@ -48,14 +49,15 @@ function formatLastSeen(ts: number): string {
  *   • No horizontal overflow — the wrapper is min-w-0 + overflow-hidden and
  *     every badge is shrink-0, so the strip can never push controls off-screen.
  *
- * Messaging hand-offs (R74, unchanged):
- *   • tap the moniker → the New Direct Message form pre-addressed to that
- *     teammate;
+ * Messaging hand-offs (R74, refined 2026-12-10):
+ *   • tap the moniker → STRAIGHT into the existing chat with that teammate
+ *     when one exists; only a brand-new counterpart opens the New Direct
+ *     Message form pre-addressed to them;
  *   • tap +N → the roster picker (tick several for a group message).
  */
 export const PresenceAvatars: React.FC<PresenceAvatarsProps> = ({ activePeers, currentUser, className = '' }) => {
     const { coreState } = useCoreState();
-    const { isOnline: deviceOnline, openModal } = useUI();
+    const { isOnline: deviceOnline, openModal, navigateTo } = useUI();
     const [tick, setTick] = useState(0);
     const [showOverflowList, setShowOverflowList] = useState(false);
     // R74: multi-select for group messages — keyed by member id.
@@ -146,6 +148,26 @@ export const PresenceAvatars: React.FC<PresenceAvatarsProps> = ({ activePeers, c
     const startDm = (memberId: string) => {
         setShowOverflowList(false);
         setSelected(new Set());
+        // STRAIGHT TO THE CONVERSATION (owner report 2026-12-10): when a
+        // direct chat with this teammate already exists, tapping their
+        // moniker opens it immediately — no interstitial. The old flow
+        // opened the New-DM form just to say "You already have a chat with
+        // this person", and its Open Chat button deep-linked with a key
+        // MessagesView dropped, so the user landed on the Messages page
+        // instead of the thread. Matching contract shared with the form
+        // via findExistingDirectConversation (pure 2-member DM, not
+        // matter-linked). No existing chat → the pre-addressed New-DM form
+        // opens, exactly as before.
+        const myId = String(currentUser?.id || currentUser?._id || '');
+        const existing = findExistingDirectConversation(
+            coreState.chatConversations as any[],
+            myId,
+            String(memberId || ''),
+        );
+        if (existing) {
+            navigateTo('messaging', null, { activeConversationId: existing.id || existing._id });
+            return;
+        }
         openModal('newDirectMessage', null, { recipientId: memberId });
     };
 

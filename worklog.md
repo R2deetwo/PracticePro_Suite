@@ -23672,3 +23672,55 @@ like a chubby pill. they should be circles."
   dismissal suppression, moniker shape contract; phaseRoundI updated for the
   owner-gated attention slot + new role-gate pins); root tsc 0; npm run lint all
   gates green (ratchet 2159 held); vite build green. Pushed e34388db..5437a047.
+
+---
+
+## Task 93 — the open-chat deep link: tapping a moniker lands IN the conversation (2026-12-10)
+
+**Owner direction (verbatim):** "i clicked on a moniker of a user and i hit the
+open chat where it said you already have a chat with this person but it just
+took me to the messages page rather than opening the conversation in messages.
+sort this out so the user can go straight to the conversation."
+
+- ROOT CAUSE: every messaging hand-off navigated with
+  navigateTo('messaging', null, { activeConversationId }) — but MessagesView
+  NEVER read that key. It consumed initialTab / selectedInboxId / systemInbox /
+  contactName from the history context and silently DROPPED
+  activeConversationId, so "Open Chat" (existing-chat interstitial in the
+  New-DM form), "Start Chat" (fresh DM), the channel composer and ComposeModal
+  links all landed on the Messages page with whatever conversation was last
+  open — exactly what the owner saw.
+- FIX 1 — MessagesView consumes the key: a deep-link effect keyed on the
+  history ENTRY (so a repeat deep-link to the SAME conversation re-fires after
+  the user wanders off) opens the requested thread: inbox tab, team section,
+  selection, accordion expanded (smart-default stood down for the mount via
+  defaultsAppliedRef — localStorage layout untouched for ordinary visits), and
+  the conversation's unread notifications marked read, mirroring the row click.
+  BOTH selection initializers (selectedInboxId / selectedSection) also honor
+  the key so the thread is correct on FIRST PAINT, not one effect-tick later.
+- FIX 2 — the moniker goes STRAIGHT to the conversation: PresenceAvatars'
+  startDm now finds the existing pure 2-member DM first and navigates directly
+  into it; only a brand-new counterpart opens the pre-addressed New-DM form.
+  The "You already have a chat with this person" interstitial remains in the
+  form as a fallback, but its Open Chat button now actually opens the thread.
+- FIX 3 — one matcher, no drift: findExistingDirectConversation extracted into
+  src/messaging/model.ts (pure, dependency-free) and adopted by BOTH the
+  presence moniker and the New-DM form — same contract as the form's historic
+  inline check (type 'direct', exactly 2 members, both parties, not
+  matter-linked; channels/3-member/matter-linked threads never hijack the DM
+  hand-off).
+- Gates, literal: vitest 5215 passed + 1 skipped / 0 failed (16 new in
+  tests/unit/openChatDeepLink.test.ts — matcher behavior ×8 incl. string
+  coercion + matter-linked/channel/trio rejections; moniker straight-to-chat
+  hand-off; MessagesView deep-link effect + both initializers + per-entry
+  re-fire + mark-read; form adoption of the shared matcher); root tsc 0;
+  npm run lint 0 errors (ratchet 2159 held); vite build green.
+- Pushed 5437a047..this commit on main (production deploys from main).
+
+Stage Summary:
+- The owner's tap-moniker → chat flow is now one step end-to-end: moniker →
+  the conversation itself (no interstitial, no dead landing). All four
+  deep-link call sites (Open Chat, Start Chat, new channel, ComposeModal)
+  open their actual thread. Phases 0 and 1 remain live in production; the
+  remaining known debt is the P1/P2 product backlog (SET-*/APP-*/TRS-* copy,
+  OPS-14 v.any() per the D6 recipe) — owner directs the next round.

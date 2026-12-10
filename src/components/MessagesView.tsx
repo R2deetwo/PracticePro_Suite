@@ -319,6 +319,46 @@ const MessagesView: React.FC = () => {
         }
     }, [currentHistoryEntry.context?.initialTab, currentHistoryEntry.context?.selectedInboxId, currentHistoryEntry.context?.selectedInboxType, currentHistoryEntry.context?.contactName]);
 
+    // ── OPEN-CHAT DEEP-LINK: actually OPEN the conversation asked for ────
+    // navigateTo('messaging', null, { activeConversationId }) used to drop
+    // that key on the floor — every "Open Chat" / "Start Chat" / channel
+    // compose landed on the Messages page with whatever conversation was
+    // last open instead of the requested thread (owner report 2026-12-10:
+    // "it just took me to the messages page rather than opening the
+    // conversation"). Depends on the ENTRY (not the id string) so a second
+    // deep-link to the SAME conversation re-fires after the user has
+    // wandered to another thread. Mirrors the row-click behavior:
+    // inbox tab, team section, accordion open, unread badges cleared.
+    useEffect(() => {
+        const convId = (currentHistoryEntry.context as any)?.activeConversationId;
+        if (!convId) return;
+        const idStr = String(convId);
+        setActiveTab('inbox');
+        setSelectedInboxId(idStr);
+        setSelectedSection('team');
+        // The team accordion starts collapsed (smart defaults) — open it so
+        // the requested thread is actually visible, and stand down the
+        // smart-default effect for this mount (it would otherwise re-collapse
+        // 'team' once data settles). The user's saved layout in localStorage
+        // is untouched — it restores on the next ordinary visit.
+        setCollapsedSections(prev => {
+            const next = new Set(prev);
+            next.delete('team');
+            return next;
+        });
+        defaultsAppliedRef.current = true;
+        // Same mark-read the accordion row click performs — arriving via the
+        // link counts as reading this conversation's unread badges.
+        const myId = String(currentUser?.id || currentUser?._id || '');
+        const notifIds = (coreState.notifications || [])
+            .filter((n: any) => !n.isRead && n.userId === myId &&
+                n.link?.view === 'messaging' &&
+                (n.link?.id === idStr || n.link?.context?.activeConversationId === idStr))
+            .map((n: any) => n.id);
+        if (notifIds.length > 0) handleMarkNotificationsRead(notifIds);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentHistoryEntry]);
+
     // ── Team DM state (team chat renders inside the Conversations inbox) ──
     // V1-B (SEC-9): forward the verified bearer — feedback replies are
     // session-scoped server-side now.
@@ -475,6 +515,11 @@ const MessagesView: React.FC = () => {
     const [selectedInboxId, setSelectedInboxId] = useState<string | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) return ctx.selectedInboxId;
+        // OPEN-CHAT DEEP-LINK (owner report 2026-12-10): "Open Chat" in the
+        // new-DM form, a fresh "Start Chat", the channel composer and
+        // ComposeModal links all arrive with { activeConversationId } —
+        // open that conversation on FIRST PAINT, not one effect-tick later.
+        if (ctx?.activeConversationId) return String(ctx.activeConversationId);
         return null;
     });
     // ONE selection union (collapsed from the old selectedInboxType string
@@ -486,6 +531,8 @@ const MessagesView: React.FC = () => {
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) {
             return mapLegacyInboxType(ctx?.selectedInboxType as string);
         }
+        // OPEN-CHAT DEEP-LINK: team DMs live in the 'team' accordion.
+        if (ctx?.activeConversationId) return 'team';
         return null;
     });
     const [inboxReply, setInboxReply] = useState('');

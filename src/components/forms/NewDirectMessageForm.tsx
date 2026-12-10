@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useUI } from '../../contexts/UIContext';
+import { findExistingDirectConversation } from '../../messaging/model';
 import { UserCircleIcon, ChatAltIcon, PlusIcon, ShieldCheckIcon } from '../../constants';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -66,17 +67,16 @@ const NewDirectMessageForm: React.FC<NewDirectMessageFormProps> = ({ users, onCl
         }
     }, [initialContext, availableUsers, recipientId]);
 
-    // Check for existing DM
+    // Check for existing DM — the shared matcher (same contract the
+    // presence moniker uses when it jumps straight into a chat).
     useEffect(() => {
         if (mode === 'direct' && recipientId && currentUser) {
-            const existing = coreState.chatConversations.find((c: any) =>
-                c.type === 'direct' &&
-                c.memberIds.length === 2 &&
-                c.memberIds.includes(recipientId) &&
-                c.memberIds.includes(currentUser.id) &&
-                !c.matterId // Pure DMs usually don't have matter IDs, unless specifically linked
+            const existing = findExistingDirectConversation(
+                coreState.chatConversations as any[],
+                currentUser.id,
+                recipientId,
             );
-            setExistingChatId(existing ? existing.id : null);
+            setExistingChatId(existing ? (existing.id || existing._id) : null);
         } else {
             setExistingChatId(null);
         }
@@ -153,6 +153,8 @@ const NewDirectMessageForm: React.FC<NewDirectMessageFormProps> = ({ users, onCl
 
     const handleOpenExisting = () => {
         if (existingChatId) {
+            // MessagesView now consumes activeConversationId (deep-link fix
+            // 2026-12-10) — this opens the actual thread, not just the page.
             navigateTo('messaging', null, { activeConversationId: existingChatId });
             onClose();
         }
