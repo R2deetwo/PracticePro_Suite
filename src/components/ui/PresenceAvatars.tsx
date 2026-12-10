@@ -187,9 +187,24 @@ export const PresenceAvatars: React.FC<PresenceAvatarsProps> = ({ activePeers, c
     return (
         <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden ${className}`}>
             {/* THE ONE moniker — tap to open the DM for that teammate. */}
+            {/* MONIKER SHAPE FIX (owner report 2026-12-10, screenshots
+                img_17969060/17969059): the teammate presence moniker rendered
+                as a squircle/chubby pill while the user's own header avatar
+                stayed a perfect circle. ROOT CAUSE: this Button is w-8 h-8
+                (32px) but the Button primitive's default `md` size injected
+                px-4 py-2 (32px padding) + border-2 — padding+border exceeded
+                the box, so the browser expanded it to 36x32 (padding+border
+                can never fit inside their own width). rounded-full on a
+                36x32 box = stadium/pill, not a circle. FIX: iconOnly +
+                size="sm" swaps the padding classes for w-7 h-7 (which our
+                w-8 h-8 lexicographically overrides — see buildButtonClasses
+                conflict notes), leaving a true 32x32 square under
+                rounded-full. Measured fix: box is exactly 32x32. */}
             <Tooltip text={`${primaryUser.name} (Active now) — click to message`}>
                 <Button
                     variant="bare"
+                    size="sm"
+                    iconOnly
                     onClick={() => startDm(primary.id)}
                     aria-label={`Message ${primaryUser.name}`}
                     title={`Message ${primaryUser.name}`}

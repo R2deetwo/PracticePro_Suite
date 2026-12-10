@@ -828,7 +828,30 @@ export const App: React.FC = () => {
     const { executionState } = useExecutionState();
     const { documentState } = useDocumentState();
     const { coreState, coreActions, isDataLoaded } = useCoreState();
-    const { startTour } = useOnboarding();
+    // TOUR RESET FIX (owner report 2026-12-10 "onboarding keeps resetting"):
+    // the auto-start effect below schedules the tour once per app entry and
+    // re-verifies its guards at FIRE time (see the effect comment). The refs
+    // let the fire-time check read LIVE guard values (view / ALOA panel /
+    // user) instead of the stale ones captured when the timer was scheduled.
+    // tourGuardRef.current is mirrored inside the auto-start effect itself —
+    // its dependency array already contains every value the fire-time check
+    // reads, so the mirror is refreshed on exactly the changes that matter.
+    const { startTour, isTourRunning } = useOnboarding();
+    const autoTourTimerRef = React.useRef<number | null>(null);
+    const isTourRunningRef = React.useRef(isTourRunning);
+    isTourRunningRef.current = isTourRunning;
+    const tourGuardRef = React.useRef<{ view: string; isAloaPanelOpen: boolean; currentUser: any }>({ view: '', isAloaPanelOpen: false, currentUser: null });
+    // Kill a pending auto-start when the login session changes (logout /
+    // account switch) or App unmounts. Deliberately NOT cleared on ordinary
+    // dependency churn — that was the reset bug (see the effect comment).
+    React.useEffect(() => {
+        return () => {
+            if (autoTourTimerRef.current !== null) {
+                clearTimeout(autoTourTimerRef.current);
+                autoTourTimerRef.current = null;
+            }
+        };
+    }, [currentUser?.id]);
     const ui = useUI();
     const { isSessionLocked, setIsSessionLocked, goBack } = ui;
     // R52 — THE ACCENT THEME ENGINE (owner bug report: "brand accents
@@ -1573,26 +1596,83 @@ export const App: React.FC = () => {
         }
     }, [currentUser, visualsComplete, isDataLoaded, forceEntry, modal, closeModal]);
 
+    // TOUR AUTO-START — RESET BUG FIX (owner report 2026-12-10: "when the
+    // onboarding guide starts, it keeps resetting. ordinarily the user will
+    // keep clicking got it till the end but it never allows me to get to the
+    // end. it just resets and i have to hit skip").
+    //
+    // THE OLD BUG: this effect re-ran on EVERY currentUser/view/isAloaPanelOpen
+    // identity change (currentUser changes constantly — presence, prefs, any
+    // user-record write), and each re-run scheduled a FRESH
+    // setTimeout(() => startTour(), 5000). Once the user was mid-tour, the
+    // next re-fire called startTour() again → setStepIndex(0) → the tour
+    // YANKED itself back to step 1. Clicking "Got it" could never win the
+    // race, so the guide could never be finished without skipping.
+    //
+    // THE NEW CONTRACT:
+    //   • Schedule at most ONCE per app entry (pending-timer ref guard).
+    //   • The pending timer is NEVER cancelled by dependency churn — only by
+    //     a login-session change / unmount (the keyed effect above) or by
+    //     firing.
+    //   • Every guard is RE-VERIFIED AT FIRE TIME against live refs (view,
+    //     panel, wizard, viewport, completion flags, dismissal flag), so the
+    //     stale-closure class of bugs is gone.
+    //   • While a tour is running, no new auto-start is ever scheduled.
+    //   • An explicit dismissal (X / backdrop tap → stopTour(false)) sets
+    //     practicepro_tour_auto_dismissed for the session; the auto-start
+    //     respects it. Manual starts (Help / Settings) clear the flag.
     useEffect(() => {
-        if (flowState === 'app' && currentUser) {
-            if (forceEntry && !isDataLoaded) return;
-            // Don't auto-start the tour for portal users (Client/Tenant)
-            const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
-            if (isPortal) return;
-            // 2026-09-23 DraftPro-ambush fix: NEVER auto-start the tour on the
-            // editor (DraftPro) view. ALOA opens drafts in a DEDICATED TAB —
-            // the tour used to fire there 5s into drafting and cover the
-            // editor with a "Welcome to Vega" modal, swallowing editor clicks
-            // (Close/Save buttons dead). The tour auto-starts on the next
-            // non-editor view instead; it's always available from Help.
-            if (view === 'editor') return;
-            // Same for an open ALOA/ARIA chat panel: the tour backdrop
-            // (Z_CLASS.systemAlert) would bury the live conversation.
-            if (isAloaPanelOpen) return;
-            // Don't auto-start the tour while the OnboardingWizard is showing
-            // (user has no firm yet, or the wizard-in-progress flag is set) —
-            // previously the 5s tour timer fired BEHIND the open wizard.
-            let wizardShowing = !currentUser.firmId;
+        // Mirror the live guard values for the fire-time re-verification
+        // below. Every field read at fire time is in this effect's dep array,
+        // so the mirror is refreshed on exactly the changes that matter.
+        tourGuardRef.current = { view, isAloaPanelOpen, currentUser };
+        if (flowState !== 'app' || !currentUser) return;
+        if (forceEntry && !isDataLoaded) return;
+        // Don't auto-start the tour for portal users (Client/Tenant)
+        const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
+        if (isPortal) return;
+        // PERSISTENCE: Check BOTH localStorage (fast) AND the database
+        // (durable). The database flag (user.onboardingCompleted) is
+        // the source of truth — it survives device switches and cache
+        // clears. localStorage is only for fast initial render.
+        let hasCompletedTourLocal: string | null = null;
+        try { hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed'); } catch { /* noop */ }
+        const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
+        if (hasCompletedTourLocal === 'true' || hasCompletedTourDB) return;
+        // Respect an explicit dismissal from earlier this session (X button /
+        // backdrop tap). The tour remains available from Help → Start tour.
+        try {
+            if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
+        } catch { /* noop */ }
+        // 2026-09-23 DraftPro-ambush guards (scheduling-time bounce; the
+        // authoritative checks happen at fire time below): never schedule on
+        // the editor view (ALOA opens drafts in a DEDICATED TAB — the tour
+        // must not cover the editor, Close/Save must stay clickable) or with
+        // the ALOA/ARIA chat panel open (the tour backdrop would bury the
+        // live conversation).
+        if (view === 'editor' || isAloaPanelOpen) return;
+        // Already pending? Do NOT reset the clock. Re-scheduling here was the
+        // second half of the reset bug (dependency churn kept re-arming a
+        // fresh 5s startTour() while the user stepped through the guide).
+        if (autoTourTimerRef.current !== null) return;
+        // PHASE 1 FIX (kept): defer tour start to 5000ms (was 800ms) so it
+        // doesn't collide with the auto-open create modal (which fires
+        // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
+        // modal, making both invisible/confusing.
+        autoTourTimerRef.current = window.setTimeout(() => {
+            autoTourTimerRef.current = null;
+            // ── FIRE-TIME re-verification (up to 5s have passed) ──────────
+            const g = tourGuardRef.current;
+            const u: any = g.currentUser;
+            if (!u) return;
+            if (u.role === UserRole.Client || u.role === UserRole.Tenant) return;
+            if (isTourRunningRef.current) return;
+            if (g.view === 'editor') return;
+            if (g.isAloaPanelOpen) return;
+            // Don't fire while the OnboardingWizard is showing (user has no
+            // firm yet, or the wizard-in-progress flag is set) — previously
+            // the 5s tour timer fired BEHIND the open wizard.
+            let wizardShowing = !u.firmId;
             if (!wizardShowing) {
                 try {
                     const ts = sessionStorage.getItem('practicepro_wizard_in_progress_ts');
@@ -1600,25 +1680,22 @@ export const App: React.FC = () => {
                 } catch { /* noop */ }
             }
             if (wizardShowing) return;
-            // Don't auto-start the tour on mobile portrait — it's designed for
+            // Don't auto-start on mobile portrait — it's designed for
             // desktop/landscape. Mobile users can still start it manually from
             // Settings → Help if they want.
             if (window.innerWidth < 768 && window.innerHeight > window.innerWidth) return;
-            // PERSISTENCE: Check BOTH localStorage (fast) AND the database
-            // (durable). The database flag (user.onboardingCompleted) is
-            // the source of truth — it survives device switches and cache
-            // clears. localStorage is only for fast initial render.
-            const hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed');
-            const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
-            if (hasCompletedTourLocal !== 'true' && !hasCompletedTourDB) {
-                // PHASE 1 FIX: Defer tour start to 5000ms (was 800ms) so it
-                // doesn't collide with the auto-open create modal (which fires
-                // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
-                // modal, making both invisible/confusing.
-                const timer = setTimeout(() => startTour(), 5000);
-                return () => clearTimeout(timer);
-            }
-        }
+            try {
+                if (localStorage.getItem('practicepro_tour_completed') === 'true') return;
+                if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
+            } catch { /* noop */ }
+            if (u.onboardingCompleted === true) return;
+            startTour();
+        }, 5000);
+        // NOTE: intentionally NO cleanup-clear on dependency change. The old
+        // `return () => clearTimeout(timer)` fired on EVERY dependency change
+        // — that both deferred the start indefinitely while values churned
+        // AND (the reported bug) re-armed startTour() mid-tour, resetting
+        // stepIndex to 0.
     }, [flowState, currentUser, startTour, isDataLoaded, forceEntry, view, isAloaPanelOpen]);
 
     const isPortalUserRole = currentUser?.role === UserRole.Client || currentUser?.role === UserRole.Tenant;
@@ -1951,6 +2028,19 @@ export const App: React.FC = () => {
                         <p className="text-sm text-slate-400 mb-6">
                             You'll be automatically redirected once access is granted. No need to do anything else — just keep the app open.
                         </p>
+                        {/* JOIN-ONBOARDING (owner brief 2026-12-10): joined members
+                            never walk the owner's Getting Started checklist — tell
+                            them where help lives instead, and set the expectation
+                            that a guided tour will greet them on first entry. */}
+                        <div className="max-w-md w-full text-left bg-white border border-slate-200 rounded-xl p-4 mb-6">
+                            <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">While you wait</p>
+                            <p className="text-sm text-slate-600 leading-relaxed">
+                                Your workspace is already set up by the firm owner — there's no setup
+                                checklist for you. Once you're approved, the <strong>Help Center</strong> is the
+                                fastest way to learn the app (short guides on every module), and a guided
+                                tour will greet you on your first visit.
+                            </p>
+                        </div>
                         <button
                             onClick={() => { logout(); }}
                             className="text-sm text-slate-500 hover:text-slate-700 underline"
@@ -2011,13 +2101,25 @@ export const App: React.FC = () => {
                             <OfficeBuildingIcon className="w-10 h-10 text-amber-600 dark:text-amber-400" />
                         </div>
                         <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-3 tracking-tight">Access Pending</h2>
-                        <p className="text-slate-500 dark:text-zinc-400 mb-10 leading-relaxed text-lg">
+                        <p className="text-slate-500 dark:text-zinc-400 mb-6 leading-relaxed text-lg">
                             Your request to join <span className="font-bold text-slate-900 dark:text-white">{coreState?.firmDetails?.name || 'this workspace'}</span> is awaiting approval from {product === 'atrium' ? 'the portfolio manager' : 'a firm administrator'}.
                         </p>
-                        
+
+                        {/* JOIN-ONBOARDING (owner brief 2026-12-10): joined members
+                            never walk the owner's Getting Started checklist — point
+                            them at the Help Center now and the guided tour later. */}
+                        <div className="w-full text-left bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700 rounded-2xl p-4 mb-8">
+                            <p className="text-xs font-bold text-slate-600 dark:text-zinc-300 uppercase tracking-wider mb-1.5">While you wait</p>
+                            <p className="text-sm text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                The workspace is already set up by the firm owner — there's no setup checklist
+                                for you. Once approved, the <strong className="text-slate-700 dark:text-zinc-200">Help Center</strong> is the
+                                fastest way to learn the app, and a guided tour will greet you on your first visit.
+                            </p>
+                        </div>
+
                         <div className="flex flex-col gap-4 w-full">
-                            <button 
-                                onClick={() => window.location.reload()} 
+                            <button
+                                onClick={() => window.location.reload()}
                                 className="w-full py-4 bg-green-600 hover:bg-green-700 text-white rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-green-600/20 active:scale-[0.98]"
                             >
                                 Check Approval Status

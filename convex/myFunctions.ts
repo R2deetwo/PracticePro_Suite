@@ -3681,22 +3681,202 @@ export const joinFirm = mutation({
       joinedFirmIds: updatedJoinedIds
     });
 
-    // Notify admins if any exist
+    // ─── JOIN-REQUEST NOTIFICATIONS (owner brief 2026-12-10) ─────────────────
+    // Owner report: "I did not get a notification that someone had used the
+    // invite code. Ordinarily the admin would get a message on the APK or an
+    // email... let the APK land first and if there is no response from the
+    // admin, let them also get an email notification letting them know that
+    // someone wants to join the firm."
+    //
+    // The old path wrote ONLY the in-app bell row — nothing hit the phone's
+    // notification shade and no email ever went out. The escalation ladder is
+    // now:
+    //   1. In-app bell row (upgraded with title + type so the bell styles it
+    //      and deep-links to Settings → Firm → Team).
+    //   2. REAL FCM push to every admin device (the same dispatch every
+    //      portal message/ticket uses) — lands on the APK shade.
+    //   3. A scheduled EMAIL FALLBACK: 24h later, if the request is still
+    //      pending (no admin granted access — push missed/ignored), email the
+    //      admins ONCE. see sendJoinRequestEmailFallback below.
     const admins = firmUsers.filter((u: any) => u.role === "Admin");
-    
+    const joinerName = args.userName || args.userEmail || "A new user";
+    const joinerEmail = args.userEmail || "";
+    const joinTitle = "New teammate wants to join";
+    const joinMessage = `${joinerName}${joinerEmail ? ` (${joinerEmail})` : ""} used your invite code and is waiting for approval. Review in Settings → Firm → Team.`;
+
     for (const admin of admins) {
       await ctx.db.insert("notifications", {
         firmId: firm._id,
         userId: admin._id,
-        message: `New user ${args.userName || args.userEmail || "joined"} requested to join the workspace. Please review in Settings > Firm > Team.`,
+        title: joinTitle,
+        message: joinMessage,
+        type: "team_join_request",
         link: { view: "settings", id: null, context: { settingsTargetId: "user-management" } },
         timestamp: Date.now(),
         isRead: false
       } as any);
     }
 
+    // 2. APK PUSH — fire-and-forget: a push failure must never block the
+    //    join itself. Same smart dispatch as sendChatMessage (device-token
+    //    lookup + per-device payload + dedupe happens inside).
+    try {
+      if (admins.length > 0) {
+        await ctx.runMutation(internal.pushNotifications.dispatchPushToUsers, {
+          userIds: admins.map((a: any) => String(a._id)),
+          title: joinTitle,
+          body: joinMessage,
+          data: {
+            type: "team_join_request",
+            view: "settings",
+            settingsTargetId: "user-management",
+          },
+        });
+      }
+    } catch (e: any) {
+      console.warn("[joinFirm] Push dispatch failed:", e?.message);
+    }
+
+    // 3. EMAIL FALLBACK — 24h later, only if the request is STILL pending.
+    try {
+      if (admins.length > 0) {
+        await ctx.scheduler.runAfter(
+          JOIN_REQUEST_EMAIL_FALLBACK_MS,
+          internal.myFunctions.sendJoinRequestEmailFallback,
+          { firmId: firm._id, userId: String(user._id), requestedAt: Date.now() },
+        );
+      }
+    } catch (e: any) {
+      console.warn("[joinFirm] Failed to schedule join-request email fallback:", e?.message);
+    }
+
     return firm._id;
   }
+});
+
+// ─── JOIN-REQUEST EMAIL FALLBACK (owner brief 2026-12-10) ────────────────────
+// The escalation tail of the join-request ladder: 24h after the join, if the
+// request is STILL pending (no admin acted on the APK push / in-app bell),
+// email the firm's admins ONCE. Runs as an action (email = network I/O);
+// the pending-state re-check lives in an internalQuery because actions have
+// no ctx.db access.
+export const JOIN_REQUEST_EMAIL_FALLBACK_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * checkJoinRequestStillPending — internalQuery consumed by
+ * sendJoinRequestEmailFallback. Resolves whether the join request is still
+ * awaiting approval and gathers the email targets + email copy inputs.
+ *
+ * "Responded" = the user's role is no longer "Pending" (Grant Access promotes
+ * them to Lawyer/Admin/…) or they are no longer attached to this firm
+ * (rejected / left / deleted).
+ */
+export const checkJoinRequestStillPending = internalQuery({
+  args: { firmId: v.string(), userId: v.string() },
+  handler: async (ctx, args) => {
+    const user: any = await ctx.db.get(args.userId as any).catch(() => null);
+    const stillPending = !!user && user.role === "Pending" && user.firmId === args.firmId;
+    if (!stillPending) {
+      return { stillPending: false, firmName: "", joinerName: "", joinerEmail: "", admins: [] as { email: string; name: string }[] };
+    }
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    const firmUsers = await ctx.db
+      .query("users")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+      .take(200);
+    const admins = firmUsers
+      .filter((u: any) => u.role === "Admin" && u.email)
+      .map((u: any) => ({ email: String(u.email), name: String(u.name || "Admin") }));
+    return {
+      stillPending: true,
+      firmName: String(firm?.name || "your workspace"),
+      joinerName: String(user.name || user.email || "A new user"),
+      joinerEmail: String(user.email || ""),
+      admins,
+    };
+  },
+});
+
+/**
+ * sendJoinRequestEmailFallback — internalAction scheduled 24h after each
+ * invite-code join. Sends at most ONE email per admin, and only when the
+ * join request is genuinely still pending. Unconfigured email provider is
+ * handled inside sendEmailCore (logged, marked failed — never "simulated
+ * success").
+ */
+export const sendJoinRequestEmailFallback = internalAction({
+  args: { firmId: v.string(), userId: v.string(), requestedAt: v.number() },
+  handler: async (ctx, args) => {
+    const state: any = await ctx.runQuery(internal.myFunctions.checkJoinRequestStillPending, {
+      firmId: args.firmId,
+      userId: args.userId,
+    });
+    if (!state?.stillPending || !state.admins?.length) {
+      return { sent: 0, reason: "resolved_or_no_admins" };
+    }
+    const hoursAgo = Math.max(1, Math.round((Date.now() - args.requestedAt) / (60 * 60 * 1000)));
+    const subject = `Action needed: ${state.joinerName} wants to join ${state.firmName}`;
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en" style="margin:0;padding:0;">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
+<body style="margin:0;padding:0;background:#f8fafc;-webkit-text-size-adjust:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;min-height:100vh;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px -2px rgba(0,0,0,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);padding:24px 32px;text-align:center;">
+              <span style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#fef3c7;">Pro</span></span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              <h1 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">${state.joinerName} wants to join ${state.firmName}</h1>
+              <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px;">
+                ${state.joinerName}${state.joinerEmail ? ` (${state.joinerEmail})` : ""} used your workspace invite code
+                ${hoursAgo >= 24 ? "about a day ago" : `${hoursAgo} hour${hoursAgo === 1 ? "" : "s"} ago`}
+                and is still waiting for approval. Until an admin grants access, they cannot
+                see or work on anything in the workspace.
+              </p>
+              <div style="margin-top:8px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #2563eb;">
+                <p style="font-size:13px;color:#334155;margin:0 0 6px;font-weight:700;">To approve:</p>
+                <p style="font-size:13px;color:#475569;margin:0;">Open the PracticePro app → Settings → Firm → Team → find ${state.joinerName} → <strong>Grant Access</strong>.</p>
+              </div>
+              <p style="font-size:12px;color:#94a3b8;margin:16px 0 0;">
+                You're receiving this because the join request hasn't been actioned in the 24 hours
+                since the app notification was sent. No further reminder emails will be sent for this request.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
+              <p style="font-size:11px;color:#94a3b8;margin:0;">PracticePro Systems Limited &middot; Lagos, Nigeria</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+    let sent = 0;
+    for (const admin of state.admins) {
+      try {
+        const result: any = await ctx.runAction(internal.communications.sendEmailCore, {
+          firmId: args.firmId,
+          to: admin.email,
+          toName: admin.name,
+          subject,
+          htmlContent,
+          senderName: state.firmName,
+        });
+        if (result?.success) sent++;
+      } catch (e: any) {
+        console.error("[sendJoinRequestEmailFallback] Email failed for", admin.email, e?.message);
+      }
+    }
+    return { sent, reason: "emailed" };
+  },
 });
 
 /**

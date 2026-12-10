@@ -67,10 +67,28 @@ describe('UX-56 — one onboarding surface at a time', () => {
     it('the setup banner only renders once the checklist is dismissed — through the shared attention slot (2026-11-25 coalescing)', () => {
         // The dismissed-check feeds the attention slot; the slot gates BOTH
         // onboarding banners (setup beats the trial nudge — banner fatigue fix).
-        expect(dash).toContain('setup: hasAnyRecords && setupChecklist?.dismissed === true');
+        // OWNER BRIEF 2026-12-10 (Getting Started role gate): the setup slot
+        // is additionally gated to setup owners (Admin/Founder) — invited
+        // members skip the owner checklist entirely (isSetupOwner mirror in
+        // Dashboard.tsx), so the slot degrades to trial/informational only.
+        expect(dash).toContain('setup: isSetupOwner && hasAnyRecords && setupChecklist?.dismissed === true');
         expect(dash).toContain("attentionSlot === 'setup' && <CompleteSetupBanner />");
         expect(dash).toContain("attentionSlot === 'trial' && <TrialNudgeBanner />");
         expect(dash).toContain("import { pickAttentionBanner } from '../utils/bannerCoalescing'");
+    });
+    it('Getting Started surfaces are gated to setup owners; members get the MemberWelcome card (owner brief 2026-12-10)', () => {
+        const dash = src('src/components/Dashboard.tsx');
+        // The role gate exists and treats Admin/Founder as setup owners.
+        expect(dash).toContain('const isSetupOwner = currentUser?.role === UserRole.Admin || currentUser?.role === UserRole.Founder;');
+        // Owner surfaces are gated: FirstRunWelcome + auto-opened create modal.
+        expect(dash).toContain('!welcomeDismissed && !welcomeSuppressedByProgress && isSetupOwner && (');
+        expect(dash).toContain('isDataLoaded && isSetupOwner && !hasAnyRecords && !sessionStorage.getItem(\'practicepro_autoopen_create\')');
+        // Members (non-portal, non-admin) get the Help-Center welcome instead.
+        expect(dash).toContain('!memberWelcomeDismissed && isStaffMember && (');
+        expect(dash).toContain('Open the Help Center');
+        // The sidebar checklist is admin-only now (member role gate).
+        const sb = src('src/components/Sidebar.tsx');
+        expect(sb).toContain('(currentUser.role === UserRole.Admin || currentUser.role === UserRole.Founder)');
     });
     it('the progress number is shared with the sidebar widget (one export)', () => {
         const cl = src('src/components/GettingStartedChecklist.tsx');

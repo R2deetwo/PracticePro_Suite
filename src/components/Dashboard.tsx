@@ -19,6 +19,9 @@ import { api } from '../../convex/_generated/api';
 import { checklistProgressPct } from './GettingStartedChecklist';
 import { LockClosedIcon } from '../constants';
 import { Skeleton } from './ui/Skeleton';
+// MEMBER WELCOME (2026-12-10): the two member-welcome buttons ride the
+// ui/Button primitive per ADR-0004 (the raw-element count is ratcheted).
+import { Button } from './ui/Button';
 import { computeAtriumVirtualEvents } from '../utils/calendarUtils';
 import {
     activeMattersCount as activeMattersCountOf,
@@ -117,6 +120,79 @@ const FirstRunWelcome: React.FC<{
       >
         {cta}
       </button>
+    </div>
+  );
+};
+
+
+// MEMBER WELCOME (owner brief 2026-12-10: "there should be some message to
+// the user who has joined a firm to encourage them to check out the help
+// center to understand how to use the app... they will not get the benefit of
+// doing the getting started thing that the firm owner/admin has had. of
+// course still keep it within the expected permissions").
+//
+// Who sees this: NON-admin staff members (Lawyer / Paralegal / External
+// Counsel) of an existing workspace — the people who JOIN via an invite code
+// or a colleague's link instead of creating the firm. They never walked the
+// owner's Getting Started checklist (bank account, billing rates, portal
+// setup — admin-only actions), so showing them owner setup surfaces would be
+// dead ends against their permission set. This card replaces those surfaces
+// with what actually helps them: the Help Center + the guided tour.
+// Dismissible per workspace for the session (same pattern as FirstRunWelcome).
+const MemberWelcome: React.FC<{
+  firstName: string;
+  firmName: string;
+  productName: 'Vega' | 'Atrium' | 'Komplete' | string;
+  onOpenHelp: () => void;
+  onDismiss: () => void;
+}> = ({ firstName, firmName, productName, onOpenHelp, onDismiss }) => {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+
+  const noun = productName === 'Atrium' ? 'properties, tenants and payments'
+             : productName === 'Vega' ? 'matters, documents and billing'
+             : 'records, documents and billing';
+
+  return (
+    <div className="bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 border-2 border-primary-200 dark:border-primary-800 rounded-2xl p-4 sm:p-6 animate-fade-in shadow-lg shadow-primary-500/5">
+      <div className="flex items-start justify-between gap-2 sm:gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm font-black flex-shrink-0">
+              {firstName?.[0]?.toUpperCase() || 'W'}
+            </div>
+            <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {firmName}</span>
+          </div>
+          <h3 className="text-base sm:text-xl font-black text-slate-900 dark:text-white mb-2 leading-snug sm:leading-tight text-balance">
+            Welcome aboard, {firstName}! Your workspace is ready — start with the Help Center.
+          </h3>
+          <p className="text-[13px] sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
+            Your firm admin has already set up the workspace, so there's no setup checklist for
+            you — that part belongs to the firm owner. Everything you need day-to-day lives in
+            the app already: work with {noun} within your role's permissions, and learn the
+            ropes in the Help Center (short guides on every module — matters, documents,
+            messaging, billing and more). Prefer a walkthrough? Run the guided tour anytime
+            from Settings → Help.
+          </p>
+        </div>
+        <Button
+          variant="bare"
+          onClick={onDismiss}
+          className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors flex-shrink-0 -m-1 sm:m-0 p-2.5 sm:p-1 rounded-lg touch-target"
+          aria-label="Dismiss welcome"
+        >
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </Button>
+      </div>
+      <Button
+        variant="bare"
+        onClick={() => { onOpenHelp(); onDismiss(); }}
+        className="mt-3 sm:mt-4 w-full sm:w-auto min-h-[44px] px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white font-black text-xs sm:text-sm uppercase tracking-widest sm:tracking-wide-label rounded-lg sm:rounded-lg shadow-lg shadow-primary-600/20 transition-all hover:-translate-y-0.5 active:scale-95"
+      >
+        Open the Help Center
+      </Button>
     </div>
   );
 };
@@ -246,6 +322,15 @@ const Dashboard: React.FC = () => {
         setWelcomeDismissed(true);
         try { sessionStorage.setItem(`practicepro_welcome_dismissed_${coreState?.firmDetails?.id || 'x'}`, '1'); } catch { /* noop */ }
     };
+    // MEMBER WELCOME dismissal (owner brief 2026-12-10) — same per-firm
+    // session persistence as FirstRunWelcome so tab switches don't nag.
+    const [memberWelcomeDismissed, setMemberWelcomeDismissed] = useState(() => {
+        try { return sessionStorage.getItem(`practicepro_member_welcome_dismissed_${coreState?.firmDetails?.id || 'x'}`) === '1'; } catch { return false; }
+    });
+    const dismissMemberWelcome = () => {
+        setMemberWelcomeDismissed(true);
+        try { sessionStorage.setItem(`practicepro_member_welcome_dismissed_${coreState?.firmDetails?.id || 'x'}`, '1'); } catch { /* noop */ }
+    };
 
     // UX-56: ONE progress number shared with the sidebar checklist widget, so
     // the banner stack can deduplicate against it (checklist OR banner, never
@@ -258,12 +343,29 @@ const Dashboard: React.FC = () => {
     const checklistProgress = checklistProgressPct(setupChecklist, isProperty, isUnified);
     const welcomeSuppressedByProgress = (checklistProgress ?? 0) >= 50;
 
+    // GETTING-STARTED ROLE GATE (owner brief 2026-12-10: "what happens when a
+    // firm is created and the admin has not done any of the things on the
+    // getting started — should new users go through this process as well, or
+    // should it be skipped for the new users?"). DECISION: the Getting
+    // Started surfaces are FIRM-SETUP tools — bank account, billing rates,
+    // portal invites, team management — which are admin-only actions anyway.
+    // Invited members (Lawyer / Paralegal / External Counsel) skip them
+    // entirely and get the MemberWelcome card + the app tour instead. Only
+    // Admin/Founder see FirstRunWelcome, the auto-opened create modal, the
+    // sidebar checklist and the CompleteSetupBanner.
+    const isSetupOwner = currentUser?.role === UserRole.Admin || currentUser?.role === UserRole.Founder;
+    const isStaffMember = !!currentUser && !isSetupOwner &&
+        currentUser.role !== UserRole.Client && currentUser.role !== UserRole.Tenant &&
+        currentUser.role !== UserRole.Pending;
+
     useEffect(() => {
         // Only auto-open the create modal if:
         //   1. Data is loaded (not still fetching)
         //   2. User has zero records (first run)
         //   3. We haven't already auto-opened in this session
-        if (isDataLoaded && !hasAnyRecords && !sessionStorage.getItem('practicepro_autoopen_create')) {
+        //   4. The user is a setup owner (Admin/Founder) — members are never
+        //      ambushed with the owner's first-record modal (role gate above).
+        if (isDataLoaded && isSetupOwner && !hasAnyRecords && !sessionStorage.getItem('practicepro_autoopen_create')) {
             sessionStorage.setItem('practicepro_autoopen_create', '1');
             // Small delay to let the dashboard settle
             const t = setTimeout(() => {
@@ -275,7 +377,7 @@ const Dashboard: React.FC = () => {
             }, 800);
             return () => clearTimeout(t);
         }
-    }, [isDataLoaded, hasAnyRecords, hasPropertyFeatures, isLegal, openModal]);
+    }, [isDataLoaded, hasAnyRecords, hasPropertyFeatures, isLegal, openModal, isSetupOwner]);
 
     if (!currentUser) return null; // Avoid crash before auth is ready
 
@@ -285,7 +387,10 @@ const Dashboard: React.FC = () => {
     // milestone day once setup completes. TierAccessBanner (plan state) and
     // BroadcastBanner (founder comms) keep their own lanes on purpose.
     const attentionSlot = pickAttentionBanner({
-        setup: hasAnyRecords && setupChecklist?.dismissed === true,
+        // ROLE GATE: the setup banner is admin-only (member role gate above) —
+        // members go through banner coalescing with setup permanently off, so
+        // the slot degrades to trial/informational nudges only.
+        setup: isSetupOwner && hasAnyRecords && setupChecklist?.dismissed === true,
         trial: hasAnyRecords,
     });
 
@@ -311,7 +416,7 @@ const Dashboard: React.FC = () => {
                     suppressed while records are zero (see below). A new user now
                     sees: welcome banner + auto-opened create modal + the sidebar
                     Getting Started checklist, instead of 4 competing banners. */}
-                {!welcomeDismissed && !welcomeSuppressedByProgress && (
+                {!welcomeDismissed && !welcomeSuppressedByProgress && isSetupOwner && (
                   <FirstRunWelcome
                     firstName={currentUser.name?.split(' ')[0] || 'User'}
                     productName={productNameStr}
@@ -321,6 +426,20 @@ const Dashboard: React.FC = () => {
                       else openModal('newMatter');
                     }}
                     onDismiss={dismissWelcome}
+                  />
+                )}
+
+                {/* MEMBER WELCOME (owner brief 2026-12-10): joined members
+                    (non-admin staff) get THIS instead of the owner setup
+                    surfaces — a Help Center nudge, permission-aware. See the
+                    MemberWelcome component above for the rationale. */}
+                {!memberWelcomeDismissed && isStaffMember && (
+                  <MemberWelcome
+                    firstName={currentUser.name?.split(' ')[0] || 'there'}
+                    firmName={coreState?.firmDetails?.name || 'the workspace'}
+                    productName={productNameStr}
+                    onOpenHelp={() => navigateTo('help')}
+                    onDismiss={dismissMemberWelcome}
                   />
                 )}
 

@@ -43,6 +43,12 @@ const FCM_PUSHED_TYPES = new Set([
     'portal_new_message', 'incoming_message', 'feedback_user_reply',
     'feedback_reply', 'feedback_new', 'feedback_issue', 'feedback_auto_reply',
     'automation_digest',
+    // JOIN-REQUEST LADDER (owner brief 2026-12-10): joinFirm now dispatches a
+    // REAL FCM push to admins at request time — the tray row is owned by the
+    // native service. Without this entry the watcher below ALSO posted a
+    // local row for the bell notification, and the admin's phone showed the
+    // join request TWICE.
+    'team_join_request',
 ]);
 
 const getNotificationStyle = (type: string = 'info') => {
@@ -50,6 +56,9 @@ const getNotificationStyle = (type: string = 'info') => {
         case 'success': return { icon: <div className="w-2 h-2 bg-green-500 rounded-full" />, color: 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800' };
         case 'alert': return { icon: <div className="w-2 h-2 bg-red-500 rounded-full" />, color: 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800' };
         case 'message': return { icon: <ChatAltIcon className="w-3 h-3 text-blue-500" />, color: 'bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800' };
+        // JOIN-REQUEST LADDER (owner brief 2026-12-10): a positive,
+        // people-shaped event — style it as success, not generic info.
+        case 'team_join_request': return { icon: <div className="w-2 h-2 bg-green-500 rounded-full" />, color: 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800' };
         default: return { icon: <div className="w-2 h-2 bg-blue-500 rounded-full" />, color: 'bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800' };
     }
 };
