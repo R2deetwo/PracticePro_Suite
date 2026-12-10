@@ -2040,7 +2040,7 @@ export const App: React.FC = () => {
                             never walk the owner's Getting Started checklist — tell
                             them where help lives instead, and set the expectation
                             that a guided tour will greet them on first entry. */}
-                        <div className="max-w-md w-full text-left bg-white border border-slate-200 rounded-xl p-4 mb-6">
+                        <div className="max-w-md w-full text-left bg-white border border-slate-200 rounded-lg p-4 mb-6">
                             <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">While you wait</p>
                             <p className="text-sm text-slate-600 leading-relaxed">
                                 Your workspace is already set up by the firm owner — there's no setup

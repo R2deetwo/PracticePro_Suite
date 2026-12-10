@@ -76,12 +76,12 @@ const FirstRunWelcome: React.FC<{
             <div className="w-7 h-7 sm:w-8 sm:h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm font-black flex-shrink-0">
               {firstName?.[0]?.toUpperCase() || 'P'}
             </div>
-            <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {productName}</span>
+            <span className="text-2xs sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {productName}</span>
           </div>
           <h3 className="text-base sm:text-xl font-black text-slate-900 dark:text-white mb-2 leading-snug sm:leading-tight text-balance">
             Welcome, {firstName}! Here's how to get started in 60 seconds:
           </h3>
-          <ol className="space-y-1.5 sm:space-y-1.5 text-[13px] sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
+          <ol className="space-y-1.5 sm:space-y-1.5 text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
             {productName === 'Atrium' ? (
               <>
                 <li><span className="font-bold text-primary-600">1.</span> Add your first property (name, address, units).</li>
@@ -161,12 +161,12 @@ const MemberWelcome: React.FC<{
             <div className="w-7 h-7 sm:w-8 sm:h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm font-black flex-shrink-0">
               {firstName?.[0]?.toUpperCase() || 'W'}
             </div>
-            <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {firmName}</span>
+            <span className="text-2xs sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {firmName}</span>
           </div>
           <h3 className="text-base sm:text-xl font-black text-slate-900 dark:text-white mb-2 leading-snug sm:leading-tight text-balance">
             Welcome aboard, {firstName}! Your workspace is ready — start with the Help Center.
           </h3>
-          <p className="text-[13px] sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
             Your firm admin has already set up the workspace, so there's no setup checklist for
             you — that part belongs to the firm owner. Everything you need day-to-day lives in
             the app already: work with {noun} within your role's permissions, and learn the

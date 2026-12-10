@@ -6,6 +6,9 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { biometricAuth } from '../../utils/biometric';
 import { Capacitor } from '@capacitor/core';
 import { useUI } from '../../contexts/UIContext';
+// Z_CLASS.modal — the named tier for the MFA re-auth overlay (UX-18: raw
+// z-[NNNN] literals are banned outside src/overlays/constants.ts).
+import { Z_CLASS } from '../../overlays/constants';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -252,7 +255,7 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
 
             {/* SET-01: password re-verification before 2FA can be disabled */}
             {mfaReauthOpen && (
-                <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/50 p-4" onClick={() => !mfaReauthBusy && setMfaReauthOpen(false)}>
+                <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/50 p-4`} onClick={() => !mfaReauthBusy && setMfaReauthOpen(false)}>
                     <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
                         <h4 className="text-base font-bold text-slate-900 dark:text-white">Verify your password</h4>
                         <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 mb-3">
