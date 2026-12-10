@@ -10,6 +10,7 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import com.practicepro.app.plugins.ContentProtectionPlugin;
+import com.practicepro.app.plugins.NotificationChannelsPlugin;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -91,6 +92,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ContentProtectionPlugin.class);
+        // Settings → Notification Sounds: the per-category channel deep-link
+        // + sound-preview bridge (2026-12-11). No-ops are safe on pre-8.0.
+        registerPlugin(NotificationChannelsPlugin.class);
         super.onCreate(savedInstanceState);
         // ── EDGE-TO-EDGE, EVERY OS VERSION (owner bug report 2026-11-25: the
         // outer white gaps above the ALOA Vox header and below the bottom

@@ -77,16 +77,26 @@ export function isPushRegistered(): boolean {
 }
 
 /**
- * ensureNotificationChannels — Creates the four Android notification
- * channels WITHOUT requesting permission first (channel creation is always
+ * ensureNotificationChannels — Creates the Android notification channels
+ * WITHOUT requesting permission first (channel creation is always
  * allowed; only DISPLAYING notifications needs permission on Android 13+).
  *
  * This must run before FCM registration: background FCM pushes target the
- * channel ids the server derives (practicepro-messages / -tasks / -signups
- * / -general), and Android 8+ SILENTLY DROPS any notification posted to a
- * channel that doesn't exist yet.
+ * channel ids the server derives (practicepro-messages / -reminders /
+ * -tasks / -signups / -watchdog / -general), and Android 8+ SILENTLY
+ * DROPS any notification posted to a channel that doesn't exist yet.
  *
- * Idempotent: re-creating an existing channel is a no-op.
+ * Idempotent: re-creating an existing channel is a no-op FOR SOUND AND
+ * IMPORTANCE (both freeze on first creation — the user's choices win);
+ * the NAME and DESCRIPTION below ARE refreshed on re-create, so renaming
+ * a category here updates the phone's settings screen on next boot.
+ *
+ * OWNER REQUEST (2026-12-11): per-category sound selection. The four
+ * user-facing categories are Messages / Court & Diary Reminders / Tasks
+ * & Obligations / General Alerts — each its own channel so the user can
+ * give each a different sound in Android's per-channel settings
+ * (Settings → Notification Sounds deep-links there; see
+ * src/plugins/notificationChannels.ts).
  */
 export async function ensureNotificationChannels(): Promise<void> {
     if (!Capacitor.isNativePlatform()) return;
@@ -101,9 +111,21 @@ export async function ensureNotificationChannels(): Promise<void> {
             vibration: true,
         });
 
+        // 2026-12-11: court dates and diary/event reminders get their own
+        // channel — a hearing deserves a different sound from a chore.
+        await LocalNotifications.createChannel({
+            id: 'practicepro-reminders',
+            name: 'Court & Diary Reminders',
+            description: 'Court dates, hearings, and calendar/diary event reminders',
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
         await LocalNotifications.createChannel({
             id: 'practicepro-tasks',
-            name: 'Tasks & Deadlines',
+            name: 'Tasks & Obligations',
             description: 'Task assignments, deadline reminders, and overdue alerts',
             importance: 4, // HIGH — sound + heads-up + vibration
             visibility: 1,
@@ -127,9 +149,9 @@ export async function ensureNotificationChannels(): Promise<void> {
 
         await LocalNotifications.createChannel({
             id: 'practicepro-general',
-            name: 'General Notifications',
+            name: 'General Alerts',
             description: 'Other PracticePro notifications',
-            importance: 3, // HIGH — default
+            importance: 3, // DEFAULT — sound, no heads-up
             visibility: 1,
             sound: isSoundEnabled() ? 'notification.wav' : undefined,
             vibration: true,
@@ -221,13 +243,15 @@ export async function registerForNotifications(): Promise<boolean> {
 
 /**
  * Determine which notification channel to use based on the notification type.
- * Mirrors channelForType() in convex/pushNotificationsNode.ts — keep in sync.
+ * Mirrors channelForType() in convex/pushNotificationsNode.ts and
+ * channelForType() in PracticeProMessagingService.java — keep in sync.
  * (2026-09-14: chat_message / portal_* types added; task_assignment moved to
  * the TASKS channel where it belongs — it was previously miscategorized onto
  * the messages channel. Round 2: growth events (signups/leads/subscriptions)
- * and support-thread feedback_* types added.)
+ * and support-thread feedback_* types added. 2026-12-11: court/diary
+ * reminder types moved to their own practicepro-reminders channel.)
  */
-function getChannelForType(type?: string): string {
+export function getChannelForType(type?: string): string {
     // Aloa X watchdog + founder security alerts (2026-11-19) — matches
     // server channelForType + Java channelForType (kept in sync deliberately).
     if (
@@ -251,6 +275,13 @@ function getChannelForType(type?: string): string {
         // Automation digest (2026-09-14) — matches server channelForType.
         type === 'automation_digest'
     ) return 'practicepro-messages';
+    // Court & diary reminders (2026-12-11) — the owner's per-category sound
+    // request: hearings and diary events get their own channel.
+    if (
+        type === 'court_reminder' || type === 'event_reminder' ||
+        type === 'calendar_reminder' || type === 'court_date' ||
+        type === 'diary_reminder'
+    ) return 'practicepro-reminders';
     if (
         type === 'task' || type === 'task_assignment' || type === 'deadline' ||
         type === 'overdue' || type === 'portal_maintenance_ticket' ||
@@ -313,12 +344,16 @@ export async function showLocalNotification(opts: {
     body: string;
     id?: number;
     type?: string;
+    /** Explicit channel override — used by the Settings → Notification
+     *  Sounds previews, which must land on the EXACT channel the user is
+     *  previewing (not whatever getChannelForType would derive). */
+    channelId?: string;
     extraData?: Record<string, any>;
 }): Promise<void> {
     if (!Capacitor.isNativePlatform()) return;
 
     try {
-        const channelId = getChannelForType(opts.type);
+        const channelId = opts.channelId || getChannelForType(opts.type);
         // Smart grouping: stable id per conversation so re-displays REPLACE the
         // tray row instead of stacking (see block comment above). Non-conversation
         // notifications keep unique Date.now() ids.

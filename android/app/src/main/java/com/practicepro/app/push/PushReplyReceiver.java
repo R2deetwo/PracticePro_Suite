@@ -189,7 +189,9 @@ public class PushReplyReceiver extends BroadcastReceiver {
                     .setStyle(style)
                     .setContentTitle(title)
                     .setContentText(history.isEmpty() ? "" : history.get(history.size() - 1).text)
-                    .setNumber(Math.max(1, history.size()))
+                    // NO setNumber (2026-12-11): MessagingStyle derives its
+                    // own count; the explicit badge crowded the system
+                    // header's timestamp/chevron slot on OEM skins.
                     .setWhen(System.currentTimeMillis())
                     .setShowWhen(true)
                     .setAutoCancel(true)

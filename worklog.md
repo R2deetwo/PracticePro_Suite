@@ -23920,3 +23920,72 @@ Stage Summary:
   metadata + a generated sitemap. What remains on the register needs the
   owner's product/legal decisions or dedicated feature rounds, not code
   churn. The PAT supplied in-chat must be rotated once this round lands.
+
+---
+
+Task ID: task-96 (android-notifications)
+Agent: main (Super Z)
+Task: Owner brief 2026-12-11 — Android notification round: (1) expanded-notification
+timestamp/chevron crowding, (2) the generic BELL replacing the PracticePro mark in
+the status bar + expanded badge, (3) per-category notification sounds on Android.
+
+Work Log:
+- ICON: res/drawable/ic_notification.xml was a literal BELL glyph (its own comment
+  said "a solid bell (universal notification symbol)") — that was the reported
+  bell. Replaced with the REAL brand mark: the "Top Block P" from public/logo.svg
+  (the same paths as ic_launcher_foreground) scaled x0.375 into the 24dp viewport,
+  alpha-only (100/80/60% white blocks, P letter carved transparent + counter
+  carved back via fillType="evenOdd"). One vector = crisp at EVERY density (no
+  per-density PNG drift possible); ic_stat_practicepro.xml ships as an identical
+  alias under the classic stat name. Verified by rasterizing the shipped pathData
+  through a flattener + even-odd parity renderer at 96px/24px (tmp/icon-check).
+  Both APKs share res/ (the admin build only swaps applicationId via
+  sync-admin-config.cjs), so one file fixes Main AND Admin.
+- LAYOUT: the expanded crowding had two native causes. (a) EVERY push — tasks,
+  reminders, signups, watchdog — was rendered as a ONE-MESSAGE FAKE CONVERSATION
+  (MessagingStyle + Person stack) regardless of category; non-conversation rows
+  are now clean BigTextStyle notifications with standard header/action slots —
+  the system owns ALL the spacing, zero custom views. MessagingStyle is now
+  reserved for the messages channel WITH a conversationId (the only rows that
+  have conversation history + Reply). (b) setNumber(count) on MessagingStyle
+  rows fought the system header's timestamp/chevron slot on OEM skins — removed
+  from PracticeProMessagingService AND PushReplyReceiver (MessagingStyle derives
+  its own count; the title already carries "· N messages").
+- SERVER: dispatch now stamps __ts (dispatch time) on data-only payloads; the
+  native service uses it for the header timestamp slot.
+- SOUNDS: NEW practicepro-reminders channel "Court & Diary Reminders"
+  (court_reminder / event_reminder / calendar_reminder / court_date /
+  diary_reminder moved off general — a hearing gets its own sound from a
+  chore). Mapping updated at ALL FOUR parity sites (server channelForType,
+  client getChannelForType — now exported, native channelForType + friendly
+  names "Tasks & Obligations" / "General Alerts", cold-start importance net).
+  NEW native plugin NotificationChannelsPlugin (registered in MainActivity):
+  openChannelSettings → Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS with the
+  channel pre-guaranteed (ensureChannel made public), postTestNotification →
+  a REAL preview notification on the channel, listChannels. NEW
+  src/plugins/notificationChannels.ts (window-Capacitor pattern, web-safe).
+  NEW Settings → Notification Sounds card (Android-only, ui/Button rows):
+  four categories × Preview + Choose sound. Android 8+ owns sounds natively
+  per channel — picking in the system screen plays that sound for every
+  notification in the category, everywhere (server __channel + native routing
+  + local scheduler all land on the same ids).
+- TESTS: NEW tests/unit/notificationChannelsParity.test.ts (25 tests): real
+  function-call routing on both TS mapping sites + source contracts for the
+  Java mapping/friendly names/importance/BigText/no-setNumber/__ts, the plugin
+  + MainActivity registration, the Settings card rows/gating, and the icon
+  (evenOdd P carving present, bell paths GONE, alias identical, FCM meta-data +
+  all four icon references intact). pushNotifications.test.ts gained the
+  reminders-routing case; aloxWatchdog.test.ts updated to the named-constant
+  form of the SAME watchdog contracts (routing + IMPORTANCE_HIGH unchanged).
+- GATES: root tsc 0; convex tsc 0; vitest 5258 passed + 1 skipped / 0 failed
+  (was 5232 — +26); lint green with the ratchet held at 2159 (card uses
+  ui/Button — no new raw elements); vite build green; npx cap ls android green
+  (no Android SDK in the sandbox — javac correctness rides the CI APK builds
+  on this push, which compile both Admin and Main).
+Stage Summary:
+- The bell is gone (both APKs), expanded rows are clean native BigText/
+  MessagingStyle with no crowding, and per-category sounds ship: a dedicated
+  Court & Diary Reminders channel, a Settings card that deep-links each
+  category's native sound picker and previews it live, and parity tests
+  guarding all four mapping sites. Pushed to production main in the same
+  round; CI rebuilds both APKs from this commit.

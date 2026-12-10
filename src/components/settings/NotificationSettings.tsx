@@ -33,7 +33,17 @@ import { Capacitor } from '@capacitor/core';
 import {
   webNotificationPermission, requestWebNotificationPermission,
 } from '../../utils/reminderEngine';
-import { registerForNotifications } from '../../utils/notifications';
+import {
+  registerForNotifications,
+  ensureNotificationChannels,
+} from '../../utils/notifications';
+// NOTIFICATION SOUNDS (owner request 2026-12-11): per-category Android
+// channel deep-links + sound previews (Settings → Notification Sounds).
+import {
+  openChannelSettings,
+  postSoundPreview,
+  isAndroidNative,
+} from '../../plugins/notificationChannels';
 // Banner preview cycler (owner brief 2026-11-25) — admin-only internal
 // preview control + the pure pub/sub module it drives.
 import {
@@ -218,6 +228,19 @@ export const NotificationSettings: React.FC = () => {
           and web Notification API opt-in. Kept compact — one card, no
           clutter on core screens. */}
       <RemindersAndDeviceCard />
+
+      {/* ── Notification Sounds (Android) ──
+          OWNER REQUEST 2026-12-11: per-category alert sounds. Android 8+
+          owns sounds NATIVELY through notification channels — so this card
+          (Android builds only) lists the four user-facing categories and
+          deep-links each one straight into its system channel settings
+          (Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS), plus a Preview
+          that posts a real notification on that channel so the chosen
+          sound can be heard without leaving Settings. Notifications route
+          to their category's channel everywhere (server __channel + the
+          native service + local scheduler), so a sound picked here plays
+          for that category app-wide. */}
+      {isAndroidNative() && <AndroidSoundChannelsCard />}
 
       {/* ── Reminder Delivery Channels ──
           ROUND 53 (owner spec 2026-12-06): per-user channel preferences —
@@ -890,6 +913,115 @@ const TestPushButton: React.FC = () => {
         </>
       )}
     </button>
+  );
+};
+
+/**
+ * AndroidSoundChannelsCard — Settings → Notification Sounds (Android only,
+ * rendered by the parent under isAndroidNative()).
+ *
+ * One row per user-facing category, matching the channels created by
+ * ensureNotificationChannels() (kept in parity by
+ * tests/unit/notificationChannelsParity.test.ts):
+ *   practicepro-messages  → Messages
+ *   practicepro-reminders → Court & Diary Reminders
+ *   practicepro-tasks     → Tasks & Obligations
+ *   practicepro-general   → General Alerts
+ *
+ * Per row: "Preview" posts a real notification on that channel (heard
+ * immediately); "Choose sound" deep-links into that channel's Android
+ * settings screen where ANY sound on the device can be picked. Channel
+ * creation is idempotent and re-run on mount so the reminders channel
+ * exists even on installs that predate it.
+ */
+const ANDROID_SOUND_CATEGORIES: { id: string; label: string; desc: string }[] = [
+  { id: 'practicepro-messages', label: 'Messages', desc: 'Team chat, portal messages and support threads.' },
+  { id: 'practicepro-reminders', label: 'Court & Diary Reminders', desc: 'Court dates, hearings and calendar/diary event reminders.' },
+  { id: 'practicepro-tasks', label: 'Tasks & Obligations', desc: 'Task assignments, deadlines and overdue alerts.' },
+  { id: 'practicepro-general', label: 'General Alerts', desc: 'Everything else — updates, receipts and announcements.' },
+];
+
+const AndroidSoundChannelsCard: React.FC = () => {
+  const { addToast } = useUI();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Channel creation is a no-op for existing channels (their sound/importance
+  // are frozen — the user's choices win) but ensures installs from before
+  // the reminders channel existed get it before a preview targets it.
+  useEffect(() => {
+    ensureNotificationChannels();
+  }, []);
+
+  const handlePreview = async (cat: { id: string; label: string }) => {
+    setBusyId(cat.id);
+    try {
+      const ok = await postSoundPreview(
+        cat.id,
+        `${cat.label} — sound preview`,
+        'This is exactly how this category will look and sound.'
+      );
+      addToast(
+        ok
+          ? `Preview posted on ${cat.label} — check your notification shade.`
+          : 'Preview could not be posted — allow notifications for the app first.',
+        { type: ok ? 'success' : 'warning', duration: 5000 }
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleChooseSound = async (cat: { id: string; label: string }) => {
+    const res = await openChannelSettings(cat.id);
+    if (!res) {
+      addToast('Could not open the system sound settings.', { type: 'warning', duration: 5000 });
+    }
+    // Success needs no toast — the system screen is the feedback.
+  };
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-1">
+        <div className="w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-violet-600 dark:text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 9l10.5-3m0 6.323l-9.75 2.977M21 12V6.75a1 1 0 00-.69-.962L9 2.94V18m0 0a3 3 0 11-6 0 3 3 0 016 0zm10.5-1.5a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Notification Sounds</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">Give each PracticePro category its own alert sound (Android)</p>
+        </div>
+      </div>
+      <p className="text-xs text-slate-400 dark:text-zinc-500 mb-2">
+        "Choose sound" opens Android's own settings for that category — pick any sound on your phone and it plays for every notification in that category. "Preview" posts a sample so you can hear it.
+      </p>
+
+      {ANDROID_SOUND_CATEGORIES.map((cat) => (
+        <div key={cat.id} className="flex items-center justify-between gap-3 py-2.5 border-b border-slate-100 dark:border-zinc-700/60 last:border-b-0">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{cat.label}</p>
+            <p className="text-xs text-slate-400 dark:text-zinc-500">{cat.desc}</p>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <Button
+              variant="bare"
+              onClick={() => handlePreview(cat)}
+              disabled={busyId === cat.id}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg transition-colors"
+            >
+              {busyId === cat.id ? 'Posting…' : 'Preview'}
+            </Button>
+            <Button
+              variant="bare"
+              onClick={() => handleChooseSound(cat)}
+              className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg transition-colors"
+            >
+              Choose sound
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 };
 

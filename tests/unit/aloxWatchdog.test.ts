@@ -368,11 +368,16 @@ describe("wiring: the practicepro-watchdog channel trio", () => {
   });
   it("the Java channel map mirrors the server routing", () => {
     expect(javaPush).toContain('case "alox_alert": case "alox_resolved": case "alox_test":');
-    expect(javaPush).toContain('return "practicepro-watchdog";');
-    expect(javaPush).toContain('if ("practicepro-watchdog".equals(channelId)) return "Aloa X Watchdog";');
+    // 2026-12-11: the service now routes through named constants — the
+    // CHANNEL_WATCHDOG constant must still be the practicepro-watchdog id
+    // and the watchdog switch arm must return it.
+    expect(javaPush).toContain('CHANNEL_WATCHDOG = "practicepro-watchdog"');
+    expect(javaPush).toMatch(/case "alox_alert":[\s\S]{0,200}return CHANNEL_WATCHDOG;/);
+    expect(javaPush).toContain('if (CHANNEL_WATCHDOG.equals(channelId)) return "Aloa X Watchdog";');
   });
   it("the watchdog channel is IMPORTANCE_HIGH (security alerts must buzz)", () => {
-    expect(javaPush).toMatch(/"practicepro-watchdog"\.equals\(channelId\)\)/);
+    expect(javaPush).toMatch(/CHANNEL_WATCHDOG\.equals\(channelId\)/);
+    expect(javaPush).toMatch(/CHANNEL_MESSAGES\.equals\(channelId\) \|\| CHANNEL_WATCHDOG\.equals\(channelId\)/);
   });
   it("the client channel map mirrors the same routing", () => {
     expect(clientNotifications).toContain("return 'practicepro-watchdog';");
