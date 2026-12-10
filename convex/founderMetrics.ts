@@ -885,6 +885,13 @@ export const broadcastNotification = action({
     sessionToken: v.optional(v.string()),
     tokenIdentifier: v.string(),
     targetProduct: v.string(),
+    // P0 AUDIT FIX (2026-12-10): optional firm scoping. The Organizations
+    // Hub "Direct Message" action previously reached EVERY user of a
+    // product (~whole platform) while its UI claimed a message to one
+    // organization. When targetFirmId is provided the audience is
+    // restricted to that firm's users; platform-wide broadcasts
+    // (BroadcastConsole) omit it and are unchanged.
+    targetFirmId: v.optional(v.string()),
     channel: v.string(),
     theme: v.string(),
     title: v.string(),
@@ -901,6 +908,7 @@ export const broadcastNotification = action({
     });
     const rawUsers = await ctx.runQuery(internal.myFunctions.getAllUsersForBroadcast, {
       targetProduct: args.targetProduct,
+      targetFirmId: args.targetFirmId,
     });
 
     // Generate a unique broadcastId for this broadcast — used to group

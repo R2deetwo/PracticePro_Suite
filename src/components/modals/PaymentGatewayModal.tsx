@@ -81,22 +81,44 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   const bankAccounts = coreState.firmDetails?.bankAccounts;
   const primaryBank = (!forcePracticeProAccount && bankAccounts && bankAccounts.length > 0) ? bankAccounts[0] : null;
 
-  // PracticePro corporate bank details (used when firm hasn't configured their own)
-  // FIX: Use a generic bank name instead of "Providus Bank" — this is a
-  // placeholder that should be replaced with the actual company bank details.
-  // The account number is also a placeholder — update when the real account is available.
-  const PRACTICEPRO_BANK = {
-    bankName: 'PracticePro Systems Ltd',
-    accountNumber: '0000000000',
-    accountName: 'PracticePro Systems Ltd',
-  };
+  // P0 AUDIT FIX (2026-12-10): PracticePro's corporate account comes from the
+  // server-configured organization_payout_details table (maintained in Founder
+  // → Financial Settings) — NEVER from a hardcoded fallback. The old
+  // PRACTICEPRO_BANK constant showed account number 0000000000 to paying
+  // customers as the transfer destination. When no active payout config
+  // exists (and no firm/override account applies) the modal now shows an
+  // honest "not configured" notice instead of fake bank details.
+  const payoutConfig = useQuery(
+    api.myFunctions.getOrgPayoutDetails,
+    forcePracticeProAccount ? { sessionToken: (bearerToken ?? undefined) } : 'skip',
+  );
+  const platformBank =
+    forcePracticeProAccount && payoutConfig?.accountNumber
+      ? {
+          bankName: String(payoutConfig.bankName || ''),
+          accountNumber: String(payoutConfig.accountNumber || ''),
+          accountName: String(payoutConfig.accountName || ''),
+        }
+      : null;
 
-  const bankName = bankDetailsOverride?.bankName || primaryBank?.bankName || PRACTICEPRO_BANK.bankName;
-  const accountNumber = bankDetailsOverride?.accountNumber || primaryBank?.accountNumber || PRACTICEPRO_BANK.accountNumber;
-  const accountName = bankDetailsOverride?.accountName || primaryBank?.accountName || PRACTICEPRO_BANK.accountName;
-  // V2: when an override is provided it is authoritative — a client paying
-  // an INVOICE pays the FIRM's account, never the PracticePro placeholder.
-  const usingOverride = !!(bankDetailsOverride && bankDetailsOverride.accountNumber);
+  // Effective account: invoice override (the FIRM's projected account for
+  // this invoice) → the firm's own configured account → the platform payout
+  // account for subscription flows. If none resolves, bankConfigured is false
+  // and the transfer UI is replaced by the not-configured notice.
+  const effectiveBank = bankDetailsOverride?.accountNumber
+    ? bankDetailsOverride
+    : primaryBank?.accountNumber
+      ? primaryBank
+      : platformBank;
+  const bankName = effectiveBank?.bankName || '';
+  const accountNumber = effectiveBank?.accountNumber || '';
+  const accountName = effectiveBank?.accountName || '';
+  const bankConfigured = !!(effectiveBank && effectiveBank.accountNumber);
+  // While the platform payout config is still loading, neither the card nor
+  // the not-configured notice renders — a brief flash of "not configured"
+  // followed by real details would look broken.
+  const payoutLoading = forcePracticeProAccount && payoutConfig === undefined;
+  const showNotConfigured = !bankConfigured && !payoutLoading;
 
   // CRO AUDIT Track A — generate a transaction reference client-side. The
   // backend validates that it starts with PP-{firmId}-.
@@ -243,7 +265,10 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
             </div>
           )}
 
-          {/* Bank Transfer Details */}
+          {/* Bank Transfer Details — P0 AUDIT FIX: only rendered when a REAL
+              account is configured (invoice override, the firm's own account,
+              or the platform payout account). No account → honest notice. */}
+          {bankConfigured ? (
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg p-5 space-y-4">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Transfer to this account</p>
 
@@ -309,8 +334,12 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
               </div>
             </div>
           </div>
+          ) : null}
 
-          {/* Confirmation Checkbox */}
+          {/* Confirmation Checkbox — P0 AUDIT FIX: also gated on
+              bankConfigured; a checkbox about "the account above" is
+              meaningless when no account was shown. */}
+          {bankConfigured && (
           <label className="flex items-start gap-3 cursor-pointer group">
             <input
               type="checkbox"
@@ -322,10 +351,26 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
               I have transferred the exact amount to the account above. Confirming sends a notification to my legal team — it does not mark the invoice as paid.
             </span>
           </label>
+          )}
+
+          {/* Not-configured notice — replaces the fake bank-details card.
+              Shown only when NO real account resolved for this payment (and
+              the payout config query, if relevant, has finished loading). */}
+          {showNotConfigured && (
+            <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-5 space-y-2">
+              <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Payment account not configured</p>
+              <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                {forcePracticeProAccount
+                  ? 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact dpo@practicepro.ng to complete your subscription.'
+                  : 'No bank account is configured for this payment, so the transfer step cannot be completed right now. Contact your firm (or reply to the invoice) to arrange payment.'}
+              </p>
+            </div>
+          )}
 
           {/* Confirm Button — V2: only offered when confirming performs a
-              REAL action (subscription record or firm notification). */}
-          {(subscriptionContext || onPaymentReport) && (
+              REAL action (subscription record or firm notification), and
+              P0: only when a real account was displayed. */}
+          {(subscriptionContext || onPaymentReport) && bankConfigured && (
             <button
               onClick={handleConfirmPayment}
               disabled={!confirmChecked}

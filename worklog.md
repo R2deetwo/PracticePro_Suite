@@ -23462,3 +23462,87 @@ Work Log:
 
 Stage Summary:
 - Round 2 done and live. The matter now answers "what is happening, what is filed, what will it cost, who is on record" with structured, guarded, typed records — and every legal rule the app reasons with is versioned, cited, and frozen. Next per the master plan: the remaining v.any() debt follows the D6 recipe; the owner directs the next round.
+---
+Task ID: 90 (audit Phase 0 — stop the bleeding: the five findings still live on main)
+Agent: Super Z (main)
+
+Task: Full-platform audit (78 screens → 153 findings) delivered 2026-12-10; user approved Phase 0.
+Re-verification against LIVE main (6bd5014b) showed the audit ran on a stale
+snapshot: the identity spine (sessions.ts), the V1-A endpoint gates, the C6
+comms rate limits, the CI quality gate (tests.yml: convex tsc 0 + root tsc 0 +
+identity audit + vitest), the fabricated aggregateRating/testimonials removal,
+the refund-request flow, and the hook-order crashes were ALL already fixed
+upstream. Five findings remained genuinely live; this round closes them.
+
+Work Log:
+- VERIFIED STALE-vs-LIVE (before touching anything): fetched origin/main —
+  local was 1,584 commits BEHIND (555d73cb → 6bd5014b, Round 2 D6). Reset
+  hard to origin/main, re-ran the objective gates (root tsc 0, convex tsc 0,
+  vitest 5166+1skip green, build green), then re-verified every P0 target
+  against live code. Retracted two audit findings on re-check: the
+  "branches: ain]" workflow typo was a terminal display artifact (raw bytes
+  are `branches: [main]` — od-verified); the CI-gate absence finding was
+  snapshot-stale (tests.yml runs the full gate inline on every deploy).
+- FIX 1 — linkParser XSS (P0, note surface): renderLinksAsHtml expanded
+  [[label]] into the anchor's data-label attribute and text AFTER
+  parseAloaMarkdown's sanitize() — `[[<img src=x onerror=alert(1)>]]`
+  executed in NoteDetails. The label is now HTML-escaped (both attribute and
+  body). Pinned by tests/unit/linkParserEscaping.test.ts (10 cases:
+  attribute-injection, quote-breakout, entity-smuggling, benign round-trip,
+  multi-link, unbalanced-bracket non-matches).
+- FIX 2 — PaymentGatewayModal placeholder account (P0, billing/trust): the
+  hardcoded PRACTICEPRO_BANK fallback (accountNumber '0000000000') was shown
+  as the transfer destination when nothing else resolved — paying customers
+  were instructed to transfer to a nonexistent account. The modal now reads
+  the server-configured organization_payout_details (getOrgPayoutDetails,
+  session-verified, maintained in Founder → Financial Settings) for
+  subscription flows; the old constant is DELETED. No resolved account → an
+  honest "payment account not configured" notice (no fake details, checkbox
+  and confirm hidden, contact dpo@practicepro.ng); payout-loading state
+  renders neither card nor notice (no misleading flash).
+- FIX 3 — Onboarding paid-tier dead end (P0, conversion): "Confirm Plan"
+  opened the payment modal BEFORE the firm existed and passed NO
+  subscriptionContext — confirm was never offered (no subscriptionContext /
+  onPaymentReport), the user faced instructions with a placeholder account
+  and no way forward; the old onSuccess would ALSO have called handleCreate
+  a second time (double-firm). Now: Confirm Plan creates the workspace
+  FIRST (handleCreate → createdFirmId), the modal is hoisted out of the
+  Step-2 conditional (survives the advance to Step 3), and it carries a
+  REAL subscriptionContext (firmId + plan + product + billingInterval) so
+  createSubscriptionRequest writes the pending request row with the
+  PP-{firmId}- reference the server validates. onSuccess only closes.
+- FIX 4 — Founder "Direct Message" blast radius (P0, admin): OrganizationsHub's
+  DM reached EVERY user of a product platform-wide while its UI, toast and
+  audit line claimed one organization. broadcastNotification now takes an
+  optional targetFirmId; getAllUsersForBroadcast filters to that firm's
+  users (firm membership supersedes product matching; platform-wide
+  BroadcastConsole omitting targetFirmId is unchanged); the hub passes
+  selectedFirm.id (firm _id — matches users.firmId, verified in the
+  projection).
+- Gates, literal: vitest 5176 passed + 1 skipped / 0 failed (10 new);
+  root tsc 0 errors; convex tsc 0 errors; npm run build green (sha
+  6bd5014b marked healthy at build — pre-commit baseline);
+  npm run lint 0 errors / 79 warnings, ratchet held (2159 raw elements,
+  SEVEN static gates green: matterVisibility/proceedings/courtOrder/
+  application/fee/parties writers + ui-primitives);
+  scripts/audit-identity.py → "IDENTITY AUDIT PASSED".
+- Audit delta for the record (stale-snapshot items already fixed upstream,
+  NOT re-fixed here): SEC-01 sessions spine; SEC-02/03/04/05 API-key +
+  firm-info + file-url gates; SEC-06 comms rate limits; SEC-07 AI proxy
+  gates; SEC-08 founder bootstrap-only signup; SEC-13 payout read gate;
+  SEC-15/OPS-10 CI + vitest; TRS-01/02 rating + testimonials; TRS-03
+  refund flow + ToS 12.3(a); OPS-01/02 resourcesProduct + hook crashes;
+  OPS-04 chat attachments arg. Remaining audit P0/P1 debt (audit-log view,
+  MRR trial inflation, Atrium partial-rent/SC money, portals IDOR family
+  where still open) deferred to Phase 1.
+
+Stage Summary:
+- Phase 0 closed on the LIVE codebase: the note XSS is dead, no customer is
+  ever shown a fake bank account again, paid onboarding records a real
+  pending subscription request against a real firm, and a founder DM reaches
+  exactly the organization it claims to. Two audit findings retracted with
+  evidence (workflow typo = display artifact; CI gate = snapshot staleness).
+- User follow-up (cannot be done from here): rotate/revoke the two historic
+  Gemini keys referenced in the June-era worklog (full-format material
+  already purged from the tree; git history rewrite deliberately NOT
+  performed on the live shared branch).

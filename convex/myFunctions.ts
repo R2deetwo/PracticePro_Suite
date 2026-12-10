@@ -8722,7 +8722,14 @@ export const sendFounderSignupNotification = internalAction({
  * this query directly.
  */
 export const getAllUsersForBroadcast = internalQuery({
-  args: { targetProduct: v.string() },
+  args: {
+    targetProduct: v.string(),
+    // P0 AUDIT FIX (2026-12-10): optional firm scoping for the founder
+    // Organizations Hub "Direct Message" action. When targetFirmId is set
+    // the audience is that firm's users ONLY — firm membership supersedes
+    // the product match. Platform-wide broadcasts omit it (unchanged).
+    targetFirmId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     // Remove the .take(2000) cap — use .collect() to get ALL users.
     // The 2000 cap was causing undercounting for large platforms.
@@ -8797,6 +8804,14 @@ export const getAllUsersForBroadcast = internalQuery({
     const filtered = allUsers.filter((u: any) => {
       // Exclude Founder role — they don't receive client broadcasts
       if (u.role === 'Founder') return false;
+      // P0 AUDIT FIX (2026-12-10): firm-scoped broadcasts. When targetFirmId
+      // is set, the user must belong to THAT firm — membership supersedes the
+      // product match (the founder UI already tells the admin which
+      // organization they are messaging). Product-wide broadcasts omit
+      // targetFirmId and keep the original behavior.
+      if (args.targetFirmId) {
+        return String(u.firmId || '') === String(args.targetFirmId);
+      }
       const firm = u.firmId ? firmMap.get(u.firmId) : null;
       return isProductMatch(u, firm, target);
     });

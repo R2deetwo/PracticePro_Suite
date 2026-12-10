@@ -197,13 +197,28 @@ export function searchEntities(
 /**
  * Convert [[...]] patterns in HTML content to clickable <a> tags.
  * Called when rendering note content for display.
+ *
+ * P0 XSS FIX (2026-12-10): this function runs on the OUTPUT of
+ * parseAloaMarkdown, which has ALREADY sanitized the HTML. Injecting the
+ * raw `[[label]]` text into the anchor's attribute and body AFTER that
+ * sanitize step re-opened an XSS hole: a note containing
+ * `[[<img src=x onerror=alert(1)>]]` executed in NoteDetails because the
+ * label was interpolated unescaped. Both the data-label attribute and the
+ * anchor text are now HTML-escaped.
  */
 export function renderLinksAsHtml(content: string): string {
   if (!content) return '';
+  const escapeHtml = (s: string): string =>
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   // Replace [[Entity Name]] with clickable links
   // The data-type and data-id attributes are used for click handling
   return content.replace(/\[\[([^\]]+)\]\]/g, (_, label) => {
-    const trimmed = label.trim();
+    const trimmed = escapeHtml(label.trim());
     return `<a class="bi-link" data-label="${trimmed}" style="color: #2563eb; text-decoration: underline; cursor: pointer; font-weight: 600;">${trimmed}</a>`;
   });
 }
