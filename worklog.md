@@ -23546,3 +23546,82 @@ Stage Summary:
   Gemini keys referenced in the June-era worklog (full-format material
   already purged from the tree; git history rewrite deliberately NOT
   performed on the live shared branch).
+---
+Task ID: 91 (Phase 0 → production, then Phase 1 — the audit remediation continues)
+Agent: Super Z (main)
+
+Task: With the fresh PAT supplied in chat: push the Phase-0 commit (aeac3d21),
+promote it to production, then move to the next phase (Phase 1) of the
+2026-12-10 platform audit without stopping.
+
+Work Log:
+- PHASE 0 SHIPPED: PAT rotated into the remote; aeac3d21 pushed (6bd5014b..aeac3d21);
+  all SIX workflows green on the sha (Tests, CodeQL, E2E smoke, both APK builds,
+  staging); convex-production-deploy + vercel-production-deploy dispatched and
+  COMPLETED success; production version.json pins sha aeac3d21 … status healthy
+  (marked 12:04:29Z), root HTTP 200. The five Phase-0 findings (note XSS, fake
+  bank account, onboarding pay dead-end, founder DM blast radius + the two
+  retracted display-artifact findings) are live-fixed on production.
+- PHASE 1 RE-VERIFICATION (the deferred set, each re-checked against LIVE main —
+  the audit snapshot was stale, so EVERY finding was re-proven before touching code):
+  - STILL LIVE: ADM-01 (the founder "Audit Logs" view rendered the last 50
+    analytics_events — product telemetry — while the append-only audit_logs table
+    had NO reader anywhere); ADM-03 (platform MRR/revenue summed EVERY firm at
+    plan list price — active trials per K-3 keep billingPlan 'Core', suspended
+    firms included — inflating the platform revenue picture); ATR-08 residual
+    (getGatehouseLogs returned ACTIVE token codes to any anonymous caller who
+    knew a propertyId — rate-limited, entitlement-gated, but harvestable).
+  - VERIFIED ALREADY FIXED UPSTREAM (re-verified, not re-fixed): SEC-09/10/11
+    (the portals IDOR family — every cited query now requirePortalCaller +
+    assertSameFirm + server-side caller-alias resolution; sendPortalMessage
+    authenticates the sender and refuses spoofed senderId/senderRole);
+    ATR-05 (collectRentPayment: server auth, assertPositiveAmount, idempotency,
+    atomic booking, sequential receipts), ATR-06 (partial service-charge
+    semantics with outstandingBalance + creditCarriedForward), ATR-07 (proof
+    approval credits the ledger idempotently — portals.ts), CLT-01 (real
+    handleSignDocument: storage upload + signerId + signedAt, honestly labelled
+    an internal acknowledgement), CLT-02 (Pay Now performs a REAL portal-message
+    notification with the firm's projected bank details), ADM-02 (real PBKDF2
+    password change; biometric/session timeout honestly labelled not-yet-enforced).
+  - METHOD NOTE (the audit's OPS-22 lesson, hit again): the tool-output pipeline
+    eats [m… sequences (the same artifact family behind the retracted "branches:
+    ain]" finding) — AuditLogs.tsx's dep array LOOKED broken as `}, etrics,
+    search, filter]);` but the AST proved the real bytes `}, [metrics, search,
+    filter]);` (ts parser: 0 diagnostics, array literal at pos 4844 with
+    elements metrics/search/filter). Verified before "fixing" — a blind patch
+    would have INTRODUCED a real syntax error.
+- PHASE 1 FIXES (commit 15ca9b3d):
+  - ADM-01: NEW founder-session-gated getAuditTrail query in founderMetrics.ts
+    (bounded ≤500, newest-first over the append-only table, firm display names
+    resolved, System scope labelled) + AuditLogs.tsx rewritten as the honest
+    reader: real columns (Timestamp | Actor | Role | Firm | Action | Resource |
+    Details), All/Mutations/System tabs, truthful header ("Server-side audit
+    trail (audit_logs)"), honest empty state. AND the trail now grows where it
+    mattered: logFounderAudit (module-private, best-effort try/catch) writes
+    audit_logs rows SERVER-SIDE inside logAdminAction, updateFirmAdminSettings,
+    approve/rejectSubscriptionRequestAsFounder, approve/rejectAddonRequestAsFounder
+    — the client-called analytics mutation is no longer the only witness.
+  - ADM-03: firmSubscriptionState classifier (trial | suspended | paying);
+    monthlyRecurringRevenue + platformRevenue now sum PAYING firms only in BOTH
+    getFounderMetrics and getFounderAlerts (platform + per-product breakdowns);
+    planValueAllFirms survives as the clearly-labelled companion (plan value,
+    NOT revenue); dashboard KPI relabelled "Platform MRR (paying)" with honest
+    paying/trial counts in the sub-line.
+  - ATR-08 residual: getGatehouseLogs captures the gatehouseAccessState mode —
+    STATION-verified sessions see full codes; the LEGACY anonymous surface gets
+    prefix+suffix masks (48••••3) so the board stays usable while the passive
+    harvest is dead; station-locked properties still refuse anonymous calls.
+- Gates, literal: vitest 5185 passed + 1 skipped / 0 failed (8 new:
+  tests/unit/founderAuditTrail.test.ts — MRR ×3 equality + counts, the audit
+  trail projection + founder gate, logAdminAction's dual write, gatehouse
+  mask/station/lock); root tsc 0; convex tsc 0; npm run lint SEVEN gates green
+  (ratchet 2159 held); npm run build green.
+- Pushed d7b54f8a..15ca9b3d after rebasing onto the automated version-bump
+  commits (072794f3, d7b54f8a — APK release bookkeeping, [skip ci]).
+
+Stage Summary:
+- Phase 0 live in production (healthy at its own sha). Phase 1 closed the three
+  still-live deferred findings with 8 new tests; the deferred-and-already-fixed
+  families were re-verified rather than blindly re-fixed. Remaining audit debt
+  is P1/P2 product work (SET-*, APP-*, TRS-* copy, OPS-14 v.any() debt per the
+  D6 recipe) — the owner directs the next round.
