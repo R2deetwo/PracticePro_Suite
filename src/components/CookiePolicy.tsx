@@ -214,7 +214,7 @@ const CookiePolicy: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <p>
                         <strong>PracticePro Systems Limited</strong><br />
                         Data Compliance Desk<br />
-                        Email: <a href="mailto:compliance@practicepro.esq" className="text-primary-600 hover:text-primary-700 underline">compliance@practicepro.esq</a>
+                        Email: <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 hover:text-primary-700 underline">practiceproindex@gmail.com</a>
                     </p>
 
                     <p className="text-xs text-slate-400 italic mt-12 pt-6 border-t border-slate-100">

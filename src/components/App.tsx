@@ -178,6 +178,10 @@ const DataProcessingAgreement = lazyWithReload(() => import('./DataProcessingAgr
 const CookiePolicy = lazyWithReload(() => import('./CookiePolicy'));
 const UsagePolicy = lazyWithReload(() => import('./UsagePolicy'));
 const ResourcesPage = lazyWithReload(() => import('./ResourcesPage'));
+// TRS-16 (2026-12-10 audit): the REAL sales-inquiry drawer, mounted once at
+// App level so public Resources "Talk to Sales" submits submitSalesInquiry
+// in place instead of redirecting to the product landing page.
+const ContactSalesDrawer = lazyWithReload(() => import('../sites/shared/ContactSalesDrawer'));
 const GatekeeperInterface = lazyWithReload(() => import('./portal/GatekeeperInterface').then(m => ({ default: m.GatekeeperInterface })));
 const WhatsNew = lazyWithReload(() => import('./WhatsNew'));
 
@@ -1007,6 +1011,9 @@ export const App: React.FC = () => {
     const [resourcesProduct, setResourcesProduct] = useState<'vega' | 'atrium'>(() => {
         try { return window.location.pathname.startsWith('/atrium') ? 'atrium' : 'vega'; } catch { return 'vega'; }
     });
+    // TRS-16: Resources "Talk to Sales" opens the sales-inquiry drawer in
+    // place (submitSalesInquiry) rather than navigating to the landing page.
+    const [resourcesSalesDrawerOpen, setResourcesSalesDrawerOpen] = useState(false);
     // R32: resources moved INTO the product pages (/vega/resources,
     // /atrium/resources). The product seed follows the URL — SPA
     // navigations between the two re-seed the page's content set.
@@ -1914,7 +1921,7 @@ export const App: React.FC = () => {
             // your 30-day free trial of PracticePro Atrium today"). The trial
             // CTA now carries that product into the signup modal so the copy
             // and the actual signup match.
-            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
+            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => setResourcesSalesDrawerOpen(true)} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
             // TASK: Native app behavior — when running inside the Capacitor APK,
             // show a clean auth landing screen with permanent Log In + Sign Up buttons.
             // The user explicitly requested:
@@ -2156,7 +2163,7 @@ export const App: React.FC = () => {
                 onUsageClick={() => navigateTo('usagePolicy')}
                 onPortalTermsClick={() => navigateTo('portalTermsOfUse')}
                 onStartTrial={() => openModal('upgradePlan')}
-                onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')}
+                onContactSales={() => setResourcesSalesDrawerOpen(true)}
                 activeProduct={resourcesProduct}
                 setActiveProduct={setResourcesProduct}
                 onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')}
@@ -2327,6 +2334,19 @@ export const App: React.FC = () => {
                 BULLETPROOF: Always rendered (not auth-gated) so the toast
                 shows on ALL routes including landing pages, login, and portals. */}
             <ToastRefreshNotification />
+            {/* TRS-16 (2026-12-10 audit): the Resources page "Talk to Sales"
+                CTA opens the REAL sales-inquiry drawer (submitSalesInquiry)
+                in place — the old redirect to the product landing page
+                dead-ended a high-intent visitor two clicks from the form. */}
+            {resourcesSalesDrawerOpen && (
+                <React.Suspense fallback={null}>
+                    <ContactSalesDrawer
+                        isOpen
+                        onClose={() => setResourcesSalesDrawerOpen(false)}
+                        source="Resources — Talk to Sales"
+                    />
+                </React.Suspense>
+            )}
             {/* APK update banner — native only. No-op on web. Shows update
                 prompt when a new APK build is available and verified healthy.
                 Auth-gated — only shown to logged-in users. */}

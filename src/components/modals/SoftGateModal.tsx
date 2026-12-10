@@ -5,6 +5,7 @@ import { api } from '../../../convex/_generated/api';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatNaira } from '../../utils/formatting';
+import { annualSavingsPct } from '../../constants/tiers';
 import NairaSymbol from '../NairaSymbol';
 
 import { Z_CLASS } from '../../overlays/constants';
@@ -52,6 +53,11 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
   const [billingInterval, setBillingInterval] = React.useState<'monthly' | 'annual'>('annual');
 
   const price = billingInterval === 'annual' ? annualPrice : monthlyPrice;
+
+  // TRS-14 (2026-12-10 audit): the "Save 20%" claim is COMPUTED from the
+  // prices this modal was opened with (which themselves come from tiers.ts),
+  // so the copy can never contradict the actual price pair.
+  const savingsPct = annualSavingsPct({ monthlyPrice, annualPrice });
 
   const handlePayNow = () => {
     closeModal();  // close this soft-gate modal
@@ -130,7 +136,7 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
             onClick={() => setBillingInterval('annual')}
             className={`flex-1 py-2 text-xs font-black uppercase tracking-widest rounded-lg transition-all ${billingInterval === 'annual' ? 'bg-white dark:bg-zinc-700 shadow text-primary-600' : 'text-slate-400'}`}
           >
-            Annual <span className="text-emerald-600">Save 20%</span>
+            Annual {savingsPct !== null && <span className="text-emerald-600">Save {savingsPct}%</span>}
           </button>
         </div>
 
@@ -175,7 +181,9 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
         {/* Disclaimer */}
         <p className="text-2xs text-center text-slate-400 leading-relaxed">
           {billingInterval === 'annual'
-            ? 'Annual billing saves 20% vs monthly. Cancel anytime.'
+            ? (savingsPct !== null
+                ? `Annual billing saves ${savingsPct}% vs monthly. Cancel anytime.`
+                : 'Annual billing. Cancel anytime.')
             : 'Monthly billing. Cancel anytime. No long-term commitment.'}
         </p>
       </div>

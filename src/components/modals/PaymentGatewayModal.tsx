@@ -361,7 +361,7 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
               <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Payment account not configured</p>
               <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
                 {forcePracticeProAccount
-                  ? 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact dpo@practicepro.ng to complete your subscription.'
+                  ? 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact practiceprosystems@gmail.com to complete your subscription.'
                   : 'No bank account is configured for this payment, so the transfer step cannot be completed right now. Contact your firm (or reply to the invoice) to arrange payment.'}
               </p>
             </div>
