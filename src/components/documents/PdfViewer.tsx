@@ -104,7 +104,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
             setLoading(true);
             setError(null);
             try {
-                loadingTask = pdfjsLib.getDocument(fileUrl);
+                loadingTask = pdfjsLib.getDocument({ url: fileUrl });
                 const doc = await loadingTask.promise;
                 if (cancelled) return;
                 setPdfDoc(doc);

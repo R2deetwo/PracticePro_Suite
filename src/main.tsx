@@ -97,7 +97,7 @@ root.render(
     <GlobalErrorBoundary>
       <ConvexProvider client={convex}>
         <ConvexErrorBoundary>
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <BrowserRouter>
             <AppProvider>
               <App />
             </AppProvider>

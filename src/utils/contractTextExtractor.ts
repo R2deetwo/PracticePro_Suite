@@ -45,7 +45,8 @@ export async function extractContractText(file: File): Promise<ExtractedContract
 
 async function extractPdf(file: File): Promise<string> {
     const arrayBuffer = await file.arrayBuffer();
-    const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+    const pdfDoc = await loadingTask.promise;
     let fullText = '';
     const maxPages = Math.min(pdfDoc.numPages, 60);
     for (let i = 1; i <= maxPages; i++) {
@@ -58,7 +59,7 @@ async function extractPdf(file: File): Promise<string> {
             .trim();
         if (pageText) fullText += `${pageText}\n\n`;
     }
-    await pdfDoc.destroy();
+    await loadingTask.destroy();
     if (!fullText.trim()) {
         throw new Error('No selectable text in this PDF — it may be a scan. Upload a text-based PDF or a .docx.');
     }

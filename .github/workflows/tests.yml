@@ -54,6 +54,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Dependency-security gate (OPS-06 — no untriaged critical/high prod advisories)
+        run: node scripts/audit-gate.mjs
+
       - name: Typecheck Convex backend (deploy gate — must be 0 errors)
         run: |
           echo "Running: npx tsc -p convex --noEmit"

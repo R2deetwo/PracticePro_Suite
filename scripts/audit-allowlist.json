@@ -1,0 +1,4 @@
+{
+  "comment": "Consciously-triaged production (non-dev) dependency advisories that audit-gate.mjs may not fail on. Every entry needs a reason and an expires date (review-by); expired entries fail the gate. Keep empty when prod is clean \u2014 it currently IS (2026-12-10: 74 advisories incl. 5 critical \u2192 0 via the OPS-05/06/07 round).",
+  "entries": {}
+}

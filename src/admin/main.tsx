@@ -42,7 +42,7 @@ const root = createRoot(container);
 root.render(
   <React.StrictMode>
     <ConvexProvider client={convex}>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <AdminApp />
       </BrowserRouter>
     </ConvexProvider>
