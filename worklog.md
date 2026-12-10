@@ -23804,3 +23804,119 @@ Stage Summary:
   APP-15..20 (P2 UI), OPS-05/06/07 (dependency bumps + APK rebuild),
   OPS-11/15/16/17/19/24/25/26..30. These need either product decisions
   (owner) or deploys/dep rebuilds — next round on request.
+
+---
+
+## Task 95 — "go ahead with the pushes" + the remaining actionable backlog (2026-12-10)
+
+**Owner direction (verbatim):** "here is the PAT. go ahead with the pushes to
+production please and continue with any of the things that are left on the
+spread sheet."
+
+- PUSH: the fresh PAT unblocked the Task-94 queue — 5 commits (fca22def TRS
+  trust copy, 05e71cbc APP correctness, 1e2ed8e1 OPS-12/13/18+TRS-12,
+  e61f6828 OPS-14 D6 steps 1-2, 46a05b2a worklog) shipped as
+  63470ded..46a05b2a main→main. Production deploys from main; CI builds the
+  APKs. The remote URL was moved to the NEW repo name GitHub reported
+  (R2deetwo/PracticePro_Suite — a rename, same repo) with the dead token
+  scrubbed from .git/config; pushes use one-off credential URLs that are
+  never persisted.
+- METHOD: the register's deferred items were triaged into "actionable without
+  an owner product decision" (this round) and "needs the owner" (deferred with
+  reasons, listed below). Every finding was re-proven against live main first;
+  three were verified ALREADY FIXED upstream and left alone (SET-09, SET-10,
+  APP-08, APP-18 — four counting the register's own drift).
+- COMMIT f2aad411 — OPS-05/06/07 (the dependency round, backed by GitHub's
+  Dependabot report: 129 findings, 5 critical on the default branch):
+  production npm audit went 74 advisories (5 critical, 54 high) → **0**.
+  capacitor/android 8.4.3 + the orphaned capacitor/ios lock entry to 8.6.3
+  (the register's iOS half is moot — Android-only APK pipeline); dompurify
+  3.5.0; the WHOLE Tiptap family 3.20.0 → 3.30.5 in one reify (exact peer
+  pins deadlock per-package installs; core/pm promoted to direct deps — the
+  DraftPro editor imports them directly); pdfjs-dist 5.6.205 → 6.5.438 (HIGH
+  arbitrary-JS-on-malicious-PDF; getDocument(str)→{url}, loadingTask.destroy()
+  replaces the removed PDFDocumentProxy.destroy); react-router(-dom)
+  6.21.0 → 7.18.7 (HIGH matchPath ReDoS + 3 moderates; app uses plain
+  BrowserRouter/useNavigate/useLocation — no matchPath, no data routers;
+  the v7 'future' flags are v7 defaults, prop removed in both entrypoints);
+  typescript-eslint 8.61.1 → 8.75.0 (same-major); tar/glob/minimatch killed
+  via scoped npm overrides on the capacitor-cli path (tar 8.0.5, glob 14.0.9,
+  minimatch 11.0.10 — eslint's own minimatch@3 untouched); capacitor/cli
+  8.6.3 (an accidental 9.1.1 major was caught and reverted). NEW
+  scripts/audit-gate.mjs + audit-allowlist.json wired into tests.yml after
+  npm ci: FAILS on any untriaged critical/high PROD advisory; allowlist
+  entries need reason+expires (expired entries fail); unparseable audit
+  output fails safe. Gate proven: BLOCK / PASS / EXPIRED paths via a
+  synthetic npm shim, clean-tree PASS on the real tree. Deferred consciously
+  (dev-only, never ships): vite 5→8 major migration. Full audit now: 2
+  dev-only tooling advisories.
+- COMMIT a04464bb — SET-01/06/07/11 (settings + auth correctness):
+  SET-01 updateUserSecurity was the last caller-supplied-identity MFA switch
+  (any firm member could flip ANY user's 2FA, disable needed no proof): identity
+  now derived from the bearer session (userId arg deleted), enabling stays a
+  toggle, DISABLING goes through the new disableOwnMfa ACTION (password
+  re-verification, PBKDF2, changeOwnPassword pattern) with a password dialog
+  in SecuritySettings (UI primitives — the ratchet caught my first raw-element
+  draft at 2162 and I fixed it properly back to 2159); the admin recovery path
+  is its own session-resolved, same-firm, audited adminDisableUserMfa.
+  SET-06 forceDeleteItem (bare-id cascade-bypassing delete) was requireFirmUser
+  — now Admin/firm-Founder server-side; Repair Mode admin-only in the UI and
+  the opaque-ID "nuclear option" additionally development-build-only.
+  SET-07 adminSearchUsersByEmail returned RAW user rows (password hash +
+  tokenIdentifier!) — now projects NDPA-minimal fields; the tab also sent NO
+  session token on any call (every button dead in production with
+  "Unauthenticated") — fixed; renamed Account Recovery → User Record Tools
+  (tab, title map, heading); Token ID row replaced with Role.
+  SET-11 the terms gate accepted ANY server record for the role — per-role
+  version bumps were dead letters; App.tsx now compares the record against
+  expectedTermsVersionFor(roleContext), exported from TermsAcceptance.tsx as
+  the single version source. SET-09 (idle-lock/remember-me) and SET-10 (code
+  TTL + lockout) verified already fixed (owner's 2026-11-22 policy; Task-20
+  hardening) — untouched.
+- COMMIT ea3c00cb — APP-16/17 (honest UI): APP-16 the Tasks "Delivery" column
+  read task.deliveryStatus/notificationStatus — fields that exist on NO task
+  row (deliveryStatus belongs to retainer-billing) — so every task showed the
+  same permanent amber "In-App" badge with dead Sent/Failed branches promising
+  tracking that doesn't exist; column removed. APP-17 the notes tree showed
+  drag handles while NotesView's onDragEnd was a literal no-op (drop result
+  read, discarded); the whole @hello-pangea/dnd layer removed from
+  NotesView/NoteColumn until a persisted order contract makes reordering real.
+  APP-08 and APP-18 re-proven ALREADY FIXED (revert dialog honestly says no
+  credit note is created; the Stale-Matters deep link scrolls + highlights
+  end-to-end) — untouched, register refs had drifted.
+- COMMIT 63cf39fe — TRS-13 (SEO): the SPA shipped the hub's static title/
+  description on EVERY URL with no canonical. NEW src/utils/seo.ts
+  PUBLIC_ROUTES (15 routes, tokenised screens non-indexable) + applyRouteSeo —
+  public routes get real titles/descriptions/canonicals/OG+twitter overrides
+  and index,follow; app-internal surface gets noindex,nofollow with its own
+  titles untouched (DraftPro). One effect in UIContext keyed on (pathname,
+  view) applies it. scripts/generate-sitemap.mjs parses the SAME table and
+  regenerates public/sitemap.xml (13 indexable routes) in `npm run prebuild`
+  — sitemap can never drift from the route table; robots.txt advertises it.
+  OG image already correct (R76 absolute 1200×630). 9 new tests
+  (tests/unit/routeSeo.test.ts, jsdom).
+- Gates, literal (each commit): root tsc 0; convex tsc 0 (where convex was
+  touched); vitest 5223 → 5232 passed + 1 skipped / 0 failed (9 new SEO);
+  lint 0 errors (ratchet 2159 held); vite build green at every sha; prod npm
+  audit 0; npx cap ls android green with the overridden tar/glob/minimatch.
+- DEFERRED with reasons (need the owner, not a code change): TRS-11 (choose
+  the AI data model — legal alignment), TRS-15 (Komplete pricing card — needs
+  the owner's pricing), SET-02 (seat add-ons vs remove button — product call;
+  the contact-sales routing half can ride a later round), SET-04 (Starter
+  entitlements — pricing decision), SET-05 (server-side firm-scoped export —
+  feature scope), SET-08 (invite-code gating — product call), APP-02/APP-09
+  (server-side caller derivation / matter visibility — bigger refactors that
+  deserve their own audited round), APP-15/19/20 (M-effort UI work — sidebar/
+  tabs/append-only ledger), OPS-07's APK REBUILD happens via CI on this push,
+  and the dev-only vite 5→8 migration (never ships to users; audit-gated).
+
+Stage Summary:
+- The Task-94 queue is SHIPPED to production, and the register's actionable
+  residue is cleared: production dependencies are at ZERO advisories with a
+  permanent CI gate, the MFA switch can no longer be abused or silently
+  dropped, repair tools match their server gates, the user-table no longer
+  leaks password hashes, terms acceptance is version-dated, two fake UI
+  affordances are gone, and every public URL carries its own honest head
+  metadata + a generated sitemap. What remains on the register needs the
+  owner's product/legal decisions or dedicated feature rounds, not code
+  churn. The PAT supplied in-chat must be rotated once this round lands.
