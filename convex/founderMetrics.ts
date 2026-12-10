@@ -113,6 +113,70 @@ function calcMonthlySubscription(firm: any): number {
 }
 
 /**
+ * ADM-03 (platform audit 2026-12-10): subscription-state classifier.
+ *
+ * A firm counts toward REAL MRR / revenue only when it is neither on an
+ * active trial nor suspended. Trials keep billingPlan at 'Core' (K-3), but
+ * the revenue sums previously ran over EVERY firm at its plan list price —
+ * so trial firms, pending cancellations and suspended/churned accounts all
+ * inflated the platform's revenue picture (the audit's "MRR trial
+ * inflation" finding). The unfiltered list-price sum is kept as a separate
+ * PLAN-VALUE metric, never labelled revenue.
+ */
+function firmSubscriptionState(firm: any): "trial" | "suspended" | "paying" {
+  const onTrial = !!(firm.trialEndsAt && firm.trialPlan && firm.trialEndsAt > Date.now());
+  if (onTrial) return "trial";
+  const status = String(firm.adminStatus || "active").toLowerCase();
+  if (status === "suspended") return "suspended";
+  return "paying";
+}
+
+function isPayingFirm(firm: any): boolean {
+  return firmSubscriptionState(firm) === "paying";
+}
+
+/**
+ * ADM-01 (platform audit 2026-12-10): server-side founder audit writer.
+ *
+ * Founder mutations previously logged their own actions via a CLIENT-called
+ * mutation (logAdminAction → analytics_events) — a trail that existed only
+ * when the UI remembered to call it. Every sensitive founder mutation now
+ * writes an append-only audit_logs row SERVER-SIDE (best-effort: the audit
+ * write must never break the action it witnesses). Rows land in the same
+ * audit_logs table the gatehouse/VMS/consent writers use, and the founder
+ * Audit Logs view reads them through getAuditTrail.
+ */
+async function logFounderAudit(
+  ctx: any,
+  founder: any,
+  entry: {
+    action: string;
+    resource: string;
+    resourceId?: string | null;
+    resourceName?: string | null;
+    targetFirmId?: string | null;
+    metadata?: Record<string, any>;
+  },
+): Promise<void> {
+  try {
+    await ctx.db.insert("audit_logs", {
+      firmId: entry.targetFirmId || "system",
+      actorId: String(founder?._id || ""),
+      actorName: founder?.name || founder?.email || "founder",
+      actorRole: "Founder",
+      action: entry.action,
+      resource: entry.resource,
+      resourceId: entry.resourceId ?? undefined,
+      resourceName: entry.resourceName ?? undefined,
+      metadata: entry.metadata ?? undefined,
+      timestamp: Date.now(),
+    });
+  } catch (e) {
+    console.warn("[logFounderAudit] audit insert failed:", e);
+  }
+}
+
+/**
  * requireFounder — server-side access control for founder-only data.
  *
  * CRITICAL SECURITY: All founder metrics queries MUST call this helper
@@ -192,8 +256,15 @@ export const getFounderMetrics = query({
     // PRIVACY: Platform subscription revenue — calculated from each firm's
     // subscription plan, NOT from client invoices. This is the only
     // financial data the founder should see: what firms pay PracticePro.
-    const platformRevenue = firms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
-    const monthlyRecurringRevenue = firms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+    // ADM-03 (platform audit 2026-12-10): the sums previously ran over EVERY
+    // firm at list price — active trials and suspended/churned accounts
+    // included — inflating MRR and annual revenue. Revenue now counts PAYING
+    // firms only; the unfiltered list-price sum is kept as a clearly-labelled
+    // plan-value companion metric.
+    const payingFirms = firms.filter((f: any) => isPayingFirm(f));
+    const platformRevenue = payingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+    const monthlyRecurringRevenue = payingFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+    const planValueAllFirms = firms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
 
     // 3. Practice Area Heatmap
     const areaMap: Record<string, number> = {};
@@ -254,8 +325,11 @@ export const getFounderMetrics = query({
         (u.product || "unified") === product || productFirmIds.has(u.firmId)
       );
       const productMatters = matters.filter((m: any) => productFirmIds.has(m.firmId));
-      const productMRR = productFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
-      const productRevenue = productFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+      // ADM-03: per-product MRR/revenue count paying firms only (same rule
+      // as the platform totals — trials and suspended firms excluded).
+      const productPayingFirms = productFirms.filter((f: any) => isPayingFirm(f));
+      const productMRR = productPayingFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+      const productRevenue = productPayingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
       return {
         product,
         firms: productFirms.length,
@@ -321,9 +395,13 @@ export const getFounderMetrics = query({
       totalFirms,
       totalUsers,
       // PRIVACY: Platform subscription revenue, NOT client invoice totals.
-      platformRevenue,           // Annualized platform revenue
-      monthlyRecurringRevenue,   // MRR — what firms pay PracticePro per month
-      productBreakdown,          // Per-product metrics including MRR
+      platformRevenue,           // Annualized platform revenue (PAYING firms only — ADM-03)
+      monthlyRecurringRevenue,   // MRR — what PAYING firms pay PracticePro per month (trials/suspended excluded — ADM-03)
+      planValueAllFirms,         // ADM-03 companion: list-price sum over ALL firms incl. trials/suspended — plan value, NOT revenue
+      payingFirmCount: payingFirms.length,
+      trialFirmCount: firms.filter((f: any) => firmSubscriptionState(f) === "trial").length,
+      suspendedFirmCount: firms.filter((f: any) => firmSubscriptionState(f) === "suspended").length,
+      productBreakdown,          // Per-product metrics including MRR (paying firms only)
       practiceAreaStats,
       dailyGrowth,
       topFirms,
@@ -450,7 +528,7 @@ export const updateFirmAdminSettings = mutation({
     }),
   },
   handler: async (ctx, args) => {
-    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const founder = await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
     const cleanSettings: any = {};
     Object.entries(args.settings).forEach(([k, v]) => {
       if (v !== undefined) cleanSettings[k] = v;
@@ -512,6 +590,22 @@ export const updateFirmAdminSettings = mutation({
         } as any);
       }
     }
+
+    // ADM-01: server-side audit row for the plan/status/interval change.
+    await logFounderAudit(ctx, founder, {
+      action: "firm_admin_settings_updated",
+      resource: "firm",
+      resourceId: args.firmId,
+      targetFirmId: args.firmId,
+      metadata: {
+        changed: Object.keys(cleanSettings),
+        subscriptionPlan: cleanSettings.subscriptionPlan ?? null,
+        adminStatus: cleanSettings.adminStatus ?? null,
+        billingInterval: cleanSettings.billingInterval ?? null,
+        planChangeType: planChangeType ?? null,
+        adminEmail: founder.email,
+      },
+    });
 
     return { success: true };
   },
@@ -622,9 +716,11 @@ export const getFounderAlerts = query({
     // ─── Platform Revenue (subscription-based, NOT client invoices) ───
     // PRIVACY: This is what firms pay PracticePro, calculated from their
     // subscription plan. NOT the sum of client invoices.
-    const platformRevenue = firms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
-    const monthlyRecurringRevenue = firms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
-    const revenuePerFirm = firms.length > 0 ? monthlyRecurringRevenue / firms.length : 0;
+    // ADM-03: paying firms only — trials and suspended firms excluded.
+    const payingFirms = firms.filter((f: any) => isPayingFirm(f));
+    const platformRevenue = payingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+    const monthlyRecurringRevenue = payingFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+    const revenuePerFirm = payingFirms.length > 0 ? monthlyRecurringRevenue / payingFirms.length : 0;
 
     // ─── Plan concentration (top plan share) ──────────────────────────
     const planMap: Record<string, number> = {};
@@ -647,7 +743,9 @@ export const getFounderAlerts = query({
       const productMatters = matters.filter((m: any) => productFirmIds.has(m.firmId));
       const productMatters7d = productMatters.filter((m: any) => (m._creationTime || 0) > now - (7 * DAY)).length;
       // PRIVACY: Platform subscription revenue per product, NOT client invoices
-      const productRevenue = productFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+      // ADM-03: paying firms only (trials/suspended excluded).
+      const productPayingFirms = productFirms.filter((f: any) => isPayingFirm(f));
+      const productRevenue = productPayingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
       return {
         product,
         firms: productFirms.length,
@@ -1173,7 +1271,7 @@ export const logAdminAction = mutation({
     details: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const founder = await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
     await ctx.db.insert("analytics_events", {
       firmId: "system",
@@ -1187,6 +1285,23 @@ export const logAdminAction = mutation({
         timestamp: Date.now(),
       },
       timestamp: Date.now(),
+    });
+
+    // ADM-01 (platform audit 2026-12-10): the admin-action trail previously
+    // lived ONLY in analytics_events (product telemetry) via this
+    // client-called mutation. The action now also lands in the append-only
+    // audit_logs table so the founder Audit Logs view shows REAL trail rows.
+    await logFounderAudit(ctx, founder, {
+      action: "founder_admin_action",
+      resource: "platform",
+      resourceId: args.targetFirmId || args.targetUserId || undefined,
+      targetFirmId: args.targetFirmId || undefined,
+      metadata: {
+        adminAction: args.action,
+        details: args.details ?? null,
+        targetUserId: args.targetUserId ?? null,
+        adminEmail: founder.email,
+      },
     });
 
     return { success: true };
@@ -1211,6 +1326,68 @@ export const getAdminActionLog = query({
       .filter((e: any) => (e.event || '').startsWith("ADMIN ACTION:") || (e.event || '').startsWith("Broadcast sent:"))
       .sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0))
       .slice(0, 100);
+  },
+});
+
+/**
+ * query: getAuditTrail — ADM-01 (platform audit 2026-12-10).
+ *
+ * The founder "Audit Logs" view previously rendered the last 50 analytics
+ * events — a PRODUCT TELEMETRY feed — while the REAL server-side audit
+ * trail (audit_logs: append-only rows written by the gatehouse, VMS,
+ * consent and — since this round — founder-mutation writers) had no reader
+ * at all. This query is the honest reader: founder-session-gated, newest
+ * first, bounded. The trail begins where server-side writers begin; the
+ * view labels the source truthfully instead of passing analytics off as
+ * an audit trail.
+ */
+export const getAuditTrail = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const limit = Math.max(1, Math.min(args.limit ?? 200, 500));
+
+    // Newest first. audit_logs is append-only, so _creation_time ordering
+    // matches the written timestamp order (bounded read — never a full scan).
+    const rows = await ctx.db
+      .query("audit_logs")
+      .order("desc")
+      .take(limit);
+
+    // Resolve firm display names (bounded read — same cap as the metrics
+    // queries). Unresolved ids render as their raw id; the system scope
+    // renders as "System".
+    const firms = await ctx.db.query("firms").take(500);
+    const firmNameById = new Map<string, string>();
+    for (const f of firms as any[]) {
+      firmNameById.set(String(f._id), f.name || f.firmName || String(f._id));
+    }
+
+    return {
+      rows: rows.map((r: any) => ({
+        _id: String(r._id),
+        firmId: r.firmId ?? null,
+        firmName: r.firmId === "system"
+          ? "System"
+          : (firmNameById.get(String(r.firmId)) || String(r.firmId || "—")),
+        actorId: r.actorId ?? null,
+        actorName: r.actorName ?? "Unknown actor",
+        actorRole: r.actorRole ?? null,
+        action: r.action ?? "unknown",
+        resource: r.resource ?? "unknown",
+        resourceId: r.resourceId ?? null,
+        resourceName: r.resourceName ?? null,
+        metadata: r.metadata ?? null,
+        timestamp: r.timestamp ?? null,
+      })),
+      count: rows.length,
+      // complete: this page IS the whole trail within the bound.
+      complete: rows.length < limit,
+    };
   },
 });
 
@@ -1647,6 +1824,21 @@ export const approveSubscriptionRequestAsFounder = mutation({
       console.warn('[approveSubscriptionRequestAsFounder] Log insert failed:', e);
     }
 
+    // ADM-01: server-side audit row — plan approvals move real money terms.
+    await logFounderAudit(ctx, founder, {
+      action: "subscription_request_approved",
+      resource: "subscription_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId,
+      metadata: {
+        planChange: `${request.currentPlan} → ${request.requestedPlan}`,
+        billingInterval: request.billingInterval ?? null,
+        discountPercent,
+        discountedAmount,
+        adminEmail: founder.email,
+      },
+    });
+
     return { success: true, discountedAmount, discountPercent };
   },
 });
@@ -1716,6 +1908,19 @@ export const rejectSubscriptionRequestAsFounder = mutation({
     } catch (e) {
       console.warn('[rejectSubscriptionRequestAsFounder] Log insert failed:', e);
     }
+
+    // ADM-01: server-side audit row.
+    await logFounderAudit(ctx, founder, {
+      action: "subscription_request_rejected",
+      resource: "subscription_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId,
+      metadata: {
+        planChange: `${request.currentPlan} → ${request.requestedPlan}`,
+        reason: args.reason ?? null,
+        adminEmail: founder.email,
+      },
+    });
 
     return { success: true };
   },
@@ -1924,6 +2129,20 @@ export const approveAddonRequestAsFounder = mutation({
       console.warn('[approveAddonRequestAsFounder] Log insert failed:', e);
     }
 
+    // ADM-01: server-side audit row — add-on grants change billing entitlements.
+    await logFounderAudit(ctx, founder, {
+      action: "addon_request_approved",
+      resource: "addon_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId ?? null,
+      metadata: {
+        addonName: request.addonName ?? null,
+        discountPercent,
+        discountedAmount,
+        adminEmail: founder.email,
+      },
+    });
+
     return { success: true, discountedAmount, discountPercent };
   },
 });
@@ -1971,6 +2190,19 @@ export const rejectAddonRequestAsFounder = mutation({
         console.warn('[rejectAddonRequestAsFounder] Notification insert failed:', e);
       }
     }
+
+    // ADM-01: server-side audit row.
+    await logFounderAudit(ctx, founder, {
+      action: "addon_request_rejected",
+      resource: "addon_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId ?? null,
+      metadata: {
+        addonName: request.addonName ?? null,
+        reason: args.reason ?? null,
+        adminEmail: founder.email,
+      },
+    });
 
     return { success: true };
   },

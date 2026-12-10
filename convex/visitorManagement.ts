@@ -1118,7 +1118,17 @@ export const getGatehouseLogs = mutation({
     // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on.
     await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
     // ── TASK 94: gatehouse station lock.
-    await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
+    // ── ATR-08 residual (platform audit 2026-12-10): the access MODE now
+    //    decides code visibility. STATION properties (a gatehouse account
+    //    exists) only serve logs to a VERIFIED station session — full codes.
+    //    LEGACY properties (anonymous tablet surface) get the board WITHOUT
+    //    harvestable codes: tokenCode is masked to its first two characters
+    //    so a pass can be visually recognised but the endpoint can no longer
+    //    be anonymously polled for every active code (60/min rate limit
+    //    + VMS entitlement gate still apply). Visitor verification on legacy
+    //    properties goes through the rate-limited verifyVisitorToken path.
+    const accessMode = await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
+    const codesVisible = accessMode === "station";
     const targetDate = args.date || new Date().toISOString().split("T")[0];
     const dayStart = new Date(targetDate + "T00:00:00").getTime();
     const dayEnd = dayStart + 24 * 60 * 60 * 1000;
@@ -1136,7 +1146,11 @@ export const getGatehouseLogs = mutation({
     const projected = tokens.map((t: any) => ({
       _id: t._id,
       visitorName: t.visitorName,
-      tokenCode: t.tokenCode,
+      // ATR-08 residual: full codes only through a verified station session;
+      // the anonymous legacy surface gets a recognisable prefix + mask.
+      tokenCode: codesVisible
+        ? t.tokenCode
+        : `${String(t.tokenCode || "").slice(0, 2)}••••${String(t.tokenCode || "").slice(-1)}`,
       passCategory: t.passCategory ?? "visitor",   // TASK 94: STAFF badge at the gate
       staffRole: t.staffRole,
       checkedInAt: t.checkedInAt,

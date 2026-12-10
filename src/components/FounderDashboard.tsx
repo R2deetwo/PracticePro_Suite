@@ -338,12 +338,16 @@ export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateTo
                         <p className={KPI_LABEL}>{productFilter === 'property' ? 'Properties' : productFilter === 'legal' ? 'Matters' : 'Matters + Properties'}</p>
                         <p className={KPI_VALUE}>{displayMatters}</p>
                     </div>
-                    <div className={KPI_CARD} title={`Full: ₦${(displayMRR || 0).toLocaleString('en-NG')}/mo`}>
+                    <div className={KPI_CARD} title={`Full: ₦${(displayMRR || 0).toLocaleString('en-NG')}/mo — paying firms only (active trials and suspended firms excluded, audit 2026-12-10)`}>
                         <p className={KPI_LABEL}>
-                            {productFilter === 'all' ? 'Platform MRR' : `${PRODUCT_LABEL[productFilter] || ''} MRR`}
+                            {productFilter === 'all' ? 'Platform MRR (paying)' : `${PRODUCT_LABEL[productFilter] || ''} MRR (paying)`}
                         </p>
                         <p className={KPI_VALUE}><NairaSymbol />{formatCompact(displayMRR)}</p>
-                        <p className="text-3xs text-slate-400 mt-1 truncate">Annual: <NairaSymbol />{formatCompact(displayRevenue)}</p>
+                        <p className="text-3xs text-slate-400 mt-1 truncate">
+                            Annual: <NairaSymbol />{formatCompact(displayRevenue)}
+                            {typeof metrics.payingFirmCount === 'number' && ` · ${metrics.payingFirmCount} paying`}
+                            {typeof metrics.trialFirmCount === 'number' && metrics.trialFirmCount > 0 && ` · ${metrics.trialFirmCount} trial`}
+                        </p>
                     </div>
                 </div>
 
