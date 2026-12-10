@@ -23625,3 +23625,50 @@ Stage Summary:
   families were re-verified rather than blindly re-fixed. Remaining audit debt
   is P1/P2 product work (SET-*, APP-*, TRS-* copy, OPS-14 v.any() debt per the
   D6 recipe) — the owner directs the next round.
+
+---
+
+## Task 92 — the join-onboarding round: the admin hears about join requests, the tour finishes, the monikers are circles, members get their own onboarding (2026-12-10)
+
+**Owner direction (verbatim shape):** "when a new user tried to join an existing
+firm … I did not get a notification that someone had used the invite code … let
+the APK land first and if there is no response from the admin, let them also get
+an email … when the onboarding guide starts, it keeps resetting … it never allows
+me to get to the end … there should be some message to the user who has joined a
+firm to encourage them to check out the help center … should new users go through
+the getting started process as well or should it be skipped … why is it that for
+the team mates moniker one of the monikers is a rectangle while the other one is
+like a chubby pill. they should be circles."
+
+- JOIN LADDER: joinFirm now (1) writes a typed bell row (team_join_request →
+  Settings > Firm > Team), (2) dispatches a REAL FCM push to every admin device
+  (dispatchPushToUsers — the same dispatch every portal message uses), (3)
+  schedules a ONE-TIME email fallback 24h later (sendJoinRequestEmailFallback →
+  checkJoinRequestStillPending re-checks "still Pending" server-side, then mails
+  the admins once via Brevo with the firm as sender). Header FCM_PUSHED_TYPES
+  gains team_join_request — the watcher no longer double-posts a local tray row.
+- TOUR RESET: the auto-start effect re-armed startTour() on every
+  currentUser/view/panel identity change; startTour() resets stepIndex → the
+  tour yanked itself back to step 1 mid-run. Now: schedule-once-per-entry with a
+  pending-timer ref, no cleanup-clear on churn, all guards re-verified at FIRE
+  time via live refs (view/ALOA panel/wizard/viewport/flags), never fires while
+  running, and an explicit dismissal (X / backdrop) suppresses auto-restarts for
+  the session (startTour clears the flag — Help/Settings manual starts win).
+- MONIKERS: the teammate presence moniker was a squircle because Button's
+  default `md` size injected px-4 py-2 into a w-8 h-8 box (padding+border 36px >
+  box → browser expands to 36x32 → rounded-full = stadium). The moniker Button is
+  now iconOnly + size="sm": measured in Chromium as exactly 32x32 @ 9999px — a
+  perfect circle, matching the account avatar.
+- MEMBER ONBOARDING: Getting Started surfaces are now admin-gated (sidebar
+  checklist, FirstRunWelcome, auto-opened create modal, CompleteSetupBanner —
+  they drive admin-only setup). Members get: a dismissible MemberWelcome dashboard
+  card ("Open the Help Center"), Help-Center guidance on BOTH Awaiting-Approval
+  screens, and a post-join 'done' step in JoinFirmModal (the 1.5s toast is gone).
+  The app tour still auto-starts for joiners (onboardingCompleted=false from
+  joinFirm) — the tour + Help Center IS their onboarding, permission-aware.
+- Gates, literal: vitest 5199 passed + 1 skipped (12 new in
+  tests/unit/joinOnboardingRound.test.ts — ladder wiring, fallback re-check,
+  double-notify guard, tour schedule-once + fire-time re-verification +
+  dismissal suppression, moniker shape contract; phaseRoundI updated for the
+  owner-gated attention slot + new role-gate pins); root tsc 0; npm run lint all
+  gates green (ratchet 2159 held); vite build green. Pushed e34388db..5437a047.
