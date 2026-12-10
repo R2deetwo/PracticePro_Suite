@@ -23989,3 +23989,17 @@ Stage Summary:
   category's native sound picker and previews it live, and parity tests
   guarding all four mapping sites. Pushed to production main in the same
   round; CI rebuilds both APKs from this commit.
+
+Task-96 addendum (CI round-out):
+- The Tests workflow DID fail on c37eee88 — the design-token gate caught debt
+  that PRE-DATED the round (rounded-xl 75 vs 74, text-[Npx] 74 vs 72, a raw
+  z-[3000] from the SET-01 MFA re-auth overlay): the parent commit shipped
+  without a Tests CI run ever firing, so the leak was invisible. Fixed
+  properly in 70242914 — the overlay takes Z_CLASS.modal, the banners/cards
+  take rounded-lg, and the six arbitrary text sizes moved to the compiled
+  scale — ratchets now BELOW baseline (roundedXl=72, textPx=68, zIndex=0).
+- CI on 70242914: Tests SUCCESS, E2E success, Deploy-to-staging success.
+  CI on c37eee88: BOTH APK builds succeeded — the Main APK shipped as
+  release build-1406 v1.0.990 (sha256 9fa1a535…, live in version.json) with
+  the PracticePro small icon, BigText layouts and the new channels; the
+  Admin APK built green from the same commit. CodeQL green on both.
