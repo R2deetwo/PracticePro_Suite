@@ -1,4 +1,68 @@
 ---
+Task ID: task-98 (owner decision brief + dedicated-rounds readiness + the unblock push)
+Agent: Super Z (main)
+Date: 2026-12-12
+
+Task: The owner asked (a) what exactly the six product/legal decisions are and what
+to choose, and (b) to get ready for the dedicated-rounds backlog; also re-supplied a
+PAT for the pushes.
+
+Work Log:
+- PUSH UNBLOCKED: the embedded remote token was dead (401 on the API); the
+  owner-supplied PAT verified (login R2deetwo) → remote rotated → cd5a5bb2
+  (round 97) pushed e7e3f130..cd5a5bb2. CI (Tests/E2E/staging/APKs) triggered
+  by the push. Observed: GitHub now serves the repo as
+  R2deetwo/PracticePro_Suite — the old PracticeProVEGA URL 307-redirects, pushes
+  unaffected.
+- DECISION BRIEF — all six decision-gated findings re-proved open on the current
+  tree before options were written (register drift protocol):
+  • TRS-11 — PrivacyPolicy.tsx:356 (BYOK claim) vs :405 + DPA:211 (Gemini
+    sub-processor on a platform key): the dual model persists. Options
+    A platform-key-everywhere / B BYOK-everywhere / C declared split. Rec A.
+  • TRS-15 — Komplete absent from the landing while tiers.ts carries the full
+    ₦2.5M/yr flat doctrine. Rec A: show the card with the price + bundle anchor.
+  • SET-02 — "+ Buy Extra Seat (₦4,000)" dead control vs the unlimited-seats
+    doctrine at SubscriptionSettings.tsx:315. Rec A: remove the button, route
+    Enterprise to contact sales, plain confirm for downgrades.
+  • SET-04 — Starter still rides plan id 'Core' (1 seat, no portal/AI/report
+    generator for paying firms). Rec A: Growth-level entitlements.
+  • SET-05 — export copy still promises the zip/CSVs while the code dumps 15
+    tables to one JSON. Rec A: server-side firm-scoped full export, audited.
+  • SET-08 — Signup still has no invite-code field while the wizard advertises
+    one. Rec B: point to the in-app Join Existing flow; the 36-states-with-search
+    fix ships regardless.
+- READINESS DELIVERABLE: docs/audit-dedicated-rounds-roadmap.md — the 24 M/L
+  items grouped into 7 rounds, each with approach/tests/acceptance:
+  R1 server-side identity & matter privacy (APP-02/09 + CLT-05) → R2 cost/upload
+  hardening (OPS-15/17) → R3 matter-detail dead code + append-only trust ledger
+  (APP-15/19) → R4 Atrium integrity (ATR-17/18/19/21) → R5 hygiene sweep
+  (APP-20, OPS-33/31/32, OPS-25 rider) → R6 infra sub-rounds (OPS-09 residual
+  ratchet burn-down, OPS-11 bundle, OPS-27 upgrades, OPS-19 primary-edge pick) →
+  R7 retention/AI privacy (OPS-28/29 — gated on the TRS-11 choice) + OPS-34
+  (counsel sign-off). Register drift resolved up front: OPS-26 verified CLOSED by
+  round 97's root-tsc-0 gate on this exact tree; OPS-09's 285 errors are gone, the
+  residual is the 2159-warning ratchet burn-down; OPS-25's lockfile half was
+  handled by OPS-30. R1–R6 need no owner decisions — they can start on the word.
+  A mirror copy sits in the workspace download/ for the owner.
+- PRODUCTION PROMOTE (the web frontend had been serving 15ca9b3d — 27 commits
+  behind main): dispatched BOTH targeted workflows pinned to cd5a5bb2 — Deploy
+  Vercel production frontend (targeted) and Deploy Convex production backend
+  (targeted), both accepted and in_progress at dispatch time. Task-97's
+  server-side fixes (exportFounderData, session-scoped getFileUrl) reach users
+  through the backend deploy.
+- Observed in the queue: Dependabot opened cross-spawn + vite-8.4.2 bump PRs
+  against the fresh main head — the vite major PR fails CI (expected; OPS-27/R6
+  owns that migration properly — do not force-merge). 9 Dependabot advisories
+  (1 high/7 moderate/1 low) remain on the default branch, all dev-dep bumps.
+
+Stage Summary:
+- The register is now fully decision-gated or round-planned: six choices sit with
+  the owner (a one-line reply executes them), the 24 hard items have a
+  re-proof-verified 7-round roadmap with tests and acceptance criteria, round 97
+  is pushed, and production web/backend promotes are running on cd5a5bb2. Rotate
+  the PAT once the promote is confirmed green.
+
+---
 Task ID: task-97 (backlog-round: ATR/ADM/SET/CLT/OPS/OPS-30)
 Agent: Super Z (main)
 Date: 2026-12-11
