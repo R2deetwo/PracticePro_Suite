@@ -24154,3 +24154,30 @@ Task-96 addendum (CI round-out):
   release build-1406 v1.0.990 (sha256 9fa1a535…, live in version.json) with
   the PracticePro small icon, BigText layouts and the new channels; the
   Admin APK built green from the same commit. CodeQL green on both.
+
+---
+Task ID: 16 (backfilled record — code shipped earlier as 8ac2d4f1, entry recovered from a sandbox session that closed before committing its worklog)
+---
+Task ID: 16
+Agent: Main agent (Super Z)
+Task: Late Rent Reminder wrongly includes Caution Deposit + Legal/Agency fees for an EXISTING tenant + "approved template failed to send" (user report 2026-09-11)
+
+Work Log:
+- Analyzed the template engine: buildMessage (messageTemplates.ts) renders fee lines only when fees > 0; the bug was upstream — resolveFinancials + auto-fill pulled caution/legal/agency from the unit record for EVERY tenant, with no new/existing distinction.
+- Data model study: rentPaymentHistory (RentPayment[]) and rentalDetails.leaseStart are the reliable "tenancy commenced" signals.
+- FIX (new vs existing scoping):
+  - usePropertyGroups.ts: UnitOption += leaseStart, isExistingTenant (computed: rent payment history non-empty, or leaseStart <= today).
+  - messageFinancials.ts resolveFinancials: for existing residents, caution/legal/agency resolve to manual-override-or-0 (typed figure still wins = deliberate fee recovery). Rent + recurring service charge unaffected. New residents keep full move-in breakdown.
+  - ComposeModal.tsx: fee fields never auto-filled for existing residents; emerald inline note explains the exclusion in the Financial Details section. Send path, per-recipient preview, bulk sends all inherit the rule via resolveFinancials.
+  - Template review: rent_reminder/late_notice/access_restriction/penalty_notice totals automatically exclude settled fees for existing residents; service_charge_alert & payment_receipt unaffected (targeted scopes); lease_renewal/welcome_note carry no figures; AutomationCenter bulk reminders already rent-only (no extraData).
+- FIX (WhatsApp send failure, "template approved but failed"): Meta matches templates by name + language exactly — a template registered under en_US/en_GB is invisible to a send requesting "en" (reported as does-not-exist / 132000-class).
+  - convex/communications.ts sendWhatsApp (+internal wrapper) take optional templateLanguage (default en).
+  - deliveryErrors.ts: sendWhatsAppWithTemplateFallback now retries the template across en → en_US → en_GB when the name+language pair isn't found (stops early on non-locale errors like quota); new isTemplateNotFoundError classifier.
+  - Result-panel guidance now names the exact template (atrium_rent_reminder) + name/language/phone-number checks.
+- Tests: +8 cases (resolveFinancials existing/new matrix, locale retry chain, end-to-end demand notice with the exact ₦1.4M/₦200k/₦280k scenario). Full suite 274/274 green. tsc 128 errors (CI baseline 131).
+- Deployed: pushed 8ac2d4f1 → main (automation bumped v1.0.569 on top → 2a12ab96). Tests ✓ Staging ✓. Production promote run 34603143211: quality gate ✓, Vercel+Convex deploy ✓ SUCCESS (Cloudflare mirror ✗ again — still the expired CLOUDFLARE_API_TOKEN). Verified live: new strings present in production bundles.
+
+Stage Summary:
+- Existing residents now get rent-only demands (move-in fees excluded unless typed deliberately); new residents keep the full breakdown; explanation surfaced in the composer UI.
+- WhatsApp template sends retry across en/en_US/en_GB locales — the most common "approved but failed" cause.
+- Remaining user action: verify in WhatsApp Business Manager that the template NAME is exactly atrium_rent_reminder, APPROVED, for the SAME phone number connected via Chakra; the result panel shows the exact provider error if it persists. Cloudflare mirror still needs CLOUDFLARE_API_TOKEN rotated.
