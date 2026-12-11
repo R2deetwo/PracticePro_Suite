@@ -50,6 +50,13 @@ Work Log:
   (targeted), both accepted and in_progress at dispatch time. Task-97's
   server-side fixes (exportFounderData, session-scoped getFileUrl) reach users
   through the backend deploy.
+- PROMOTE HOTFIX: both targeted promotes failed at the root-tsc gate — round
+  97's own new test (backlogRound98.test.ts:53) passed rentAmount into
+  annualisedServiceCharge's narrower param type, an error the round's local
+  gate missed. Fixed properly by widening the production signature to the real
+  rentalDetails shape (the call sites pass property.rentalDetails, which
+  carries rentAmount) — no casts, no test edits. Local re-proof: root tsc 0/0,
+  the 13 tests in the file green. Re-dispatched both promotes on the fix.
 - Observed in the queue: Dependabot opened cross-spawn + vite-8.4.2 bump PRs
   against the fresh main head — the vite major PR fails CI (expected; OPS-27/R6
   owns that migration properly — do not force-merge). 9 Dependabot advisories

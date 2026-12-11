@@ -106,7 +106,7 @@ export function annualisedRent(rentalDetails?: { rentAmount?: number; rentFreque
     return amount * periods;
 }
 
-export function annualisedServiceCharge(rentalDetails?: { serviceCharge?: number; serviceChargeAmount?: number; serviceChargeFrequency?: string; rentFrequency?: string } | null): number {
+export function annualisedServiceCharge(rentalDetails?: { rentAmount?: number; serviceCharge?: number; serviceChargeAmount?: number; serviceChargeFrequency?: string; rentFrequency?: string } | null): number {
     if (!rentalDetails) return 0;
     const amount = Number(rentalDetails.serviceChargeAmount ?? rentalDetails.serviceCharge ?? 0);
     if (!amount) return 0;
