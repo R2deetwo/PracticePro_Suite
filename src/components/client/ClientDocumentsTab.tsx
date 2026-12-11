@@ -8,7 +8,7 @@ import { ShieldCheck as IdentificationIcon } from 'lucide-react';
 import { useUI } from '../../contexts/UIContext';
 import { Select, Button } from '../ui';
 import { useAuth } from '../../contexts/AuthContext';
-import { useMutation } from 'convex/react';
+import { useMutation, useConvex } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { uploadBlobToConvex, surfaceUploadError } from '../../utils/convexUpload';
 
@@ -38,6 +38,11 @@ export const ClientDocumentsTab: React.FC<ClientDocumentsTabProps> = ({ document
     // carries a storageId, not a base64 data URL (the pre-V4 path wrote the
     // whole file inline into the documents row).
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    // CLT-03 (audit fix): storage-backed documents need the session-scoped
+    // getFileUrl read to resolve their signed download URL — the old handler
+    // silently returned for anything without a dataUrl, so every V4-era
+    // portal upload had a dead download button.
+    const convexClient = useConvex();
     const [isDragging, setIsDragging] = useState(false);
     const fileInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -90,11 +95,42 @@ export const ClientDocumentsTab: React.FC<ClientDocumentsTabProps> = ({ document
         }
     };
     
-    const handleDownload = (doc: Document) => {
-        if (!doc.file?.dataUrl) return;
+    const handleDownload = async (doc: Document) => {
+        // CLT-03 (audit fix): TWO honest paths —
+        //   1. legacy inline dataUrl (pre-V4 rows) → download directly;
+        //   2. storage-backed rows (storageId, no dataUrl) → resolve the
+        //      signed URL through the AUTHENTICATED getFileUrl read, then
+        //      download. Nothing here is silent: a document with neither
+        //      shape tells the user the file cannot be downloaded.
+        if (doc.file?.dataUrl) {
+            triggerBrowserDownload(doc.file.dataUrl, doc.file.name);
+            return;
+        }
+        const storageId = doc.file?.storageId;
+        if (!storageId) {
+            addToast('This document has no downloadable file attached yet — ask your firm to re-upload it.', { type: 'error' });
+            return;
+        }
+        try {
+            const url = await convexClient.query('myFunctions:getFileUrl' as any, { storageId, sessionToken: bearerToken ?? undefined });
+            if (!url) {
+                addToast('The file is no longer available in storage — ask your firm to re-upload it.', { type: 'error' });
+                return;
+            }
+            triggerBrowserDownload(url as string, doc.file?.name || 'document');
+        } catch (e: any) {
+            addToast(`Download failed: ${e?.message || 'could not resolve the file URL'}.`, { type: 'error' });
+        }
+    };
+
+    const triggerBrowserDownload = (href: string, filename: string) => {
         const link = document.createElement('a');
-        link.href = doc.file.dataUrl;
-        link.download = doc.file.name;
+        link.href = href;
+        link.download = filename;
+        // Cross-origin signed URLs ignore `download` — open in a new tab so
+        // the browser's own viewer/save flow handles it.
+        link.target = '_blank';
+        link.rel = 'noopener';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);

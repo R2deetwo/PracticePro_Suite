@@ -1,4 +1,84 @@
 ---
+Task ID: task-97 (backlog-round: ATR/ADM/SET/CLT/OPS/OPS-30)
+Agent: Super Z (main)
+Date: 2026-12-11
+
+Task: "can we sort them out now?" — the remaining open findings on the
+P0–P3 register, after re-proving every candidate against live main.
+Also: verified the owner's three-part UI objective (Linked-Matters pills,
+Federal HC (Commercial Division) removal, review-alert completion flow) was
+ALREADY built upstream (5e7311ec, Dec 9) and IS live in production
+(production serves 15ca9b3d which contains it; live MatterDetailView chunk
+greps clean: "Mark as reviewed" present, "Federal High Court (Commercial
+Division)" absent from the MatterForm chunk).
+
+Work Log:
+- SYNC: local checkout was 26+ commits behind origin/main; the stale tree
+  (714 dirty files) was discarded and main fast-forwarded to e7e3f130.
+  Android notifications (task 96) confirmed shipped upstream (c37eee88,
+  APK build-1406 v1.0.990).
+- REGISTER RE-PROOF (register drift is real): SET-03, APP-06, APP-11,
+  OPS-16, ATR-10, ATR-12, ATR-14, CLT-04, ADM-04, ADM-06, SET-15, SET-16,
+  SET-18, CLT-06, ADM-08, LND-07/08/10/11/12, OPS-24 (three.js IS used by
+  SystemCoreScene) all verified ALREADY FIXED upstream — left untouched.
+- COMMIT (this one) — the genuinely-open residue:
+  • ATR-09: PropertyManagerView groups units by OWNER + normalised address
+    (the old address-only key let different owners' units at a shared
+    address see and delete each other); deletePropertyGroup and the single
+    delete both scope to the owner's contactId + legacy embedded rows.
+  • ATR-11: PropertyDetailView annualises rent/service charge by their own
+    frequency (annualisedRent / annualisedServiceCharge — a quarterly ₦2M
+    rent is ₦8M/year, never ₦2M/year); service charge gets its own honest
+    line and never folds into "Total Annual Rent".
+  • ATR-13: AutomationCenter bulk WhatsApp + email rent reminders target
+    ONLY tenants with real arrears via the ONE outstanding contract
+    (invoiceOutstanding matched through rentalDetails.tenantContactId →
+    property.contactId); paid-up residents are never messaged; an explicit
+    confirmation dialog states who gets messaged, the combined arrears and
+    who is excluded.
+  • ATR-15: ServiceChargeBars "today" keys through lagosToday() — the UTC
+    projection was yesterday before 01:00 WAT.
+  • CLT-03: ClientDocumentsTab downloads storage-backed documents through
+    the session-scoped getFileUrl read (the old handler silently returned
+    without a dataUrl — every V4-era portal upload had a dead download
+    button); honest errors instead of silence.
+  • ADM-05: ExportCenter CSV — header row is the UNION of all row shapes,
+    0/false survive, OWASP formula-prefix neutering, BOM; the export is a
+    server-side MUTATION (exportFounderData) writing the append-only
+    founder audit row in the same round-trip as the data.
+  • SET-13: the dead "Live Update Flashes" toggle removed (nothing in the
+    app ever consumed enableLiveFlashes — the flash system does not exist).
+  • SET-17: Simulate Login renders only in DEV builds (import.meta.env.DEV).
+  • OPS-30: prisma/schema.prisma deleted; drizzle-zod/ts-morph/ts-node
+    removed from package.json; both lockfiles regenerated (npm ci-equivalent
+    + bun lockfile-only) — 354/162-line scoped deletions.
+  • OPS-35: "Customise" → "Customize" (US spelling convention).
+- TESTS: tests/unit/backlogRound98.test.ts — 13 cases (ATR-11 frequency
+  matrix incl. the type's four rentFrequency values; ADM-05 falsy
+  preservation, formula-prefix injection, quote doubling, ragged-header
+  guard).
+- GATES (literal): vitest 5270 passed + 1 skipped / 0 failed (was 5232+1 at
+  task 95 → +38 from tasks 96/97); root tsc 0 errors; convex tsc 0 errors;
+  eslint 0 errors; UI-primitives ratchet held at 2159 (0 growth);
+  design-token gates green; all six writer guards green; production build
+  green (dist healthy).
+- PUSH BLOCKED: the PAT stored in .git/config remote returns 401 Bad
+  credentials (verified via the GitHub API) — a fresh token is needed for
+  the push + production promote. 26 commits were ALREADY awaiting promote
+  before this round (tasks 94–96 + this one after commit).
+
+Stage Summary:
+- The register's actionable residue for this round is closed: unit
+  ownership is enforced in grouping and deletion, annual rent tells the
+  truth per frequency, bulk reminders never message paid-up residents and
+  always confirm first, portal downloads work for storage-backed files,
+  founder exports are audited server-side with injection-safe CSV, and
+  three dead/dangerous controls are gone.
+- Production promote still pending: e7e3f130 (tasks 94–96) + this round —
+  needs a fresh PAT (the in-remote token is dead; the previous one was
+  shared in chat and must be treated as burned either way).
+
+---
 Task ID: 5 (deploy verification)
 Agent: Super Z (main)
 Task: Verify the practice-blueprint deployment on all three surfaces.

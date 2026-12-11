@@ -690,7 +690,11 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                                                         <EditIcon className="w-4 h-4" />
                                                     </button>
 
-                                                    {/* Simulate Login (Dev Only) */}
+                                                    {/* Simulate Login (Dev Only) — SET-17: this switch-user
+                                                        affordance must never render in production builds;
+                                                        production account switching is an owner/admin
+                                                        concern handled by real authentication flows. */}
+                                                    {import.meta.env.DEV && (
                                                     <button
                                                         onClick={() => {
                                                             openModal('deleteConfirmation', user.id, {
@@ -708,6 +712,7 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                                                     >
                                                         <UserCircleIcon className="w-4 h-4" />
                                                     </button>
+                                                    )}
 
                                                     {/* Remove User / Deactivate / Reactivate Button */}
                                                     {user.id !== currentUser.id && !isDeactivated && (

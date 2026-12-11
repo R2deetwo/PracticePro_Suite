@@ -1470,17 +1470,25 @@ export const getSystemErrors = query({
 });
 
 /**
- * query: getExportData
- * Returns data formatted for CSV export — firm list with all billing details.
+ * mutation: exportFounderData
+ * Returns data formatted for CSV export — firm list with all billing
+ * details.
+ *
+ * ADM-05 (audit fix): exports of platform personal data are now audited
+ * SERVER-SIDE. This used to be a bare query (queries cannot write), so the
+ * only trace of a founder pulling every firm's admin emails lived in the
+ * client's memory. It is a MUTATION now: the append-only audit_logs row is
+ * written by the same server round-trip that returns the rows — an export
+ * cannot happen without its witness. Founder-gated as before.
  */
-export const getExportData = query({
+export const exportFounderData = mutation({
   args: {
     sessionToken: v.optional(v.string()),
     tokenIdentifier: v.string(),
     exportType: v.union(v.literal("firms"), v.literal("mrr"), v.literal("churn")),
   },
   handler: async (ctx, args) => {
-    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const founder = await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
     // Bounded platform reads (Item 4): documented caps, never unbounded.
     // ROUND 1-A2: private matters are excluded from the export (same
@@ -1497,8 +1505,9 @@ export const getExportData = query({
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
 
+    let rows: any[];
     if (args.exportType === "firms") {
-      return firms.map((f: any) => ({
+      rows = firms.map((f: any) => ({
         firmName: f.name || 'Unnamed',
         adminEmail: users.find((u: any) => u.firmId === f._id && u.role === 'Admin')?.email || '',
         product: f.product || 'legal',
@@ -1510,10 +1519,8 @@ export const getExportData = query({
         annualSubscription: calcPlatformRevenue(f),
         joinedAt: f._creationTime ? new Date(f._creationTime).toISOString().split('T')[0] : 'Unknown',
       }));
-    }
-
-    if (args.exportType === "mrr") {
-      return firms.map((f: any) => ({
+    } else if (args.exportType === "mrr") {
+      rows = firms.map((f: any) => ({
         firmName: f.name || 'Unnamed',
         product: f.product || 'legal',
         plan: f.subscriptionPlan || 'Core',
@@ -1522,28 +1529,44 @@ export const getExportData = query({
         annualSubscription: calcPlatformRevenue(f),
         setupFeePaid: f.setupFeePaid ? 'Yes' : 'No',
       }));
+    } else {
+      // churn — bounded platform read (presence rows ≈ one per user)
+      const presence = await ctx.db.query("presence").take(5000);
+      rows = firms.map((f: any) => {
+        const firmUsers = users.filter((u: any) => u.firmId === f._id);
+        const firmPresence = presence.filter((p: any) => p.firmId === f._id);
+        const lastActivity = Math.max(
+          ...firmPresence.map((p: any) => p.updatedAt || 0),
+          ...firmUsers.map((u: any) => u._creationTime || 0),
+          f._creationTime || 0
+        );
+        const daysSinceActive = Math.floor((now - lastActivity) / DAY);
+        return {
+          firmName: f.name || 'Unnamed',
+          plan: f.subscriptionPlan || 'Core',
+          userCount: firmUsers.length,
+          daysSinceActive,
+          churnRisk: daysSinceActive > 30 ? 'HIGH' : daysSinceActive > 14 ? 'MEDIUM' : 'LOW',
+          lastActive: lastActivity > 0 ? new Date(lastActivity).toISOString().split('T')[0] : 'Unknown',
+        };
+      }).sort((a: any, b: any) => b.daysSinceActive - a.daysSinceActive);
     }
 
-    // churn — bounded platform read (presence rows ≈ one per user)
-    const presence = await ctx.db.query("presence").take(5000);
-    return firms.map((f: any) => {
-      const firmUsers = users.filter((u: any) => u.firmId === f._id);
-      const firmPresence = presence.filter((p: any) => p.firmId === f._id);
-      const lastActivity = Math.max(
-        ...firmPresence.map((p: any) => p.updatedAt || 0),
-        ...firmUsers.map((u: any) => u._creationTime || 0),
-        f._creationTime || 0
-      );
-      const daysSinceActive = Math.floor((now - lastActivity) / DAY);
-      return {
-        firmName: f.name || 'Unnamed',
-        plan: f.subscriptionPlan || 'Core',
-        userCount: firmUsers.length,
-        daysSinceActive,
-        churnRisk: daysSinceActive > 30 ? 'HIGH' : daysSinceActive > 14 ? 'MEDIUM' : 'LOW',
-        lastActive: lastActivity > 0 ? new Date(lastActivity).toISOString().split('T')[0] : 'Unknown',
-      };
-    }).sort((a: any, b: any) => b.daysSinceActive - a.daysSinceActive);
+    // ADM-05: the export leaves a server-side witness — append-only, same
+    // round-trip as the data, so an export cannot happen unlogged. The
+    // firms/churn exports carry admin emails and user counts (personal
+    // data under NDPA).
+    await logFounderAudit(ctx, founder, {
+      action: "platform_data_exported",
+      resource: "export",
+      metadata: {
+        exportType: args.exportType,
+        rowCount: rows.length,
+        exportedAt: now,
+      },
+    });
+
+    return rows;
   },
 });
 

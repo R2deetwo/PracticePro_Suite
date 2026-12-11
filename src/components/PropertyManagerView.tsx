@@ -227,23 +227,28 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
             }
         });
 
-        // Group by address (using normalizeAddress for consistent grouping)
+        // ATR-09 (audit fix): group by OWNER + normalised address — the old
+        // address-only key made different owners' units at a shared address
+        // one group, so owners could see (and group-delete) each other's
+        // units. The owner is part of the key; the unit count is still the
+        // property's own inventory (R41).
         const grouped: { property: Property, ownerName: string, ownerId: string, unitCount: number }[] = [];
-        const addressMap = new Map<string, number>();
+        const ownerAddressMap = new Map<string, number>();
 
         rawProps.forEach(item => {
             const addr = normalizeAddress(item.property.address || 'Unknown Address');
+            const ownerKey = `${item.ownerId || 'unlinked'}::${addr}`;
             // R41 — the count is the property's OWN inventory first
             // (numberOfUnits field, else the embedded units array), not
             // just how many rows share an address: a multi-unit estate is
             // ONE row with embedded units, which the old ++ logic counted
             // as 1 — so Parkview's "8 Units" chip never rendered.
             const base = unitCountBase(item.property);
-            if (addressMap.has(addr)) {
-                const index = addressMap.get(addr)!;
+            if (ownerAddressMap.has(ownerKey)) {
+                const index = ownerAddressMap.get(ownerKey)!;
                 grouped[index].unitCount += base;
             } else {
-                addressMap.set(addr, grouped.length);
+                ownerAddressMap.set(ownerKey, grouped.length);
                 grouped.push({ ...item, unitCount: base });
             }
         });
@@ -347,11 +352,19 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
         );
     }
 
-    // Unified helper: delete all units at an address from Convex + local state + legacy contact array
+    // ATR-09 (audit fix): delete all units at an address FROM THIS OWNER
+    // ONLY — the old address-only match reached across owners at a shared
+    // address (a building with units owned by different clients), deleting
+    // other owners' units with this one. Ownership is resolved through the
+    // same link the list uses: property.contactId, plus the owner's legacy
+    // embedded properties array.
     const deletePropertyGroup = async (ownerId: string, propertyAddress: string): Promise<number> => {
         const normalizedAddr = normalizeAddress(propertyAddress);
+        const owner = (contacts || []).find(c => c.id === ownerId);
+        const legacyIds = new Set((owner?.properties || []).map(p => p.id));
         const allUnits = (coreState.properties || []).filter(p =>
-            normalizeAddress(p.address || '') === normalizedAddr
+            normalizeAddress(p.address || '') === normalizedAddr &&
+            ((ownerId ? p.contactId === ownerId : true) || legacyIds.has(p.id))
         );
         const unitIds = Array.from(new Set(allUnits.map(u => u.id).filter(Boolean)));
 
@@ -360,8 +373,8 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
             unitIds.map(id => dataHandlers.handleDeleteProperty(id, propertyAddress))
         );
 
-        // Strip legacy contact properties for this address
-        const owner = (contacts || []).find(c => c.id === ownerId);
+        // Strip legacy contact properties for this address (owner already
+        // resolved above for the ATR-09 ownership scoping).
         if (owner && owner.properties && owner.properties.length > 0) {
             const remaining = owner.properties.filter(p =>
                 normalizeAddress(p.address || '') !== normalizedAddr
@@ -377,8 +390,13 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
     const handleDeleteProperty = (e: React.MouseEvent, propertyId: string, ownerId: string, propertyAddress: string) => {
         e.stopPropagation();
         const normalizedAddr = normalizeAddress(propertyAddress);
+        // ATR-09 (audit fix): count and delete THIS OWNER's units only —
+        // mirror of deletePropertyGroup's ownership scoping.
+        const owner = (contacts || []).find(c => c.id === ownerId);
+        const legacyIds = new Set((owner?.properties || []).map(p => p.id));
         const allUnits = (coreState.properties || []).filter(p =>
-            normalizeAddress(p.address || '') === normalizedAddr
+            normalizeAddress(p.address || '') === normalizedAddr &&
+            ((ownerId ? p.contactId === ownerId : true) || legacyIds.has(p.id))
         );
         const unitCount = allUnits.length;
 

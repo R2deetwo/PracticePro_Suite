@@ -40,6 +40,10 @@ import { Property } from '../../types';
 import { formatNairaCompact, formatNairaFull, formatDateShort } from '../../utils/formatting';
 import { CalendarIcon, XIcon, CheckCircleIcon, DownloadIcon } from '../../constants';
 import { resolveServiceChargeAmount } from '../../utils/serviceCharge';
+// ATR-15 (audit fix): "today" is the LAGOS day — `toISOString().split('T')[0]`
+// is the UTC projection, which before 01:00 WAT is YESTERDAY. The firm's
+// single timezone anchor lives in lagosDate.ts (ROUND 54).
+import { lagosToday } from '../../utils/lagosDate';
 import {
     buildTimeline,
     buildRentTimeline,
@@ -847,7 +851,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         const settlementMethod = period.paidOnTime === false ? 'Paid Late' :
                                   coverage ? `Advance Payment (${coverage.cycles} ${coverage.unit})` :
                                   period.isAdvance ? 'Advance Payment' : 'Paid On Time';
-        const paymentDate = period.paidDate || new Date().toISOString().split('T')[0];
+        const paymentDate = period.paidDate || lagosToday();
 
         // Correspondence identity — legal form + professional title
         // (2026-09-12): "Atrium Estates Ltd", "Ada Obi — Property Manager".
@@ -1013,7 +1017,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         // paidOnTime reflects USER INTENT (Paid On Time → green, Paid Late →
         // orange) — never auto-override the explicit selection.
         let paidOnTime: boolean | undefined;
-        const todayIso = new Date().toISOString().split('T')[0];
+        const todayIso = lagosToday();
         if (newStatus === 'paid') paidOnTime = true;
         else if (newStatus === 'late') paidOnTime = false;
         else if (newStatus === 'advance_paid') paidOnTime = true;
@@ -1122,7 +1126,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         } as Property['rentalDetails'];
         onUpdate(updatedRental!);
 
-        const todayIso = new Date().toISOString().split('T')[0];
+        const todayIso = lagosToday();
         setSelectedPeriod(prev => prev ? {
             ...prev, status: 'advance_paid' as const, isAdvance: true,
             paidOnTime: true, paidDate: todayIso,
@@ -1156,7 +1160,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         const prevBanked = Number(existing?.paidAmount) || (selectedPeriod.paidAmount || 0);
         const newBanked = Math.min(prevBanked + amount, selectedPeriod.amount);
         const nowRemaining = Math.max(0, selectedPeriod.amount - newBanked);
-        const todayIso = new Date().toISOString().split('T')[0];
+        const todayIso = lagosToday();
         const completed = newBanked >= selectedPeriod.amount * 0.999;
 
         const updatedRow = {

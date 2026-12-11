@@ -80,9 +80,39 @@ const calculateRentReviewDate = (leaseEnd?: string, frequency?: string) => {
 
     const reviewDate = new Date(noticeDate);
     reviewDate.setDate(reviewDate.getDate() - 14);
-    
+
     return reviewDate;
 };
+
+/**
+ * ATR-11 (audit fix): a rent/service-charge figure is only comparable as a
+ * per-year number when its BILLING FREQUENCY is honoured. A ₦2M quarterly
+ * rent is ₦8M/year, not ₦2M/year — the old "Total Annual Rent" summed raw
+ * `rentAmount`s across mixed-frequency tenancies and mislabelled the result
+ * "/year".
+ */
+export const RENT_FREQUENCY_PERIODS_PER_YEAR: Record<string, number> = {
+    annually: 1,
+    'bi-annually': 2,
+    quarterly: 4,
+    monthly: 12,
+};
+
+export function annualisedRent(rentalDetails?: { rentAmount?: number; rentFrequency?: string } | null): number {
+    if (!rentalDetails) return 0;
+    const amount = Number(rentalDetails.rentAmount || 0);
+    if (!amount) return 0;
+    const periods = RENT_FREQUENCY_PERIODS_PER_YEAR[(rentalDetails.rentFrequency || '').toLowerCase()] ?? 1;
+    return amount * periods;
+}
+
+export function annualisedServiceCharge(rentalDetails?: { serviceCharge?: number; serviceChargeAmount?: number; serviceChargeFrequency?: string; rentFrequency?: string } | null): number {
+    if (!rentalDetails) return 0;
+    const amount = Number(rentalDetails.serviceChargeAmount ?? rentalDetails.serviceCharge ?? 0);
+    if (!amount) return 0;
+    const periods = RENT_FREQUENCY_PERIODS_PER_YEAR[(rentalDetails.serviceChargeFrequency || rentalDetails.rentFrequency || '').toLowerCase()] ?? 1;
+    return amount * periods;
+}
 
 
 const PropertyDetailViewContent: React.FC = () => {
@@ -1061,14 +1091,28 @@ const PropertyDetailViewContent: React.FC = () => {
 
                                     {(isLeased || isSale || (property.value && property.value > 0)) && (
                                         <DetailItem
-                                            label={isLeased ? (hasMultipleUnits ? "Total Annual Rent" : "Rent Amount") : (isSale ? "Target Price" : "Valuation")}
+                                            label={isLeased ? (hasMultipleUnits ? "Total Annual Rent" : "Annual Rent") : (isSale ? "Target Price" : "Valuation")}
                                             value={<><NairaSymbol />{formatNaira(
                                                 isLeased
                                                     ? (hasMultipleUnits
-                                                        ? allUnits.reduce((sum: number, u: Property) => sum + Number((u.rentalDetails as any)?.rentAmount || 0), 0)
-                                                        : (property.rentalDetails?.rentAmount || 0))
+                                                        // ATR-11 (audit fix): annualise each unit's rent by
+                                                        // ITS OWN frequency — summing raw rentAmount across
+                                                        // mixed monthly/quarterly/annual tenancies understated
+                                                        // (or overstated) the true annual figure.
+                                                        ? allUnits.reduce((sum: number, u: Property) => sum + annualisedRent(u.rentalDetails), 0)
+                                                        : annualisedRent(property.rentalDetails))
                                                     : (isSale ? property.saleDetails?.targetPrice : property.value) || 0
                                             )} <span className="text-xs text-slate-400 font-normal">{isLeased ? '/year' : ''}</span></>}
+                                        />
+                                    )}
+                                    {/* ATR-11: service charge is NOT rent — it is never
+                                        folded into the annual rent figure; when a service
+                                        charge exists it gets its own honest line, annualised
+                                        by its own frequency. */}
+                                    {isLeased && annualisedServiceCharge(property.rentalDetails) > 0 && (
+                                        <DetailItem
+                                            label="Annual Service Charge"
+                                            value={<><NairaSymbol />{formatNaira(annualisedServiceCharge(property.rentalDetails))} <span className="text-xs text-slate-400 font-normal">/year</span></>}
                                         />
                                     )}
 

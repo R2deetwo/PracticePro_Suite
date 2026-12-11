@@ -358,16 +358,10 @@ const CalendarDayStartSetting: React.FC = () => {
 
 const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, className }) => {
     const { fontSize, setFontSize } = useUI();
-    const { currentUser, updateCurrentUser } = useAuth();
+    const { currentUser } = useAuth();
     const { updateItem } = useDataActions();
     // Re-render trigger for haptics/sound toggles (they read from localStorage)
     const [hapticsToggle, setHapticsToggle] = useState(0);
-
-    const handleToggleFlashes = () => {
-        if (!currentUser) return;
-        const newVal = !(currentUser.enableLiveFlashes ?? true);
-        updateCurrentUser({ enableLiveFlashes: newVal });
-    };
 
     return (
         <>
@@ -425,14 +419,11 @@ const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, clas
                             </div>
                         </div>
 
-                        <div className="pt-4 border-t border-slate-200 dark:border-zinc-700">
-                            <Toggle
-                                label="Live Update Flashes"
-                                description="Visually flash interface elements (counters, cards) when data updates in real-time."
-                                isChecked={currentUser?.enableLiveFlashes ?? true}
-                                onToggle={handleToggleFlashes}
-                            />
-                        </div>
+                        {/* SET-13: the "Live Update Flashes" toggle was removed.
+                            The visual-flash system it described was never built —
+                            nothing in the app consumed `enableLiveFlashes`, so the
+                            control was dead UI that silently did nothing. If a real
+                            flash layer ships later, restore the toggle alongside it. */}
                     </div>
                 </div>
             </SettingsCard>
@@ -534,7 +525,7 @@ const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, clas
                 taps) and notification sounds. These are no-ops on web. */}
             <SettingsCard title="Haptics & Sounds" className={className}>
                 <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">
-                    Customise physical feedback and sounds on your mobile device.
+                    Customize physical feedback and sounds on your mobile device.
                     These settings only apply when using the PracticePro mobile app.
                 </p>
                 <div className="space-y-4">

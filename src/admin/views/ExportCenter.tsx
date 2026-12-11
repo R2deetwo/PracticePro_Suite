@@ -3,26 +3,48 @@
  */
 
 import React, { useState } from 'react';
-import { useQuery } from 'convex/react';
+import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useFounderAuth, useFounderToast } from '../FounderContexts';
 
 const CARD = 'bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm overflow-hidden';
 
-function downloadCSV(filename: string, rows: any[]) {
+export function downloadCSV(filename: string, rows: any[]) {
     if (!rows.length) return;
-    const headers = Object.keys(rows[0]);
+    // ADM-05 (audit fix): the header row is the UNION of every row's keys
+    // (first-seen order) — the old first-row-only header produced ragged CSV
+    // whenever rows had different shapes. Falsy-but-meaningful values (0,
+    // false, empty string) are preserved; only null/undefined become ''.
+    const headerSet = new Set<string>();
+    rows.forEach(r => Object.keys(r ?? {}).forEach(k => headerSet.add(k)));
+    const headers = Array.from(headerSet);
     const csv = [
         headers.join(','),
-        ...rows.map(r => headers.map(h => `"${String(r[h] || '').replace(/"/g, '""')}"`).join(','))
+        ...rows.map(r => headers.map(h => csvCell(r?.[h])).join(','))
     ].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+}
+
+/**
+ * ADM-05: one CSV cell, escaped honestly:
+ *  - null/undefined → '' (a MISSING value is not the same as the NUMBER 0
+ *    or the BOOLEAN false — the old `r[h] || ''` erased them);
+ *  - always quoted, `"` doubled;
+ *  - OWASP CSV-injection guard: a leading = + - @ tab or CR (spreadsheet
+ *    formula prefixes) is neutered with a leading apostrophe so a crafted
+ *    firm/user name cannot become a formula in Excel/Sheets.
+ */
+export function csvCell(value: unknown): string {
+    if (value === null || value === undefined) return '""';
+    let s = String(value);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
 }
 
 type ExportType = 'firms' | 'mrr' | 'churn';
@@ -38,21 +60,35 @@ export const ExportCenter: React.FC = () => {
     const { addToast } = useFounderToast();
     const tokenIdentifier = currentUser?.email || '';
     const [exportType, setExportType] = useState<ExportType | null>(null);
+    const [exporting, setExporting] = useState<ExportType | null>(null);
 
-    const data = useQuery(api.founderMetrics.getExportData,
-        tokenIdentifier && exportType ? { tokenIdentifier, sessionToken: bearerToken ?? undefined, exportType } : "skip");
+    // ADM-05 (audit fix): the export is a server-side MUTATION now — the
+    // append-only founder audit row is written by the same round-trip that
+    // returns the rows, so every personal-data export leaves a witness.
+    const runExport = useMutation(api.founderMetrics.exportFounderData);
 
-    const handleExport = (type: ExportType) => {
-        setExportType(type);
-    };
-
-    React.useEffect(() => {
-        if (data && exportType) {
-            downloadCSV(`practicepro-${exportType}-${new Date().toISOString().split('T')[0]}.csv`, data as any[]);
-            addToast(`Exported ${(data as any[]).length} rows.`, { type: 'success' });
+    const handleExport = async (type: ExportType) => {
+        if (exporting) return;
+        setExporting(type);
+        try {
+            const rows = await runExport({
+                tokenIdentifier,
+                sessionToken: bearerToken ?? undefined,
+                exportType: type,
+            }) as any[];
+            if (!rows?.length) {
+                addToast('Nothing to export yet — no rows matched this report.', { type: 'info' });
+                return;
+            }
+            downloadCSV(`practicepro-${type}-${new Date().toISOString().split('T')[0]}.csv`, rows);
+            addToast(`Exported ${rows.length} rows.`, { type: 'success' });
+        } catch (e: any) {
+            addToast(`Export failed: ${e?.message || 'please try again'}`, { type: 'error' });
+        } finally {
+            setExporting(null);
             setExportType(null);
         }
-    }, [data, exportType]);
+    };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-20">
@@ -66,7 +102,7 @@ export const ExportCenter: React.FC = () => {
                     <button
                         key={opt.type}
                         onClick={() => handleExport(opt.type)}
-                        disabled={exportType !== null}
+                        disabled={exporting !== null}
                         className={`${CARD} w-full text-left hover:border-primary-400 transition-colors disabled:opacity-50`}
                     >
                         <div className="flex items-center gap-3 min-w-0">
@@ -79,7 +115,7 @@ export const ExportCenter: React.FC = () => {
                                 <p className="text-sm font-bold text-slate-900 dark:text-white">{opt.label}</p>
                                 <p className="text-xs text-slate-500 truncate">{opt.description}</p>
                             </div>
-                            {exportType === opt.type && (
+                            {exporting === opt.type && (
                                 <div className="ml-auto flex-shrink-0">
                                     <div className="w-5 h-5 border-2 border-primary-600 border-t-transparent rounded-full animate-spin" />
                                 </div>
