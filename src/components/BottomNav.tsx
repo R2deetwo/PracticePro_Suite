@@ -208,6 +208,11 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         if (item.view === 'matters' && !isLegal) return false;
         if (item.view === 'research' && !isLegal) return false;
         if (item.view === 'documents' && !isLegal) return false;
+        // PRODUCT BOUNDARY (Atrium isolation): ALOA Vox (quickCapture) is a
+        // legal-practice surface — the tab never renders in pure Atrium, so
+        // an Atrium firm can never reach the legal capture view (or its
+        // upgrade card) from the mobile bar. Vega/Komplete unchanged.
+        if (item.view === 'quickCapture' && !isLegal) return false;
         if (item.view === 'properties' && !hasPropertyFeatures) return false;
         return item.permission(permissions);
     });

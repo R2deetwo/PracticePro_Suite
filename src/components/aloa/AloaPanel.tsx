@@ -31,6 +31,8 @@ import { readWhisperPref, writeWhisperPref } from '../quickcapture/QuickCaptureV
 import { getStartupViewPreference, setStartupViewPreference } from '../../utils/startupViewPreference';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDocumentState } from '../../contexts/DocumentContext';
+import { useProduct } from '../../contexts/ProductContext';
+import { getAssistantName } from '../../utils/assistantIdentity';
 
 import { Z_CLASS } from '../../overlays/constants';
 const AloaPanel: React.FC = () => {
@@ -40,6 +42,15 @@ const AloaPanel: React.FC = () => {
     const { documentState } = useDocumentState();
     const { light } = useHapticFeedback();
     const { confirm, ConfirmDialog } = useConfirm();
+
+    // ── PRODUCT BOUNDARY (Atrium isolation) ─────────────────────────────
+    // ALOA/Vox/Court Mode are LEGAL-practice surfaces (Vega + Komplete).
+    // Pure Atrium workspaces see ONE assistant pane branded ARIA — no Vox,
+    // no Court Mode, no legal settings. Komplete keeps both tool sets.
+    // The assistant NAME comes from the central naming authority.
+    const { isProperty } = useProduct();
+    const assistantName = getAssistantName(isProperty);
+    const legalPanesAllowed = !isProperty;
 
     // Mobile detection
     const [isMobile, setIsMobile] = React.useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
@@ -53,6 +64,10 @@ const AloaPanel: React.FC = () => {
     // Initialized from the requested mode when the panel opens (deep links
     // still land directly in Court Mode), reset to chat when it closes so
     // the next open starts fresh.
+    // PRODUCT BOUNDARY: in pure Atrium mode the panel is Ask-only — a
+    // stale 'capture'/'court' deep link (header mic, calendar event,
+    // bookmarked URL caller from a legal session) is intercepted here
+    // and lands on the ARIA chat pane instead. Vega/Komplete are unchanged.
     const [mode, setMode] = React.useState<'chat' | 'capture' | 'court'>('chat');
     // ROUND 49 (owner spec, image_cddce7): the Court → Vox handoff text — set
     // by Court Mode's "Open in Vox with Context", rendered as a handoff card
@@ -66,9 +81,9 @@ const AloaPanel: React.FC = () => {
     const wasOpenRef = React.useRef(false);
     React.useEffect(() => {
         if (isPanelOpen && !wasOpenRef.current) {
-            setMode(panelInitialMode);
+            setMode(legalPanesAllowed ? panelInitialMode : 'chat');
             // Launching straight into capture = launching Aloa Vox.
-            if (panelInitialMode === 'capture') stampVoxUsedAt();
+            if (legalPanesAllowed && panelInitialMode === 'capture') stampVoxUsedAt();
         }
         if (!isPanelOpen && wasOpenRef.current) {
             setMode('chat');
@@ -112,7 +127,7 @@ const AloaPanel: React.FC = () => {
         if (anyBusy) {
             const stop = await confirm({
                 title: "Stop and keep what you've recorded?",
-                message: 'Your recording is safe on this device. Stop it now and close ALOA?',
+                message: `Your recording is safe on this device. Stop it now and close ${assistantName}?`,
                 confirmLabel: 'Stop and close',
                 cancelLabel: 'Keep recording',
             });
@@ -139,12 +154,14 @@ const AloaPanel: React.FC = () => {
 
     // §1.1 segment switching: entering the Vox pane is a Vox launch
     // (7-day card rule); a live take locks every other segment.
+    // PRODUCT BOUNDARY: Atrium never leaves the chat pane.
     const switchMode = React.useCallback((next: string) => {
         const value = next as 'chat' | 'capture' | 'court';
         if (value === mode) return;
+        if (!legalPanesAllowed && value !== 'chat') return;
         if (value === 'capture') stampVoxUsedAt();
         setMode(value);
-    }, [mode]);
+    }, [mode, legalPanesAllowed]);
 
     // ── ROUND 45 (owner directive 2026-12-02): the ⚙ settings ALWAYS rest
     // in the panel's ONE top row (beside Ask | Vox | Court) — the embedded
@@ -231,7 +248,7 @@ const AloaPanel: React.FC = () => {
                     ref={panelRef}
                     role="dialog"
                     aria-modal={isMobile ? true : undefined}
-                    aria-label="ALOA"
+                    aria-label={assistantName}
                     className={`aloa-drawer fixed top-0 bottom-0 right-0 h-app ${Z_CLASS.sidePanel} flex flex-col bg-white dark:bg-zinc-950 border-l border-slate-200 dark:border-zinc-800 animate-in slide-in-from-right duration-200 ${isMobile ? 'w-full inset-0 rounded-none pt-[var(--safe-top)]' : 'w-[520px] max-w-[calc(100vw-40px)] rounded-l-2xl overflow-hidden'}`}
                     data-layoutdbg="aloa-panel"
                     style={{ right: isShifted ? '520px' : '0' }}
@@ -265,8 +282,13 @@ const AloaPanel: React.FC = () => {
                     <div data-layoutdbg="aloa-top-row" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] flex-shrink-0 items-center gap-2 border-b border-slate-200 dark:border-zinc-800 bg-white px-3 py-2 dark:bg-zinc-950">
                         <div className="flex items-center gap-1.5 min-w-0 justify-self-start" aria-hidden="true">
                             <AloaIcon className="w-6 h-6 text-primary-600" />
-                            <span className="text-sm font-extrabold text-slate-900 dark:text-white hidden sm:inline">ALOA</span>
+                            <span className="text-sm font-extrabold text-slate-900 dark:text-white hidden sm:inline">{assistantName}</span>
                         </div>
+                        {/* PRODUCT BOUNDARY: the Ask | Vox | Court pill is a
+                            legal-practice affordance (Vega + Komplete only).
+                            Pure Atrium renders the panel Ask-only under ARIA
+                            branding — no Vox, no Court entry ever appears. */}
+                        {legalPanesAllowed && (
                         <SegmentedToggle
                             label="ALOA pane"
                             equalSegments
@@ -280,6 +302,7 @@ const AloaPanel: React.FC = () => {
                             disabledValues={disabledValues}
                             disabledReason="Finish or discard the dictation first."
                         />
+                        )}
                         <div className="flex items-center gap-1 min-w-0 justify-self-end">
                             {/* ROUND 45: the ⚙ — always resting in the top row. */}
                             <div ref={settingsAnchorRef} className="flex-shrink-0">
@@ -289,8 +312,8 @@ const AloaPanel: React.FC = () => {
                                     iconOnly
                                     icon={CogIcon}
                                     onClick={(e) => { e.stopPropagation(); setSettingsOpen((v) => !v); }}
-                                    aria-label="ALOA settings"
-                                    title="ALOA settings — Quiet Mode, launch preference, tips"
+                                    aria-label={`${assistantName} settings`}
+                                    title={`${assistantName} settings — Quiet Mode, launch preference, tips`}
                                     aria-haspopup="menu"
                                     aria-expanded={settingsOpen}
                                 />
@@ -300,13 +323,14 @@ const AloaPanel: React.FC = () => {
                                     onClose={() => setSettingsOpen(false)}
                                     align="end"
                                     minWidth={288}
-                                    ariaLabel="ALOA settings"
+                                    ariaLabel={`${assistantName} settings`}
                                 >
-                                    <MenuLabel>ALOA settings</MenuLabel>
-                                    {/* Quiet Mode — quiet-speech capture profile (the
-                                        same switch-row grammar the pane's old ⚙
-                                        menu used; toggling persists and pushes
-                                        down to the Vox pane). */}
+                                    <MenuLabel>{assistantName} settings</MenuLabel>
+                                    {/* PRODUCT BOUNDARY: Quiet Mode and the Vox
+                                        launch preference are capture-pane (legal)
+                                        settings — hidden in pure Atrium, where
+                                        the panel is Ask-only under ARIA. */}
+                                    {legalPanesAllowed && (
                                     <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                                         <label
                                             htmlFor="aloa-quiet-mode-toggle"
@@ -341,7 +365,8 @@ const AloaPanel: React.FC = () => {
                                             />
                                         </div>
                                     </div>
-                                    {isMobile ? (
+                                    )}
+                                    {legalPanesAllowed && isMobile ? (
                                         <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                                             <label
                                                 htmlFor="aloa-startup-toggle"
@@ -413,7 +438,7 @@ const AloaPanel: React.FC = () => {
                         </div>
                     </div>
 
-                    {mode === 'court' ? (
+                    {mode === 'court' && legalPanesAllowed ? (
                         <ErrorBoundary>
                             <AloaCourtMode
                                 onClose={() => handleClose()}
@@ -445,7 +470,7 @@ const AloaPanel: React.FC = () => {
                                 }}
                             />
                         </ErrorBoundary>
-                    ) : mode === 'capture' ? (
+                    ) : mode === 'capture' && legalPanesAllowed ? (
                         // Vox: ROUND 45 — the embedded pane's compact header
                         // strip (the "second header" with the pulsating Vox
                         // box) is REMOVED; the pane renders only its stage
@@ -466,8 +491,8 @@ const AloaPanel: React.FC = () => {
                     ) : (
                         <AloaChat
                             isMobile={isMobile}
-                            onOpenCapture={openCaptureMode}
-                            onOpenCourt={openCourtMode}
+                            onOpenCapture={legalPanesAllowed ? openCaptureMode : undefined}
+                            onOpenCourt={legalPanesAllowed ? openCourtMode : undefined}
                             onClosePanel={() => handleClose()}
                         />
                     )}

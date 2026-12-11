@@ -493,6 +493,11 @@ const Header: React.FC = React.memo(() => {
                     mic (discoverability) with a subtle lock dot — tapping it
                     opens Vox, where the upgrade card explains what they get
                     on Pro. */}
+                {/* PRODUCT BOUNDARY (Atrium isolation): the mic opens ALOA Vox
+                    (legal voice capture). Pure Atrium workspaces get no mic —
+                    their single assistant door is the ARIA FAB. Vega and
+                    Komplete are unchanged. */}
+                {!isProperty && (
                 <div className="relative hidden md:flex">
                     <Button
                         variant="bare"
@@ -513,6 +518,7 @@ const Header: React.FC = React.memo(() => {
                         </span>
                     )}
                 </div>
+                )}
 
                 {/* R61 — the demo Vega|Atrium product switcher is RETIRED.
                     Owner direction: it made no sense in the workspace captures

@@ -252,7 +252,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     const { currentUser, appMode, updateCurrentUser, originalUser, revertToOriginalUser, isImpersonating, bearerToken } = useAuth();
     const ui = useUI();
     const { view, selectedId, currentHistoryEntry, isSidebarRetracted, openModal, closeModal, navigateTo, theme, goBack } = ui;
-    const { product } = useProduct();
+    // PRODUCT BOUNDARY (Atrium isolation): pure Atrium workspaces have no
+    // legal surfaces — the quickCapture (ALOA Vox) view and its boot
+    // redirect are legal-only. isProperty === pure Atrium (ARIA branding).
+    const { product, isProperty } = useProduct();
 
     useBrainAutoIndex();
 
@@ -290,7 +293,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         if (flowState !== 'app') return;
         bootRedirectDone.current = true;
         const preference = getStartupViewPreference(currentUser.id);
-        if (preference !== 'capture') return; // 'auto' | 'office' → full office first
+        // PRODUCT BOUNDARY: the capture startup preference is a legal
+        // surface — never honored in pure Atrium (even if a stale
+        // preference survived a product switch, Atrium boots the office).
+        if (preference !== 'capture' || isProperty) return; // 'auto' | 'office' → full office first
         const isPhone =
             window.innerWidth < 768 ||
             /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -365,6 +371,19 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         openModal(target.modal as ModalType);
     }, [currentUser?.firmId, isDataLoaded, view, navigateTo, openModal]);
 
+    // ── PRODUCT BOUNDARY (Atrium isolation) — legal deep-link guard ──────
+    // /quick-capture (ALOA Vox) is a legal-practice surface. A pure Atrium
+    // workspace that lands on it (typed URL, stale bookmark from a legal
+    // session, or any stray navigateTo) is redirected to the Atrium Home
+    // dashboard — never the legal capture view. Court Mode has no URL route
+    // (it opens through the panel, which guards its own initial mode), so
+    // this covers the complete legal deep-link surface.
+    useEffect(() => {
+        if (isProperty && view === 'quickCapture') {
+            navigateTo('dashboard');
+        }
+    }, [isProperty, view, navigateTo]);
+
     const renderView = () => {
         // Portal users (Client/Tenant) load data from dedicated portal queries — they
         // must NEVER be blocked by the core-data skeleton, which tracks admin-side data
@@ -390,7 +409,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         // NEVER gated on the core-data skeleton — a lawyer walking into
         // court must be able to hit record within a second of opening the
         // app. Its own lazy chunk keeps it out of the dashboard bundle.
-        if (view === 'quickCapture') {
+        // PRODUCT BOUNDARY: legal-only view — a pure Atrium workspace that
+        // lands on it (stale /quick-capture deep link) is intercepted here
+        // and falls through to the office dashboard. Vega/Komplete unchanged.
+        if (view === 'quickCapture' && !isProperty) {
             document.title = "ALOA Vox — PracticePro";
             return <React.Suspense fallback={<GenericSkeleton />}><QuickCaptureView /></React.Suspense>;
         }
