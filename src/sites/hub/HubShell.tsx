@@ -242,7 +242,7 @@ export const HubFooter: React.FC<{
     onUsageClick: () => void;
     onContactSales: () => void;
 }> = ({ onPrivacyClick, onTermsClick, onCookieClick, onUsageClick, onContactSales }) => (
-    <footer className="bg-slate-950 border-t border-white/5 py-10 md:py-16 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-16">
+    <footer className="bg-[#11181C] border-t border-white/5 py-10 md:py-16 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-16">
         <div className="container mx-auto px-4 sm:px-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 md:gap-10 mb-12">
                 {/* Brand */}

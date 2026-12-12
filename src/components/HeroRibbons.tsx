@@ -2,7 +2,28 @@ import { useEffect, useRef } from 'react';
 import { drawRibbons, RIBBON_PRESET, type RibbonOptions } from '@/lib/ribbons';
 import { RIBBON_TIERS, createPacer } from '@/lib/ribbonPacer';
 
-export function HeroRibbons({ className = '', ground = '#050B18' }: { className?: string; ground?: string }) {
+/** The light-ground tone (2026-12-12): on the ivory hero the additive
+ * 'lighter' blend would wash the lines out, so the silk re-inks itself —
+ * normal blend, a deep emerald stroke, quieter alphas. Same geometry, same
+ * tiers, same one-frame-under-reduced-motion contract. */
+const LIGHT_TONE: Partial<RibbonOptions> = {
+  blend: 'source-over',
+  rgb: [4, 108, 78],
+  aMin: 0.05,
+  aMax: 0.38,
+};
+
+function isLightGround(ground: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(ground.trim());
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  // Relative luminance (the cheap WCAG form) — above the mid-grey line the
+  // ground is light and the ribbons re-ink.
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 140;
+}
+
+export function HeroRibbons({ className = '', ground = '#F7F8F6' }: { className?: string; ground?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -16,7 +37,8 @@ export function HeroRibbons({ className = '', ground = '#050B18' }: { className?
     // R82: quality is a TIER (dpr scale, line count, frame-rate floor) chosen by
     // measurement, not a fixed 10 fps throttle. Tiers only ever step DOWN.
     const pacer = createPacer(0);
-    const optsFor = (tier: number): RibbonOptions => ({ ...RIBBON_PRESET, lines: RIBBON_TIERS[tier].lines });
+    const tone = isLightGround(ground) ? LIGHT_TONE : {};
+    const optsFor = (tier: number): RibbonOptions => ({ ...RIBBON_PRESET, ...tone, lines: RIBBON_TIERS[tier].lines });
     let opts = optsFor(0);
 
     const draw = () => drawRibbons(ctx, W, H, t, opts, { heroW, ox });
@@ -105,7 +127,9 @@ export function HeroRibbons({ className = '', ground = '#050B18' }: { className?
       <canvas
         ref={ref}
         aria-hidden="true"
-        className={`pointer-events-none absolute top-0 right-0 h-full w-[54%] opacity-40 md:opacity-100 ${className}`}
+        className={`pointer-events-none absolute top-0 right-0 h-full w-[54%] ${
+          isLightGround(ground) ? 'opacity-70 md:opacity-90' : 'opacity-40 md:opacity-100'
+        } ${className}`}
       />
       <div aria-hidden="true" className={`${box} top-0`} style={{ height: fadePct, background: `linear-gradient(to bottom, ${ground}, ${ground}00)` }} />
       <div aria-hidden="true" className={`${box} bottom-0`} style={{ height: fadePct, background: `linear-gradient(to top, ${ground}, ${ground}00)` }} />

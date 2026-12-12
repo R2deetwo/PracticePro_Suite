@@ -49,14 +49,14 @@ export const AboutSection: React.FC<{ onContactSales: () => void }> = ({ onConta
     // R33: cache-busted like every landing asset (VITE_BUILD_SHA).
     const buildSha = (import.meta as any).env?.VITE_BUILD_SHA || Date.now();
     return (
-        <section id="about" className="py-16 sm:py-24" style={{ background: 'var(--color-paper)' }}>
+        <section id="about" className="py-16 sm:py-24 bg-[#F7F8F6] border-t border-[#11181C]/[0.08]">
             <div className="container mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 max-w-6xl mx-auto items-center">
                     <div ref={leftRef} className="w9-reveal-stagger">
-                        <p className="text-xs sm:text-xs font-bold uppercase tracking-[0.3em] mb-4" style={{ color: 'var(--color-moss)' }}>
+                        <p className="text-sm font-semibold text-primary-700 mb-4">
                             Who we are
                         </p>
-                        <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 mb-6">
+                        <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-[-0.02em] text-[#11181C] mb-6">
                             Built in Lagos.
                             <br />
                             Run in production.
@@ -79,7 +79,7 @@ export const AboutSection: React.FC<{ onContactSales: () => void }> = ({ onConta
                         them. Scrim caption composed ON the image (the
                         Atrium hero's legibility treatment, not decoration). */}
                     <div ref={cardRef} className="w9-reveal flex flex-col" style={{ '--w9-d': '420ms' } as React.CSSProperties}>
-                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 shadow-sm mb-6">
+                        <div className="relative rounded-2xl overflow-hidden border border-[#11181C]/[0.12] shadow-sm mb-6">
                             <img
                                 src={`/assets/landing/people/hub-team.jpg?v=${buildSha}`}
                                 alt="The PracticePro Systems team collaborating around a table in the Lagos office"
@@ -102,8 +102,8 @@ export const AboutSection: React.FC<{ onContactSales: () => void }> = ({ onConta
                                 </p>
                             </div>
                         </div>
-                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 sm:p-10 flex flex-col flex-1">
-                            <p className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-6">PracticePro Systems at a glance</p>
+                        <div className="bg-white rounded-2xl border border-[#11181C]/[0.10] shadow-sm p-8 sm:p-10 flex flex-col flex-1">
+                            <p className="text-sm font-semibold text-slate-500 mb-6">PracticePro Systems at a glance</p>
                             <ul className="space-y-6 flex-1">
                                 {ABOUT_FACTS.map((f, i) => (
                                     <li key={i} className="flex items-start gap-4">
@@ -114,13 +114,13 @@ export const AboutSection: React.FC<{ onContactSales: () => void }> = ({ onConta
                                     </li>
                                 ))}
                             </ul>
-                            <div className="border-t border-slate-100 mt-8 pt-6">
+                            <div className="border-t border-[#11181C]/[0.10] mt-8 pt-6">
                                 <Button
                                     variant="bare"
                                     onClick={onContactSales}
-                                    className="text-sm font-semibold text-primary-600 hover:text-primary-700 transition-colors min-h-[2rem] inline-flex items-center gap-1.5"
+                                    className="text-sm font-semibold text-primary-700 hover:text-primary-800 transition-colors min-h-[2rem] inline-flex items-center gap-1.5"
                                 >
-                                    Talk to us <span aria-hidden="true">→</span>
+                                    Talk to us
                                 </Button>
                             </div>
                         </div>

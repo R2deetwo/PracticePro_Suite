@@ -1,39 +1,63 @@
 import React from 'react';
 
 /**
- * VegaTrust — R56: "Why firms run on Vega" + the practice segments, one
- * consolidated trust band (VegaCredentials + VegaSegments folded
- * together).
+ * VegaTrust — the chambers governance & security split (2026-12-12
+ * chambers rebuild; supersedes the R56 "why firms run on Vega" band).
  *
- *   - The attestations (P8): drafted for Nigerian courts, deadlines by
- *     the right state's rules, client data never trains a model,
- *     NDPA 2023-aligned safeguards / TLS 1.3 / encrypted at rest.
- *     (2026-11-22 claims audit: every attestation is stated as the
- *     system runs it — the reminder channel is WhatsApp, the security
- *     posture is "aligned" rather than a certification, and the
- *     no-training commitment is the one written into the Terms.)
- *   - The segments: the litigation practice and the transactional desk —
- *     "Solutions rightly built for how you practise."
+ * The owner's brief: "Asymmetric two-column editorial breakdown covering
+ * role-based counsel visibility, audit trails, and mobile/desktop
+ * continuity." The band now runs:
  *
- * Slate-50 ground, white cards, navy headline accents (R56 palette).
+ *   the head (the honesty rule) → the SPLIT — governance left (who sees
+ *   what, the trail that stays, the security colophon), continuity right
+ *   (the phone and the desk, the WhatsApp reminders, the rules registry,
+ *   the court formatting) offset down the page like a broadsheet's second
+ *   column → the practice-segments sheet (litigation + transactional,
+ *   kept).
+ *
+ * 2026-11-22 claims audit (held): every statement describes a capability
+ * that is live in Vega today; the reminder channel is WhatsApp; the
+ * security posture is "NDPA 2023-aligned" — never an unearned
+ * certification; the no-training commitment is the Terms' own written
+ * commitment. The attestations fold into the split's columns; the
+ * segments sheet keeps the practice desks.
  */
 
-const ATTESTATIONS = [
+const GOVERNANCE: Array<{ title: string; body: string }> = [
     {
-        title: 'Drafted for Nigerian courts',
-        body: 'Captions, parties\u2019 designations and prayers formatted to Nigerian court practice — drafted A4, ready to print and file.',
+        title: 'Who sees what',
+        body: 'Role-based counsel visibility — partners, counsel and clerks each work from their own vantage on the same matters, decided by role-based access controls, not by memory.',
+    },
+    {
+        title: 'The trail stays',
+        body: 'Every financial movement is recorded in the audit log — a reversed trust transaction preserves its full before-state permanently. Documents carry version history and access controls, so the record of who did what survives the people.',
+    },
+    {
+        title: 'Secured to the standard',
+        body: 'Firm-level data isolation — each firm\u2019s records are theirs alone. NDPA 2023-aligned safeguards · TLS 1.3 in transit · data encrypted at rest, enforced at the infrastructure layer.',
+    },
+    {
+        title: 'Client data never trains a model',
+        body: 'Your matters, drafts and client records are never used to train or fine-tune any model — a written commitment in our Terms of Service.',
+    },
+];
+
+const CONTINUITY: Array<{ title: string; body: string }> = [
+    {
+        title: 'The phone and the desk',
+        body: 'The Android app and the desktop workspace carry the same matters, the same diary and the same ledger — counsel leaves court with the file already up to date.',
+    },
+    {
+        title: 'Reminders that reach people',
+        body: 'Hearing reminders fire 7 · 3 · 1 days before each date, delivered to assigned counsel on WhatsApp (paid plans) — the channel people actually read.',
     },
     {
         title: "Deadlines by the right state's rules",
         body: 'Record the service of a court process and the response windows are computed under the matter\u2019s court, the governing Civil Procedure Rules cited on every entry. Every state\u2019s rules carried in the registry — all 36 states and the FCT; built-in windows for the Lagos, FCT and Federal High Courts and the appellate periods, one manual entry for any other court.',
     },
     {
-        title: 'Client data never trains a model',
-        body: 'Your matters, drafts and client records are never used to train or fine-tune any model — a written commitment in our Terms of Service.',
-    },
-    {
-        title: 'Secured to the standard',
-        body: 'NDPA 2023-aligned safeguards · TLS 1.3 in transit · data encrypted at rest, enforced at the infrastructure layer.',
+        title: 'Drafted for Nigerian courts',
+        body: 'Captions, parties\u2019 designations and prayers formatted to Nigerian court practice — drafted A4, ready to print and file.',
     },
 ];
 
@@ -60,6 +84,22 @@ const SEGMENTS = [
     },
 ];
 
+/** A ruled entry column — the split's typography. No markers: the
+ *  hairlines carry the rhythm (the entries are a register, not a
+ *  sequence, so no numbering). */
+const EntryColumn: React.FC<{ entries: Array<{ title: string; body: string }> }> = ({ entries }) => (
+    <ol className="border-t border-slate-200/80">
+        {entries.map((e) => (
+            <li key={e.title} className="py-6 border-b border-slate-200/80">
+                <h3 className="font-display text-lg font-semibold tracking-tight text-slate-900 leading-snug mb-1.5">
+                    {e.title}
+                </h3>
+                <p className="text-sm leading-[1.7] text-slate-600">{e.body}</p>
+            </li>
+        ))}
+    </ol>
+);
+
 export const VegaTrust: React.FC = () => (
     <section
         id="practice-areas"
@@ -85,34 +125,39 @@ export const VegaTrust: React.FC = () => (
                 </p>
             </div>
 
-            {/* The attestations — the assurance ledger (the same taste
-                elevation the Atrium page received): numbered ruled rows
-                with hairline separators, not a uniform card grid. Every
-                row states one live capability, as the system runs it. */}
-            <ol
-                className="mb-14 md:mb-20 border-t border-slate-200/80"
+            {/* THE SPLIT — asymmetric two-column editorial: governance (the
+                wider left column) and continuity (the offset right column,
+                with the real mobile capture). A hairline spine between
+                them, like a broadsheet's rules. */}
+            <div
+                className="grid lg:grid-cols-12 gap-10 lg:gap-0 items-start mb-14 md:mb-20"
                 data-vg-reveal
             >
-                {ATTESTATIONS.map((a, i) => (
-                    <li
-                        key={a.title}
-                        className="grid sm:grid-cols-[auto_1fr] md:grid-cols-[auto_minmax(11rem,15rem)_1fr] gap-x-5 lg:gap-x-8 gap-y-2 py-6 md:py-7 border-b border-slate-200/80 items-start"
-                    >
-                        <span
-                            className="font-mono text-2xs font-semibold tracking-[0.16em] text-indigo-600 pt-1.5"
-                            aria-hidden="true"
-                        >
-                            {String(i + 1).padStart(2, '0')}
-                        </span>
-                        <h3 className="font-display text-lg font-semibold tracking-tight text-slate-900 leading-snug">
-                            {a.title}
-                        </h3>
-                        <p className="text-sm leading-[1.7] text-slate-600 md:col-start-3 sm:col-start-2">
-                            {a.body}
-                        </p>
-                    </li>
-                ))}
-            </ol>
+                <div className="lg:col-span-6 lg:pr-10">
+                    <p className="font-mono text-2xs font-medium uppercase tracking-[0.16em] text-slate-400 mb-5">
+                        Governed in chambers
+                    </p>
+                    <EntryColumn entries={GOVERNANCE} />
+                </div>
+                <div className="lg:col-span-6 lg:pl-10 lg:border-l border-slate-200/80 lg:mt-14">
+                    <p className="font-mono text-2xs font-medium uppercase tracking-[0.16em] text-slate-400 mb-5">
+                        At the desk and in the field
+                    </p>
+                    <EntryColumn entries={CONTINUITY} />
+                    {/* The real mobile capture — continuity, shown. */}
+                    <figure className="mt-8">
+                        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
+                            <img
+                                src="/assets/landing/work/vega-m-matters.jpg"
+                                alt="Vega on a phone — the matters ledger in the Android app"
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full object-cover object-top"
+                            />
+                        </div>
+                    </figure>
+                </div>
+            </div>
 
             {/* The segments — litigation and transactional. One ruled
                 white sheet with a hairline spine between the two desks,

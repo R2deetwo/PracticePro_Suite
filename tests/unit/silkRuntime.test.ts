@@ -71,8 +71,8 @@ describe('R73 runtime: the shared seam pass (MarqueeSection.tsx)', () => {
         expect(sec).toContain('seamJobs.delete(job);');
     });
 
-    it('the R72 docked marquee strip is untouched (h-12, hairline, navy)', () => {
-        expect(sec).toContain('relative h-12 overflow-hidden border-t border-white/10 bg-[#050B18]');
+    it('the R72 docked marquee strip is docked (h-12, hairline, the hero ground — 2026-12-12: ivory)', () => {
+        expect(sec).toContain('relative h-12 overflow-hidden border-t border-[#11181C]/10 bg-[#F7F8F6]');
     });
 });
 

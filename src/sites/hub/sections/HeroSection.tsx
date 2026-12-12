@@ -1,44 +1,221 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChevronDownIcon } from '../../../constants';
 import { Button } from '../../../components/ui';
-import { VegaMark, AtriumMark } from '../../../components/marketing/brand/ProductMarks';
+import { VegaMark, AtriumMark, KompleteMark } from '../../../components/marketing/brand/ProductMarks';
 import { HeroRibbons } from '../../../components/HeroRibbons';
 
-/** The hero ground — unchanged since R53: the deep navy the section paints
- * behind the ribbons. The R53 bands palette retired with its shader; the
- * ground stays byte-identical. */
-const HUB_HERO_GROUND = '#050B18';
+/**
+ * HubHero — the light editorial rebuild (2026-12-12, the parent-company
+ * pass).
+ *
+ * The owner's brief for the parent page: "Design this like a flagship
+ * technology company — calm, authoritative, and product-led … a Bold,
+ * high-contrast editorial headline on the left … on the right, a live,
+ * interactive Ecosystem Switcher letting visitors toggle between Atrium,
+ * Vega, and Komplete to inspect real product previews directly above the
+ * fold." The visual direction is pinned: light-first editorial surfaces on
+ * a soft warm off-white canvas, deep charcoal ink, 1px architectural
+ * hairlines, brand emerald accents. The R53 navy ground retires with this
+ * brief — the constant keeps its name (HUB_HERO_GROUND) and takes the
+ * ivory value.
+ *
+ * What survives from the owner-refined hero:
+ *   - the owner-supplied copy, word for word (the R42 brief): the
+ *     "End-to-End Digital Infrastructure" tag, the headline with its
+ *     emphasis span, the foundation sub-copy, both CTAs;
+ *   - HeroRibbons — the plain-2D-canvas silk ribbons (owner-supplied
+ *     implementation, R55), re-inked for the light ground (deep emerald
+ *     lines, normal blend — no additive glow on ivory);
+ *   - R72's docked ticker geometry: the hero still cedes exactly 3rem so
+ *     hero + MarqueeStrip fill the first viewport together;
+ *   - the entrance staggers (r42-hero / hero-stagger / r42-card-in).
+ *
+ * The FeaturedSolutionsCard (Vega + Atrium, 330px, floating bottom-right)
+ * retires into the ECOSYSTEM SWITCHER — the same honest product story
+ * (correct names, real captures, each row opens its own page in a new
+ * tab) upgraded to an interactive three-way exhibit with Komplete joining
+ * as the unified suite (R29 register: "the two together", never a third
+ * product).
+ */
+
+/** The hero ground — the warm off-white canvas the brief pins. The name
+ * keeps the R53 lineage; the value is the 2026-12-12 ivory. */
+const HUB_HERO_GROUND = '#F7F8F6';
+
+// ─── The Ecosystem Switcher ────────────────────────────────────────────────
+// Three surfaces, one switch. Vega and Atrium carry REAL captures from the
+// live products (the W7 rule — real screens, never mock-ups) and open their
+// own pages in a new tab (R21). Komplete has no page of its own: it is the
+// two products on one workspace, so its exhibit is the two systems' dashboards
+// side by side under the Komplete mark, and its action opens the conversation
+// (the honest entry — the footer's signup wiring was retired by owner
+// direction, 2026-11-23).
+
+type EcosystemEntry = {
+    id: 'atrium' | 'vega' | 'komplete';
+    name: string;
+    line: string;
+    desc: string;
+    img?: string;
+    alt?: string;
+    /** Komplete's exhibit: the two dashboards side by side. */
+    pair?: [string, string];
+    route?: string;
+    cta: string;
+};
+
+const ECOSYSTEM: EcosystemEntry[] = [
+    {
+        id: 'atrium',
+        name: 'Atrium',
+        line: 'Property Management OS',
+        desc: 'Estates, tenants, rent and receipts in one well-kept system.',
+        img: '/assets/landing/work/atrium-page.jpg',
+        alt: 'Atrium — the property management workspace',
+        route: '/atrium',
+        cta: 'Explore Atrium',
+    },
+    {
+        id: 'vega',
+        name: 'Vega',
+        line: 'Legal Practice OS',
+        desc: 'Matters, drafting, court-rule diaries and billing for law firms.',
+        img: '/assets/landing/work/vega-page-r74.jpg',
+        alt: 'Vega — the legal practice workspace',
+        route: '/vega',
+        cta: 'Explore Vega',
+    },
+    {
+        id: 'komplete',
+        name: 'Komplete',
+        line: 'The unified suite',
+        desc: 'For firms that litigate and keep property — Vega and Atrium on one workspace.',
+        pair: ['/assets/landing/work/vega-demo-dashboard.jpg', '/assets/landing/work/atrium-demo-dashboard.jpg'],
+        cta: 'Ask about Komplete',
+    },
+];
+
+const EcosystemSwitcher: React.FC<{
+    onOpenProduct: (p: 'vega' | 'atrium') => void;
+    onKomplete: () => void;
+}> = ({ onOpenProduct, onKomplete }) => {
+    const [active, setActive] = useState(0);
+    const entry = ECOSYSTEM[active];
+
+    const activate = (id: EcosystemEntry['id']) => {
+        setActive(ECOSYSTEM.findIndex((e) => e.id === id));
+    };
+
+    return (
+        <div className="hub-switcher bg-white rounded-lg border border-[#11181C]/10 shadow-[0_1px_2px_rgba(17,24,28,0.04),0_12px_32px_-16px_rgba(17,24,28,0.18)] overflow-hidden">
+            {/* The switch rail — a segmented control on a hairline, the
+                active segment carrying the ink ground. */}
+            <div
+                role="tablist"
+                aria-label="The PracticePro ecosystem"
+                className="flex border-b border-[#11181C]/10"
+            >
+                {ECOSYSTEM.map((e) => {
+                    const on = ECOSYSTEM[active].id === e.id;
+                    return (
+                        <button
+                            key={e.id}
+                            role="tab"
+                            aria-selected={on}
+                            aria-controls="hub-switcher-panel"
+                            id={`hub-switcher-tab-${e.id}`}
+                            onClick={() => activate(e.id)}
+                            className={`relative flex-1 flex items-center justify-center gap-2 px-3 py-3.5 text-sm font-semibold transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-600 ${
+                                on
+                                    ? 'bg-[#11181C] text-white'
+                                    : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-[#11181C]'
+                            }`}
+                        >
+                            {e.id === 'atrium' && <AtriumMark className="w-[18px] h-[18px] flex-shrink-0" />}
+                            {e.id === 'vega' && <VegaMark className="w-[18px] h-[18px] flex-shrink-0" />}
+                            {e.id === 'komplete' && <KompleteMark className="w-[18px] h-[18px] flex-shrink-0" />}
+                            <span>{e.name}</span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* The exhibit — the real capture for the active surface. */}
+            <div
+                id="hub-switcher-panel"
+                role="tabpanel"
+                aria-labelledby={`hub-switcher-tab-${entry.id}`}
+                className="p-3 sm:p-4"
+            >
+                <figure className="relative rounded-md overflow-hidden border border-[#11181C]/10 bg-slate-50">
+                    {entry.pair ? (
+                        /* Komplete: the two systems, side by side on one
+                            workspace — Vega's dashboard left, Atrium's right,
+                            a hairline seam between them. */
+                        <div className="grid grid-cols-2 gap-px bg-[#11181C]/10">
+                            {entry.pair.map((src, i) => (
+                                <img
+                                    key={src}
+                                    src={src}
+                                    alt={i === 0 ? 'Vega dashboard on the Komplete workspace' : 'Atrium dashboard on the Komplete workspace'}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-full h-full object-cover object-top aspect-[16/10]"
+                                />
+                            ))}
+                        </div>
+                    ) : (
+                        <img
+                            key={entry.img}
+                            src={entry.img}
+                            alt={entry.alt}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full aspect-[16/10] object-cover object-top"
+                        />
+                    )}
+                </figure>
+
+                {/* The line under the exhibit — name, role, the honest route. */}
+                <div className="flex items-start justify-between gap-4 pt-3.5 pb-1 px-1">
+                    <div className="min-w-0">
+                        <p className="flex items-baseline gap-2">
+                            <span className="font-display text-[15px] font-semibold text-[#11181C]">{entry.name}</span>
+                            <span className="font-mono text-2xs uppercase tracking-widest text-primary-700">{entry.line}</span>
+                        </p>
+                        <p className="block text-[13px] leading-[1.5] text-slate-600 mt-1">{entry.desc}</p>
+                    </div>
+                    {entry.route ? (
+                        <Button
+                            variant="bare"
+                            onClick={() => onOpenProduct(entry.id === 'vega' ? 'vega' : 'atrium')}
+                            className="flex-shrink-0 inline-flex items-center rounded-full border border-[#11181C]/15 px-3.5 py-1.5 text-xs font-semibold text-[#11181C] hover:border-primary-600 hover:text-primary-700 transition-colors active:scale-[0.98]"
+                            aria-label={`${entry.name} — opens its page in a new tab`}
+                        >
+                            {entry.cta}
+                        </Button>
+                    ) : (
+                        <Button
+                            variant="bare"
+                            onClick={onKomplete}
+                            className="flex-shrink-0 inline-flex items-center rounded-full border border-[#11181C]/15 px-3.5 py-1.5 text-xs font-semibold text-[#11181C] hover:border-primary-600 hover:text-primary-700 transition-colors active:scale-[0.98]"
+                            aria-label="Ask us about Komplete"
+                        >
+                            {entry.cta}
+                        </Button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
 
 /**
- * HubHero — R55, the hairline-ribbon hero.
- *
- * Owner direction: the R53 contour-field shader read as a topographic
- * map, not silk — "NO topographic / contour-map look. NO noise, NO fbm,
- * NO WebGL, NO shaders… Plain 2D canvas only." What stays is the idea:
- * two ribbons of very thin curved lines on the RIGHT of the hero,
- * fanning and pinching as if twisting in 3D, one bright edge fading to
- * near-invisible, crossing over each other in a slow ~11s sway —
- * PracticePro green (the --color-primary-500 token) on the navy
- * ground, additive-blended so overlaps glow.
- *
- * HeroRibbons (src/components/HeroRibbons.tsx → drawRibbons in
- * src/lib/ribbons.ts) is exactly the owner-supplied implementation:
- * plain 2D canvas, zero dependencies, DPR-clamped, paused when
- * off-screen or hidden, ONE static frame under reduced-motion.
- *
- * R72: the hero cedes its bottom 3rem to the capabilities ticker — the
- * MarqueeStrip docks flush under this section on the same navy ground
- * (behind a single hairline), so hero + strip fill the first viewport
- * together and the ticker reads as the first page's own base bar, not
- * a separate strip (owner: "attach it to the bottom of the first page…
- * make this neater and a slightly slimmer profile").
+ * HubHero — the light editorial hero.
  *
  * Layers, back to front:
- *   first child — the ribbon canvas (absolute inset-0, pointer-events-none).
- *   z-20 — the hero typography, CTAs, the featured card, the cue.
- *
- * The entrance staggers (r42-hero/hero-stagger/r42-card-in) survive,
- * and the ground colour is unchanged (HUB_HERO_GROUND = the R53 navy).
+ *   first child — the ribbon canvas (absolute inset-0, pointer-events-none),
+ *   z-20 — the asymmetric split: the copy column left, the switcher right.
  */
 export const HubHero: React.FC<{
     onContactSales: () => void;
@@ -59,138 +236,70 @@ export const HubHero: React.FC<{
             style={{ background: HUB_HERO_GROUND }}
         >
             {/* Layer 0 — the hairline ribbons: two 64-line silk ribbons on
-                the right (cx 0.80/0.84 of the width), green on navy,
-                additive blend. Plain 2D canvas — no WebGL, no shaders. */}
-            <HeroRibbons />
+                the right, deep emerald on the ivory ground (light-tone
+                draw: normal blend, no additive glow). Plain 2D canvas. */}
+            <HeroRibbons ground={HUB_HERO_GROUND} />
 
-            {/* Layer 3 (z-20) — the content column, light on dark. */}
-            <div className="hero-stagger relative z-20 container mx-auto px-4 sm:px-6 pt-32 pb-28 sm:pt-36 sm:pb-24 w-full">
-                <div className="max-w-2xl">
-                    {/* Eyebrow badge — glass on the dark ground. */}
-                    <p className="inline-flex items-center gap-2.5 rounded-full border border-emerald-400/25 bg-white/10 backdrop-blur-sm px-4 py-1.5 mb-8">
-                        <span className="inline-flex rounded-full h-2 w-2 bg-emerald-400" aria-hidden="true" />
-                        <span className="font-mono text-2xs sm:text-xs font-medium uppercase tracking-[0.22em] text-emerald-300">
-                            End-to-End Digital Infrastructure
-                        </span>
-                    </p>
+            {/* Layer 3 (z-20) — the asymmetric split. */}
+            <div className="hero-stagger relative z-20 container mx-auto px-4 sm:px-6 pt-28 pb-20 sm:pt-32 sm:pb-24 w-full">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center max-w-6xl mx-auto">
+                    {/* The copy column — the owner's brief, word for word. */}
+                    <div className="lg:col-span-7">
+                        <p className="inline-flex items-center gap-2.5 mb-8">
+                            <span className="inline-flex rounded-full h-2 w-2 bg-primary-600" aria-hidden="true" />
+                            <span className="font-mono text-2xs sm:text-xs font-medium uppercase tracking-[0.22em] text-primary-700">
+                                End-to-End Digital Infrastructure
+                            </span>
+                        </p>
 
-                    <h1 className="font-display text-[2.4rem] sm:text-5xl md:text-6xl leading-[1.06] tracking-[-0.02em] mb-7 text-white">
-                        We design, build, and run{' '}
-                        <span className="text-emerald-300">custom business solutions.</span>
-                    </h1>
+                        <h1 className="font-display text-[2.5rem] sm:text-5xl md:text-[3.4rem] leading-[1.05] tracking-[-0.025em] mb-7 text-[#11181C]">
+                            We design, build, and run{' '}
+                            <span className="text-primary-700">custom business solutions.</span>
+                        </h1>
 
-                    <p className="text-lg md:text-xl leading-[1.75] text-slate-300 mb-10 max-w-xl">
-                        From custom software and system integrations to domain management and
-                        operational tech—we build and manage the complete digital foundation
-                        your business needs.
-                    </p>
+                        <p className="text-lg md:text-xl leading-[1.7] text-slate-600 mb-10 max-w-xl">
+                            From custom software and system integrations to domain management and
+                            operational tech—we build and manage the complete digital foundation
+                            your business needs.
+                        </p>
 
-                    {/* CTAs — the one conversation + the work, both honest. */}
-                    <div className="flex flex-col sm:flex-row gap-4 sm:items-center">
-                        <Button
-                            variant="bare"
-                            onClick={onContactSales}
-                            className="relative inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full font-semibold text-sm text-white bg-gradient-to-br from-primary-500 to-primary-700 hover:from-primary-400 hover:to-primary-600 shadow-lg shadow-primary-600/30 hover:shadow-[0_0_44px_-8px_rgba(5,150,105,0.65)] transition-all duration-300 active:scale-[0.97]"
-                        >
-                            Talk to Us <span aria-hidden="true">→</span>
-                        </Button>
-                        <Button
-                            variant="bare"
-                            onClick={() => scrollTo('ourWork')}
-                            className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full font-semibold text-sm text-white bg-white/10 backdrop-blur-sm border border-white/20 hover:border-white/40 hover:bg-white/20 transition-all duration-300 active:scale-[0.97]"
-                        >
-                            See what we&apos;ve built
-                        </Button>
+                        <div className="flex flex-col sm:flex-row gap-4 sm:items-center">
+                            <Button
+                                variant="bare"
+                                onClick={onContactSales}
+                                className="relative inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full font-semibold text-sm text-white bg-[#11181C] hover:bg-black shadow-lg shadow-[#11181C]/20 transition-all duration-300 active:scale-[0.97]"
+                            >
+                                Talk to Us
+                            </Button>
+                            <Button
+                                variant="bare"
+                                onClick={() => scrollTo('ourWork')}
+                                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full font-semibold text-sm text-[#11181C] bg-white border border-[#11181C]/15 hover:border-[#11181C]/35 hover:bg-slate-50 transition-all duration-300 active:scale-[0.97]"
+                            >
+                                See what we&apos;ve built
+                            </Button>
+                        </div>
                     </div>
 
-                    {/* Mobile/stacked anchor for the featured solutions —
-                        the same card the desktop view floats bottom-right.
-                        R50: dark glass on the dark hero. */}
-                    <div className="mt-10 lg:hidden r42-card-in">
-                        <FeaturedSolutionsCard onOpenProduct={openProduct} onExplore={() => scrollTo('ourWork')} />
+                    {/* The switcher column — the live ecosystem exhibit. */}
+                    <div className="lg:col-span-5 r42-card-in">
+                        <EcosystemSwitcher
+                            onOpenProduct={openProduct}
+                            onKomplete={onContactSales}
+                        />
                     </div>
                 </div>
             </div>
 
-            {/* Floating featured-solutions card — anchored bottom-right of
-                the hero (desktop). R44: OUR products, correctly named;
-                R45: the slimmer 330px form factor; R50: dark glass. */}
-            <div className="hidden lg:block absolute bottom-10 right-6 xl:right-10 z-20 w-[330px] r42-card-in">
-                <FeaturedSolutionsCard onOpenProduct={openProduct} onExplore={() => scrollTo('ourWork')} />
-            </div>
-
-            {/* Scroll cue — it rests (no bob); light enough on the dark. */}
+            {/* Scroll cue — it rests (no bob); ink-quiet on the light ground. */}
             <Button
                 variant="bare"
                 onClick={() => scrollTo('whatWeDo')}
                 aria-label="Scroll to what we do"
-                className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 p-2 text-slate-400 hover:text-emerald-300 transition-colors"
+                className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 p-2 text-slate-400 hover:text-primary-700 transition-colors"
             >
                 <ChevronDownIcon className="w-6 h-6" />
             </Button>
         </section>
     );
 };
-
-/** The featured solutions — Vega and Atrium, in their own names (R44).
- * R45: the slimmer form factor (330px, one quiet line per product).
- * R50: dark glass — translucent white on the dark hero, the marks carry
- * the colour. Each row opens ITS page (new tab); Explore scrolls to
- * Our Work. */
-const FeaturedSolutionsCard: React.FC<{
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
-    onExplore: () => void;
-}> = ({ onOpenProduct, onExplore }) => (
-    <div className="bg-slate-950/60 backdrop-blur-md rounded-lg shadow-lg shadow-black/30 border border-white/15 overflow-hidden transition-all duration-300">
-        <div className="px-5 pt-4 pb-3">
-            <p className="font-mono text-2xs font-medium uppercase tracking-[0.22em] text-emerald-300 mb-2.5">
-                Featured Solutions
-            </p>
-            <div className="space-y-1.5">
-                <button
-                    type="button"
-                    onClick={() => onOpenProduct('vega')}
-                    className="group w-full text-left flex items-center gap-3 rounded-lg p-1.5 -m-1.5 hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 active:scale-[0.99]"
-                    aria-label="Vega — the legal practice operating system. Opens the Vega page."
-                >
-                    <VegaMark className="w-6 h-6 flex-shrink-0" />
-                    <span className="min-w-0">
-                        <span className="flex items-baseline gap-1.5">
-                            <span className="font-display text-[15px] font-semibold text-white">Vega</span>
-                            <span className="font-mono text-2xs uppercase tracking-widest text-emerald-300">Legal Practice OS</span>
-                        </span>
-                        <span className="block text-[13px] leading-[1.45] text-slate-300">
-                            Matters, drafting, court-rule diaries and billing for law firms.
-                        </span>
-                    </span>
-                </button>
-                <button
-                    type="button"
-                    onClick={() => onOpenProduct('atrium')}
-                    className="group w-full text-left flex items-center gap-3 rounded-lg p-1.5 -m-1.5 hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 active:scale-[0.99]"
-                    aria-label="Atrium — the property management operating system. Opens the Atrium page."
-                >
-                    <AtriumMark className="w-6 h-6 flex-shrink-0" />
-                    <span className="min-w-0">
-                        <span className="flex items-baseline gap-1.5">
-                            <span className="font-display text-[15px] font-semibold text-white">Atrium</span>
-                            <span className="font-mono text-2xs uppercase tracking-widest text-emerald-300">Property Management OS</span>
-                        </span>
-                        <span className="block text-[13px] leading-[1.45] text-slate-300">
-                            Estates, tenants, rent and receipts in one well-kept system.
-                        </span>
-                    </span>
-                </button>
-            </div>
-        </div>
-        <button
-            type="button"
-            onClick={onExplore}
-            className="group w-full flex items-center justify-between px-5 py-2.5 border-t border-white/10 bg-white/5 hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 active:scale-[0.99]"
-            aria-label="Explore both products — scroll to Our Work"
-        >
-            <span className="text-[13px] font-semibold text-emerald-300">Explore both products</span>
-            <span className="text-emerald-300 group-hover:translate-y-0.5 transition-transform" aria-hidden="true">↓</span>
-        </button>
-    </div>
-);

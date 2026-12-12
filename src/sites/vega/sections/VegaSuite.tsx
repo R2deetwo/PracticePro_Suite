@@ -6,80 +6,72 @@ import { TaskBoardPreview } from './TaskBoardPreview';
 import { AppShotLightbox, type LightboxGroup } from './AppShotLightbox';
 
 /**
- * VegaSuite — R56: the Core Suite Showcase, one consolidated interactive hub.
+ * VegaSuite — the WORKFLOW EXPLORER (2026-12-12 chambers rebuild).
  *
- * Owner direction: "Combine Matter Management, Smart Document/DraftPro
- * Drafting, Time & Billing, and Team Workflows into a single interactive
- * hub" — the R42 per-entry instrument index folds into ONE tabbed
- * surface. Four tabs, each carrying the REAL captures (R28 owner
- * direction, kept: "use stuff from the app so we are not showing false
- * images"), with a capture selector so a visitor can page the exhibits
- * without leaving the tab.
+ * The owner's brief: "Build a clickable 4-stage workflow explorer where
+ * visitors step through real chambers work — 01 Matter & Appellate
+ * Hierarchy, 02 Court Mode & Vox, 03 ALOA & DraftPro, 04 RPC Rule 23
+ * Financial & Trust Integrity" — replacing static feature cards with the
+ * actual sequence of chambers work. The R56 hub's four instruments
+ * (Matter Management, Smart Documents & DraftPro, Time & Billing, Team
+ * Workflows) re-form as STAGES in that working order, numbered because
+ * the work really is a sequence; Court Mode & Vox joins as its own stage.
  *
- * The retired sections' substance rides along: DraftPro (VegaAIDrafting)
- * lives in the Documents tab, the Scale-of-Charges billing story in the
- * Billing tab, the team workspace (VegaTeam) in the Team tab. The
- * court-rules and regulatory depth moved to VegaWhyNigeria.
+ * Every stage carries the REAL captures (R28 owner direction, kept: "use
+ * stuff from the app so we are not showing false images") with the exhibit
+ * selector so a visitor can page the views without leaving the stage — the
+ * captures wearing the CollabPresence overlay on every standard-header
+ * view (editor.jpg opts out — the DraftPro toolbar is not the app header);
+ * the task exhibits still render as the interactive Kanban and per-counsel
+ * table (2026-11-22). The lightbox gallery walks the app's page order
+ * (R78), shared with the whole page.
  *
- * Tabs activate on click AND hover (desktop). Indigo is the interactive
- * accent — tab indicators and active toggles (R56 palette).
- *
- * R69: every capture is click-to-expand into the AppShotLightbox — one
- * flat gallery across ALL tabs' exhibits (the owner: "seamlessly… click
- * through the different available app views… without having to close
- * the modal and click separate tabs on the main page"), with the
- * CollabPresence overlay on every standard-header capture (editor.jpg
- * opts out — the DraftPro toolbar is not the app header). The groups
- * are exported so the hero's dashboard capture joins the same gallery.
+ * Claims truth (2026-11-22 audit): the appellate chain is the Round-57
+ * data model (appeal number, who appealed, posture, linked parent file);
+ * trust accounting is the shipped TrustAccountTab (per-client
+ * reconciliation, anti-commingling, financial audit log); Court Mode is
+ * the shipped endorsement composer and adjourned-date synthesis. Nothing
+ * below is a roadmap item.
  */
 
-/** 2026-11-22 (owner direction): the redundant "Flat list" task exhibit
- *  is RETIRED alongside "Task board"'s grouped-list capture — Task board
- *  renders as a TRUE KANBAN (three status columns, click a card to
- *  advance it) and Team tasks as the per-counsel table with overlapping
- *  multi-assignee stacks, both as interactive TaskBoardPreview exhibits
- *  (the app's task model carries assignedUsers[] — the stacks are real
- *  behaviour, honestly Preview-chipped). The task exhibits move to the
- *  Team Workflows tab, where they belong; the Matters tab keeps the
- *  ledger and contacts, and the ledger exhibit gains the interactive
- *  highlight callouts (MattersHotspots) in the gallery. */
 type Shot = {
     src: string;
     alt: string;
-    /** The short chip label (the exhibit selector + the lightbox title).
-     *  The old mono museum-captions under the visuals are RETIRED (the
-     *  same taste pass the Atrium page received, 2026-12-12): no caption
-     *  or description under any image — the name rides the selector chip,
-     *  the explanation rides the tab copy beside it. */
+    /** The short chip label (the exhibit selector + the lightbox title). */
     label: string;
-    /** 2026-11-22: render the interactive TaskBoardPreview instead of a
-     *  static capture (the Kanban / the per-counsel table). */
+    /** Render the interactive TaskBoardPreview instead of a static capture. */
     preview?: 'taskboard' | 'teamtasks';
 };
 
-type SuiteTab = {
+type Stage = {
     id: string;
-    label: string;
+    num: string;
+    /** The stage's working title (the explorer rail's display line). */
     title: string;
+    /** The instrument name — the R56 tab vocabulary, kept. */
+    label: string;
+    headline: string;
     desc: string;
     features: { title: string; detail: string }[];
     shots: Shot[];
 };
 
-const TABS: SuiteTab[] = [
+const STAGES: Stage[] = [
     {
         id: 'matters',
+        num: '01',
+        title: 'Matter & Appellate Hierarchy',
         label: 'Matter Management',
-        title: 'Every case, organised by court, jurisdiction and stage.',
-        desc: 'Custom matter IDs, court rule templates, and documents, parties and deadlines linked in one workspace — from intake to resolution.',
+        headline: 'Every file — from originating process to final appeal.',
+        desc: 'Suit numbers, court divisions and party designations tracked in one record — with the lower and appellate files linked, court rule templates attached, and documents, parties and deadlines in the same workspace.',
         features: [
             {
                 title: 'The matters ledger',
                 detail: 'Every case with its client, stage and court — filterable, searchable, always current.',
             },
             {
-                title: 'ALOA Vox™ voice workspace',
-                detail: 'Fast dictation for drafting, plus session capture that turns consultations and interviews into speaker-labelled transcripts, file notes, action lists and issue maps. Pro tier and above.',
+                title: 'The appellate chain',
+                detail: 'Appeal numbers, who appealed and the posture, with the parent file linked — the High Court file and its Court of Appeal child stay one family, and the chip on each file says which tier it is.',
             },
             {
                 title: 'Deadlines by the right rules',
@@ -104,9 +96,40 @@ const TABS: SuiteTab[] = [
         ],
     },
     {
+        id: 'court-mode',
+        num: '02',
+        title: 'Court Mode & Vox',
+        label: 'Court Mode & ALOA Vox',
+        headline: 'In court, on the record — without dropped dates.',
+        desc: 'A distraction-free courtroom workspace for appearance days: log the endorsement and the order from the bar, and the next adjourned date computes itself into the diary. Back in chambers, voice capture turns consultations into transcripts.',
+        features: [
+            {
+                title: 'Court Mode',
+                detail: 'The standard Nigerian courtroom endorsement, composed in seconds — court sat, matter adjourned, orders recorded. The next adjourned date synthesizes into the diary; matters that would clash never slip through.',
+            },
+            {
+                title: 'The court diary',
+                detail: 'Hearings, filings and firm events in one calendar — with automated WhatsApp reminders 7 · 3 · 1 days before each hearing.',
+            },
+            {
+                title: 'ALOA Vox™ voice workspace',
+                detail: 'Fast dictation for drafting, plus session capture that turns consultations and interviews into speaker-labelled transcripts, file notes, action lists and issue maps. Pro tier and above.',
+            },
+        ],
+        shots: [
+            {
+                src: '/assets/landing/app/calendar.jpg',
+                alt: 'Vega calendar — hearings and firm events in one diary',
+                label: 'Court diary',
+            },
+        ],
+    },
+    {
         id: 'documents',
+        num: '03',
+        title: 'ALOA & DraftPro',
         label: 'Smart Documents & DraftPro',
-        title: 'Drafting built for Nigerian legal documents.',
+        headline: 'Drafting built for Nigerian legal documents.',
         desc: 'A4 pagination, Nigerian legal fonts, placeholder guardrails that block printing until every blank is filled — and DraftPro\u2019s AI contract analysis and redlining built in.',
         features: [
             {
@@ -142,9 +165,11 @@ const TABS: SuiteTab[] = [
     },
     {
         id: 'billing',
+        num: '04',
+        title: 'Money & Trust Integrity',
         label: 'Time & Billing',
-        title: 'Fees that follow the Remuneration Order.',
-        desc: 'Naira-first invoicing with bank-transfer flows, land-documentation fee notes computed under the Remuneration Order 2023, and the firm\u2019s finances on one dashboard.',
+        headline: 'Fees that follow the Order — trust that stays trust.',
+        desc: 'Naira-first invoicing with bank-transfer flows and land-documentation fee notes computed under the Remuneration Order 2023 — with client funds held separate from the chambers\u2019 account, reconciled to the kobo.',
         features: [
             {
                 title: 'Invoicing & receipts',
@@ -153,6 +178,10 @@ const TABS: SuiteTab[] = [
             {
                 title: 'Billing on the Scale',
                 detail: 'Land-documentation fee notes computed under the Remuneration Order 2023, with the derivation shown on every fee note.',
+            },
+            {
+                title: 'Trust accounting under RPC Rule 23',
+                detail: 'Client money reconciled per client and held apart from the chambers\u2019 operating account — every movement in the financial audit log, every balance kobo-exact. Appearance fees and retainers stay where they belong.',
             },
             {
                 title: 'The financial dashboard',
@@ -179,17 +208,19 @@ const TABS: SuiteTab[] = [
     },
     {
         id: 'team',
-        label: 'Team Workflows',
+        num: '05',
         title: 'The whole team, one workspace.',
-        desc: 'Everyone in at once — work assigned per counsel, the firm calendar kept current, and the file discusses itself in matter notes.',
+        label: 'Team Workflows',
+        headline: 'Everyone in at once.',
+        desc: 'Work assigned per counsel, the firm calendar kept current, and the file discusses itself in matter notes.',
         features: [
             {
                 title: 'Work assigned per counsel',
                 detail: 'Assignments, due dates and matter links ride every task row — shared files can carry co-assignees, and nobody works from a stale list.',
             },
             {
-                title: 'The firm calendar',
-                detail: 'Hearings, filings and firm events in one diary — with automated WhatsApp reminders 7 · 3 · 1 days before each hearing.',
+                title: 'Roles and visibility',
+                detail: 'Role-based access controls decide who sees what — partners, counsel and clerks each work from their own vantage on the same matters.',
             },
             {
                 title: 'The file discusses itself',
@@ -210,11 +241,6 @@ const TABS: SuiteTab[] = [
                 preview: 'teamtasks',
             },
             {
-                src: '/assets/landing/app/calendar.jpg',
-                alt: 'Vega calendar — hearings and firm events in one diary',
-                label: 'Calendar',
-            },
-            {
                 src: '/assets/landing/app/matter-notes.jpg',
                 alt: 'Vega matter notes — the discussion kept with the matter',
                 label: 'Notes',
@@ -223,19 +249,16 @@ const TABS: SuiteTab[] = [
     },
 ];
 
-/** R69: the suite's exhibits as lightbox groups — also imported by
- *  VegaHero so the hero's dashboard capture rides the same gallery.
- *  Kept for the suite's own tab vocabulary (tests pin it); the R78
- *  lightbox walks PAGE_GROUPS (the app's page order) instead. */
-export const SUITE_GROUPS: LightboxGroup[] = TABS.map((t) => ({
+/** R69: the suite's exhibits as lightbox groups — also consumed by the
+ *  page-wide gallery. Kept for the suite's own tab vocabulary (tests pin
+ *  it); the R78 lightbox walks PAGE_GROUPS (the app's page order). */
+export const SUITE_GROUPS: LightboxGroup[] = STAGES.map((t) => ({
     id: t.id,
     label: t.label,
     exhibits: t.shots,
 }));
 
-/** The hero's Dashboard exhibit — shared with PAGE_GROUPS. R80: it
- *  carries the interactive preview (its affordances live in the overlay
- *  itself — zones, hints, menus — not in a caption). */
+/** The dashboard exhibit — the gallery's Overview. */
 const DASHBOARD_EXHIBIT = {
     src: '/assets/landing/app/dashboard.jpg',
     alt: 'Vega dashboard — the practice at a glance: matters, hearings, billing and tasks',
@@ -244,13 +267,10 @@ const DASHBOARD_EXHIBIT = {
 
 /** R78 (owner spec 2026-11-22): the multi-screen preview navigation in
  *  LOGICAL PAGE ORDER — "Overview / Dashboard, Matters, Tasks, Documents,
- *  Contacts, Financials" under a clear section label, rather than an
- *  arbitrary order or a raw image-swapping feel. The lightbox strip
- *  walks the app's own sidebar sequence, exhibits labeled by the page
- *  they are. Both the suite and the hero lightbox consume this one
- *  gallery. */
-const shot = (tabId: string, src: string) => {
-    const t = TABS.find((x) => x.id === tabId)!;
+ *  Contacts, Financials" under a clear section label. Both the suite and
+ *  the lightbox consume this one gallery. */
+const shot = (stageId: string, src: string) => {
+    const t = STAGES.find((x) => x.id === stageId)!;
     return t.shots.find((s) => s.src === src)!;
 };
 export const PAGE_GROUPS: LightboxGroup[] = [
@@ -299,7 +319,6 @@ export const PAGE_GROUPS: LightboxGroup[] = [
         id: 'team',
         label: 'Team',
         exhibits: [
-            { ...shot('team', '/assets/landing/app/calendar.jpg'), label: 'Calendar' },
             { ...shot('team', '/assets/landing/app/matter-notes.jpg'), label: 'Matter notes' },
         ],
     },
@@ -314,7 +333,7 @@ export function pageIndexOf(src: string): number {
 export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => {
     const [active, setActive] = useState(0);
     const [shot, setShot] = useState(0);
-    // R69: the lightbox — a flat index across every tab's exhibits.
+    // R69: the lightbox — a flat index across every stage's exhibits.
     const [lightbox, setLightbox] = useState<number | null>(null);
 
     const onActivate = (i: number) => {
@@ -323,10 +342,10 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
             setShot(0);
         }
     };
-    const tab = TABS[active];
-    const exhibit = tab.shots[shot];
+    const stage = STAGES[active];
+    const exhibit = stage.shots[shot];
     // R78: the lightbox walks the page-ordered gallery — open at the
-    // current exhibit's position in PAGE_GROUPS (by src, so the tab
+    // current exhibit's position in PAGE_GROUPS (by src, so the stage
     // vocabulary and the page vocabulary never drift apart).
     const openLightboxAt = (src: string) => setLightbox(Math.max(0, pageIndexOf(src)));
 
@@ -337,10 +356,9 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
             className="py-20 md:py-28 bg-slate-50 border-t border-slate-200/70"
         >
             <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-                {/* Section head — R80: the eyebrow pill is gone (owner:
-                    "I want to try and get rid of those pills. They make it
-                    too clear that it's an AI."), the heading leads. */}
-                <div className="max-w-3xl mb-10 md:mb-14" data-vg-reveal>
+                {/* Section head — no eyebrow pill (owner, R80): the heading
+                    leads. */}
+                <div className="max-w-3xl mb-12 md:mb-16" data-vg-reveal>
                     <h2
                         id="vega-suite-heading"
                         className="font-display text-3xl md:text-4xl lg:text-5xl font-semibold leading-[1.12] tracking-tight text-slate-900 mb-5"
@@ -349,151 +367,173 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                         <span className="text-[#1E3A8A]">Every workflow.</span>
                     </h2>
                     <p className="text-base md:text-lg leading-[1.75] text-slate-600">
-                        Four instruments, one system — every capture below is the
-                        live product, not a mockup. Switch the tabs, page the exhibits.
+                        The chambers&rsquo; work, in the order it actually happens — every capture
+                        below is the live product, not a mockup. Walk the stages, page the exhibits.
                     </p>
                 </div>
 
-                {/* The tab bar — indigo active indicator; hover or click to switch. */}
-                <div
-                    className="flex flex-wrap gap-2 mb-8 md:mb-12"
-                    role="tablist"
-                    aria-label="The core suite"
-                    data-vg-reveal
-                >
-                    {TABS.map((t, i) => (
-                        <button
-                            key={t.id}
-                            role="tab"
-                            id={`vega-tab-${t.id}`}
-                            aria-selected={active === i}
-                            aria-controls="vega-suite-panel"
-                            onClick={() => onActivate(i)}
-                            onMouseEnter={() => onActivate(i)}
-                            className={`px-4 sm:px-5 py-2.5 rounded-full text-sm font-semibold border transition-all duration-200 active:scale-[0.98] ${
-                                active === i
-                                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                                    : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700'
-                            }`}
-                        >
-                            {t.label}
-                        </button>
-                    ))}
-                    {/* R78 (owner spec): the See All pill alongside the
-                        workflow tabs — one clean action that opens the full
-                        app-view gallery in page order, at the CURRENT tab's
-                        first exhibit. ui/Button (the ADR-0004 ratchet — no
-                        new raw elements). */}
-                    <Button
-                        variant="bare"
-                        onClick={() => openLightboxAt(exhibit.src)}
-                        aria-label="See all app views — open the full gallery"
-                        className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-full text-sm font-semibold border border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50 transition-all duration-200 active:scale-[0.98]"
+                <div className="grid lg:grid-cols-12 gap-10 lg:gap-14 items-start" data-vg-reveal>
+                    {/* The stage rail — the sequence of chambers work, numbered
+                        because the work really is a sequence. Click or hover
+                        to switch (the R42 contract, kept). */}
+                    <div
+                        role="tablist"
+                        aria-label="The chambers workflow"
+                        aria-orientation="vertical"
+                        className="lg:col-span-4 lg:sticky lg:top-24 min-w-0"
                     >
-                        <ArrowsExpandIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                        See All
-                    </Button>
-                </div>
+                        <div className="flex lg:flex-col gap-2 lg:gap-0 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+                            {STAGES.map((t, i) => {
+                                const on = i === active;
+                                return (
+                                    <button
+                                        key={t.id}
+                                        role="tab"
+                                        id={`vega-tab-${t.id}`}
+                                        aria-selected={on}
+                                        aria-controls="vega-suite-panel"
+                                        onClick={() => onActivate(i)}
+                                        onMouseEnter={() => onActivate(i)}
+                                        className={`flex-shrink-0 lg:flex-shrink lg:w-full text-left lg:border-t border-slate-200/80 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E3A8A] rounded-lg lg:rounded-none ${
+                                            on ? 'bg-white lg:bg-transparent' : 'hover:bg-white/70 lg:hover:bg-transparent'
+                                        }`}
+                                    >
+                                        <div className="flex items-baseline gap-3.5 px-4 py-3.5 lg:px-1 lg:py-5">
+                                            <span
+                                                className={`font-mono text-xs font-semibold tracking-widest transition-colors duration-200 ${
+                                                    on ? 'text-[#1E3A8A]' : 'text-slate-400'
+                                                }`}
+                                                aria-hidden="true"
+                                            >
+                                                {t.num}
+                                            </span>
+                                            <span className="min-w-0">
+                                                <span className={`block font-display text-[15px] font-semibold tracking-tight ${on ? 'text-slate-900' : 'text-slate-500'}`}>
+                                                    {t.title}
+                                                </span>
+                                                <span className="block text-xs text-slate-400 mt-0.5 whitespace-nowrap lg:whitespace-normal">
+                                                    {t.label}
+                                                </span>
+                                            </span>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
 
-                {/* The panel — copy left, the live capture right. */}
-                <div
-                    id="vega-suite-panel"
-                    role="tabpanel"
-                    aria-labelledby={`vega-tab-${tab.id}`}
-                    className="grid lg:grid-cols-2 gap-8 lg:gap-14 items-start"
-                    data-vg-reveal
-                >
-                    <div>
-                        <h3 className="font-display text-2xl md:text-3xl font-semibold leading-[1.2] tracking-tight text-slate-900 mb-4">
-                            {tab.title}
-                        </h3>
-                        <p className="text-base leading-[1.75] text-slate-600 mb-8">{tab.desc}</p>
-                        <ul className="space-y-5">
-                            {tab.features.map((f) => (
-                                <li key={f.title} className="flex gap-3.5">
-                                    <span
-                                        className="mt-1.5 inline-block h-2 w-2 flex-shrink-0 rounded-full bg-indigo-500"
-                                        aria-hidden="true"
-                                    />
-                                    <span>
+                    {/* The active stage's panel — argument left, the live
+                        capture right. */}
+                    <div
+                        id="vega-suite-panel"
+                        role="tabpanel"
+                        aria-labelledby={`vega-tab-${stage.id}`}
+                        className="lg:col-span-8 min-w-0 grid md:grid-cols-2 gap-8 md:gap-10 items-start bg-white border border-slate-200/70 rounded-2xl p-6 md:p-8"
+                    >
+                        <div>
+                            <p className="flex items-baseline gap-3 mb-4">
+                                <span className="font-mono text-xs font-semibold tracking-widest text-[#1E3A8A]" aria-hidden="true">
+                                    {stage.num}
+                                </span>
+                                <span className="font-mono text-2xs font-medium uppercase tracking-[0.16em] text-slate-400">
+                                    {stage.label}
+                                </span>
+                            </p>
+                            <h3 className="font-display text-2xl md:text-3xl font-semibold leading-[1.2] tracking-tight text-slate-900 mb-4">
+                                {stage.headline}
+                            </h3>
+                            <p className="text-base leading-[1.75] text-slate-600 mb-8">{stage.desc}</p>
+                            <ul className="divide-y divide-slate-200/70 border-t border-slate-200/70">
+                                {stage.features.map((f) => (
+                                    <li key={f.title} className="py-4">
                                         <span className="block font-semibold text-slate-900 text-[15px] mb-1">
                                             {f.title}
                                         </span>
                                         <span className="block text-sm leading-[1.65] text-slate-600">
                                             {f.detail}
                                         </span>
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    <div>
-                        {/* The capture selector — page the exhibits. */}
-                        <div className="flex flex-wrap gap-2 mb-4" aria-label="Exhibits">
-                            {tab.shots.map((s, i) => (
-                                <button
-                                    key={s.src}
-                                    onClick={() => setShot(i)}
-                                    aria-pressed={shot === i}
-                                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all duration-150 active:scale-[0.98] ${
-                                        shot === i
-                                            ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
-                                            : 'bg-white border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-700'
-                                    }`}
-                                >
-                                    {s.label}
-                                </button>
-                            ))}
+                                    </li>
+                                ))}
+                            </ul>
                         </div>
-                        {/* 2026-11-22: the task exhibits render as interactive
-                            TaskBoardPreview exhibits (the Kanban and the
-                            per-counsel table) in a compact seat; every other
-                            exhibit stays the REAL capture in the sheet
-                            chrome, with the presence overlay and the expand
-                            affordance. */}
-                        {exhibit.preview ? (
-                            <figure>
-                                <div className="vg-shot">
-                                    {/* The HTML previews take a TALLER seat than the 8:5
-                                        captures — they are layouts, not screenshots, and
-                                        the compact panel needs the extra rows (the table
-                                        and the kanban both fit at 4:3; the lightbox keeps
-                                        the capture ratio). */}
-                                    <div className="relative" style={{ containerType: 'inline-size', aspectRatio: '4 / 3' }}>
-                                        <TaskBoardPreview view={exhibit.preview} compact />
-                                        <Button
-                                            variant="bare"
-                                            onClick={() => openLightboxAt(exhibit.src)}
-                                            aria-label={`Expand the ${exhibit.label} view — open the full gallery`}
-                                            className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-indigo-200 bg-white/95 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50 shadow-sm transition-all active:scale-[0.98]"
+
+                        <div>
+                            {/* The exhibit selector — page the views. */}
+                            {stage.shots.length > 1 && (
+                                <div className="flex flex-wrap gap-2 mb-4" aria-label="Exhibits">
+                                    {stage.shots.map((s, i) => (
+                                        <button
+                                            key={s.src}
+                                            onClick={() => setShot(i)}
+                                            aria-pressed={shot === i}
+                                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all duration-150 active:scale-[0.98] ${
+                                                shot === i
+                                                    ? 'bg-indigo-600 border-indigo-600 text-white'
+                                                    : 'bg-white border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-700'
+                                            }`}
                                         >
-                                            <ArrowsExpandIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                                            Expand
-                                        </Button>
-                                    </div>
+                                            {s.label}
+                                        </button>
+                                    ))}
                                 </div>
-                                <figcaption className="sr-only">{exhibit.alt}</figcaption>
-                            </figure>
-                        ) : (
-                            <VegaAppShot
-                                src={exhibit.src}
-                                alt={exhibit.alt}
-                                label={exhibit.label}
-                                onSignup={onSignup}
-                                onExpand={() => openLightboxAt(exhibit.src)}
-                                collab={exhibit.src !== '/assets/landing/app/editor-r81.jpg'}
-                            />
-                        )}
+                            )}
+                            {/* 2026-11-22: the task exhibits render as interactive
+                                TaskBoardPreview exhibits (the Kanban and the
+                                per-counsel table) in a compact seat; every other
+                                exhibit stays the REAL capture in the sheet
+                                chrome, with the presence overlay and the expand
+                                affordance. */}
+                            {exhibit.preview ? (
+                                <figure>
+                                    <div className="vg-shot">
+                                        <div className="relative" style={{ containerType: 'inline-size', aspectRatio: '4 / 3' }}>
+                                            <TaskBoardPreview view={exhibit.preview} compact />
+                                            <Button
+                                                variant="bare"
+                                                onClick={() => openLightboxAt(exhibit.src)}
+                                                aria-label={`Expand the ${exhibit.label} view — open the full gallery`}
+                                                className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-slate-200 bg-white/95 text-[#1E3A8A] hover:border-[#1E3A8A] hover:bg-[#1E3A8A]/10 shadow-sm transition-all active:scale-[0.98]"
+                                            >
+                                                <ArrowsExpandIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                                Expand
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <figcaption className="sr-only">{exhibit.alt}</figcaption>
+                                </figure>
+                            ) : (
+                                <VegaAppShot
+                                    src={exhibit.src}
+                                    alt={exhibit.alt}
+                                    label={exhibit.label}
+                                    onSignup={onSignup}
+                                    onExpand={() => openLightboxAt(exhibit.src)}
+                                    collab={exhibit.src !== '/assets/landing/app/editor-r81.jpg'}
+                                />
+                            )}
+                        </div>
                     </div>
+                </div>
+
+                {/* R78 (owner spec): the See All action — the full app-view
+                    gallery in page order, opened at the current stage's
+                    exhibit. ui/Button (the ADR-0004 ratchet). */}
+                <div className="mt-10 md:mt-12 flex" data-vg-reveal>
+                    <Button
+                        variant="bare"
+                        onClick={() => openLightboxAt(exhibit.src)}
+                        aria-label="See all app views — open the full gallery"
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-semibold border border-[#1E3A8A]/25 bg-white text-[#1E3A8A] hover:border-[#1E3A8A] hover:bg-[#1E3A8A]/10 transition-all duration-200 active:scale-[0.98]"
+                    >
+                        <ArrowsExpandIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        See All
+                    </Button>
                 </div>
             </div>
 
-            {/* R69: the expanded gallery — every exhibit of every tab one
-                click away, prominently labeled, ←/→/Escape on the keys.
-                R78: the walk is PAGE_GROUPS — the app's own page order
-                (Overview → Matters → Tasks → Documents → Contacts →
-                Financials → Team) under the visible "App views" label. */}
+            {/* R69: the expanded gallery — every exhibit one click away,
+                ←/→/Escape on the keys. R78: the walk is PAGE_GROUPS — the
+                app's own page order under the visible "App views" label. */}
             {lightbox !== null && (
                 <AppShotLightbox
                     groups={PAGE_GROUPS}
