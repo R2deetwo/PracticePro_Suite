@@ -12,6 +12,10 @@ import React from 'react';
  * ledgers, never legalistic. Emerald as the single accent; no amber,
  * no moss green, no gradient text.
  *
+ * The composition pass: the headline carries NO coloured word — the accent
+ * is structural, a short mint rule that draws under "One ledger." once the
+ * entrance lands (the page's one orchestrated moment, hero-stagger).
+ *
  * Presentational only — CTAs arrive as nodes from LandingPage (ADR-0004:
  * zero raw form elements). The eyebrow string is pinned in
  * LandingPage.tsx and passed via prop.
@@ -47,25 +51,35 @@ export const AtriumHero: React.FC<{
                     aria-hidden="true"
                 />
 
-                {/* Headline composed ON the image */}
+                {/* Headline composed ON the image — one orchestrated
+                    entrance (hero-stagger), then the page is still. */}
                 <div className="relative z-10 container mx-auto px-4 sm:px-6 pt-36 pb-24 md:pb-28">
-                    <div className="max-w-2xl">
-                        {/* Attribution eyebrow — the register of a notice board */}
-                        <p className="text-2xs sm:text-xs font-bold uppercase tracking-[0.3em] text-emerald-300 mb-6">
+                    <div className="max-w-2xl hero-stagger">
+                        {/* Attribution kicker — the register of a notice
+                            board: a short rule, then the attribution in
+                            the estate's own mint. */}
+                        <p className="at-kicker at-kicker--ondark mb-6">
                             {eyebrow}
                         </p>
                         <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.12] text-white mb-6">
                             Every unit.<br className="sm:hidden" /> Every naira.<br className="sm:hidden" />{' '}
-                            <span className="text-emerald-300">One ledger.</span>
+                            <span className="at-underline">One ledger.</span>
                         </h1>
-                        <p className="text-lg leading-[1.7] text-white/85 max-w-xl mb-10">
+                        <p className="text-lg leading-[1.7] text-white/85 max-w-xl mb-8">
                             Rent and service-charge collection, a residents&rsquo; portal, maintenance
                             workflows, and revenue intelligence — built for Nigerian property
                             portfolios, at home or from abroad.
                         </p>
 
-                        {/* CTAs — hidden on mobile (MobileStickyCTA carries them) */}
-                        <div className="hidden md:flex items-center gap-4">{cta}</div>
+                        {/* CTAs — hidden on mobile (MobileStickyCTA carries
+                            them) — with the trial terms as the quiet
+                            third line, not a badge. */}
+                        <div className="hidden md:block">
+                            <div className="flex items-center gap-4">{cta}</div>
+                            <p className="text-sm text-white/70 mt-4">
+                                30-day free trial. No credit card required.
+                            </p>
+                        </div>
                     </div>
                 </div>
             </div>

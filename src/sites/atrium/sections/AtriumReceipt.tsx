@@ -36,7 +36,7 @@ export const AtriumReceipt: React.FC = () => {
                 <div className="grid lg:grid-cols-12 gap-12 lg:gap-16 items-center">
                     {/* Left — framing copy + how residents pay */}
                     <div className="lg:col-span-5">
-                        <p className="text-2xs font-bold uppercase tracking-[0.3em] text-atrium-emerald mb-5">
+                        <p className="at-kicker mb-5">
                             Rent &amp; Service-Charge Collection
                         </p>
                         <h2
@@ -45,7 +45,7 @@ export const AtriumReceipt: React.FC = () => {
                             style={{ color: 'var(--color-ink)' }}
                         >
                             Every payment,{' '}
-                            <span className="text-atrium-emerald">receipted</span> — automatically.
+                            <span className="at-ruled">receipted</span> — automatically.
                         </h2>
                         <p className="text-base md:text-lg leading-[1.7] text-slate-600 mb-4">
                             Collect rent in Naira with payment reminders, invoice generation, and
@@ -62,7 +62,7 @@ export const AtriumReceipt: React.FC = () => {
                         {/* How residents pay — on time or ahead. (In part stays
                             an in-app capability; the site no longer advertises
                             it, per owner direction R40.) */}
-                        <p className="text-2xs font-bold uppercase tracking-[0.2em] text-slate-500 mb-3">
+                        <p className="text-xs font-bold text-slate-500 mb-3">
                             How residents pay
                         </p>
                         <div className="space-y-3">

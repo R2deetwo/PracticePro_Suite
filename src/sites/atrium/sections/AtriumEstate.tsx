@@ -31,8 +31,8 @@ export const AtriumEstate: React.FC = () => {
         >
             <div className="container mx-auto px-4 sm:px-6 max-w-7xl">
                 {/* Section head — warm, human, unhurried */}
-                <div className="max-w-2xl mb-12 md:mb-16">
-                    <p className="text-2xs font-bold uppercase tracking-[0.3em] text-atrium-emerald mb-5">
+                <div className="max-w-2xl mb-10 md:mb-14">
+                    <p className="at-kicker mb-5">
                         Revenue Monitor
                     </p>
                     <h2
@@ -52,35 +52,37 @@ export const AtriumEstate: React.FC = () => {
                     </p>
                 </div>
 
-                <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-                    {/* Left — the WORKSPACE, playable */}
-                    <div className="lg:col-span-8">
-                        <figure className="m-0">
-                            <div className="rounded-2xl bg-white border border-slate-200/70 shadow-elevation-2 p-2.5 sm:p-3">
-                                {/* The screen — the live workspace fills it edge to edge */}
-                                <div className="rounded-lg overflow-hidden border border-slate-200/80 bg-white h-[560px] sm:h-[580px]">
+                {/* The desk — one raised surface carrying both live frames:
+                    the workspace and the handset sit on the same sheet,
+                    the way they sit on the manager's actual table. */}
+                <div className="at-desk p-4 sm:p-6 md:p-8">
+                    <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                        {/* Left — the WORKSPACE, playable */}
+                        <div className="lg:col-span-8">
+                            <figure className="m-0">
+                                <div className="rounded-xl overflow-hidden border border-slate-200/80 bg-white shadow-elevation-2 h-[440px] sm:h-[520px] lg:h-[560px]">
                                     <EstateExplorer />
                                 </div>
                                 {/* The deck — a thin base under the screen */}
-                                <div className="mx-auto mt-2.5 h-2 w-1/4 rounded-full bg-slate-200/90" aria-hidden="true" />
-                            </div>
-                        </figure>
-                    </div>
+                                <div className="mx-auto mt-2.5 h-2 w-1/4 rounded-full bg-white/85 border border-slate-200/70" aria-hidden="true" />
+                            </figure>
+                        </div>
 
-                    {/* Right — the PHONE: a proper screen, no void (R43:
-                        the bezel now shrink-wraps the screen — w-fit — so
-                        the handset keeps real proportions and the app fills
-                        it edge to edge; the caption wraps instead of
-                        stretching the frame). */}
-                    <div className="lg:col-span-4 flex flex-col items-center">
-                        <figure className="m-0 flex flex-col items-center">
-                            {/* The handset — a dark bezel hugging the running app */}
-                            <div className="w-fit rounded-[2.2rem] bg-slate-900 p-[10px] shadow-[0_24px_48px_-20px_rgb(28_25_23/0.5)]">
-                                <div className="rounded-[1.6rem] overflow-hidden bg-white">
-                                    <EstatePhoneExplorer />
+                        {/* Right — the PHONE: a proper screen, no void (R43:
+                            the bezel now shrink-wraps the screen — w-fit — so
+                            the handset keeps real proportions and the app fills
+                            it edge to edge; the caption wraps instead of
+                            stretching the frame). */}
+                        <div className="lg:col-span-4 flex flex-col items-center">
+                            <figure className="m-0 flex flex-col items-center">
+                                {/* The handset — a dark bezel hugging the running app */}
+                                <div className="w-fit rounded-[2.2rem] bg-slate-900 p-[10px] shadow-[0_24px_48px_-20px_rgb(28_25_23/0.5)]">
+                                    <div className="rounded-[1.6rem] overflow-hidden bg-white">
+                                        <EstatePhoneExplorer />
+                                    </div>
                                 </div>
-                            </div>
-                        </figure>
+                            </figure>
+                        </div>
                     </div>
                 </div>
 

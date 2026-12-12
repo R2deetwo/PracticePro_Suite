@@ -5,10 +5,12 @@ import { ZapIcon, ScalesIcon, OfficeBuildingIcon } from '../../../constants';
  * AtriumWhyRunOn — /atrium's own capability-attestation band
  * ("The Well-Kept Estate").
  *
- * The sage section break with white rounded-2xl verifiable-capability
- * cards (W3 honest marketing: every claim maps to shipped behaviour —
- * no invented personas, no star ratings). The deliberate opposite of
- * Vega's attestation rows + trust colophon.
+ * The composition pass: the three equal cards become the RULED REGISTER —
+ * full-width attestation rows on hairlines (icon chip, fixed title
+ * column, body right), the ledger form this page's money register
+ * deserves. Every claim still maps to shipped behaviour (W3 honest
+ * marketing: no invented personas, no star ratings). Warm sage ground,
+ * white content — never a cold gray.
  *
  * Extracted from the retired shared WhyRunOnSection (Pass B): atrium
  * branch only, now living in an Atrium-owned file.
@@ -37,30 +39,34 @@ const WHY_RUN_ON: Array<{
 ];
 
 export const AtriumWhyRunOn: React.FC = () => {
-    // ATRIUM REGISTER: sage section break — the warm page never drops
-    // to a cold gray.
     return (
         <section
-            className="py-12 sm:py-20 lg:py-28"
+            className="py-16 sm:py-20 lg:py-28"
             style={{ background: 'var(--color-sage)' }}
         >
             <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="mb-12 md:mb-16 text-center">
-                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900">
+                <div className="mb-10 md:mb-14 max-w-3xl">
+                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 mb-4">
                         Why portfolios run on Atrium
                     </h2>
-                    <p className="text-lg text-slate-500 mt-4 max-w-2xl mx-auto">
+                    <p className="text-lg text-slate-600 max-w-2xl">
                         How Atrium helps Nigerian property managers and owners keep collections on schedule.
                     </p>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 md:items-start gap-5 md:gap-8 max-w-5xl mx-auto">
+
+                {/* The ruled register — attestation rows on hairlines */}
+                <div className="max-w-5xl mx-auto border-y border-slate-300/50 divide-y divide-slate-300/50">
                     {WHY_RUN_ON.map((c, i) => (
-                        <div key={i} className="p-8 transition-shadow bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md">
-                            <div className="w-11 h-11 flex items-center justify-center mb-5 rounded-xl bg-emerald-50 text-emerald-600">
+                        <div key={i} className="at-ledger-row grid grid-cols-1 md:grid-cols-[auto_minmax(0,240px)_minmax(0,1fr)] gap-x-8 gap-y-3 md:gap-y-0 py-7 md:py-9 items-start">
+                            <div className="w-11 h-11 flex items-center justify-center rounded-xl bg-white border border-slate-200/70 shadow-sm text-emerald-600">
                                 <c.Icon className="w-5 h-5" />
                             </div>
-                            <h3 className="font-display font-bold text-lg text-slate-900 mb-2.5 tracking-tight">{c.title}</h3>
-                            <p className="text-slate-600 text-sm leading-[1.7]">{c.body}</p>
+                            <h3 className="font-display font-bold text-lg text-slate-900 tracking-tight leading-snug md:pt-1">
+                                {c.title}
+                            </h3>
+                            <p className="text-slate-600 text-sm md:text-[0.9375rem] leading-[1.75] md:pt-1">
+                                {c.body}
+                            </p>
                         </div>
                     ))}
                 </div>

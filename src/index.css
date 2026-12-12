@@ -3123,6 +3123,165 @@ body.practicepro-aloa-open .cookie-consent-bar {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   ATRIUM VISUAL SYSTEM — the composition pass ("the well-kept ledger")
+   ─────────────────────────────────────────────────────────────────────────
+   Layout-structural classes for the /atrium landing sections: the kicker
+   rule, the hero underline draw, ledger columns and rows, the features
+   rail, the desk frame, the stepper line, the framed close and the
+   photograph zoom. All scoped to .theme-atrium — no other surface moves.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── The kicker — a short emerald rule + a sentence-case label. It marks
+      the section's ledger line and only appears where a label carries
+      real information (attribution, classification) — never as blanket
+      decoration above every heading. ── */
+.at-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgb(var(--color-atrium-emerald));
+}
+.at-kicker::before {
+  content: '';
+  display: inline-block;
+  width: 1.5rem;
+  height: 2px;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-emerald) / 0.85);
+}
+.at-kicker--ondark {
+  color: rgb(var(--color-atrium-mint));
+}
+.at-kicker--ondark::before {
+  background: rgb(var(--color-atrium-mint) / 0.9);
+}
+
+/* ── The hero underline — the accent as structure, not a coloured word:
+      the headline stays white over the photograph and a short emerald
+      rule draws in under "One ledger." once the entrance lands. ── */
+.at-underline {
+  position: relative;
+  white-space: nowrap;
+}
+.at-underline::after {
+  content: '';
+  position: absolute;
+  left: 0.04em;
+  right: 0.04em;
+  bottom: -0.1em;
+  height: 0.07em;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-mint) / 0.95);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: at-underline-draw 700ms var(--ease-out) 620ms forwards;
+}
+@keyframes at-underline-draw {
+  to { transform: scaleX(1); }
+}
+
+/* The static ruled variant for section headings — ink text with a short
+   emerald rule beneath, the same structural accent as the hero, no
+   animation (the sections are already scrolled past the entrance). */
+.at-ruled {
+  position: relative;
+  white-space: nowrap;
+}
+.at-ruled::after {
+  content: '';
+  position: absolute;
+  left: 0.04em;
+  right: 0.04em;
+  bottom: -0.08em;
+  height: 0.075em;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-emerald) / 0.45);
+}
+
+/* ── Ledger columns (the stats band) — each fact a left-aligned column
+      with a short emerald rule at its head, the register look. ── */
+.at-statcol { min-width: 0; }
+.at-statcol::before {
+  content: '';
+  display: block;
+  width: 1.75rem;
+  height: 2px;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-emerald) / 0.8);
+  margin-bottom: 0.875rem;
+}
+
+/* ── The features rail — the category label column pins while its cards
+      pass on desktop; the documentation-grade scan pattern. ── */
+@media (min-width: 1024px) {
+  .at-rail__label {
+    position: sticky;
+    top: 6.5rem;
+  }
+}
+
+/* ── The photograph zoom — the frame stays fixed, the photograph steps
+      1.02 inside it on hover (the motion layer's photo rule). ── */
+.at-zoom {
+  overflow: hidden;
+}
+.at-zoom img {
+  transition: transform 600ms var(--ease-out);
+  will-change: transform;
+}
+@media (hover: hover) {
+  .at-zoom:hover img {
+    transform: scale(1.025);
+  }
+}
+
+/* ── The desk — the raised surface the estate band's two live frames
+      sit on: a white-to-sage sheet with a warm ground shadow. ── */
+.at-desk {
+  background: linear-gradient(180deg, #FFFFFF 0%, var(--color-sage) 100%);
+  border: 1px solid rgb(11 18 32 / 0.07);
+  border-radius: 1.75rem;
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.8),
+    0 1px 3px 0 rgb(75 50 35 / 0.06),
+    0 24px 48px -24px rgb(75 50 35 / 0.18);
+}
+
+/* ── The framed close — the notice-board double frame: a hairline
+      emerald frame around the white close panel, the page's quiet
+      full stop. ── */
+.at-close-frame {
+  border: 1px solid rgb(var(--color-atrium-emerald) / 0.28);
+  border-radius: 1.75rem;
+  padding: 6px;
+  background: rgb(var(--color-atrium-emerald) / 0.04);
+}
+
+/* ── The stepper — the three-step sequence's connector line, passing
+      behind the ring chips (the chips mask it with their own ground). ── */
+.at-step-line {
+  position: absolute;
+  top: 3.5rem;
+  left: calc(16.666% + 1.75rem);
+  right: calc(16.666% + 1.75rem);
+  height: 1px;
+  background: rgb(var(--color-atrium-emerald) / 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .at-underline::after {
+    animation: none;
+    transform: scaleX(1);
+  }
+  .at-zoom img {
+    transition: none;
+  }
+}
+
 /* ─── Print Styles ──────────────────────────────────────────────────────── */
 @media print {
   /* Hide non-essential UI elements when printing */

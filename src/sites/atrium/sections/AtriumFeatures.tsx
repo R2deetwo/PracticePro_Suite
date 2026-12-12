@@ -1,16 +1,20 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { DocumentIcon, OfficeBuildingIcon, ShieldCheckIcon, SparklesIcon } from '../../../constants';
 
 /**
  * AtriumFeatures — /atrium's own features grid ("The Well-Kept Estate").
  *
- * The hover-expand category grid in the estate's warm register: pill
- * eyebrow, rounded emerald icon chips, cards that expand together per
- * row (hover) or one at a time (tap). The deliberate opposite of Vega's
- * ruled ledger index. Copy is the shipped Atrium feature copy, verbatim.
+ * The composition pass: the uniform card wall becomes a RAIL — each
+ * category is a two-column band with its label column pinned on desktop
+ * (icon chip, name, honest capability count) while its cards pass in a
+ * two-column grid on the right; on mobile the label stacks above the
+ * cards. Every card states its case up front (copy always visible);
+ * hover lifts the card 2px — the motion layer, nothing expands.
  *
- * Extracted from the retired shared FeaturesSection (Pass B): atrium
- * branch only, now living in an Atrium-owned file.
+ * Atrium's accent is its registered emerald via the token system —
+ * never the moss brand ramp. Copy is the shipped Atrium feature copy,
+ * verbatim. Extracted from the retired shared FeaturesSection (Pass B):
+ * atrium branch only, now living in an Atrium-owned file.
  */
 
 type FeatureItem = {
@@ -74,81 +78,56 @@ const ATRIUM_FEATURE_CATEGORIES: FeatureCategory[] = [
     },
 ];
 
-const Pill: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-2xs font-bold uppercase tracking-widest border ${className}`}>
-        {children}
-    </span>
-);
-
-function useScrollReveal<T extends HTMLElement = HTMLDivElement>() {
-    const ref = useRef<T>(null);
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        if (!('IntersectionObserver' in window)) {
-            el.classList.add('is-visible');
-            return;
-        }
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach((entry) => {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add('is-visible');
-                    observer.unobserve(entry.target);
-                }
-            });
-        }, {
-            threshold: 0.15,
-            rootMargin: '0px 0px -60px 0px',
-        });
-        observer.observe(el);
-        return () => observer.disconnect();
-    }, []);
-    return ref;
-}
-
 export const AtriumFeatures: React.FC = () => {
     // Descriptions are always on: a feature card that hides its own copy
     // until hover reads as a wall of labels, and the copy is the argument.
-    // Hover now lifts the card 2px (the motion layer), nothing expands.
-    // Atrium's accent is its registered emerald via the token system —
-    // never the moss brand ramp.
     const accentColorValue = 'rgb(var(--color-atrium-emerald))';
     const accentShadow = 'rgb(var(--color-atrium-emerald) / 0.15)';
 
-    const headerRef = useScrollReveal<HTMLDivElement>();
-    const sectionsRef = useScrollReveal<HTMLDivElement>();
-
     return (
-        <section id="features" className="py-12 sm:py-20 lg:py-28" style={{ background: 'var(--color-paper)' }}>
+        <section id="features" className="py-16 sm:py-20 lg:py-28" style={{ background: 'var(--color-paper)' }}>
             <div className="container mx-auto px-4 sm:px-6 max-w-7xl">
-                {/* Header */}
-                <div ref={headerRef} className="scroll-reveal mb-10 md:mb-16 text-center">
-                    <Pill className="mb-5 bg-emerald-50 text-emerald-700 border-emerald-200">
-                        Features
-                    </Pill>
-                    <h2 className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight mb-4 leading-[1.12]" style={{ color: 'var(--color-ink)' }}>
-                        Property Management &<br />Revenue Operations
+                {/* Header — left-aligned, the intro beside the argument */}
+                <div className="mb-12 md:mb-16 max-w-3xl">
+                    <h2 className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight mb-5 leading-[1.12]" style={{ color: 'var(--color-ink)' }}>
+                        Property Management &amp;<br />Revenue Operations
                     </h2>
-                    <p className="text-lg max-w-2xl mx-auto leading-relaxed text-slate-600">
+                    <p className="text-lg max-w-2xl leading-relaxed text-slate-600">
                         From rent collection to defaulter management, Atrium covers every aspect of your property portfolio — residents, maintenance, and financials.
                     </p>
                 </div>
 
-                {/* Feature Categories — every card states its case up front */}
-                <div ref={sectionsRef} className="scroll-reveal scroll-reveal-stagger">
+                {/* Feature categories — each a rail band: pinned label column,
+                    cards passing on the right */}
+                <div className="space-y-14 md:space-y-16">
                     {ATRIUM_FEATURE_CATEGORIES.map((cat) => {
                         return (
-                            <div key={cat.category} className="mb-14 last:mb-0">
-                                <div className="flex items-center gap-3 mb-8">
-                                    <div
-                                        className="w-10 h-10 rounded-lg flex items-center justify-center"
-                                        style={{ backgroundColor: `${accentColorValue}15`, color: accentColorValue }}
-                                    >
-                                        <cat.Icon className="w-5 h-5" />
+                            <div
+                                key={cat.category}
+                                className="grid grid-cols-1 lg:grid-cols-[minmax(0,240px)_minmax(0,1fr)] gap-x-10 gap-y-6"
+                            >
+                                {/* The label column — pins on desktop */}
+                                <div className="at-rail__label lg:pr-2">
+                                    <div className="flex lg:flex-col lg:items-start items-center gap-3 lg:gap-4">
+                                        <div
+                                            className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+                                            style={{ backgroundColor: `${accentColorValue}15`, color: accentColorValue }}
+                                        >
+                                            <cat.Icon className="w-5 h-5" />
+                                        </div>
+                                        <div className="flex flex-col items-start">
+                                            <h3 className="font-display text-xl lg:text-2xl font-bold tracking-tight leading-tight" style={{ color: 'var(--color-ink)' }}>
+                                                {cat.category}
+                                            </h3>
+                                            <p className="text-xs font-semibold text-slate-400 mt-1.5 lg:mt-2">
+                                                {cat.items.length} {cat.items.length === 1 ? 'capability' : 'capabilities'}
+                                            </p>
+                                        </div>
                                     </div>
-                                    <h3 className="font-display text-2xl font-bold tracking-tight" style={{ color: 'var(--color-ink)' }}>{cat.category}</h3>
                                 </div>
-                                <div className={`grid grid-cols-1 gap-5 ${cat.items.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'}`}>
+
+                                {/* The cards — every one states its case */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                                     {cat.items.map((item) => {
                                         return (
                                             <div
