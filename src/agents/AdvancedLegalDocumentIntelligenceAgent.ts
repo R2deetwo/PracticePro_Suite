@@ -15,6 +15,11 @@ export interface AnalyzableDocument {
 
 export interface ProcessPosture {
   originatingProcess?: string;
+  /** 2026-12-12 (the four-chunk Applications & Orders brief): the
+   * instrument label the user RECORDED on an Applications & Orders row
+   * ('Motion on Notice', 'Order', 'Ruling', …) — the filed-process
+   * analysis mandate below fires on it. */
+  filedProcess?: string;
 }
 
 // --- Schemas ---
@@ -99,7 +104,7 @@ const analysisSchema: Schema = {
       properties: {
         detectedProcessType: {
           type: Type.STRING,
-          enum: ['writ_of_summons', 'originating_summons', 'matrimonial_petition', 'charge_sheet', 'notice_of_appeal', 'other'],
+          enum: ['writ_of_summons', 'originating_summons', 'matrimonial_petition', 'charge_sheet', 'notice_of_appeal', 'application', 'order', 'ruling', 'judgment', 'other'],
         },
         suitOrChargeNumber: { type: Type.STRING },
         courtAndDivision: { type: Type.STRING },
@@ -176,6 +181,14 @@ ADDITIONAL MANDATE — Originating Process analysis. The user identified this in
 - Charge Sheet: extract counts and particulars, identify court-jurisdiction issues for counsel to verify, and summarize arraignment, plea, bail, and immediate defence steps.
 - Notice of Appeal: identify the decision, appellate court and record/filing steps apparent from the document.
 - Other: tailor key issues and immediate steps to the instrument.
+
+Do not give a definitive jurisdiction ruling, invent statutory or procedural deadlines, or guarantee outcomes. Treat flags as preliminary issue-spotting for a Nigerian lawyer to verify against current authoritative sources; if the document does not establish a fact or rule, say it is unknown or unverifiable. Recommendations require human review and approval.` : ''}
+${posture?.filedProcess ? `
+ADDITIONAL MANDATE — Filed-process analysis (Applications & Orders). The user recorded this instrument on a live matter as **${posture.filedProcess}**. Populate processAnalysis for the filed process:
+
+- **Classify what the document actually is** — an application/motion, an order, a ruling, a judgment, or another court process — in detectedProcessType. If it differs from the recorded label, say so plainly in coreClaimsOrCountsSummary; the record's own label always wins in the UI.
+- **Extract the court and division, the suit/charge number, the parties with their roles, and the KEY DATES the document states** — the filing/order date, the return or hearing date, and any response or compliance window it states (keyDates).
+- **Assess the response timing** in recommendedNextSteps: the steps the document calls for — a counter-affidavit, a reply, a written address, an objection, compliance with an order — each with the deadline the document itself states or implies (deadline: 'YYYY-MM-DD' or null). Flag the timeline clearly; NEVER invent a rule citation, a deadline arithmetic, or a date the document does not state.
 
 Do not give a definitive jurisdiction ruling, invent statutory or procedural deadlines, or guarantee outcomes. Treat flags as preliminary issue-spotting for a Nigerian lawyer to verify against current authoritative sources; if the document does not establish a fact or rule, say it is unknown or unverifiable. Recommendations require human review and approval.` : ''}
 
@@ -359,3 +372,16 @@ export const analyzeOriginatingProcess = (
   document: AnalyzableDocument,
   processType: string
 ): Promise<AldiaFullReport> => analyzeDocument(document, false, { originatingProcess: processType });
+
+/**
+ * 2026-12-12 (the four-chunk Applications & Orders brief): the analysis a
+ * document uploaded onto an Applications & Orders record runs — the
+ * filed-process posture. The mandate: classify the document (application /
+ * order / ruling / judgment), extract the key dates it states, and assess
+ * the response timing (counter-affidavit, reply, compliance) with the
+ * deadlines the document itself states — flagged clearly, never invented.
+ */
+export const analyzeFiledProcess = (
+  document: AnalyzableDocument,
+  instrument: string
+): Promise<AldiaFullReport> => analyzeDocument(document, false, { filedProcess: instrument });

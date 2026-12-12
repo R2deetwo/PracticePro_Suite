@@ -98,6 +98,11 @@ export const recordApplication = mutation({
     /** The sitting's proceeding row (proceedings._id) — optional linkage;
      * when given it must exist in the same firm AND the same matter. */
     proceedingId: v.optional(v.string()),
+    /** WHO filed it — 'ours' | 'opposing' (the Applications & Orders
+     * brief, 2026-12-12): opposing-party applications are the ones that
+     * require a response. '' / undefined = unspecified. The value is a
+     * closed two-value vocabulary — anything else is refused. */
+    party: v.optional(v.string()),
     /** Free label ('Motion on Notice', 'Ex Parte', … — bounded length). */
     applicationType: v.optional(v.string()),
     /** The application VERBATIM — what was moved and on what grounds. */
@@ -169,6 +174,15 @@ export const recordApplication = mutation({
       throw new Error("The application type label exceeds the 200-character limit.");
     }
 
+    // The filing party — a CLOSED two-value vocabulary ('ours' | 'opposing');
+    // anything else is refused rather than stored as a mystery value.
+    const party = String(args.party || "").trim();
+    if (party && party !== "ours" && party !== "opposing") {
+      throw new Error(
+        "The filing party must be 'ours' or 'opposing' — the two real-world postures of an application."
+      );
+    }
+
     const filedOn = String(args.filedOn || "").slice(0, 10);
     if (!isRealDayKey(filedOn)) {
       throw new Error("The filing date must be a real calendar date (YYYY-MM-DD).");
@@ -224,6 +238,7 @@ export const recordApplication = mutation({
       firmId: String(args.firmId),
       matterId: String(args.matterId),
       proceedingId: args.proceedingId || null,
+      party: party || null,
       applicationType: applicationType || null,
       description,
       filedOn,
@@ -266,6 +281,7 @@ export const recordApplication = mutation({
         matterId: String(args.matterId),
         metadata: {
           applicationType: applicationType || null,
+          party: party || null,
           filedOn,
           returnDate: returnDate || null,
           linkedToProceeding: Boolean(args.proceedingId),

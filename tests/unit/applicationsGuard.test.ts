@@ -163,9 +163,13 @@ describe("D2: the surfaces", () => {
     expect(card).toContain("from \"../ui\"");
   });
 
-  it("the card is mounted on the matter detail beside the orders card", () => {
+  it("the card is mounted on the matter detail beside the orders card (the Applications & Orders tab, 2026-12-12)", () => {
     const view = read("src/components/details/MatterDetailView.tsx");
     expect(view).toContain("import { ApplicationsCard } from './ApplicationsCard';");
-    expect(view).toContain("<ApplicationsCard matterId={matterData.id} />");
+    // The four-chunk brief: the applications card rides the view's dedicated
+    // Applications & Orders tab (moved out of Endorsements), carrying the
+    // matter record for the DraftPro response prefill.
+    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
+    expect(view).toContain("activeTab === 'applications_orders' ?");
   });
 });

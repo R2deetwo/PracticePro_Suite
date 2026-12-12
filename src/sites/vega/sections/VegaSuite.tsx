@@ -6,7 +6,8 @@ import { TaskBoardPreview } from './TaskBoardPreview';
 import { AppShotLightbox, type LightboxGroup } from './AppShotLightbox';
 
 /**
- * VegaSuite — the WORKFLOW EXPLORER (2026-12-12 chambers rebuild).
+ * VegaSuite — the WORKFLOW EXPLORER (2026-12-12 chambers rebuild;
+ * strobe-fixed + exhibit-accurate the same day, the four-chunk brief).
  *
  * The owner's brief: "Build a clickable 4-stage workflow explorer where
  * visitors step through real chambers work — 01 Matter & Appellate
@@ -16,6 +17,25 @@ import { AppShotLightbox, type LightboxGroup } from './AppShotLightbox';
  * (Matter Management, Smart Documents & DraftPro, Time & Billing, Team
  * Workflows) re-form as STAGES in that working order, numbered because
  * the work really is a sequence; Court Mode & Vox joins as its own stage.
+ *
+ * THE STROBE FIX (the four-chunk brief, 2026-12-12): the rail's old
+ * contract switched stages on EVERY mouseenter — moving the cursor
+ * across the rail (or scrolling under the sticky rail) fired a rapid
+ * switch→reset→swap chain that read as strobing. The rail now speaks
+ * HOVER INTENT: entering an arm starts a 160ms dwell timer; leaving the
+ * arm or the rail cancels it; a click commits instantly and cancels any
+ * pending dwell. A pass-through never switches — selection is
+ * deterministic, and the stage panel + exhibit cross-fade (keyed
+ * animate-fade-in) instead of hard-swapping.
+ *
+ * EXHIBIT ACCURACY (the four-chunk brief): every stage shows REAL
+ * captures of exactly what its title names — stage 02 carries the Court
+ * Mode endorsement composer (courtmode-composer.jpg, the detected-date
+ * chip capture), the matter chronology its entries feed, the Vox
+ * recording surface and the court diary (no more lone generic diary
+ * shot); stage 03 carries the ALOA panel capture alongside DraftPro's
+ * editor; every exhibit is registered in PAGE_GROUPS so the lightbox
+ * opens on the exhibit you clicked — never an unrelated screen.
  *
  * Every stage carries the REAL captures (R28 owner direction, kept: "use
  * stuff from the app so we are not showing false images") with the exhibit
@@ -118,6 +138,21 @@ const STAGES: Stage[] = [
         ],
         shots: [
             {
+                src: '/assets/landing/app/courtmode-composer.jpg',
+                alt: 'Court Mode endorsement composer — the courtroom entry with the detected next date and its Falls on a Saturday chip',
+                label: 'Endorsement composer',
+            },
+            {
+                src: '/assets/landing/app/chronology.jpg',
+                alt: 'Vega matter chronology — the endorsement feed synthesized into the matter’s timeline',
+                label: 'Matter chronology',
+            },
+            {
+                src: '/assets/landing/app/vox-recording.jpg',
+                alt: 'ALOA Vox session capture — the voice recording surface with its speaker-labelled timer',
+                label: 'Vox recording',
+            },
+            {
                 src: '/assets/landing/app/calendar.jpg',
                 alt: 'Vega calendar — hearings and firm events in one diary',
                 label: 'Court diary',
@@ -150,6 +185,11 @@ const STAGES: Stage[] = [
                 src: '/assets/landing/app/editor-r81.jpg',
                 alt: 'DraftPro editor — a statement of claim under drafting, with the legal tools ribbon',
                 label: 'Editor',
+            },
+            {
+                src: '/assets/landing/app/vega-aloa.jpg',
+                alt: 'The ALOA panel docked open — welcome and matter-grounded suggestions over the financials view',
+                label: 'ALOA panel',
             },
             {
                 src: '/assets/landing/app/documents.jpg',
@@ -268,7 +308,14 @@ const DASHBOARD_EXHIBIT = {
 /** R78 (owner spec 2026-11-22): the multi-screen preview navigation in
  *  LOGICAL PAGE ORDER — "Overview / Dashboard, Matters, Tasks, Documents,
  *  Contacts, Financials" under a clear section label. Both the suite and
- *  the lightbox consume this one gallery. */
+ *  the lightbox consume this one gallery.
+ *  2026-12-12 (the four-chunk brief): a COURT MODE & VOX group joins
+ *  after Matters — the endorsement composer, the chronology its entries
+ *  feed, the Vox recording surface and the diary — so every suite
+ *  exhibit has a gallery home and the lightbox opens on the exact
+ *  capture you clicked, never an unrelated screen. The ALOA panel
+ *  capture (over the financials view) registers with the Financials
+ *  group — the page it was captured on. */
 const shot = (stageId: string, src: string) => {
     const t = STAGES.find((x) => x.id === stageId)!;
     return t.shots.find((s) => s.src === src)!;
@@ -283,6 +330,16 @@ export const PAGE_GROUPS: LightboxGroup[] = [
         id: 'matters',
         label: 'Matters',
         exhibits: [{ ...shot('matters', '/assets/landing/app/matters-ledger.jpg'), label: 'Matters' }],
+    },
+    {
+        id: 'court-mode',
+        label: 'Court Mode & Vox',
+        exhibits: [
+            { ...shot('court-mode', '/assets/landing/app/courtmode-composer.jpg'), label: 'Endorsement composer' },
+            { ...shot('court-mode', '/assets/landing/app/chronology.jpg'), label: 'Matter chronology' },
+            { ...shot('court-mode', '/assets/landing/app/vox-recording.jpg'), label: 'Vox recording' },
+            { ...shot('court-mode', '/assets/landing/app/calendar.jpg'), label: 'Court diary' },
+        ],
     },
     {
         id: 'tasks',
@@ -312,6 +369,7 @@ export const PAGE_GROUPS: LightboxGroup[] = [
         exhibits: [
             { ...shot('billing', '/assets/landing/app/billing.jpg'), label: 'Billing' },
             { ...shot('billing', '/assets/landing/app/invoice-bank.jpg'), label: 'Invoice' },
+            { ...shot('documents', '/assets/landing/app/vega-aloa.jpg'), label: 'ALOA panel' },
             { ...shot('billing', '/assets/landing/app/analytics.jpg'), label: 'Analytics' },
         ],
     },
@@ -336,14 +394,41 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
     // R69: the lightbox — a flat index across every stage's exhibits.
     const [lightbox, setLightbox] = useState<number | null>(null);
 
-    const onActivate = (i: number) => {
+    // THE STROBE FIX (2026-12-12, the four-chunk brief): hover speaks
+    // HOVER INTENT, not instant activation. Entering an arm starts a
+    // 160ms dwell timer; leaving the arm (or the rail) cancels it; a
+    // click commits instantly and cancels any pending dwell. A cursor
+    // passing across the rail — or the rail sliding under the cursor
+    // while the page scrolls — never fires the switch→reset→swap chain
+    // that used to strobe. One timer, one commit path, deterministic.
+    const dwellTimer = React.useRef<number | null>(null);
+    const clearDwell = React.useCallback(() => {
+        if (dwellTimer.current !== null) {
+            window.clearTimeout(dwellTimer.current);
+            dwellTimer.current = null;
+        }
+    }, []);
+    React.useEffect(() => clearDwell, [clearDwell]);
+
+    const commitStage = (i: number) => {
+        clearDwell();
         if (active !== i) {
             setActive(i);
             setShot(0);
         }
     };
+    const armHoverIntent = (i: number) => {
+        if (i === active) return;
+        clearDwell();
+        dwellTimer.current = window.setTimeout(() => {
+            dwellTimer.current = null;
+            setActive(i);
+            setShot(0);
+        }, 160);
+    };
+
     const stage = STAGES[active];
-    const exhibit = stage.shots[shot];
+    const exhibit = stage.shots[shot] ?? stage.shots[0];
     // R78: the lightbox walks the page-ordered gallery — open at the
     // current exhibit's position in PAGE_GROUPS (by src, so the stage
     // vocabulary and the page vocabulary never drift apart).
@@ -374,13 +459,16 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
 
                 <div className="grid lg:grid-cols-12 gap-10 lg:gap-14 items-start" data-vg-reveal>
                     {/* The stage rail — the sequence of chambers work, numbered
-                        because the work really is a sequence. Click or hover
-                        to switch (the R42 contract, kept). */}
+                        because the work really is a sequence. Click commits
+                        instantly; hover needs intent (a 160ms dwell — see the
+                        strobe note above) so pass-throughs and scroll-crossings
+                        never switch. */}
                     <div
                         role="tablist"
                         aria-label="The chambers workflow"
                         aria-orientation="vertical"
                         className="lg:col-span-4 lg:sticky lg:top-24 min-w-0"
+                        onMouseLeave={clearDwell}
                     >
                         <div className="flex lg:flex-col gap-2 lg:gap-0 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
                             {STAGES.map((t, i) => {
@@ -392,8 +480,9 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                                         id={`vega-tab-${t.id}`}
                                         aria-selected={on}
                                         aria-controls="vega-suite-panel"
-                                        onClick={() => onActivate(i)}
-                                        onMouseEnter={() => onActivate(i)}
+                                        onClick={() => commitStage(i)}
+                                        onMouseEnter={() => armHoverIntent(i)}
+                                        onMouseLeave={clearDwell}
                                         className={`flex-shrink-0 lg:flex-shrink lg:w-full text-left lg:border-t border-slate-200/80 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E3A8A] rounded-lg lg:rounded-none ${
                                             on ? 'bg-white lg:bg-transparent' : 'hover:bg-white/70 lg:hover:bg-transparent'
                                         }`}
@@ -423,14 +512,16 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                     </div>
 
                     {/* The active stage's panel — argument left, the live
-                        capture right. */}
+                        capture right. Both columns cross-fade on a switch
+                        (keyed animate-fade-in): the sheet chrome stays put
+                        while the content settles — no hard swap. */}
                     <div
                         id="vega-suite-panel"
                         role="tabpanel"
                         aria-labelledby={`vega-tab-${stage.id}`}
                         className="lg:col-span-8 min-w-0 grid md:grid-cols-2 gap-8 md:gap-10 items-start bg-white border border-slate-200/70 rounded-2xl p-6 md:p-8"
                     >
-                        <div>
+                        <div key={`stage-${stage.id}`} className="animate-fade-in min-w-0">
                             <p className="flex items-baseline gap-3 mb-4">
                                 <span className="font-mono text-xs font-semibold tracking-widest text-[#1E3A8A]" aria-hidden="true">
                                     {stage.num}
@@ -457,8 +548,10 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                             </ul>
                         </div>
 
-                        <div>
-                            {/* The exhibit selector — page the views. */}
+                        <div className="min-w-0">
+                            {/* The exhibit selector — page the views. The
+                                chips persist across pages; only the exhibit
+                                below them cross-fades. */}
                             {stage.shots.length > 1 && (
                                 <div className="flex flex-wrap gap-2 mb-4" aria-label="Exhibits">
                                     {stage.shots.map((s, i) => (
@@ -483,8 +576,12 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                                 exhibit stays the REAL capture in the sheet
                                 chrome, with the presence overlay and the expand
                                 affordance. */}
+                            {/* The exhibit itself — keyed by src so paging
+                                cross-fades (the sheet chrome and the chips
+                                stay put); the stage switch fades both
+                                columns via the stage key above. */}
                             {exhibit.preview ? (
-                                <figure>
+                                <figure key={`shot-${exhibit.src}`} className="animate-fade-in">
                                     <div className="vg-shot">
                                         <div className="relative" style={{ containerType: 'inline-size', aspectRatio: '4 / 3' }}>
                                             <TaskBoardPreview view={exhibit.preview} compact />
@@ -502,14 +599,16 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                                     <figcaption className="sr-only">{exhibit.alt}</figcaption>
                                 </figure>
                             ) : (
-                                <VegaAppShot
-                                    src={exhibit.src}
-                                    alt={exhibit.alt}
-                                    label={exhibit.label}
-                                    onSignup={onSignup}
-                                    onExpand={() => openLightboxAt(exhibit.src)}
-                                    collab={exhibit.src !== '/assets/landing/app/editor-r81.jpg'}
-                                />
+                                <div key={`shot-${exhibit.src}`} className="animate-fade-in">
+                                    <VegaAppShot
+                                        src={exhibit.src}
+                                        alt={exhibit.alt}
+                                        label={exhibit.label}
+                                        onSignup={onSignup}
+                                        onExpand={() => openLightboxAt(exhibit.src)}
+                                        collab={exhibit.src !== '/assets/landing/app/editor-r81.jpg'}
+                                    />
+                                </div>
                             )}
                         </div>
                     </div>

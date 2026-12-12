@@ -24196,3 +24196,91 @@ Work Log:
 - Taste pass on /vega + hub: the exhibits' mono museum-captions retire (13 caption entries + lightbox figcaption; labels stay on the selector chips, explanation in the tab copy — sr-only figcaptions keep a11y); hub audited clean (3D core renders, w13-caption is owner-directed section copy, no figcaptions, no hover-hidden copy).
 - Tests retargeted: roundQAPerf lazy-page list (two product pages replace the shared one), websiteRepositioning R47 block (split pages, no-toggle assertions, strict content separation: legal has zero "Property Managers", atrium zero "Law Firms") + the two suite-caption blocks, skeletonFamily/check-design-tokens ratchet 84→85 (estate walkthrough's action health dot mirrors the app's own UnitHealthBadge pulse).
 - Verification: tsc 0 errors; vitest 5,286 passed / 1 skipped; vite production build passes (26.8s); Playwright 1440 + 390 on /vega, /, /atrium, /atrium/resources, /vega/resources — zero horizontal overflow; vision-checked the new Units console (chips, health dots, keylines, attention bar all render), the caption retirement, and both resources pages' product purity.
+
+---
+Task ID: 74 (the four-chunk brief, 2026-12-12)
+Agent: Super Z (main)
+Task: Chunk 1 declutter the PracticePro landing page (retire the hero
+switcher box, the ALL-CAPS eyebrow and the "One Company. Two Products.
+One Suite" register); Chunk 2 fix the Vega walkthrough's hover/scroll
+strobing and give every stage accurate, real captures; Chunk 3 the
+dedicated Applications & Orders tab in Vega's Matter Details; Chunk 4
+harden the tab with Aldia document analysis and the DraftPro response
+launch.
+
+Work Log:
+- Chunk 1 — the hub hero is decluttered: the EcosystemSwitcher box (the
+  tabbed Atrium|Vega|Komplete preview) is deleted, the "End-to-End
+  Digital Infrastructure" eyebrow is retired with it, and the Product
+  Architecture register ("One company. Two products. One suite.") is
+  removed with its file (ProductArchitectureSection.tsx), its section
+  key, and its scroll-list entry — the copy column keeps its geometry
+  (col-span-7) so the silk ribbons now own the right half alone. The
+  r42-card-in card entrance had no consumer left — the class +
+  keyframes are deleted from index.css (dead-surface discipline). Fees
+  card stays on Endorsements.
+- Chunk 2 — the strobe root cause was the rail's instant
+  onMouseEnter-switch (a pass-through or a scroll-crossing fired
+  switch→reset→swap chains). The rail now speaks HOVER INTENT: a 160ms
+  dwell timer arms on enter, cancels on leave, a click commits
+  instantly and cancels the pending dwell. Stage panels + exhibits
+  cross-fade on a switch (keyed animate-fade-in, reduced-motion safe).
+  Exhibit accuracy: stage 02 carries FOUR real captures now — the Court
+  Mode endorsement composer (courtmode-composer.jpg) + the matter
+  chronology its entries feed + the Vox recording surface
+  (vox-recording.jpg) + the court diary; stage 03 adds the ALOA panel
+  (vega-aloa.jpg). PAGE_GROUPS gains the Court Mode & Vox group + the
+  ALOA panel so the lightbox opens on the exact capture clicked — the
+  diary exhibit previously opened the gallery on the DASHBOARD (an
+  unrelated screen; the round's "stuck on unrelated screens" report).
+- Chunk 3 — MatterTab gains 'applications_orders' (aliases
+  'applications' + 'orders' for deep links), the tab renders compact
+  (px-2.5/text-xs at rest, one line at 390px — verified), the cards
+  moved out of Endorsements onto it, Endorsements keeps notes + fees.
+- Chunk 4 — the record forms: applications track the filing party
+  ('ours' | 'opposing', a closed server vocabulary on
+  matter_applications.party — convex/applications.ts validates and
+  refuses foreign values; schema + hook updated), both cards attach the
+  filed document (uploads to the matter's Documents, tag
+  'process-filing', isCourtProcess, litigationStatus 'filed', linked
+  back by metadata.linkedKind/linkedRecordId — the linkage lives on
+  the document, the record keeps the court's own data). ALDIA gains
+  the filed-process posture (analyzeFiledProcess): classify
+  application/order/ruling/judgment, extract the key dates the document
+  states, assess response timing with the deadlines the document
+  itself states (never invented — the mandate says so). The assessment
+  renders per row (classification, stated dates, response steps with
+  flagged deadlines + the verify caveat). buildResponseDraft
+  pre-populates DraftPro via the newDraft modal: the matter caption
+  (court/suit/parties from the matter's own records), the record
+  verbatim, ALDIA's flagged obligations, and the standard response
+  sections as explicit placeholders — the headings aligned with the
+  record's own vocabulary.
+- Tests: websiteRepositioning + heroRibbons retargeted to the
+  decluttered hero (switcher/eyebrow/font-mono pins flipped, r42-card-in
+  retirement pinned in CSS); courtOrdersSurfaces retargeted to the new
+  tab + a new five-test battery pins the process-filing family, the
+  ALDIA posture, both cards' workflow, the DraftPro prefill and the
+  party writer; applicationsGuard mount pin updated. ui-primitives
+  ratchet improved 2159→2156 and re-baselined.
+- Verification: tsc 0 errors; vitest 5,292 passed / 1 skipped;
+  production build green (30.3s); Playwright
+  (scripts/fourchunk-verify.cjs, the webapp-testing pattern — 1440px +
+  390px on the hub, /vega and the demo app): 33/33 checks — no
+  switcher/eyebrow/register on the hub, a fast cursor sweep across the
+  rail does NOT switch stages while a 500ms dwell does, stage 02
+  defaults to the composer and every exhibit pages to its own capture,
+  the Applications & Orders tab renders with both cards + the record
+  form (party selector + ALDIA attach row) at both widths, Endorsements
+  no longer carries the cards. Vision-checked the hub hero (clean,
+  ribbons alone right), the walkthrough exhibits (real captures, chips,
+  no glitches), the tab and the form at 1440/390.
+
+Stage Summary:
+- All four chunks landed in one commit: the hub is decluttered, the
+  walkthrough is stable and capture-accurate, the app has a dedicated
+  Applications & Orders tab, and the filing-to-response workflow
+  (record → attach → ALDIA → DraftPro) is wired end to end. Convex note:
+  the party column + the recordApplication arg are additive — the
+  production Convex deploy (the promote pipeline's own step) activates
+  them; no backfill needed (legacy rows read as unspecified).

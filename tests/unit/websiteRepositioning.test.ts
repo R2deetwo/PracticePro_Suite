@@ -136,7 +136,10 @@ describe("W6/W7 — the root page is the company's corporate home", () => {
     // unchanged, so the guard asserts both fragments.
     expect(hub).toContain("We design, build, and run");
     expect(hub).toContain("custom business solutions.");
-    expect(hub).toContain("End-to-End Digital Infrastructure");
+    // 2026-12-12 (the declutter brief, owner direction): the
+    // "End-to-End Digital Infrastructure" label above the headline is
+    // RETIRED — "remove that legacy boilerplate feel."
+    expect(hub).not.toContain("End-to-End Digital Infrastructure");
     expect(hub).toContain("we build and manage the complete digital foundation");
     expect(hub).not.toContain("We build business software in Lagos");
     // The hero CTAs.
@@ -176,9 +179,9 @@ describe("W6/W7 — the root page is the company's corporate home", () => {
   });
 
   it("the hub positions the company broadly — we build systems, not 'a Lagos software company' (W7)", () => {
-    // R42: the eyebrow is the owner-supplied brief's tag; the body copy
-    // carries the systems message.
-    expect(hub).toContain("End-to-End Digital Infrastructure");
+    // R42's eyebrow tag was retired by the 2026-12-12 declutter brief
+    // (see the hero test); the body copy carries the systems message.
+    expect(hub).not.toContain("End-to-End Digital Infrastructure");
     // R28: the Lagos line is retired with the Vega/Atrium enumeration —
     // the sub-copy now reads "software and custom systems for businesses
     // like yours" with no city and no product list. ("Built in Lagos."
@@ -366,10 +369,13 @@ describe("W7 — the wow site: real screens, stack, and the preview system", () 
 
 describe("W8 — structured fluidity: the lattice system", () => {
   it("the hero shows structure that morphs — a converging network, not a blob (W8→R42)", () => {
-    // R45: the network fallback is retired with the clusters; the card
-    // entrance (r42-card-in) stays.
+    // R45: the network fallback is retired with the clusters. The card
+    // entrance (r42-card-in) is retired too — 2026-12-12 declutter: the
+    // hero's Ecosystem Switcher box was the entrance's only consumer,
+    // and the class + keyframes are deleted with it.
     expect(hub).not.toContain("r42-net-fallback");
-    expect(hub).toContain("r42-card-in");
+    expect(hub).not.toContain("r42-card-in");
+    expect(css).not.toContain(".r42-card-in");
   });
 
 
@@ -395,20 +401,21 @@ describe("W8 — structured fluidity: the lattice system", () => {
   });
 
 
-  it("the hero is the light editorial split — the copy left, the Ecosystem Switcher right (R42→R46, rebuilt 2026-12-12)", () => {
+  it("the hero is the light editorial page — the copy left, the silk ribbons right (R42→R46, rebuilt + decluttered 2026-12-12)", () => {
     // R42: the orb retired. R45: the clusters are GONE. R46 (owner):
     // "stop it from moving about and being creepy" — no video, no photo.
     // 2026-12-12 (the owner's parent-company brief): the hero is the
-    // light editorial split — the owner-supplied copy word for word on
-    // the warm ivory canvas, and on the right the LIVE ECOSYSTEM
-    // SWITCHER: Atrium, Vega and Komplete toggling real product captures
-    // above the fold. Vega and Atrium open their own pages in a new tab
-    // (R21); Komplete — the two together, never a third product (R29) —
-    // opens the conversation. The R55 ribbons survive, re-inked for the
-    // light ground.
+    // light editorial page — the owner-supplied copy word for word on
+    // the warm ivory canvas. Then the SAME DAY the declutter brief
+    // retired the right-hand ECOSYSTEM SWITCHER box (the tabbed
+    // Atrium/Vega/Komplete preview) and the "End-to-End Digital
+    // Infrastructure" label: "eliminate visual clutter and let the
+    // light-mode editorial hero breathe." The R55 ribbons own the
+    // right half alone; the product routes live on the nav's Products
+    // dropdown and the close strip's institutional pathway.
     expect(hubHeroSection).not.toContain("NetworkScene");
     expect(hubHeroSection).not.toContain("w8-scene-enter");
-    expect(hubHeroSection).toContain("End-to-End Digital Infrastructure");
+    expect(hubHeroSection).not.toContain("End-to-End Digital Infrastructure");
     expect(hubHeroSection).toContain("We design, build, and run");
     expect(hubHeroSection).toContain("custom business solutions.");
     // R55: the hairline-ribbon hero — plain 2D canvas, zero dependencies,
@@ -430,34 +437,31 @@ describe("W8 — structured fluidity: the lattice system", () => {
     // dot, no bobbing scroll cue (the chevron rests).
     expect(hubHeroSection).not.toContain("animate-ping");
     expect(hubHeroSection).not.toContain("w7-scroll-cue");
-    // THE ECOSYSTEM SWITCHER — the featured-solutions story upgraded:
-    // three surfaces, real captures, honest routing. The products keep
-    // their own names and their own OS lines (R44), Komplete is framed
-    // as the unified suite (R29), and the switcher is a real tablist.
-    expect(hubHeroSection).toContain("EcosystemSwitcher");
-    expect(hubHeroSection).toContain("role=\"tablist\"");
-    expect(hubHeroSection).toContain("<VegaMark");
-    expect(hubHeroSection).toContain("<AtriumMark");
-    expect(hubHeroSection).toContain("<KompleteMark");
-    expect(hubHeroSection).toContain("Legal Practice OS");
-    expect(hubHeroSection).toContain("Property Management OS");
-    expect(hubHeroSection).toContain("The unified suite");
-    expect(hubHeroSection).toContain("vega-page-r74.jpg");
-    expect(hubHeroSection).toContain("atrium-page.jpg");
-    // Vega and Atrium open their own pages in a new tab (R21); Komplete
-    // opens the conversation (the honest entry — its footer signup wiring
-    // was retired by owner direction, 2026-11-23).
-    expect(hubHeroSection).toContain("onOpenProduct");
+    // THE ECOSYSTEM SWITCHER is RETIRED (2026-12-12 declutter brief —
+    // "delete the tabbed Atrium/Vega/Komplete preview box … eliminate
+    // visual clutter"): the component, its tablist, its product marks
+    // and its captures are all gone from the hero, and the hero no
+    // longer takes the onOpenProduct route prop (the nav's Products
+    // dropdown and the close strip carry the product routes).
+    expect(hubHeroSection).not.toContain("EcosystemSwitcher");
+    expect(hubHeroSection).not.toContain("hub-switcher");
+    expect(hubHeroSection).not.toContain("Legal Practice OS");
+    expect(hubHeroSection).not.toContain("Property Management OS");
+    expect(hubHeroSection).not.toContain("The unified suite");
+    expect(hubHeroSection).not.toContain("vega-page-r74.jpg");
+    expect(hubHeroSection).not.toContain("atrium-page.jpg");
+    expect(hubHeroSection).not.toContain("onOpenProduct");
     expect(hubHeroSection).not.toContain("onStartKomplete");
     // The secondary CTA still explores the work in place (scrolls to Our
     // Work), never away.
     expect(hubHeroSection).toContain("onClick={() => scrollTo('ourWork')}");
     expect(hubHeroSection).not.toContain("Vega Legal &amp; Property Suite");
     // R44 (owner: "ensure the font still matches across"): the hero
-    // wears the site's own stacks — Space Grotesk display, IBM Plex
-    // Mono labels, Figtree body — never the referenced site's fonts.
+    // wears the site's own stacks — Space Grotesk display, Figtree body
+    // — never the referenced site's fonts. (The IBM Plex Mono labels
+    // went with the eyebrow and the switcher box — the decluttered hero
+    // carries no small-caps labels at all.)
     expect(hubHeroSection).toContain("font-display");
-    expect(hubHeroSection).toContain("font-mono");
     expect(hubHeroSection).not.toMatch(/font-(inter|geist)|Inter[, '"]|Geist/);
     // The diorama's stage machinery is gone with it. ("Money recorded" is
     // NOT asserted here — it is also a legitimate What-we-do capability
@@ -1587,9 +1591,19 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaSuite).toContain("/assets/landing/app/analytics.jpg");
     expect(vegaSuite).toContain("/assets/landing/app/invoice-bank.jpg");
     expect(vegaSuite).not.toContain("LIVE CAPTURE");
-    // R42 kept: tabs switch on hover/tap and the exhibits page through a
-    // selector (aria-pressed) — the swap story survives.
-    expect(vegaSuite).toContain("onMouseEnter={() => onActivate(i)}");
+    // R42 kept and REWORKED (2026-12-12, the four-chunk strobe brief): the
+    // rail still speaks hover+click, but hover is now HOVER INTENT —
+    // entering an arm starts a 160ms dwell (armHoverIntent), leaving
+    // cancels (clearDwell), a click commits instantly (commitStage, which
+    // also cancels the pending dwell). The old instant
+    // onMouseEnter-switch that strobed on pass-throughs/scroll crossings
+    // is retired; the exhibits page through a selector (aria-pressed) and
+    // the stage/exhibit swaps cross-fade (keyed animate-fade-in).
+    expect(vegaSuite).toContain("onMouseEnter={() => armHoverIntent(i)}");
+    expect(vegaSuite).toContain("onClick={() => commitStage(i)}");
+    expect(vegaSuite).toContain("onMouseLeave={clearDwell}");
+    expect(vegaSuite).toContain("dwellTimer");
+    expect(vegaSuite).not.toContain("onMouseEnter={() => onActivate(i)}");
     expect(vegaSuite).toContain("aria-pressed={shot === i}");
     expect(vegaSuite).not.toContain("intake to judgment");
   });

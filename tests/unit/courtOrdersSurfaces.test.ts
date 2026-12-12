@@ -7,12 +7,16 @@
  *      only src/ consumer of api.courtOrders.*; identity always the bearer
  *      sessionToken; the verbatim window computed by the SAME engine the
  *      server verifies with (never hand-math);
- *   2. THE SURFACES — the Court Orders card on the Matter Detail
- *      Endorsements tab (read + record + transitions with the mandatory
- *      reason + the overflow notice); the compact drawer chips on the
- *      Court Mode briefing (containment grammar included); the composer's
- *      sitting-order capture recorded AFTER the proceeding lands, linked
- *      by proceedingId, with the honest partial-failure report;
+ *   2. THE SURFACES — the Court Orders card on the matter-detail
+ *      APPLICATIONS & ORDERS tab (2026-12-12, the four-chunk brief:
+ *      applications and orders moved OUT of the Endorsements tab into
+ *      their own dedicated tab; read + record + transitions with the
+ *      mandatory reason + the overflow notice + the attached-document
+ *      ALDIA read + the DraftPro response launch); the compact drawer
+ *      chips on the Court Mode briefing (containment grammar included);
+ *      the composer's sitting-order capture recorded AFTER the proceeding
+ *      lands, linked by proceedingId, with the honest partial-failure
+ *      report;
  *   3. THE PORTAL EXTENSION — client-safe COUNTS only (active + overdue),
  *      the order's own text and the chain's reasons never entering the
  *      projection;
@@ -79,13 +83,27 @@ describe("C4: the sanctioned client family (src/hooks/useCourtOrders.ts)", () =>
 
 // ─── 2. the surfaces ────────────────────────────────────────────────────────
 
-describe("C4: the Court Orders card (matter detail, Endorsements tab)", () => {
+describe("C4: the Court Orders card (matter detail, Applications & Orders tab)", () => {
   const card = read("src/components/details/CourtOrdersCard.tsx");
   const view = read("src/components/details/MatterDetailView.tsx");
 
-  it("mounts on the Endorsements tab under the notes surface", () => {
+  it("mounts on the dedicated Applications & Orders tab (2026-12-12, the four-chunk brief)", () => {
+    // The tab: its own key + aliases + the compact label; the cards moved
+    // out of Endorsements onto it (Endorsements keeps notes + fees only).
+    expect(view).toContain("'applications_orders'");
+    expect(view).toContain("t === 'applications_orders' || t === 'applications' || t === 'orders'");
+    expect(view).toContain('label="Applications & Orders"');
+    expect(view).toContain('compact isActive={activeTab === \'applications_orders\'}');
+    expect(view).toContain("activeTab === 'applications_orders' ? (");
     expect(view).toContain("import { CourtOrdersCard } from './CourtOrdersCard';");
-    expect(view).toContain("<CourtOrdersCard matterId={matterData.id} />");
+    expect(view).toContain("<CourtOrdersCard matterId={matterData.id} matter={matterData} />");
+    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
+    // Endorsements keeps the notes + the fees only — the orders/applications
+    // cards are gone from it.
+    const endorsementsBlock = view.slice(view.indexOf("activeTab === 'notes' ? ("), view.indexOf("activeTab === 'applications_orders' ? ("));
+    expect(endorsementsBlock).not.toContain("<CourtOrdersCard");
+    expect(endorsementsBlock).not.toContain("<ApplicationsCard");
+    expect(endorsementsBlock).toContain("<FeesCard");
   });
 
   it("uses ONLY the sanctioned hooks — no direct mutation/query construction", () => {
@@ -124,6 +142,99 @@ describe("C4: the Court Orders card (matter detail, Endorsements tab)", () => {
   it("the deadline chip runs on the SAME pure helper the scan uses", () => {
     expect(card).toContain('from "../../../convex/legalCourtReminderLogic"');
     expect(card).toContain("orderDaysUntilDeadline(String(deadline).slice(0, 10), lagosToday())");
+  });
+});
+
+// ─── 2b. the four-chunk Applications & Orders brief (2026-12-12) ───────────
+
+describe("Applications & Orders: the attached document, the ALDIA read, the DraftPro response (the four-chunk brief)", () => {
+  const ordersCard = read("src/components/details/CourtOrdersCard.tsx");
+  const applicationsCard = read("src/components/details/ApplicationsCard.tsx");
+  const filing = read("src/hooks/useProcessFiling.ts");
+  const agent = read("src/agents/AdvancedLegalDocumentIntelligenceAgent.ts");
+  const view = read("src/components/details/MatterDetailView.tsx");
+
+  it("the shared process-filing family exists and owns the upload + the analysis + the prefill", () => {
+    // One implementation, two consumers — the cards ride the same hook.
+    expect(filing).toContain("export function useProcessFiling()");
+    expect(filing).toContain("analyzeFiledProcess");
+    expect(filing).toContain("findProcessDocument");
+    expect(filing).toContain("buildResponseDraft");
+    // The linkage lives on the DOCUMENT's metadata — the record keeps the
+    // court's own data, never a file pointer.
+    expect(filing).toContain("linkedKind: ProcessRecordKind");
+    expect(filing).toContain("linkedRecordId");
+    // The archived document is a real court process, filed.
+    expect(filing).toContain('tag: "process-filing"');
+    expect(filing).toContain("isCourtProcess: true");
+    expect(filing).toContain('litigationStatus: "filed"');
+    // The analysis lands on the document row (state + full report).
+    expect(filing).toContain('analysisState: "complete"');
+    expect(filing).toContain("aldiaReport: analysis");
+  });
+
+  it("the ALDIA filed-process posture: classification + key dates + response timing, never invented", () => {
+    expect(agent).toContain("filedProcess?: string");
+    expect(agent).toContain("export const analyzeFiledProcess");
+    // The classification vocabulary extends to the filed-process kinds.
+    expect(agent).toContain("'application', 'order', 'ruling', 'judgment'");
+    // The mandate: classify, extract the key dates, assess the response
+    // timing — deadlines the document itself states, never invented.
+    expect(agent).toContain("Classify what the document actually is");
+    expect(agent).toContain("Assess the response timing");
+    expect(agent).toContain("NEVER invent a rule citation, a deadline arithmetic, or a date the document does not state");
+  });
+
+  it("both cards carry the full filing-to-response workflow", () => {
+    // The attach affordance + the linkage + the assessment + the launch.
+    for (const cardSource of [ordersCard, applicationsCard]) {
+      expect(cardSource).toContain("useProcessFiling");
+      expect(cardSource).toContain("archiveProcessDocument");
+      expect(cardSource).toContain("findProcessDocument");
+      expect(cardSource).toContain("responseStepsOf");
+      expect(cardSource).toContain("buildResponseDraft");
+      expect(cardSource).toContain('openModal("newDraft"');
+      expect(cardSource).toContain("Draft response");
+      expect(cardSource).toContain("ALDIA read it as a");
+      expect(cardSource).toContain("Response assessment");
+      expect(cardSource).toContain("Verify against the current rules");
+    }
+    // Applications track the filing party (ours vs opposing).
+    expect(applicationsCard).toContain("Filed by");
+    expect(applicationsCard).toContain('value="opposing"');
+    expect(applicationsCard).toContain("The opposing party");
+    expect(applicationsCard).toContain("partyChipOf");
+    // Orders pass the order document; applications the application.
+    expect(ordersCard).toContain('linkedKind: "order"');
+    expect(applicationsCard).toContain('linkedKind: "application"');
+    // Both cards get the matter context from the view (the prefill's source).
+    expect(view).toContain("<CourtOrdersCard matterId={matterData.id} matter={matterData} />");
+    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
+  });
+
+  it("the DraftPro prefill carries the matter context, the record verbatim and the response obligations", () => {
+    // The caption block + the parties from the matter's own records.
+    expect(filing).toContain("matter.suitNumber || matter.referenceNumber");
+    expect(filing).toContain("matter.parties");
+    expect(filing).toContain("BETWEEN");
+    // The record verbatim rides the prefill (the instrument's own name).
+    expect(filing).toContain("as recorded on the matter, reads:");
+    // ALDIA's flagged steps ride it too, with the verify caveat.
+    expect(filing).toContain("RESPONSE_DRAFT_HEADINGS.assessment");
+    // The standard response sections arrive as explicit DraftPro placeholders.
+    expect(filing).toContain("DraftPro placeholder");
+  });
+
+  it("the applications writer carries the filing party — a closed vocabulary, refused when foreign", () => {
+    const writer = read("convex/applications.ts");
+    const schema = read("convex/schema.ts");
+    const hook = read("src/hooks/useApplications.ts");
+    expect(schema).toContain("party: nullableString");
+    expect(writer).toContain("party: v.optional(v.string())");
+    expect(writer).toContain("The filing party must be 'ours' or 'opposing'");
+    expect(writer).toContain("party: party || null");
+    expect(hook).toContain('party?: "ours" | "opposing";');
+    expect(hook).toContain("party: args.party,");
   });
 });
 

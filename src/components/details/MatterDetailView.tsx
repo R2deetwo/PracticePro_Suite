@@ -46,7 +46,9 @@ import { useProduct } from '../../contexts/ProductContext';
 // Court) and the derived "On appeal" marker.
 import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
 // ROUND 1 — C4: the court-orders surface (read + record + the append-only
-// status transitions) — the orders timeline lives under Endorsements.
+// status transitions). 2026-12-12 (the four-chunk brief): the orders and
+// the applications moved OUT of Endorsements into their own dedicated
+// APPLICATIONS & ORDERS tab on this view.
 import { CourtOrdersCard } from './CourtOrdersCard';
 import { ApplicationsCard } from './ApplicationsCard';
 import { FeesCard } from './FeesCard';
@@ -55,11 +57,11 @@ import { FeesCard } from './FeesCard';
 // explicit Mark-as-reviewed vs Clear actions.
 import ReviewReminderBanner from './ReviewReminderBanner';
 
-const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, ...rest }) => (
+const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; compact?: boolean; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, compact, ...rest }) => (
     <button
         onClick={onClick}
         data-tour-id={rest['data-tour-id']}
-        className={`flex-none text-center relative whitespace-nowrap py-3 px-4 border-b-2 font-semibold text-sm transition-colors ${isActive
+        className={`flex-none text-center relative whitespace-nowrap border-b-2 font-semibold transition-colors ${compact ? 'px-2.5 sm:px-3 text-xs sm:text-sm' : 'px-4 text-sm'} ${isActive
             ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-50/50 dark:bg-primary-900/10'
             : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
@@ -83,7 +85,7 @@ const SlimDetailItem: React.FC<{ label: string, value: React.ReactNode, icon?: R
     </div>
 );
 
-type MatterTab = 'notes' | 'schedule_tasks' | 'billing' | 'documents';
+type MatterTab = 'notes' | 'applications_orders' | 'schedule_tasks' | 'billing' | 'documents';
 
 const MatterDetailViewContent: React.FC = () => {
     const { addToast, closeModal, openModal, navigateTo, selectedId, currentHistoryEntry, updateCurrentHistoryEntry } = useUI();
@@ -196,6 +198,11 @@ const MatterDetailViewContent: React.FC = () => {
 
     const resolveTab = (t?: string): MatterTab => {
         if (t === 'endorsements_logs' || t === 'endorsements') return 'notes';
+        // 2026-12-12 (the four-chunk brief): the dedicated Applications &
+        // Orders tab — applications and orders moved out of Endorsements.
+        // Deep-link aliases: 'applications_orders' (the tab's own key),
+        // 'applications' and 'orders' (the singular surfaces).
+        if (t === 'applications_orders' || t === 'applications' || t === 'orders') return 'applications_orders';
         // Legacy aliases: 'overview' (old Brief tab) and 'processes' both
         // redirect to 'notes' (Endorsements) since the Brief tab was removed
         // per user request — it was non-functional.
@@ -205,7 +212,7 @@ const MatterDetailViewContent: React.FC = () => {
         // silently. Mapped explicitly to documents (the closest shared-content
         // tab) until a dedicated matter-messages tab exists.
         if (t === 'messages' || t === 'communications') return 'documents';
-        const validTabs: MatterTab[] = ['notes', 'schedule_tasks', 'billing', 'documents'];
+        const validTabs: MatterTab[] = ['notes', 'applications_orders', 'schedule_tasks', 'billing', 'documents'];
         return validTabs.includes(t as MatterTab) ? (t as MatterTab) : 'notes'; // default to Endorsements (first tab)
     };
 
@@ -252,12 +259,12 @@ const MatterDetailViewContent: React.FC = () => {
     // Auto-initialize baseline for new matters to avoid "everything is unread" shock
     // SIMPLIFY FIX: 'overview' is a removed tab (resolveTab maps it to notes) and
     // 'documents' was never initialized — fresh matters could show phantom unread
-    // counts on the Documents tab. Iterate over the four real tabs instead.
+    // counts on the Documents tab. Iterate over the five real tabs instead.
     useEffect(() => {
         if (!matterData) return;
         const isNewMatter = matterData.createdAt && (Date.now() - new Date(matterData.createdAt).getTime() < 60000);
         if (isNewMatter) {
-            (['notes', 'schedule_tasks', 'billing', 'documents'] as MatterTab[]).forEach(t => {
+            (['notes', 'applications_orders', 'schedule_tasks', 'billing', 'documents'] as MatterTab[]).forEach(t => {
                 if (getTabBaseline(t) === 0) {
                     updateTabBaseline(t);
                 }
@@ -700,14 +707,19 @@ const MatterDetailViewContent: React.FC = () => {
 
 
                 <nav className="flex w-full overflow-x-auto custom-scrollbar border-t border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-                    {/* Tab order: Endorsements (first) → Tasks → Finance → Documents (last).
-                        The 'Brief' tab was removed per user request — it was non-functional
-                        (MatterBrief component rendered mostly-empty widgets that duplicated
-                        info already shown in Endorsements and Tasks). */}
-                    {/* ROUND 23 (owner vocabulary): the tab is ENDORSEMENTS —
+                    {/* Tab order: Endorsements (first) → Applications & Orders →
+                        Tasks & Events → Finance → Documents (last).
+                        2026-12-12 (the four-chunk brief): Applications and
+                        Orders moved OUT of Endorsements into their own
+                        dedicated tab — counsel references rulings/judgments
+                        and tracks pending applications (ours and the opposing
+                        party's) in one place. The tab renders compact so the
+                        label never overflows or wraps awkwardly on mobile. */}
+                    {/* ROUND 23 (owner vocabulary): the first tab is ENDORSEMENTS —
                         never "Notes", never "Court endorsements". Plain notes
                         stay listed distinctly inside (TeamDiscussionTab). */}
                     <TabButton label="Endorsements" isActive={activeTab === 'notes'} onClick={() => handleTabClick('notes')} badgeCount={tabBadges.notes} />
+                    <TabButton label="Applications & Orders" compact isActive={activeTab === 'applications_orders'} onClick={() => handleTabClick('applications_orders')} data-tour-id="matter-tab-applications-orders" />
                     {/* DEEP AUDIT FIX: Renamed "Tasks" to "Tasks & Events" so users know
                         court dates (which are events) live here. The checklist hint
                         previously said "Schedule tab" which didn't exist. */}
@@ -742,22 +754,30 @@ const MatterDetailViewContent: React.FC = () => {
                                     lastViewedAt={getTabBaseline('notes')}
                                     filterType="all"
                                 />
+                            {/* ROUND 2 — D3: the firm's fee schedule + the matter's fee
+                                record — integer kobo end to end, the schedules the
+                                firm's own (never preset court fees), the invoice
+                                fence untouched. Stays on Endorsements (it is
+                                neither an application nor an order). */}
+                            <FeesCard matterId={matterData.id} />
+                            </div>
+                    ) : activeTab === 'applications_orders' ? (
+                        <div className="space-y-4">
+                            {/* 2026-12-12 (the four-chunk brief): the dedicated
+                                Applications & Orders tab — filed applications
+                                (OURS and the OPPOSING party's, the ones that
+                                require a response) alongside court orders,
+                                rulings and judgments; each record can carry
+                                its uploaded process document, ALDIA's read
+                                of it (classification, response timing) and
+                                the DraftPro response launch. */}
+                            <ApplicationsCard matterId={matterData.id} matter={matterData} />
                             {/* ROUND 1 — C4: the structured court orders — the order the
                                 court made, its own compliance window computed by the
                                 deterministic engine, and its append-only status chain
                                 (complied / vacated with mandatory reasons). */}
-                            <CourtOrdersCard matterId={matterData.id} />
-                            {/* ROUND 2 — D2: the structured applications — what the firm
-                                filed, its return date as the court gave it, and its
-                                append-only status chain (decided / withdrawn with
-                                mandatory reasons). */}
-                            <ApplicationsCard matterId={matterData.id} />
-                            {/* ROUND 2 — D3: the firm's fee schedule + the matter's fee
-                                record — integer kobo end to end, the schedules the
-                                firm's own (never preset court fees), the invoice
-                                fence untouched. */}
-                            <FeesCard matterId={matterData.id} />
-                            </div>
+                            <CourtOrdersCard matterId={matterData.id} matter={matterData} />
+                        </div>
                     ) : activeTab === 'schedule_tasks' ? (
                         <div className="space-y-3">
                             {/* UX-03: a time-entry affordance visible to ALL staff on

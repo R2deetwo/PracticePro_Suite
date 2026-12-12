@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-08T22:52:15.184Z",
+  "generatedAt": "2026-12-12T14:20:15.966Z",
   "totals": {
-    "button": 1554,
+    "button": 1551,
     "input": 404,
     "select": 143,
     "textarea": 58
   },
-  "total": 2159,
+  "total": 2156,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -176,9 +176,6 @@
     },
     "src/components/ResearchView.tsx": {
       "button": 10
-    },
-    "src/components/ResourcesPage.tsx": {
-      "button": 17
     },
     "src/components/RpcGuidanceTip.tsx": {
       "button": 4
@@ -859,6 +856,9 @@
     },
     "src/components/research/StrategyStudioPanel.tsx": {
       "button": 3
+    },
+    "src/components/resources/ResourcesShell.tsx": {
+      "button": 14
     },
     "src/components/sentry/ExpandablePropertyGroup.tsx": {
       "button": 4

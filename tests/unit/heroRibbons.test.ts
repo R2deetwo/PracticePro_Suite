@@ -231,10 +231,11 @@ describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
     it('renders <HeroRibbons /> as the FIRST child of the hero wrapper', () => {
         const firstChildAt = hero.indexOf('<HeroRibbons ground={HUB_HERO_GROUND} />');
         expect(firstChildAt).toBeGreaterThan(-1);
-        // it precedes the content column and the switcher (the exact
-        // render strings, not JSDoc mentions)
+        // it precedes the content column (the exact render strings, not
+        // JSDoc mentions). 2026-12-12 declutter: the EcosystemSwitcher is
+        // retired — the ribbons are the hero's only exhibit now.
         expect(firstChildAt).toBeLessThan(hero.indexOf('hero-stagger relative z-20 container'));
-        expect(firstChildAt).toBeLessThan(hero.indexOf('<EcosystemSwitcher'));
+        expect(hero).not.toContain('<EcosystemSwitcher');
         // and the wrapper is relative + overflow-hidden + fills the first
         // viewport MINUS the docked ticker's 3rem base bar (R72: hero +
         // h-12 MarqueeStrip = exactly 100dvh together)
@@ -243,11 +244,12 @@ describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
 
     it('all hero content sits above the canvas (z-20)', () => {
         expect(hero).toContain('hero-stagger relative z-20');
-        // 2026-12-12: the switcher rides INSIDE the z-20 split wrapper (the
-        // old floating bottom-right card is retired) — the entrance still
-        // arrives on r42-card-in.
-        expect(hero).toContain('r42-card-in');
-        expect(hero.indexOf('hero-stagger relative z-20')).toBeLessThan(hero.indexOf('<EcosystemSwitcher'));
+        // 2026-12-12 declutter (owner direction): the switcher box — and
+        // its r42-card-in card entrance — is retired with the box; the
+        // copy column's staggered entrance (hero-stagger) is the only
+        // entrance left.
+        expect(hero).not.toContain('r42-card-in');
+        expect(hero).not.toContain('<EcosystemSwitcher');
     });
 
     it("the hero ground is the ivory canvas (2026-12-12; was #050B18, the R53 navy)", () => {
@@ -258,14 +260,15 @@ describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
     it('the old animations are fully unmounted — no bands, no swirl, no ambient photo', () => {
         expect(hero).not.toContain('BandsBackground');
         expect(hero).not.toContain('SwirlBands');
-        // 2026-12-12: the hero's only <img> elements are the ECOSYSTEM
-        // SWITCHER's real product captures (the W7 rule — real screens,
-        // never mock-ups). No ambient photograph, no video, no loop.
+        // 2026-12-12 declutter: the ECOSYSTEM SWITCHER is retired, so the
+        // hero carries NO images at all — no ambient photograph, no
+        // video, no loop, no product captures. The exhibit is the silk
+        // ribbons alone.
         expect(hero).not.toContain('<video');
         expect(hero).not.toContain('ambient-still');
         expect(hero).not.toContain('autoPlay');
-        const imgs = hero.match(/src: '[^']+'/g) || [];
-        for (const img of imgs) expect(img).toContain('/assets/landing/work/');
+        expect(hero).not.toContain('<img');
+        expect(hero).not.toContain("src: '");
     });
 });
 

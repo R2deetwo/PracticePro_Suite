@@ -7,7 +7,6 @@ import ContactSalesDrawer from '../shared/ContactSalesDrawer';
 import { HubNavBar, HubFooter } from './HubShell';
 import { HubHero } from './sections/HeroSection';
 import { FluidSeam, MarqueeStrip } from './sections/MarqueeSection';
-import { ProductArchitectureSection } from './sections/ProductArchitectureSection';
 import { WhatWeDoSection } from './sections/WhatWeDoSection';
 import { OperationalLedgerSection } from './sections/OperationalLedgerSection';
 import { OurWorkSection } from './sections/OurWorkSection';
@@ -21,12 +20,15 @@ import { Z_CLASS } from '../../overlays/constants';
  *
  * 2026-12-12 — the parent-company rebuild (the owner's brief: "a flagship
  * technology company — calm, authoritative, and product-led" on light-first
- * editorial surfaces). The composition now runs:
+ * editorial surfaces), then DECLUTTERED the same day by the owner's
+ * four-chunk direction: the hero's Ecosystem Switcher box, the
+ * ALL-CAPS infrastructure eyebrow and the "One company. Two products. One
+ * suite." product-architecture register are all retired —
+ * the composition now runs:
  *
- *   hero (ivory, the Ecosystem Switcher above the fold) → the docked
+ *   hero (ivory, the silk ribbons alone on the right) → the docked
  *   capabilities ticker (the hero's base bar, R72) → the first pour
- *   (ivory→white) → the PRODUCT ARCHITECTURE register (Atrium / Vega /
- *   Komplete as a blueprint) → What we do (the system core) → the
+ *   (ivory→white) → What we do (the system core) → the
  *   NIGERIAN OPERATIONAL REALITY ledger → Our work → How we work → About
  *   → the pour into the ink close (the institutional CTA + footer).
  *
@@ -51,7 +53,7 @@ export const HubSite: React.FC = () => {
         return () => document.body.classList.remove('site-hub');
     }, []);
     const { scrollRef, activeSection, scrollTo } = useSiteScroll(
-        ['home', 'architecture', 'whatWeDo', 'operations', 'ourWork', 'howWeWork', 'about']
+        ['home', 'whatWeDo', 'operations', 'ourWork', 'howWeWork', 'about']
     );
     const {
         isContactDrawerOpen,
@@ -98,7 +100,6 @@ export const HubSite: React.FC = () => {
                 <HubHero
                     onContactSales={() => openContactSales('Hub Hero')}
                     scrollTo={scrollTo}
-                    onOpenProduct={openProductPage}
                 />
                 {/* R72: the capabilities ticker is the hero's own base bar —
                     docked to the bottom of the first page on the same navy
@@ -113,12 +114,12 @@ export const HubSite: React.FC = () => {
                 {/* The first pour: the hero's ivory ground into the white
                     body, straight off the docked strip. */}
                 <FluidSeam from="#F7F8F6" to="#FFFFFF" phase={1} />
-                {/* The product architecture register — Atrium / Vega /
-                    Komplete as an interactive blueprint, with the honest
-                    routing to each surface. */}
-                <ProductArchitectureSection onContactSales={() => openContactSales('Product Architecture')} />
-                {/* What we do — the system core. The boundary above is the
-                    architectural hairline (inside the section). */}
+                {/* 2026-12-12 (the declutter brief): the PRODUCT
+                    ARCHITECTURE register ("One company. Two products. One
+                    suite.") is retired by owner direction. What we do — the
+                    system core — is the first body section; its boundary
+                    above is the architectural hairline (inside the
+                    section). */}
                 <WhatWeDoSection scrollTo={scrollTo} />
                 {/* The Nigerian operational reality ledger — the proof
                     band. */}

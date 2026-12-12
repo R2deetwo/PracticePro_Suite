@@ -1210,6 +1210,16 @@ html.font-size-lg .line-clamp-2 {
   animation: fadeIn 0.3s ease-out forwards;
 }
 
+/* 2026-12-12 (the walkthrough strobe fix): the keyed stage/exhibit
+ * cross-fades ride .animate-fade-in; under reduced motion they resolve
+ * instantly (fadeIn is opacity-only, so animation:none renders the
+ * element at its resting state). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in {
+    animation: none;
+  }
+}
+
 .animate-slide-up {
   animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -3904,19 +3914,9 @@ nav,
  * photograph, STOPPED: full-bleed at lg+, a calm framed panel below.
  * No WebGL canvas, no video, nothing animates in the hero. */
 
-/* Featured-solution card — rises gently into place after the copy
- * stagger (R45: no scene build-in to wait for anymore; it follows the
- * hero stagger directly). No plop. */
-.r42-card-in {
-  animation: r42-card-in 900ms cubic-bezier(0.22, 1, 0.36, 1) 0.7s both;
-}
-@keyframes r42-card-in {
-  from { opacity: 0; transform: translateY(18px) scale(0.985); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .r42-card-in { animation: none; }
-}
+/* Featured-solution card entrance — RETIRED 2026-12-12 with the hero's
+ * Ecosystem Switcher box (the declutter brief), which was its only
+ * consumer. Deleted, not just unmounted. */
 
 /* Soft double shadow under the hero headline — keeps white type legible
    over the brightest parts of the orb. */

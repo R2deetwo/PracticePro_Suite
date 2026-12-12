@@ -1,6 +1,12 @@
 /**
  * ROUND 1 — Workstream C4: the Court Orders card — the matter-detail
  * surface of the order lifecycle (docs/audit/court-orders.md).
+ * 2026-12-12 — the four-chunk Applications & Orders brief: the card lives
+ * on the view's dedicated Applications & Orders tab, a recorded order can
+ * carry its UPLOADED document (linked back from the matter's Documents),
+ * ALDIA reads it (the filed-process posture — classification, key dates,
+ * response/compliance timing), and one press launches a DraftPro response
+ * draft pre-populated with the matter context and the order verbatim.
  *
  * Read:   the visibility-filtered orders + their append-only event chains
  *         (useCourtOrders — the sanctioned reader);
@@ -18,16 +24,22 @@
  * surfaces the verify note and offers the manual deadline instead of a
  * guess (the cprWindows/limitationEngine honesty contract).
  */
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Badge, Button, Input, Select, Textarea } from "../ui";
 import { useCourtOrders, useRecordCourtOrder, useUpdateCourtOrderStatus } from "../../hooks/useCourtOrders";
+import { useProcessFiling, findProcessDocument, responseStepsOf, buildResponseDraft } from "../../hooks/useProcessFiling";
 import { lagosToday } from "../../utils/lagosDate";
 import { formatLagosDayKeyLong } from "../../utils/lagosDate";
 import { computeOrderComplianceDeadline, ORDER_WINDOWLESS_VERIFY_NOTE } from "../../legal/courtOrderDeadlines";
 import { orderDaysUntilDeadline } from "../../../convex/legalCourtReminderLogic";
+import { useDocumentState } from "../../contexts/DocumentContext";
+import { useUI } from "../../contexts/UIContext";
+import type { Matter } from "../../types";
 
 interface CourtOrdersCardProps {
   matterId: string;
+  /** 2026-12-12: the matter record — the DraftPro prefill's context. */
+  matter?: Matter;
 }
 
 /** Status badge tone + label (the C1 vocabulary). */
@@ -54,16 +66,37 @@ function deadlineChipOf(deadline?: string | null): { label: string; tone: "info"
 
 const ORDER_TYPE_PRESETS = ["Order", "Ruling", "Judgment", "Direction", "Decree"];
 
-export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId }) => {
+/** ALDIA's classification, rendered in the record's own vocabulary. */
+const PROCESS_CLASS_LABELS: Record<string, string> = {
+  application: "application",
+  writ_of_summons: "originating process (writ)",
+  originating_summons: "originating summons",
+  matrimonial_petition: "matrimonial petition",
+  charge_sheet: "charge sheet",
+  notice_of_appeal: "notice of appeal",
+  order: "order",
+  ruling: "ruling",
+  judgment: "judgment",
+  other: "other process",
+};
+
+export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matter }) => {
   const { orders, events, overflow } = useCourtOrders(matterId);
   const recordOrder = useRecordCourtOrder();
   const updateStatus = useUpdateCourtOrderStatus();
+  const { archiveProcessDocument } = useProcessFiling();
+  const { documentState } = useDocumentState();
+  const { openModal } = useUI();
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [transitionFor, setTransitionFor] = useState<{ orderId: string; toStatus: "complied" | "vacated" | "active" } | null>(null);
   const [transitionDate, setTransitionDate] = useState("");
   const [transitionReason, setTransitionReason] = useState("");
+  // The document attached to the record about to be filed (the four-chunk
+  // brief) — uploaded the moment the order row lands.
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [attachedFile, setAttachedFile] = useState<File | null>(null);
 
   // ── the standalone record form state ──────────────────────────────────
   const [form, setForm] = useState({
@@ -97,7 +130,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId }) =>
     setBusy(true);
     try {
       const windowDays = form.windowDays ? Number(form.windowDays) : null;
-      await recordOrder({
+      const result = await recordOrder({
         matterId,
         orderType: form.orderType.trim() || undefined,
         description: form.description,
@@ -107,6 +140,18 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId }) =>
         manualDeadline: form.manualDeadline || undefined,
         source: "matter_detail",
       });
+      // The order document: uploads the moment the row lands, linked back
+      // by metadata; ALDIA reads it in the background. A failed upload
+      // never un-records the order (the record is the substance).
+      const orderId = String((result as { orderId?: unknown } | undefined)?.orderId || "");
+      if (attachedFile && matter && orderId) {
+        void archiveProcessDocument({
+          matter,
+          file: attachedFile,
+          meta: { linkedKind: "order", linkedRecordId: orderId, instrument: form.orderType.trim() || "Order" },
+        });
+      }
+      setAttachedFile(null);
       setShowRecordForm(false);
       setForm({
         orderType: "Order",
@@ -162,6 +207,28 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId }) =>
     const days = orderDaysUntilDeadline(String(o.complianceDeadline || "").slice(0, 10), lagosToday());
     return !Number.isNaN(days) && days < 0;
   }).length;
+
+  /** Launch the DraftPro response draft — pre-populated with the matter
+   *  context, the order verbatim and the analyzed response obligations. */
+  const draftResponse = (order: {
+    _id: string;
+    orderType?: string | null;
+    description?: string | null;
+    madeOn?: string | null;
+  }) => {
+    if (!matter) return;
+    const linked = findProcessDocument(documentState.documents, "order", String(order._id));
+    const { draftTitle, draftContent } = buildResponseDraft({
+      matter,
+      instrument: order.orderType || "Order",
+      filedOn: String(order.madeOn || "").slice(0, 10) || lagosToday(),
+      party: null,
+      description: order.description,
+      returnDate: null,
+      responseSteps: responseStepsOf(linked),
+    });
+    openModal("newDraft", null, { matterId, draftTitle, draftContent });
+  };
 
   return (
     <div className="rounded-lg border border-hairline bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
@@ -221,6 +288,36 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId }) =>
             rows={3}
             placeholder="Type or paste the order exactly as the court made it — never re-worded."
           />
+          {/* The order document — uploaded to the matter's Documents the
+              moment the record lands; ALDIA reads it in the background. */}
+          <Input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.heic,.heif"
+            containerClassName="hidden"
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              setAttachedFile(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
+            aria-label="Attach the order document"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate text-xs text-subtle">
+              {attachedFile
+                ? `${attachedFile.name} · ${(attachedFile.size / 1024).toFixed(0)} KB — uploads with the record; ALDIA reads it`
+                : "Attach the order/ruling document (optional) — ALDIA classifies it and assesses the response timing"}
+            </span>
+            <div className="flex flex-none items-center gap-1">
+              {attachedFile ? (
+                <Button variant="ghost" size="sm" type="button" onClick={() => setAttachedFile(null)} className="text-rose-600">
+                  Remove
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" type="button" onClick={() => fileInputRef.current?.click()}>
+                Attach document
+              </Button>
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Input
               type="number"
@@ -297,7 +394,60 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId }) =>
                 <p className="mt-1 text-xs text-subtle">No compliance deadline tracked</p>
               )}
 
+              {/* The attached document + ALDIA's read of it — the
+                  filed-process analysis: classification, the dates the
+                  document states, and the response/compliance steps it
+                  calls for. */}
+              {(() => {
+                const linked = findProcessDocument(documentState.documents, "order", String(order._id));
+                if (!linked) return null;
+                const analysis = (linked as { aldiaReport?: { processAnalysis?: any } } | undefined)?.aldiaReport?.processAnalysis;
+                const analysisState = (linked as { analysisState?: string } | undefined)?.analysisState;
+                const steps = responseStepsOf(linked);
+                const keyDates = (analysis?.keyDates ?? {}) as Record<string, string | null | undefined>;
+                return (
+                  <div className="mt-2 rounded-md border border-hairline bg-slate-50 p-2 dark:border-zinc-700 dark:bg-zinc-800/50">
+                    <p className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle">
+                      <span className="font-bold uppercase tracking-widest">Document</span>
+                      <span className="min-w-0 truncate">{linked.title}</span>
+                      {analysisState === "pending" ? <span>· ALDIA reading…</span> : null}
+                      {analysisState === "failed" ? <span>· ALDIA could not read it — retry from the document</span> : null}
+                      {analysisState === "complete" && analysis?.detectedProcessType ? (
+                        <span>· ALDIA read it as a {PROCESS_CLASS_LABELS[String(analysis.detectedProcessType)] || "process"}</span>
+                      ) : null}
+                    </p>
+                    {analysisState === "complete" && steps.length > 0 ? (
+                      <div className="mt-1.5 text-2xs text-slate-500 dark:text-zinc-400">
+                        <p className="font-bold uppercase tracking-widest">Response assessment</p>
+                        <ul className="mt-0.5 space-y-0.5">
+                          {steps.slice(0, 5).map((s: { action: string; deadline?: string | null }, i: number) => (
+                            <li key={`${s.action}-${i}`} className="flex flex-wrap items-baseline gap-1">
+                              <span>• {s.action}</span>
+                              {s.deadline ? <span className="font-semibold text-amber-700 dark:text-amber-400">— flagged deadline {String(s.deadline).slice(0, 10)}</span> : null}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-1 italic">Verify against the current rules — the document's own dates, never computed.</p>
+                      </div>
+                    ) : null}
+                    {analysisState === "complete" && (keyDates.filingDate || keyDates.hearingDate || keyDates.returnDate) ? (
+                      <p className="mt-1 text-2xs text-slate-500 dark:text-zinc-400">
+                        Dates the document states:
+                        {keyDates.filingDate ? ` filed ${String(keyDates.filingDate).slice(0, 10)};` : ""}
+                        {keyDates.returnDate ? ` return ${String(keyDates.returnDate).slice(0, 10)};` : ""}
+                        {keyDates.hearingDate ? ` hearing ${String(keyDates.hearingDate).slice(0, 10)};` : ""}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })()}
+
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {matter ? (
+                  <Button variant="ghost" size="sm" type="button" onClick={() => draftResponse(order)}>
+                    Draft response
+                  </Button>
+                ) : null}
                 <Button variant="ghost" size="sm" type="button" onClick={() => setExpandedOrderId(expanded ? null : String(order._id))}>
                   {expanded ? "Hide history" : `History (${chain.length})`}
                 </Button>

@@ -32,6 +32,8 @@ export interface ApplicationRow {
   _id: string;
   matterId?: string | null;
   proceedingId?: string | null;
+  /** WHO filed it — 'ours' | 'opposing' | null (unspecified/legacy). */
+  party?: string | null;
   applicationType?: string | null;
   description?: string | null;
   filedOn?: string | null;
@@ -90,6 +92,10 @@ export type RecordApplicationInput = {
   matterId: string;
   /** The sitting's proceeding row (proceedings._id) — the linkage. */
   proceedingId?: string;
+  /** WHO filed it — 'ours' | 'opposing' (the Applications & Orders brief,
+   * 2026-12-12): the opposing party's applications are the ones that
+   * require a response. undefined = unspecified. */
+  party?: "ours" | "opposing";
   /** Free label ('Motion on Notice', 'Ex Parte', …). */
   applicationType?: string;
   /** The application VERBATIM — what was moved and on what grounds. */
@@ -118,6 +124,7 @@ export function useRecordApplication() {
         firmId: currentUser.firmId,
         matterId: args.matterId,
         proceedingId: args.proceedingId,
+        party: args.party,
         applicationType: args.applicationType,
         description: args.description,
         filedOn: args.filedOn,

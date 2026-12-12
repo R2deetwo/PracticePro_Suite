@@ -914,6 +914,12 @@ export default defineSchema({
     // The sitting's proceeding row this application was recorded at
     // (proceedings._id) — null when recorded standalone.
     proceedingId: nullableString,
+    // 2026-12-12 (the four-chunk Applications & Orders brief): WHO filed
+    // the application — 'ours' (the firm, on its client's behalf) |
+    // 'opposing' (the other party — the ones that require a response).
+    // null = unspecified (legacy rows + surfaces that don't ask). The
+    // field is recorded at birth and never re-interpreted server-side.
+    party: nullableString,
     // What was filed — a free label ('Motion on Notice', 'Ex Parte',
     // 'Originating Motion', 'Summon', 'Bail Application', … — bounded
     // length, never interpreted server-side).
