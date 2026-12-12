@@ -4,6 +4,7 @@ import PdfViewer from './PdfViewer';
 import HtmlPagePreview from './HtmlPagePreview';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 export interface DocumentPreviewModalProps {
     html?: string;
     fileUrl?: string;
@@ -20,6 +21,15 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     onDownload,
 }) => {
     const containerRef = useRef<HTMLDivElement>(null);
+    // The overlay renders via createPortal to document.body — OUTSIDE the
+    // .app-container that carries the accent skin class. Without re-applying
+    // it here the immersive viewer fell back to the corporate-green :root
+    // register while the inline viewer wore the workspace accent (Vega/
+    // Komplete blue, Atrium jade) — the same document viewer answered in
+    // two different accents depending on the mode. Re-applying the resolved
+    // skin class to the portal root keeps every active/selected state
+    // (mode toggle, thumbnails ring, buttons, focus rings) in ONE palette.
+    const skinClass = useAccentSkinClass();
 
     // Lock body scroll on mount, restore on unmount. Focus the container so
     // keyboard shortcuts work immediately without an extra click.
@@ -45,7 +55,7 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     return createPortal(
         <div
             data-document-preview-overlay
-            className={`fixed inset-0 ${Z_CLASS.modalPeak} flex flex-col bg-black/80 backdrop-blur-sm animate-in fade-in duration-200`}
+            className={`fixed inset-0 ${skinClass} ${Z_CLASS.modalPeak} flex flex-col bg-black/80 backdrop-blur-sm animate-in fade-in duration-200`}
             role="dialog"
             aria-modal="true"
             aria-label={title}

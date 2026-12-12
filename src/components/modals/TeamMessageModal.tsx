@@ -6,6 +6,7 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
+import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 import { XIcon, SendIcon } from '../../constants';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 
@@ -134,9 +135,12 @@ const TeamMessageModal: React.FC<TeamMessageModalProps> = ({ onClose }) => {
 
     // Portal to document.body — same fixed-position containment fix as
     // ComposeModal (ancestors with retained transforms must not capture
-    // this `fixed inset-0` overlay).
+    // this `fixed inset-0` overlay). skinClass re-applied on the portal
+    // root keeps the modal's primary-* accents in the workspace register
+    // (Vega/Komplete blue, Atrium jade) — R89 portal-skin standard.
+    const skinClass = useAccentSkinClass();
     return createPortal(
-        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-end sm:items-center justify-center sm:p-4`}>
+        <div className={`fixed inset-0 ${skinClass} ${Z_CLASS.modal} flex items-end sm:items-center justify-center sm:p-4`}>
             {/* Backdrop */}
             <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
 

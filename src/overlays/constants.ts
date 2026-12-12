@@ -109,6 +109,14 @@ const DOCKED = {
 // 3000 is THE modal tier (legacy Modal.tsx + ModalShell + direct fixed
 // modals). Everything above it is a surface that opens FROM a modal:
 const MODAL = {
+  /** R89 (ergonomics pass): the persistent "What's New" announcement pill.
+   * Sits ABOVE the docked panels + bottom chrome so it is visible while
+   * browsing, but BELOW every modal — a persistent promo pill must never
+   * cover focused modal work (owner finding 2026-12-12: the floater at
+   * toastSub 9998 sat ON TOP of the document preview overlay and covered
+   * the thumbnail strip's first page numbers). Transient toasts stay at
+   * their own rungs — only the persistent pill moved. */
+  whatsNew: 2900,
   /** Terms-acceptance bar (below modals so its dimmer never covers them). */
   termsBar: 2990,
   /** THE modal tier — both render paths (registry ModalShell, legacy Modal). */
@@ -217,6 +225,7 @@ export const Z_CLASS = {
   dockedVeil: 'z-[2100]',
   docked: 'z-[2101]',
   // MODAL
+  whatsNew: 'z-[2900]',
   termsBar: 'z-[2990]',
   modal: 'z-[3000]',
   modalRaised: 'z-[4000]',

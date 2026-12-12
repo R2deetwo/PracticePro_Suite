@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Z_CLASS } from '../../overlays/constants';
 import { Button } from './Button';
 import { CheckIcon } from '../../constants';
+import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 
 /**
  * Menu / MenuItem / MenuLabel — the ONE shared dropdown-menu standard
@@ -86,6 +87,13 @@ export const Menu: React.FC<MenuProps> = ({
   // `left` is the panel's LEFT edge; `top` its TOP edge — no transforms, the
   // box is placed exactly where the measurement says it fits.
   const [coords, setCoords] = useState({ top: -9999, left: -9999 });
+  // Portaled to document.body — OUTSIDE the .app-container that carries
+  // the accent skin class. Read the resolved skin BEFORE any early return
+  // (rules of hooks) and re-apply it on the portal root below so accent
+  // states (checked items' text-primary-600) keep the workspace register
+  // (Vega/Komplete blue, Atrium jade) instead of the corporate green :root
+  // fallback — the same mismatch the DocumentPreviewModal fix retired (R89).
+  const skinClass = useAccentSkinClass();
 
   /** Place + clamp against the REAL rendered panel and the live anchor rect. */
   const place = useCallback(() => {
@@ -168,7 +176,7 @@ export const Menu: React.FC<MenuProps> = ({
       ref={panelRef}
       role="menu"
       aria-label={ariaLabel}
-      className={`fixed w-max rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
+      className={`fixed ${skinClass} w-max rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
       style={{
         top: coords.top,
         left: coords.left,

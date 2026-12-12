@@ -69,7 +69,11 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
         if (activeUrl.startsWith('blob:')) {
             // Already a blob URL — no fetch needed
             if (!cancelled) setBlobUrl(activeUrl);
-        } else if (activeUrl.startsWith('data:') || activeUrl.startsWith('http')) {
+        } else if (activeUrl.startsWith('data:') || activeUrl.startsWith('http') || activeUrl.startsWith('/')) {
+            // Relative same-origin paths ('/demo/…') are fetched directly —
+            // previously only blob:/data:/http* URLs were handled, so a
+            // relative fileUrl silently never loaded (stuck on "Preparing
+            // document preview…").
             fetch(activeUrl, { signal: abortController.signal })
                 .then(res => res.blob())
                 .then(blob => {
@@ -148,10 +152,14 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
                    file.name?.toLowerCase().endsWith('.docx') ||
                    file.name?.toLowerCase().endsWith('.doc');
 
-    // Loading state for PDFs while preparation is happening
+    // Loading state for PDFs while preparation is happening.
+    // h-full: the Preview tab pane (overflow-hidden, ~viewport minus the
+    // detail header + tab bar) is SHORTER than the old 80vh box, whose
+    // bottom was cut off with no way to scroll — the same clipping the
+    // PDF branch below fixes.
     if (isPdf && !blobUrl) {
         return (
-            <div className="w-full h-[80vh] min-h-[600px] bg-white dark:bg-zinc-800 rounded-lg shadow-lg flex flex-col items-center justify-center border border-slate-200">
+            <div className="w-full h-full min-h-[420px] bg-white dark:bg-zinc-800 rounded-lg shadow-lg flex flex-col items-center justify-center border border-slate-200">
                 <div className="relative w-16 h-16 mb-4">
                     <div className="absolute inset-0 border-4 border-slate-100 dark:border-zinc-700 rounded-full"></div>
                     <div className="absolute inset-0 border-4 border-primary-600 rounded-full border-t-transparent animate-spin"></div>
@@ -163,11 +171,13 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
 
     if (activeUrl && isImage) {
         // At 90/270 the rendered box swaps axes, so the img constraints swap
-        // too (square 75vh cap) and the wrapper handles overflow if the pane
-        // is narrower than the rotated width.
+        // too (square cap) and the wrapper handles overflow if the pane is
+        // narrower than the rotated width. h-full + max-h-full keep the image
+        // inside the Preview pane (the old 75vh cap over-shot the
+        // overflow-hidden pane and clipped the image's bottom).
         const rotated = imageRotation === 90 || imageRotation === 270;
         return (
-            <div className="flex flex-col items-center gap-3 bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg">
+            <div className="flex flex-col items-center gap-3 bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg h-full min-h-[420px]">
                 <div className="flex items-center gap-1.5" role="group" aria-label="Image rotation">
                     <Button
                         variant="bare"
@@ -194,13 +204,13 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
                         </svg>
                     </Button>
                 </div>
-                <div className={rotated ? 'max-w-full overflow-auto' : 'w-full flex justify-center'}>
+                <div className={rotated ? 'max-w-full overflow-auto flex-1 min-h-0' : 'w-full flex justify-center flex-1 min-h-0'}>
                     <img
                         src={activeUrl}
                         alt={file.name}
                         className={rotated
-                            ? 'max-w-[75vh] max-h-[75vh] object-contain rounded'
-                            : 'max-w-full max-h-[75vh] object-contain rounded'}
+                            ? 'max-w-[75vh] max-h-full object-contain rounded'
+                            : 'max-w-full max-h-full object-contain rounded'}
                         style={{
                             transform: `rotate(${imageRotation}deg)`,
                             transition: 'transform 200ms ease',
@@ -213,7 +223,12 @@ const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, docume
 
     if (isPdf && blobUrl) {
         return (
-            <div className="flex-1 flex flex-col bg-slate-100 dark:bg-zinc-900/50 rounded-lg overflow-hidden border border-slate-200 dark:border-zinc-800 h-[80vh] min-h-[600px]">
+            // h-full fills the Preview tab pane so the viewer's bottom
+            // controls (tile/thumbnail strip, hint bar) stay INSIDE the
+            // viewport outside immersive view. The old h-[80vh] box was
+            // taller than the overflow-hidden pane, so opening tile mode
+            // clipped the strip with no scroll path to reach it.
+            <div className="flex-1 flex flex-col bg-slate-100 dark:bg-zinc-900/50 rounded-lg overflow-hidden border border-slate-200 dark:border-zinc-800 h-full min-h-[420px]">
                 <PdfViewer
                     fileUrl={blobUrl}
                     title={file.name}

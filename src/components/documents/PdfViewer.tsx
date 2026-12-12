@@ -524,8 +524,13 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
             onTouchEnd={handleTouchEnd}
         >
             {/* ─── Top toolbar ─── */}
+            {/* flex-wrap: at 390px the three clusters (file info / page nav /
+                view-zoom-rotate-print controls) exceed one row; without
+                wrap the rightmost controls were clipped by the viewer's
+                overflow-hidden frame. On wrap, controls flow to a second
+                row instead of being cut off. */}
             <div
-                className={`flex items-center justify-between gap-2 px-3 py-2 border-b flex-shrink-0 ${
+                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
                     isDark
                         ? 'bg-zinc-900 border-zinc-800'
                         : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
@@ -661,25 +666,32 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                         <ZoomIn className="w-4 h-4" />
                     </button>
 
-                    {/* Rotation controls — same pill styling as the zoom buttons */}
+                    {/* Rotation controls — same pill styling as the zoom buttons.
+                        iconOnly + size="sm" give the 28px square hit box with
+                        NO padding: the plain `variant="bare"` migration had
+                        inherited the default md size (px-4 py-2), whose 32px
+                        of padding inside the 28px box squeezed the flex-item
+                        icon to width 0 — the "blank rotate buttons" defect. */}
                     <Button
                         variant="bare"
+                        size="sm"
+                        iconOnly
+                        icon={RotateCcw}
                         onClick={rotateLeft}
-                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
+                        className="rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors"
                         title="Rotate left"
                         aria-label="Rotate left"
-                    >
-                        <RotateCcw className="w-4 h-4" />
-                    </Button>
+                    />
                     <Button
                         variant="bare"
+                        size="sm"
+                        iconOnly
+                        icon={RotateCw}
                         onClick={rotateRight}
-                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
+                        className="rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors"
                         title="Rotate right"
                         aria-label="Rotate right"
-                    >
-                        <RotateCw className="w-4 h-4" />
-                    </Button>
+                    />
 
                     {/* Thumbnails toggle */}
                     <button
@@ -809,14 +821,18 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
             {/* ─── Bottom thumbnail strip ─── */}
             {showThumbnails && pdfDoc && !loading && !error && (
                 <div
-                    className={`flex-shrink-0 border-t overflow-x-auto custom-scrollbar px-3 py-2 ${
+                    className={`flex-shrink-0 border-t overflow-x-auto custom-scrollbar px-3 pt-2.5 pb-2 ${
                         isDark
                             ? 'bg-zinc-900 border-zinc-800'
                             : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
                     }`}
-                    style={{ maxHeight: '180px' }}
                 >
-                    <div className="flex items-end gap-2 h-[150px]">
+                    {/* Row auto-sizes to the thumbnail buttons (~164px): the
+                        old fixed h-[150px] row held 160px buttons, so every
+                        frame's top 10px poked above the scroll container and
+                        the selected/hover ring clipped against the strip's
+                        top boundary. pt-2.5 buys the ring its clean wrap. */}
+                    <div className="flex items-end gap-2">
                         {Array.from({ length: numPages }, (_, i) => i + 1).map(pageNum => (
                             <PdfThumbnail
                                 key={`thumb-${pageNum}`}
@@ -1098,10 +1114,12 @@ const PdfThumbnail: React.FC<{
                 isActive
                     ? 'bg-primary-100 dark:bg-primary-900/30 ring-2 ring-primary-600'
                     : isDark
-                    ? 'hover:bg-zinc-800'
-                    : 'hover:bg-slate-100 dark:hover:bg-zinc-700'
+                    // Inactive hover ring mirrors the active frame at hairline
+                    // weight so the highlight outline wraps the top edge too
+                    // (the old hover only tinted the background).
+                    ? 'hover:bg-zinc-800 hover:ring-1 hover:ring-zinc-600'
+                    : 'hover:bg-slate-100 dark:hover:bg-zinc-700 hover:ring-1 hover:ring-slate-300 dark:hover:ring-zinc-600'
             }`}
-            style={{ height: '160px' }}
             title={`Page ${pageNum}`}
         >
             <div

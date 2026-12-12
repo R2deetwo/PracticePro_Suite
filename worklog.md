@@ -24284,3 +24284,71 @@ Stage Summary:
   the party column + the recordApplication arg are additive — the
   production Convex deploy (the promote pipeline's own step) activates
   them; no backfill needed (legacy rows read as unspecified).
+
+---
+Task ID: r89-ergonomics (2026-12-12)
+Task: Single-pass polish + ergonomics upgrade — the four Document
+Viewer defects (KOZY tenancy-agreement viewer) + full-app inventory +
+ergonomics pass (docs/ui-ergonomics/), no marketing flair.
+
+Work Log:
+- Deployed the pending four-chunk round to production FIRST, per owner
+  direction: Convex targeted backend (run 92) + Vercel targeted
+  frontend (run 91), both green on 771ed891; live-verified sha on
+  practice-pro-vega.vercel.app (healthy).
+- Viewer fix 1 — blank rotate buttons: the b2539cda ADR-0004 migration
+  left default size md (px-4 py-2) on variant='bare' buttons pinned to
+  w-7 h-7; the padding's negative content box squeezed the flex-item
+  icon to width 0. Now iconOnly size sm + icon prop (28px square, zero
+  padding). Measured before/after: svg 0px -> 16px.
+- Viewer fix 2 — thumbnail strip: fixed h-[150px] row held 160px
+  buttons, ring clipped at the strip top (-1px clearance); row now
+  auto-sizes with pt-2.5 clearance (11px measured), inactive thumbs gain
+  hairline hover rings, page-number styling preserved.
+- Viewer fix 3 — tile-mode bottom clipping outside immersive: the
+  h-[80vh] min-h-[600px] wrapper over-shot the overflow-hidden Preview
+  pane; now h-full min-h-[420px] (PDF + loading + image branches) —
+  strip/hint stay inside the viewport (bottom 883 <= 900 with tiles on).
+- Viewer fix 4 — accent unification: the immersive overlay portal fell
+  back to the corporate-green :root register (outside the app skin
+  container) while inline wore the workspace blue — the same viewer
+  answered in two accents. New null-safe useAccentSkinClass() re-applies
+  the resolved skin on portal roots (rule codified in
+  AccentThemeContext); same applied to ui/Menu (checked items),
+  TeamMessageModal, OnboardUnitLedgerModal (their portals had the same
+  green fallback).
+- Same-class audit fixes: What's-New floater sat on toastSub (z-9998)
+  ABOVE the document preview overlay (z-5000) covering thumbnail page
+  numbers — new governed whatsNew rung z-2900 (below every modal);
+  viewer toolbar clipped at 390px — flex-wrap instead of cut controls;
+  ChatMessageBubble menu carried a raw inline zIndex 99999 (above the
+  crash tier) — normalized to the systemAlert rung.
+- Demo documents never previewed: fixtures pointed at a w3.org PDF
+  that CSP connect-src blocks (dev AND production), and FileViewer
+  fetched only blob:/data:/http* — relative URLs silently never loaded.
+  Demo PDFs now ship same-origin (/demo/, 6-page sample) + FileViewer
+  accepts relative paths.
+- Inventory + polish log: docs/ui-ergonomics/app-page-inventory.md
+  (routes from UIContext/View union, nav clusters, per-view sections,
+  ~90-modal registry grouped, portals/sites, per-screen audit notes
+  H/P/K) + docs/ui-ergonomics/polish-log.md (per-change rationale +
+  gates). Known demo-mode limitation logged, not changed: demo session
+  has no Convex auth, so Financials/Analytics/Archive surface the
+  ErrorBoundary in the demo workspace (production sessions
+  authenticated).
+- Gates: tsc 0/0 (root + convex), vitest 5292 passed (1 skipped),
+  identity audit green, ui-primitives ratchet held 2156, production
+  build 30.3s. Playwright: viewer verification 15/15 (both modes +
+  390px); app sweep both skins + mobile: 0px horizontal overflow, 0
+  blank icon buttons on every captured route. Sandbox note: the harness
+  polyfills Map/WeakMap.getOrInsertComputed (pdfjs-dist 6.5 needs the
+  Map Upsert API; sandbox Chromium predates it, user browsers ship it).
+
+Stage Summary:
+- The four owner defects are fixed and verified in both viewer modes;
+  the ergonomics pass found and fixed five same-class defects (z-tier
+  collision, mobile toolbar clip, CSP-broken demo PDFs, portal accent
+  fallback x3, ungoverned z-index). Inventory + polish log live under
+  docs/ui-ergonomics/. No business logic touched; Atrium/Vega product
+  separation preserved (each workspace wears its own register,
+  consistently across inline/immersive).

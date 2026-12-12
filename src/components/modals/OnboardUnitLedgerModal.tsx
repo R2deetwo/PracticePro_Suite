@@ -27,6 +27,7 @@ import { XIcon, CheckCircleIcon, PlusIcon, DownloadIcon } from '../../constants'
 import { resolveServiceChargeAmount } from '../../utils/serviceCharge';
 import { buildTimeline, resolveCadence, deriveAdvanceRequirementRows, type TimelinePeriod } from '../../utils/leaseTimeline';
 import { Z_CLASS } from '../../overlays/constants';
+import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 // ─── Period computation: SHARED ENGINE (see src/utils/leaseTimeline.ts) ────
 
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -52,6 +53,11 @@ interface OnboardUnitLedgerModalProps {
 export const OnboardUnitLedgerModal: React.FC<OnboardUnitLedgerModalProps> = ({
     unit, chargeType, onClose, onApply,
 }) => {
+    // Portaled to document.body below — re-apply the resolved accent skin
+    // on the portal root so the modal's primary-* accents (the apply CTA)
+    // keep the workspace register instead of the corporate-green :root
+    // fallback (R89 portal-skin standard).
+    const skinClass = useAccentSkinClass();
     const rental = (unit.rentalDetails || unit) as Property['rentalDetails'];
     const leaseStart = rental?.leaseStart || '';
     const leaseEnd = rental?.leaseEnd;
@@ -207,7 +213,7 @@ export const OnboardUnitLedgerModal: React.FC<OnboardUnitLedgerModalProps> = ({
     const advanceDueCount = periods.filter(p => p.isAdvance && p.status === 'outstanding').length;
 
     return createPortal(
-        <div className={`fixed inset-0 ${Z_CLASS.modalStack} flex items-center justify-center p-4`} role="dialog" aria-modal="true">
+        <div className={`fixed inset-0 ${skinClass} ${Z_CLASS.modalStack} flex items-center justify-center p-4`} role="dialog" aria-modal="true">
             {/* Backdrop */}
             <div
                 className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm pointer-events-auto"

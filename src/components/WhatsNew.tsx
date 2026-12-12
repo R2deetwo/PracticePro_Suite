@@ -659,10 +659,13 @@ const WhatsNew: React.FC = () => {
     return (
         <>
             {/* Dismissible floater pill — bottom-LEFT to avoid obscuring the
-                ALOA/ARIA FAB which lives at bottom-right. */}
+                ALOA/ARIA FAB which lives at bottom-right. whatsNew tier
+                (z-2900): below every modal — never covers the document
+                preview overlay's thumbnail strip (owner finding
+                2026-12-12); it re-emerges once the overlay closes. */}
             {showFloater && unseenEntry && (
                 <div
-                    className={`fixed bottom-20 md:bottom-6 left-4 ${Z_CLASS.toastSub} animate-in fade-in slide-in-from-bottom-4 duration-500`}
+                    className={`fixed bottom-20 md:bottom-6 left-4 ${Z_CLASS.whatsNew} animate-in fade-in slide-in-from-bottom-4 duration-500`}
                 >
                     <div className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-full shadow-2xl pl-4 pr-2 py-2 border border-indigo-400/30">
                         <button
