@@ -87,7 +87,7 @@ describe("C4: the Court Orders card (matter detail, Applications & Orders tab)",
   const card = read("src/components/details/CourtOrdersCard.tsx");
   const view = read("src/components/details/MatterDetailView.tsx");
 
-  it("mounts on the dedicated Applications & Orders tab (2026-12-12, the four-chunk brief)", () => {
+  it("mounts on the dedicated Applications & Orders tab and keeps fees in Financials", () => {
     // The tab: its own key + aliases + the compact label; the cards moved
     // out of Endorsements onto it (Endorsements keeps notes + fees only).
     expect(view).toContain("'applications_orders'");
@@ -98,12 +98,16 @@ describe("C4: the Court Orders card (matter detail, Applications & Orders tab)",
     expect(view).toContain("import { CourtOrdersCard } from './CourtOrdersCard';");
     expect(view).toContain("<CourtOrdersCard matterId={matterData.id} matter={matterData} />");
     expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
-    // Endorsements keeps the notes + the fees only — the orders/applications
-    // cards are gone from it.
+    // Endorsements is reserved for notes; applications, orders and fees
+    // are presented in their dedicated tabs.
     const endorsementsBlock = view.slice(view.indexOf("activeTab === 'notes' ? ("), view.indexOf("activeTab === 'applications_orders' ? ("));
     expect(endorsementsBlock).not.toContain("<CourtOrdersCard");
     expect(endorsementsBlock).not.toContain("<ApplicationsCard");
-    expect(endorsementsBlock).toContain("<FeesCard");
+    expect(endorsementsBlock).not.toContain("<FeesCard");
+
+    const financialsBlock = view.slice(view.indexOf("activeTab === 'billing' ? ("), view.indexOf("activeTab === 'documents' ? ("));
+    expect(financialsBlock).toContain("<BillingSummaryWidget");
+    expect(financialsBlock).toContain("<FeesCard");
   });
 
   it("uses ONLY the sanctioned hooks — no direct mutation/query construction", () => {

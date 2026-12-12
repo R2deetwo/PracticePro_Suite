@@ -708,13 +708,14 @@ const MatterDetailViewContent: React.FC = () => {
 
                 <nav className="flex w-full overflow-x-auto custom-scrollbar border-t border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                     {/* Tab order: Endorsements (first) → Applications & Orders →
-                        Tasks & Events → Finance → Documents (last).
+                        Tasks & Events → Financials → Documents (last).
                         2026-12-12 (the four-chunk brief): Applications and
                         Orders moved OUT of Endorsements into their own
                         dedicated tab — counsel references rulings/judgments
                         and tracks pending applications (ours and the opposing
-                        party's) in one place. The tab renders compact so the
-                        label never overflows or wraps awkwardly on mobile. */}
+                        party's) in one place. Fees are kept with Financials,
+                        not Endorsements. The tab renders compact so the label
+                        never overflows or wraps awkwardly on mobile. */}
                     {/* ROUND 23 (owner vocabulary): the first tab is ENDORSEMENTS —
                         never "Notes", never "Court endorsements". Plain notes
                         stay listed distinctly inside (TeamDiscussionTab). */}
@@ -754,13 +755,7 @@ const MatterDetailViewContent: React.FC = () => {
                                     lastViewedAt={getTabBaseline('notes')}
                                     filterType="all"
                                 />
-                            {/* ROUND 2 — D3: the firm's fee schedule + the matter's fee
-                                record — integer kobo end to end, the schedules the
-                                firm's own (never preset court fees), the invoice
-                                fence untouched. Stays on Endorsements (it is
-                                neither an application nor an order). */}
-                            <FeesCard matterId={matterData.id} />
-                            </div>
+                        </div>
                     ) : activeTab === 'applications_orders' ? (
                         <div className="space-y-4">
                             {/* 2026-12-12 (the four-chunk brief): the dedicated
@@ -822,7 +817,12 @@ const MatterDetailViewContent: React.FC = () => {
                             />
                         </div>
                     ) : activeTab === 'billing' ? (
-                        !canViewBilling ? null : <BillingSummaryWidget matter={matterData} timeEntries={timeEntries} expenses={expenses} invoices={invoices} openModal={openModal} onDeleteTimeEntry={onDeleteTimeEntry} onDeleteExpense={onDeleteExpense} navigateTo={navigateTo} />
+                        !canViewBilling ? null : (
+                            <div className="space-y-4">
+                                <BillingSummaryWidget matter={matterData} timeEntries={timeEntries} expenses={expenses} invoices={invoices} openModal={openModal} onDeleteTimeEntry={onDeleteTimeEntry} onDeleteExpense={onDeleteExpense} navigateTo={navigateTo} />
+                                <FeesCard matterId={matterData.id} />
+                            </div>
+                        )
                     ) : activeTab === 'documents' ? (
                         // Top-level Documents tab — promoted from the Brief sub-tab
                         // so the matter detail page has a cleaner tab order.

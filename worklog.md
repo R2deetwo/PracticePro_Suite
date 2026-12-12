@@ -24405,3 +24405,13 @@ Stage Summary:
   desktop /vega trust band carries the three 281x608 handsets in bezels
   (301x628 outer, 0px overflow); mobile serves the flagship handset at
   281px with diary/ledger gated to md/xl. No Convex changes.
+---
+Task: Vega hero and matter-fee placement
+Date: 2026-12-12
+
+Work Log:
+- Removed the large Live Matter docket preview from the Vega landing-page hero,
+  retaining the hero headline, copy, signup CTA and video background.
+- Moved the matter Fees card from Endorsements into the Financials tab beside
+  billing; preserved the existing billing permission gate.
+- Updated focused source-contract tests to pin the requested placement.

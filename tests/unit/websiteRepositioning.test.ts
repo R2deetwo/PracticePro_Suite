@@ -945,18 +945,11 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     }
   });
 
-  it("R56: the hero is the light-enterprise register — white ground, the split + the clip band (rebuilt 2026-12-12)", () => {
+  it("R56: the hero is the light-enterprise register — white ground, focused copy + clip band (rebuilt 2026-12-12)", () => {
     // R56 (owner: "a clean, modern, light-themed, enterprise-grade landing
     // page"): the full-screen photograph and its dark gradient are
-    // RETIRED; the hero is white. 2026-12-12 (the chambers brief): the
-    // copy seat reshapes from centred to an ASYMMETRIC SPLIT — the
-    // courtroom-anchored headline left, the LIVE MATTER & COURTROOM
-    // PREVIEW right: a white docket sheet carrying the real matter model
-    // (suit number, court, party designations, the Round-57 appeal chain,
-    // Court Mode endorsements, the synthesized next adjourned date),
-    // chipped as a Preview in the page's exhibit-honesty register. The
-    // chain nodes flip the docket between the High Court file and its
-    // Court of Appeal child.
+    // RETIRED; the hero is white. The chambers headline and CTA remain the
+    // focus without a large matter-preview card competing with them.
     expect(vegaHero).not.toContain("bg-clip-text");
     expect(vegaHero).not.toContain("text-transparent");
     expect(vegaHero).not.toContain("vg-pleading");
@@ -986,24 +979,14 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaHero).not.toContain("h-px w-24 bg-vega-gilt");
     expect(vegaHero).not.toContain("vg-hero-bg");
     expect(vegaHero).not.toContain("vg-grain");
-    // 2026-12-12: the LIVE MATTER PREVIEW — the docket sheet and its
-    // honesty chip; the chain is clickable (High Court ↔ Court of
-    // Appeal); the sample fields are the product's own model.
-    expect(vegaHero).toContain("MatterPreview");
-    expect(vegaHero).toContain("PREVIEW");
-    expect(vegaHero).toContain("LIVE MATTER");
-    expect(vegaHero).toContain("aria-pressed={on}");
-    expect(vegaHero).toContain("High Court of Lagos State");
-    expect(vegaHero).toContain("Court of Appeal, Lagos Division");
-    expect(vegaHero).toContain("CA/LAG/2026/118");
-    expect(vegaHero).toContain("ENDORSEMENTS");
-    expect(vegaHero).toContain("NEXT ADJOURNED DATE");
-    expect(vegaHero).toContain("Appellant");
-    expect(vegaHero).toContain("Respondent");
+    // The oversized matter-preview card stays out of the landing hero.
+    expect(vegaHero).not.toContain("MatterPreview");
+    expect(vegaHero).not.toContain("LIVE MATTER");
+    expect(vegaHero).not.toContain("High Court of Lagos State");
+    expect(vegaHero).not.toContain("Court of Appeal, Lagos Division");
     // 2026-11-22 (owner direction): the standalone app.practicepro.ng
-    // Dashboard viewer card stays retired — the split's right column is
-    // the docket sheet, not an app-viewer; all-views browsing lives
-    // inside the explorer's See All gallery.
+    // Dashboard viewer card stays retired; all-views browsing lives inside
+    // the explorer's See All gallery.
     expect(vegaHero).not.toContain("/assets/landing/app/dashboard.jpg");
     expect(vegaHero).not.toContain("app.practicepro.ng");
     expect(vegaHero).not.toContain("AppShotLightbox");
