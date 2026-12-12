@@ -24415,3 +24415,29 @@ Work Log:
 - Moved the matter Fees card from Endorsements into the Financials tab beside
   billing; preserved the existing billing permission gate.
 - Updated focused source-contract tests to pin the requested placement.
+
+---
+Task: Tax & Compliance foundation
+Date: 2026-12-12
+
+Work Log:
+- Audited existing invoice VAT/WHT defaults, the Gemini expense-deductibility
+  agent, Atrium financial records, and tax-related help copy; recorded findings
+  and scope limits in `docs/tax-financial-audit.md`.
+- Added a server-side kobo tax engine, Admin-scoped profile/rule/evidence
+  mutations, versioned effective-dated rules, source-linked entries, disposal
+  worksheets, and append-only tax audit events.
+- Added the Admin-only Financials → Tax & Compliance console, bounded source
+  candidate review, rule/evidence review flags, ALOA/ARIA completeness-only
+  preflight, and CSV/XLSX/print exports.
+- Removed the Gemini expense tax conclusion and unversioned public tax claims;
+  removed missing-rate defaults from invoice calculations and made retainer
+  tax require an explicitly configured rate.
+- Downloaded a temporary Node 22 runtime from the official Node distribution,
+  verified its published SHA-256, and restored the already-declared `heic2any`
+  dependency locally without changing package manifests.
+- Verification: root and Convex typechecks pass; 43 focused tests pass; the
+  full suite has 5,182 passed, 19 failed and 1 skipped; lint has zero ESLint
+  errors but fails the proceedings-writer allowlist gate; production build
+  passes. The tax audit records the unresolved failures and implementation
+  limits. No commit, push, merge, or deploy has been performed.

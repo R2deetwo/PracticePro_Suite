@@ -94,7 +94,7 @@ export type SelectedId = string | null;
  * Vega-only and Atrium-only firms never see the picker). */
 export type BankAccountPurpose = 'law_firm' | 'estate_property' | 'unified';
 export interface BankAccount { id: string; bankName: string; accountNumber: string; accountName?: string; isDefault?: boolean; firmId?: string; purpose?: BankAccountPurpose; }
-export interface TaxSettings { vatRate: number; whtRate?: number; }
+export interface TaxSettings { vatRate?: number; whtRate?: number; }
 export interface AiSettings { enableAllAiFeatures?: boolean; enableJurisdictionalAnalysis?: boolean; firmGeminiApiKey?: string; firmDeepSeekApiKey?: string;
     /** S2 (security spine): true when the firm's Gemini key is stored
      * SERVER-SIDE (client reads are redacted — the material never

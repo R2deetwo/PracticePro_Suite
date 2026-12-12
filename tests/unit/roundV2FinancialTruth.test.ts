@@ -771,7 +771,7 @@ describe('V2 — the authoritative client balance across BOTH id conventions', (
 // ═══════════════════════════════════════════════════════════════════════════
 describe('V2 — one contract on every surface (mirror equivalence + source contracts)', () => {
     const rateCases: Array<[number | undefined, number]> = [
-        [undefined, 7.5], [0, 0], [0.075, 7.5], [7.5, 7.5], [10, 10], [0.5, 50], [5, 5],
+        [undefined, 0], [0, 0], [0.075, 7.5], [7.5, 7.5], [10, 10], [0.5, 50], [5, 5],
     ];
     it('normalizeTaxRate: server canon === client mirror on the full input matrix', () => {
         for (const [raw, expected] of rateCases) {

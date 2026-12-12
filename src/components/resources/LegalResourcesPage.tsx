@@ -391,7 +391,7 @@ When it's time to bill a client:
 2. Click **Generate Invoice**.
 3. Select the unbilled time entries and expenses you wish to include.
 4. Apply any discounts or fixed fees.
-5. Vega automatically calculates VAT (currently 7.5% in Nigeria by default) and applies it to the total.
+5. Vega can record invoice tax amounts only when a rate is explicitly configured. Existing invoice tax values are historical records, not confirmation of current statutory treatment. Review the applicable source, effective date and transaction classification in Operations → Financials → Tax & Compliance before relying on any amount.
         `,
     },
     {

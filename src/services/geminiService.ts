@@ -263,6 +263,14 @@ export const tools: FunctionDeclaration[] = [
         }
     },
     {
+        name: "tax_compliance_preflight",
+        description: "Checks only tax-record completeness for the active firm: missing profile fields, unverified configured rules, and the number of ledger entries marked for review. Use when asked whether tax records have missing TINs, supporting evidence, or outstanding review flags. This tool does NOT calculate tax, determine legal treatment, approve credits, infer statutory rates, or confirm a tax liability. Never do tax math yourself; present only its returned counts and flags.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {},
+        }
+    },
+    {
         name: "analyze_document",
         description: "Performs a deep semantic analysis of a specific document or note. Use this when the user asks for a summary, risk report, or specific content analysis of a document they just searched for, mentioned, or UPLOADED in the chat. If the user uploaded a document in the chat (via the paperclip button) and asks about 'this document' or 'the uploaded file', do NOT call this tool — instead, just respond naturally about the document content that was already provided to you as context.",
         parameters: {

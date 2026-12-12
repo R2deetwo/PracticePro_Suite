@@ -102,7 +102,6 @@ export const EMPTY_APP_STATE: AppState = {
         },
         customHolidays: [],
         taxSettings: {
-            vatRate: 0.075,
             whtRate: 0.05
         }
     },

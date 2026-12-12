@@ -1143,6 +1143,24 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         }
                     }
 
+                } else if (name === 'tax_compliance_preflight') {
+                    try {
+                        const firmId = currentUser?.firmId || coreState?.firmDetails?.id || '';
+                        const summary = await convex.query(api.taxCompliance.getTaxPreflightSummary, {
+                            firmId,
+                            sessionToken: (bearerToken ?? undefined) || undefined,
+                            userEmail: currentUser?.email,
+                        });
+                        toolOutput = {
+                            summary,
+                            note: 'Completeness checks only: do not calculate tax, infer statutory treatment, approve credits, or claim liability.',
+                        };
+                        feedbackMessage = 'Checking tax-record completeness…';
+                    } catch (err: any) {
+                        toolOutput = { error: err?.message || 'The tax-compliance preflight failed.' };
+                        feedbackMessage = `I couldn't check tax-record completeness just now: ${err?.message || 'the query failed'}. I will not estimate tax or infer a liability.`;
+                    }
+
                 } else if (name === 'run_legal_compliance_check') {
                     // ── ALOA LEGAL ENGINE — deterministic control plane ──
                     // The compliance gate is the ONLY legitimate source of

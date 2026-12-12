@@ -64,6 +64,14 @@ import { issueInvoiceNumber } from "./invoiceNumbering";
 // deadline for that review (48h), not a send trigger.
 export const RETAINER_REVIEW_WINDOW_MS = 48 * 60 * 60 * 1000;
 
+function requireExplicitRetainerVatRate(firm: any): number {
+  const rawRate = firm?.taxSettings?.vatRate;
+  if (typeof rawRate !== "number" || !Number.isFinite(rawRate)) {
+    throw new Error("Cannot calculate tax for this retainer without an explicitly configured VAT rate.");
+  }
+  return normalizeTaxRate(rawRate, 0);
+}
+
 // ─── Frequency → day/month offsets ──────────────────────────────────────────
 
 export const FREQUENCY_DAYS: Record<string, number> = {
@@ -427,7 +435,7 @@ export const updateOutboxEntry = mutation({
     if (Array.isArray(cleaned.lineItems)) {
       let firm: any = null;
       try { firm = await ctx.db.get(entry.firmId); } catch { firm = null; }
-      const vatPct = normalizeTaxRate(firm?.taxSettings?.vatRate, 7.5);
+      const vatPct = requireExplicitRetainerVatRate(firm);
       const totals = computeInvoiceTotals(
         cleaned.lineItems,
         { applicable: true, ratePct: vatPct },
@@ -604,11 +612,8 @@ export const scanMattersForRetainerCycle = internalMutation({
       const frequency = matter.billingFrequency || "Monthly";
       const amount = matter.fixedFeeAmount || 0;
 
-      // ── V2 TAX CONTRACT (V-FIN-15): the firm's own VAT rate, normalized
-      //    (legacy fraction storage reconciled), kobo-exact — the SAME
-      //    contract every other invoice path uses. No more hardcoded 7.5
-      //    drifting away from the firm's settings.
-      const vatPct = normalizeTaxRate((firm as any)?.taxSettings?.vatRate, 7.5);
+      // Retainer invoices require an explicit firm VAT rate; no statutory default is assumed.
+      const vatPct = requireExplicitRetainerVatRate(firm);
       const stagedLineItems = [
         {
           id: crypto.randomUUID(),
@@ -957,7 +962,7 @@ export const createInvoiceFromOutbox = internalMutation({
     // Authoritative totals from the line items — the ONE tax contract.
     let firm: any = null;
     try { firm = await ctx.db.get(entry.firmId); } catch { firm = null; }
-    const vatPct = normalizeTaxRate(firm?.taxSettings?.vatRate, 7.5);
+    const vatPct = requireExplicitRetainerVatRate(firm);
     const totals = computeInvoiceTotals(
       entry.lineItems || [],
       { applicable: true, ratePct: vatPct },

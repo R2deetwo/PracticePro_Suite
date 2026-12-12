@@ -266,7 +266,7 @@ Estates that cannot produce these lose recoverability disputes they should win, 
 
 ## 5. VAT, and Keeping Rent and Service Charge Separate
 
-Value-added tax (at 7.5% in Nigeria) generally attaches to defined services, and residential rent is treated as exempt under the VAT Act as amended — while commercial rent and most service charge components are vatable. An estate's VAT position depends on the landlord's registration and the character of each income stream, and the practical rule is simple: **confirm the estate's VAT treatment with a tax adviser, and show VAT as its own line on demands** rather than folding it into a single figure. What is not negotiable is separation of the streams themselves — rent, service charge and VAT each carried in their own ledger column, so that a rent default under state tenancy law is never confused with a service charge debt under the covenant.
+Tax treatment of rent, management fees and service-charge components depends on the parties, mandate, registration status, transaction facts and applicable law. Do not infer an exemption, taxable classification or rate from a property label. Keep rent, service charges, agency fees and any tax amounts in separate records, and have the classification and effective rule reviewed in Operations → Financials → Tax & Compliance before relying on it. A rent default under state tenancy law should not be confused with a service-charge debt under the covenant.
 
 ## 6. How Atrium Enforces the Standard
 

@@ -4241,4 +4241,109 @@ export default defineSchema({
   })
     .index("by_tokenHash", ["tokenHash"])
     .index("by_expiresAt", ["expiresAt"]),
+
+  tax_profiles: defineTable({
+    firmId: v.string(),
+    tin: v.optional(v.string()),
+    entityType: v.optional(v.string()),
+    annualTurnoverKobo: v.optional(v.number()),
+    fixedAssetsIndicator: v.optional(v.string()),
+    vatRegistrationStatus: v.optional(v.string()),
+    taxAuthority: v.optional(v.string()),
+    stateOfTaxRegistration: v.optional(v.string()),
+    propertyRole: v.optional(v.string()),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_firm", ["firmId"]),
+
+  tax_rules: defineTable({
+    firmId: v.string(),
+    ruleKey: v.string(),
+    label: v.string(),
+    rateBasisPoints: v.optional(v.number()),
+    thresholdKobo: v.optional(v.number()),
+    sourceName: v.string(),
+    sourceReference: v.string(),
+    effectiveFrom: v.string(),
+    effectiveTo: v.optional(v.string()),
+    verificationStatus: v.string(),
+    verifiedBy: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_key", ["firmId", "ruleKey"]),
+
+  tax_entries: defineTable({
+    firmId: v.string(),
+    product: v.string(),
+    kind: v.string(),
+    amountKobo: v.number(),
+    taxBaseKobo: v.optional(v.number()),
+    transactionDate: v.optional(v.string()),
+    taxAmountKobo: v.optional(v.number()),
+    treatment: v.string(),
+    propertyRole: v.optional(v.string()),
+    sourceType: v.optional(v.string()),
+    sourceRecordId: v.optional(v.string()),
+    externalReference: v.optional(v.string()),
+    evidenceReferences: v.array(v.object({
+      sourceType: v.union(v.literal("invoice"), v.literal("receipt"), v.literal("payment"), v.literal("ledger_entry"), v.literal("service_charge"), v.literal("trust_transaction"), v.literal("expense"), v.literal("credit_note"), v.literal("property"), v.literal("manual")),
+      sourceRecordId: v.optional(v.string()),
+      reference: v.optional(v.string()),
+      description: v.optional(v.string()),
+    })),
+    tinPresent: v.optional(v.boolean()),
+    creditDocumentationPresent: v.optional(v.boolean()),
+    mixedLinesSeparated: v.optional(v.boolean()),
+    trustNature: v.optional(v.string()),
+    boundaryOrClassificationNeedsReview: v.optional(v.boolean()),
+    ruleId: v.optional(v.id("tax_rules")),
+    reviewFlags: v.array(v.object({ code: v.string(), message: v.string() })),
+    status: v.string(),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    reversalOfId: v.optional(v.string()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_product", ["firmId", "product"])
+    .index("by_firm_source", ["firmId", "sourceRecordId"]),
+
+  tax_disposals: defineTable({
+    firmId: v.string(),
+    product: v.literal("property"),
+    propertyRole: v.string(),
+    sourceRecordId: v.string(),
+    externalReference: v.string(),
+    proceedsKobo: v.number(),
+    acquisitionCostKobo: v.number(),
+    improvementCostsKobo: v.number(),
+    disposalCostsKobo: v.number(),
+    gainKobo: v.number(),
+    reviewRequired: v.literal(true),
+    description: v.string(),
+    createdAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_source", ["firmId", "sourceRecordId"])
+    .index("by_firm_reference", ["firmId", "externalReference"]),
+
+  tax_audit_log: defineTable({
+    firmId: v.string(),
+    action: v.string(),
+    recordType: v.string(),
+    recordId: v.string(),
+    actorId: v.string(),
+    actorEmail: v.optional(v.string()),
+    reason: v.string(),
+    beforeState: v.optional(v.any()),
+    afterState: v.optional(v.any()),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_record", ["firmId", "recordId"]),
 }, { schemaValidation: false });
