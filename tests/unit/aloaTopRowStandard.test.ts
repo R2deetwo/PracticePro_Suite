@@ -47,16 +47,18 @@ describe('ALOA top row — dead center + settings always resting', () => {
     expect(segmented).toContain('flex-1');
   });
 
-  it('the ⚙ ALOA settings rests in the top row (before Close), in every mode', () => {
+  it('the ⚙ settings rests in the top row (before Close), in every mode', () => {
     // The settings button lives between the segmented control and Close —
     // i.e. inside the top-row's right grid cell, rendered unconditionally
-    // (NOT gated on `mode === ...`).
+    // (NOT gated on `mode === ...`). PRODUCT BOUNDARY: its label comes from
+    // the naming authority (ARIA on pure Atrium, ALOA on legal) — never a
+    // hardcoded product string.
     expect(aloaPanel).toMatch(
-      /aria-label="ALOA settings"[\s\S]{0,8400}?aria-label="Close"/
+      /aria-label=\{`\$\{assistantName\} settings`\}[\s\S]{0,8400}?aria-label="Close"/
     );
     // And it opens the shared portal Menu (never clipped by the panel's
     // overflow-hidden).
-    expect(aloaPanel).toMatch(/<Menu[\s\S]*?ariaLabel="ALOA settings"/);
+    expect(aloaPanel).toMatch(/<Menu[\s\S]*?ariaLabel=\{`\$\{assistantName\} settings`\}/);
   });
 
   it('Quiet Mode state is pushed down to the Vox pane (whisperModeOverride)', () => {

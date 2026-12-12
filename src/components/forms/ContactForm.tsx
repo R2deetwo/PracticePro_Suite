@@ -9,6 +9,7 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useProduct } from '../../contexts/ProductContext';
+import { getAssistantName } from '../../utils/assistantIdentity';
 import { useMatterState } from '../../contexts/MatterContext';
 
 interface ContactFormProps {
@@ -95,7 +96,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             if (data.companyName !== undefined) setCompanyName(data.companyName);
             if (data.jobTitle !== undefined) setJobTitle(data.jobTitle);
             
-            addToast("ALOA updated the contact details.", { type: 'info' });
+            addToast(`${getAssistantName(isPropertyFirm)} updated the contact details.`, { type: 'info' });
         };
 
         window.addEventListener('aloa_update_form', handleAloaUpdate);

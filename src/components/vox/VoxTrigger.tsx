@@ -20,6 +20,7 @@
  */
 
 import React from 'react';
+import { useProduct } from '../../contexts/ProductContext';
 import { Button } from '../ui';
 import { MicrophoneIcon, StopIcon, SparklesIcon, ArrowPathIcon } from '../../constants';
 import type { StreamingVox } from '../../hooks/useStreamingVox';
@@ -70,6 +71,13 @@ export const VoxTrigger: React.FC<VoxTriggerProps> = ({
     iconOnly = false,
     className = '',
 }) => {
+    // PRODUCT BOUNDARY (Atrium isolation): the inline Vox dictate control is a
+    // legal-practice surface (message composers, task/event/matter forms,
+    // research dock, endorsement editor). Pure Atrium workspaces never
+    // render it — a single choke point that covers every mount site.
+    // Vega/Komplete are unchanged.
+    const { isLegal } = useProduct();
+    if (!isLegal) return null;
     if (!vox.supported) return null;
 
     // ── LISTENING: red pulse + elapsed + equalizer + stop ────────────────

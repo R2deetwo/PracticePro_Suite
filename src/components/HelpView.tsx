@@ -97,20 +97,25 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
     // accordion render order below.
     const SECTIONS = useMemo(() => [
         { id: 'getting-started', category: 'Getting Started', title: 'Getting Started: The Basics', subtitle: 'Dashboard, modules, and navigation', keywords: ['welcome', 'practicepro', 'modules', 'dashboard', 'overview', 'basics', 'navigation', 'sidebar'] },
-        { id: 'litigation-tracking', category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
+        // PRODUCT BOUNDARY (Atrium isolation): legalOnly articles (litigation,
+        // trust accounting, jurisdiction intake, ALOA Vox voice capture,
+        // DraftPro, Research Studio, ALDIA, Research Mode) never surface for
+        // pure Atrium — in search results OR the article index. propertyOnly
+        // mirrors the render gates for Vega-only firms.
+        { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
         { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & Bidirectional Backlinks', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
         { id: 'messaging', category: 'Core Workflows', title: 'Messaging & Compose', subtitle: 'Conversations, notices, scheduled messages, bulk compose', keywords: ['messaging', 'messages', 'compose', 'whatsapp', 'email', 'notice', 'scheduled', 'ticket', 'conversation', 'inbox', 'resident', 'client', 'team'] },
-        { id: 'property-management', category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
-        { id: 'revenue-engine', category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
+        { id: 'property-management', propertyOnly: true, category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
+        { id: 'revenue-engine', propertyOnly: true, category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
         { id: 'portals', category: 'Core Workflows', title: 'Client & Resident Portals', subtitle: 'Self-service portal for clients and residents', keywords: ['portal', 'client', 'resident', 'tenant', 'self-service', 'intake', 'access', 'invite', 'password'] },
-        { id: 'trust-accounting', category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
-        { id: 'enterprise-jurisdiction', category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
+        { id: 'trust-accounting', legalOnly: true, category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
+        { id: 'enterprise-jurisdiction', legalOnly: true, category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
         { id: 'aloa-tips', category: 'AI & Voice', title: `${assistantName} — Your AI Assistant`, subtitle: 'Commands, dictation, briefings and everyday use', keywords: ['ai', 'assistant', 'voice', 'dictation', 'briefing', 'rag', 'brain', 'chat', 'notetaker', 'recorder', assistantName.toLowerCase(), 'aromitse', 'aria', 'tips', 'mastering'] },
-        { id: 'quick-capture-voice', category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
-        { id: 'draftpro-editor', category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
-        { id: 'research-guide', category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
-        { id: 'aldia-analysis', category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
-        { id: 'ai-research-mode', category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
+        { id: 'quick-capture-voice', legalOnly: true, category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
+        { id: 'draftpro-editor', legalOnly: true, category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
+        { id: 'research-guide', legalOnly: true, category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
+        { id: 'aldia-analysis', legalOnly: true, category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
+        { id: 'ai-research-mode', legalOnly: true, category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
         { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet', 'email', 'delivery', 'brevo', 'fallback', '24 hour window', 'whatsapp'] },
         { id: 'comms-testing', category: 'Notifications & Reminders', title: 'Email & WhatsApp Delivery Testing', subtitle: 'Live email tests, Woosh test inboxes, skip/fallback rows in Sent', keywords: ['email test', 'email testing', 'woosh', 'test inbox', 'brevo', 'delivered', 'blocked', 'bounced', 'sent', 'fallback', '24h', 'whatsapp', 'template', 'visitor pass', 'e2e'] },
         { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
@@ -120,14 +125,20 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
 
     // Filter sections based on search query — matching covers the category
     // label too, so "ai" surfaces the whole AI & Voice group.
+    // PRODUCT BOUNDARY: legalOnly/propertyOnly sections are filtered FIRST
+    // so an Atrium search can never surface a legal article (and vice versa).
+    const productFiltered = SECTIONS.filter(s =>
+        !(s.legalOnly && !hasLegalFeatures) &&
+        !(s.propertyOnly && !hasPropertyFeatures)
+    );
     const visibleSections = hasSearch
-        ? SECTIONS.filter(s =>
+        ? productFiltered.filter(s =>
             s.title.toLowerCase().includes(normalizedQuery) ||
             s.subtitle.toLowerCase().includes(normalizedQuery) ||
             s.category.toLowerCase().includes(normalizedQuery) ||
             s.keywords.some(k => k.includes(normalizedQuery))
         )
-        : SECTIONS;
+        : productFiltered;
 
     const noResults = hasSearch && visibleSections.length === 0;
 
@@ -262,9 +273,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             <ZapIcon className="w-6 h-6" />
                         </div>
                         <h3 className="font-bold text-lg mb-2 text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">AI &amp; Voice</h3>
-                        <p className="text-sm text-slate-600 dark:text-zinc-400">{assistantName}, ALOA Vox, DraftPro, Research Studio and ALDIA — every AI feature in one place.</p>
+                        {/* PRODUCT BOUNDARY: legal AI features (ALOA Vox, DraftPro,
+                            Research Studio, ALDIA) are only named on legal
+                            workspaces — pure Atrium sees its ARIA assistant. */}
+                        <p className="text-sm text-slate-600 dark:text-zinc-400">{isProperty ? `${assistantName} — your AI assistant, in one place.` : `${assistantName}, ALOA Vox, DraftPro, Research Studio and ALDIA — every AI feature in one place.`}</p>
                     </button>
 
+                    {/* PRODUCT BOUNDARY: the DraftPro card is the legal
+                        drafting editor's quick link — hidden for pure Atrium. */}
+                    {hasLegalFeatures && (
                     <button
                         onClick={() => handleCardClick('draftpro-editor')}
                         className="bg-amber-50 dark:bg-amber-900/20 p-6 rounded-lg border border-amber-100 dark:border-amber-800/50 hover:shadow-lg transition-all text-left group hover:-translate-y-1"
@@ -275,6 +292,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         <h3 className="font-bold text-lg mb-2 text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">DraftPro</h3>
                         <p className="text-sm text-slate-600 dark:text-zinc-400">AI-powered document editor with watermarks, focus mode, and legal formatting.</p>
                     </button>
+                    )}
                 </div>
 
                 {/* Security & Access Architecture — quick link to the dedicated page.
@@ -830,7 +848,10 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             </div>
                         </AccordionItem>
 
-                        <AccordionItem
+                        {/* PRODUCT BOUNDARY: ALOA Vox is legal-only — the
+                            whole guide (and its index title) is hidden for
+                            pure Atrium. */}
+                        {hasLegalFeatures && (<AccordionItem
                             id="quick-capture-voice"
                             title="ALOA Vox & Voice Guide"
                             isOpen={isSectionOpen('quick-capture-voice')}
@@ -880,9 +901,9 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                 </div>
                                 <VoiceTipsPanel bare />
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="draftpro-editor"
                             title={
                                 <div className="flex items-center gap-2">
@@ -958,9 +979,9 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-sm text-slate-600 dark:text-dim-400">Multi-part processes assemble in true Nigerian anatomy: the <strong>Writ of Summons</strong> prints as a two-sided instrument — the face carries the court heading, Judicial Division, Suit No., parties, the command to enter an appearance and the address for service, and its <strong>reverse (backing sheet) carries the Endorsement of Claim</strong>, separated by a real page break so preview, PDF and DOCX exports show the duplex pairing exactly as the sheet prints. Frontloaded companions (Statement of Claim, List of Witnesses, Written Statements on Oath, List of Documents) each start on their own page as distinct, fully headed instruments with their own jurat/signature blocks.</p>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="research-guide"
                             title="Research Studio"
                             isOpen={isSectionOpen('research-guide')}
@@ -991,9 +1012,9 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     </ul>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="aldia-analysis"
                             title="ALDIA Document Analysis"
                             isOpen={isSectionOpen('aldia-analysis')}
@@ -1039,9 +1060,9 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-sm text-slate-600 dark:text-dim-400">A document is marked <strong>indexed</strong> (the text is searchable) and <strong>analyzed</strong> (ALDIA finished) as two separate facts — if the AI pass fails, the document honestly shows <strong>"Analysis failed — Retry"</strong> rather than pretending everything worked, and one click re-runs it. Documents also convert automatically for preview (iPhone <strong>.heic/.heif</strong> photos arrive as usable JPEGs), <strong>rotate</strong> from the viewer for clean printing, and <strong>download through an authorised link</strong> with a clean filename. Deletion is permission-guarded: only admins, the uploader or the matter's team can remove a document.</p>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="ai-research-mode"
                             title={`${assistantName} — Research Mode & AI Engine`}
                             isOpen={isSectionOpen('ai-research-mode')}
@@ -1107,7 +1128,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2">The citation style is auto-detected based on your jurisdiction.</p>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
                         {/* ── Category: Notifications & Reminders ── */}
                         {!hasSearch && (
                             <div className="pt-6 pb-1 flex items-center gap-2">

@@ -14,6 +14,7 @@ import { useDataActions } from '../../contexts/DataContext';
 import { haptics } from '../../utils/haptics';
 import { notificationManager } from '../../utils/notifications';
 import { getStartupViewPreference, setStartupViewPreference, type StartupViewPreference } from '../../utils/startupViewPreference';
+import { useProduct } from '../../contexts/ProductContext';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; id?: string, className?: string }> = ({ title, children, id, className }) => (
     <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md p-6 ${className || ''}`}>
@@ -275,6 +276,10 @@ const STARTUP_VIEW_OPTIONS: { value: StartupViewPreference; label: string; hint:
 
 const StartupViewPicker: React.FC = () => {
     const { currentUser } = useAuth();
+    // PRODUCT BOUNDARY (Atrium isolation): the ALOA Vox launch preference is
+    // a legal-practice surface — the capture option (and its explanation)
+    // never render for pure Atrium workspaces. Vega/Komplete unchanged.
+    const { hasLegalFeatures } = useProduct();
     const [preference, setPreference] = useState<StartupViewPreference>(() =>
         getStartupViewPreference(currentUser?.id)
     );
@@ -283,10 +288,14 @@ const StartupViewPicker: React.FC = () => {
         setPreference(getStartupViewPreference(currentUser?.id));
     }, [currentUser?.id]);
 
+    const options = hasLegalFeatures
+        ? STARTUP_VIEW_OPTIONS
+        : STARTUP_VIEW_OPTIONS.filter((o) => o.value !== 'capture');
+
     return (
         <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {STARTUP_VIEW_OPTIONS.map((opt) => {
+            <div className={`grid grid-cols-1 ${hasLegalFeatures ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2`}>
+                {options.map((opt) => {
                     // Stored 'auto' now behaves exactly like 'office' —
                     // highlight the Full Office card for it.
                     const isActive =
@@ -311,9 +320,15 @@ const StartupViewPicker: React.FC = () => {
                 })}
             </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Applies the next time you open the app. ALOA Vox launches apply to phones
-                only — desktop always keeps the full workspace. You can also flip this from the
-                “Start in ALOA Vox on mobile” switch inside ALOA Vox itself.
+                {hasLegalFeatures ? (
+                    <>
+                    Applies the next time you open the app. ALOA Vox launches apply to phones
+                    only — desktop always keeps the full workspace. You can also flip this from the
+                    “Start in ALOA Vox on mobile” switch inside ALOA Vox itself.
+                    </>
+                ) : (
+                    'Applies the next time you open the app — phones and desktop both start in the full workspace.'
+                )}
             </p>
         </div>
     );

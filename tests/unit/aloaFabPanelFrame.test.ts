@@ -111,7 +111,11 @@ describe('ROUND 24 §1.3/§1.4 — honest mobile frame + close semantics', () =>
     expect(panel).toContain('aria-label="Close"');
     expect(panel).toContain('role="dialog"');
     expect(panel).toContain('aria-modal={isMobile ? true : undefined}');
-    expect(panel).toContain('aria-label="ALOA"');
+    // The dialog label comes from the naming authority — ARIA for pure
+    // Atrium, ALOA for legal workspaces (never a hardcoded product name).
+    expect(panel).toContain('aria-label={assistantName}');
+    expect(panel).toContain('const assistantName = getAssistantName(isProperty);');
+    expect(panel).not.toContain('aria-label="ALOA"');
     expect(panel).toContain('useFocusTrap(panelRef, isPanelOpen)');
   });
 });
@@ -126,7 +130,12 @@ describe('ROUND 24 §1.5 — FAB states', () => {
     expect(fab).toContain('accessibleName = `${assistantName}, ${criticalCount} alert');
     // 2026-11-28 long-press contract: tooltip and aria-label still carry the
     // SAME string — now the tap/hold hint rides along in both.
-    expect(fab).toContain("const accessibleHint = ' — tap to open, press and hold to record with ALOA Vox';");
+    // PRODUCT BOUNDARY (Atrium): the long-press Vox door never arms on pure
+    // Atrium — the hint ends at "tap to open" there; legal keeps both doors.
+    expect(fab).toContain("const accessibleHint = isProperty");
+    expect(fab).toContain("? ' — tap to open'");
+    expect(fab).toContain("        : ' — tap to open, press and hold to record with ALOA Vox';");
+    expect(fab).toContain('if (isProperty) return;');
     expect(fab).toContain('<Tooltip text={`${accessibleName}${accessibleHint}`}>\n                <button');
     expect(fab).toContain('aria-label={`${accessibleName}${accessibleHint}`}');
     expect(fab).not.toContain('®');

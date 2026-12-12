@@ -50,7 +50,11 @@ describe('ALOA Vox — the desktop recording place (Task 92 → Round 21 removal
   it('the in-panel voice entry is the panel Vox segment (ROUND 24 §2.1: the chat mic is redundant)', () => {
     const panel = read('src/components/aloa/AloaPanel.tsx');
     const chat = read('src/components/aloa/AloaChat.tsx');
-    expect(panel).toContain('onOpenCapture={openCaptureMode}');
+    // PRODUCT BOUNDARY (Atrium isolation): the wiring only exists for legal
+    // workspaces — pure Atrium passes undefined so the chat's Vox/Court
+    // entry links never render there.
+    expect(panel).toContain('onOpenCapture={legalPanesAllowed ? openCaptureMode : undefined}');
+    expect(panel).toContain('onOpenCourt={legalPanesAllowed ? openCourtMode : undefined}');
     expect(chat).toContain('onOpenCapture?: () => void');
     expect(panel).toContain("{ value: 'capture', label: 'Vox' }");
     expect(chat).not.toContain('icon={MicrophoneIcon}');
