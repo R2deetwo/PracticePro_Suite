@@ -24358,3 +24358,40 @@ Stage Summary:
   48994942959) — live-verified sha 2a3d1e51 on practice-pro-vega.vercel.app
   (healthy, APK 1.0.1001). No Convex changes this round (frontend/docs
   only); the backend remains on run 92's schema.
+
+---
+Task ID: r90-vega-continuity-kit (2026-12-13)
+Task: Owner report on /vega — "LOOK AT HOW LARGE THIS IMAGE IS — it does
+not look good at all. Take another pass with the UI skills at the Vega
+page."
+
+Work Log:
+- Diagnosed live (band-by-band Playwright capture of
+  practice-pro-vega.vercel.app/vega at 1440/390, vision-audited): the
+  VegaTrust continuity column's mobile capture (vega-m-matters.jpg,
+  780x1688) was mounted full-column-width — 565px wide -> 1225px tall,
+  a viewport and a half. A phone screenshot worn as a broadsheet sheet:
+  its own tabs clipped at the fold, the governance column a dead void
+  beside it for 1.5 screens, and the ALOA nudge stacking on it.
+- The fix (the register the owner approved on /atrium's estate band):
+  the exhibit is re-christened THE CONTINUITY KIT — a full-width row
+  between the split and the segments sheet carrying the entry's own
+  words as exhibits: the matters file (vega-m-matters), the hearing
+  diary (vega-m-calendar — previously unused), the billing ledger
+  (vega-m-billing) as three handsets in the dark pocket bezel (R43
+  scale 0.72, w-fit, screen capped to viewport at narrow widths).
+  Copy untouched; the flagship handset rides every width, the diary
+  joins at md, the ledger completes the kit at xl.
+- Gates: tsc 0; vitest 5292 passed (1 skipped); ui-primitives ratchet
+  held 2156; design-token gate held (gray 0, textPx 69/72, z-index 0);
+  production build 31.8s. Playwright local verification at
+  1440/1024/768/390/320: handsets 301x628 outer / 281x608 screens, kit
+  3/2/1 by breakpoint, 0px horizontal overflow, 320px handset capped
+  280x583 (no off-viewport).
+
+Stage Summary:
+- One exhibit, one composition, one page register: phone captures hang
+  in the pocket frame, never full-column sheets. The VegaTrust band is
+  balanced (no dead column void), the oversized image is gone, and the
+  section reads as the editorial broadsheet it declares. No business
+  logic, no copy changes, no other band touched.

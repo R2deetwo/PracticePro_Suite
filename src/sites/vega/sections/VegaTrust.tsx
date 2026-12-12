@@ -21,6 +21,18 @@ import React from 'react';
  * certification; the no-training commitment is the Terms' own written
  * commitment. The attestations fold into the split's columns; the
  * segments sheet keeps the practice desks.
+ *
+ * 2026-12-13 (owner report: "LOOK AT HOW LARGE THIS IMAGE IS — it does not
+ * look good at all"): the continuity column's mobile capture was mounted
+ * full-column-width (565px wide -> 1225px tall), so a phone screenshot ran
+ * a viewport and a half, clipped its own tabs at the fold and left the
+ * governance column a dead void. The exhibit is re-christened THE
+ * CONTINUITY KIT and moved to its own full-width row between the split
+ * and the segments sheet: the matters file, the hearing diary and the
+ * billing ledger as three handsets in the dark bezel /atrium's estate
+ * band established (R43 scale 0.72 — pocket-sized, layout legible),
+ * standing on one baseline. Phone captures are never broadsheet sheets;
+ * they hang in the pocket frame. Copy untouched.
  */
 
 const GOVERNANCE: Array<{ title: string; body: string }> = [
@@ -84,6 +96,30 @@ const SEGMENTS = [
     },
 ];
 
+/** The handset — the dark bezel that shrink-wraps a live capture, the
+ *  pocket frame /atrium's estate band established (R43: w-fit so the
+ *  handset keeps real proportions; scale 0.72 so the 390px layout stays
+ *  legible while the device reads pocket-sized). At very narrow widths
+ *  the screen caps to the viewport so the kit never overflows.
+ *  No caption: the exhibits are the real screens, labelled by alt. */
+const HANDSET_W = Math.round(390 * 0.72); // 281 — the R43 pocket scale
+const Handset: React.FC<{ src: string; alt: string; className?: string }> = ({ src, alt, className = '' }) => (
+    <figure className={`m-0 ${className}`}>
+        <div className="w-fit rounded-[2.2rem] bg-slate-900 p-[10px] shadow-[0_24px_48px_-20px_rgb(15_23_42/0.45)]">
+            <div className="rounded-[1.6rem] overflow-hidden bg-white">
+                <img
+                    src={src}
+                    alt={alt}
+                    loading="lazy"
+                    decoding="async"
+                    className="block h-auto object-cover object-top"
+                    style={{ width: HANDSET_W, maxWidth: 'calc(100vw - 3.75rem)' }}
+                />
+            </div>
+        </div>
+    </figure>
+);
+
 /** A ruled entry column — the split's typography. No markers: the
  *  hairlines carry the rhythm (the entries are a register, not a
  *  sequence, so no numbering). */
@@ -126,9 +162,9 @@ export const VegaTrust: React.FC = () => (
             </div>
 
             {/* THE SPLIT — asymmetric two-column editorial: governance (the
-                wider left column) and continuity (the offset right column,
-                with the real mobile capture). A hairline spine between
-                them, like a broadsheet's rules. */}
+                wider left column) and continuity (the offset right column).
+                A hairline spine between them, like a broadsheet's rules;
+                the continuity kit follows below (2026-12-13). */}
             <div
                 className="grid lg:grid-cols-12 gap-10 lg:gap-0 items-start mb-14 md:mb-20"
                 data-vg-reveal
@@ -144,19 +180,34 @@ export const VegaTrust: React.FC = () => (
                         At the desk and in the field
                     </p>
                     <EntryColumn entries={CONTINUITY} />
-                    {/* The real mobile capture — continuity, shown. */}
-                    <figure className="mt-8">
-                        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
-                            <img
-                                src="/assets/landing/work/vega-m-matters.jpg"
-                                alt="Vega on a phone — the matters ledger in the Android app"
-                                loading="lazy"
-                                decoding="async"
-                                className="w-full object-cover object-top"
-                            />
-                        </div>
-                    </figure>
                 </div>
+            </div>
+
+            {/* THE CONTINUITY KIT — the split's own exhibit line: "the same
+                matters, the same diary and the same ledger" shown as the
+                handsets counsel actually carries. Three live captures on one
+                baseline, each in the pocket bezel. The flagship (the matter
+                file) rides at every width; the diary joins at md; the ledger
+                completes the kit at xl. */}
+            <div
+                className="mb-14 md:mb-20 flex items-end justify-center gap-8 lg:gap-10"
+                data-vg-reveal
+                style={{ '--vg-d': '90ms' } as React.CSSProperties}
+            >
+                <Handset
+                    src="/assets/landing/work/vega-m-matters.jpg"
+                    alt="Vega on a phone — a matter's file in the Android app"
+                />
+                <Handset
+                    className="hidden md:block"
+                    src="/assets/landing/work/vega-m-calendar.jpg"
+                    alt="Vega on a phone — the hearing diary in the Android app"
+                />
+                <Handset
+                    className="hidden xl:block"
+                    src="/assets/landing/work/vega-m-billing.jpg"
+                    alt="Vega on a phone — the billing ledger in the Android app"
+                />
             </div>
 
             {/* The segments — litigation and transactional. One ruled
