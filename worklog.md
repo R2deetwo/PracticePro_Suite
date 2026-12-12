@@ -24395,3 +24395,13 @@ Stage Summary:
   balanced (no dead column void), the oversized image is gone, and the
   section reads as the editorial broadsheet it declares. No business
   logic, no copy changes, no other band touched.
+- Deployed: r90 pushed as 6f2c5b9a (rebased onto origin/main eb2c6fa1);
+  first dispatch used the short sha — the workflow's checkout resolves
+  refs by name, so run 48997922052 failed before any gate; re-dispatched
+  with the full sha. Production promoted via the targeted Vercel
+  workflow (run 48998091079, all three jobs green: quality gate, Vercel
+  + Convex deploy with live verify, Cloudflare mirror). Live-verified on
+  practice-pro-vega.vercel.app: version.json sha 6f2c5b9a healthy;
+  desktop /vega trust band carries the three 281x608 handsets in bezels
+  (301x628 outer, 0px overflow); mobile serves the flagship handset at
+  281px with diary/ledger gated to md/xl. No Convex changes.
