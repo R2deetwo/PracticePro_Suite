@@ -126,7 +126,7 @@ export const HubNavBar: React.FC<{
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1.5 w-[210px] menu-in origin-top-left">
-                            <div className="bg-white border border-slate-200 rounded-xl shadow-lg shadow-slate-900/10 flex flex-col p-1">
+                            <div className="bg-white border border-slate-200 rounded-2xl shadow-lg shadow-slate-900/10 flex flex-col p-1">
                                 <button
                                     onClick={() => { onOpenProduct('vega'); setProductsOpen(false); }}
                                     className="px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-all duration-150 active:scale-[0.98] flex items-center gap-2 text-slate-600 hover:bg-slate-50 hover:text-slate-900"

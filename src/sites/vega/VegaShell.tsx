@@ -135,7 +135,7 @@ export const VegaNavBar: React.FC<{
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1.5 w-[210px] menu-in origin-top-left">
-                            <div className="border rounded-xl shadow-lg shadow-slate-900/10 flex flex-col p-1 bg-white border-slate-200">
+                            <div className="border rounded-2xl shadow-lg shadow-slate-900/10 flex flex-col p-1 bg-white border-slate-200">
                                 <button
                                     onClick={() => { onOpenProduct('vega'); setProductsOpen(false); }}
                                     className={`px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-all duration-150 active:scale-[0.98] flex items-center gap-2 ${vegaItemCls}`}

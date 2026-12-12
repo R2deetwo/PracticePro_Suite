@@ -243,7 +243,7 @@ export const WhatWeDoSection: React.FC<{ scrollTo: (id: string) => void }> = ({ 
                                 shapes above carry the motion now; the cards
                                 stay calm and legible. W14: the chip pings
                                 emerald when its shape lands. */}
-                            <div className="w14-chip w-12 h-12 mb-5 rounded-xl bg-primary-50 border border-primary-100 flex items-center justify-center text-primary-700 group-hover:bg-primary-100 transition-colors duration-300" aria-hidden="true">
+                            <div className="w14-chip w-12 h-12 mb-5 rounded-lg bg-primary-50 border border-primary-100 flex items-center justify-center text-primary-700 group-hover:bg-primary-100 transition-colors duration-300" aria-hidden="true">
                                 <c.Icon className="w-6 h-6" />
                             </div>
                             <h3 className="font-display text-lg font-bold text-[#11181C] mb-2.5 tracking-tight">{c.title}</h3>
