@@ -64,9 +64,6 @@ export const AtriumEstate: React.FC = () => {
                                 {/* The deck — a thin base under the screen */}
                                 <div className="mx-auto mt-2.5 h-2 w-1/4 rounded-full bg-slate-200/90" aria-hidden="true" />
                             </div>
-                            <figcaption className="font-mono text-2xs tracking-wider text-slate-500 mt-5 text-center">
-                                INTERACTIVE PREVIEW — THE WORKSPACE ITSELF · CLICK A PROPERTY, OPEN A UNIT, PULL ITS MENU
-                            </figcaption>
                         </figure>
                     </div>
 
@@ -83,9 +80,6 @@ export const AtriumEstate: React.FC = () => {
                                     <EstatePhoneExplorer />
                                 </div>
                             </div>
-                            <figcaption className="font-mono text-2xs tracking-wider text-slate-500 mt-5 text-center max-w-[290px] mx-auto">
-                                THE SAME PREVIEW, POCKET-SIZED · TAP A PROPERTY — THE MANAGER&rsquo;S APP, LIVE
-                            </figcaption>
                         </figure>
                     </div>
                 </div>

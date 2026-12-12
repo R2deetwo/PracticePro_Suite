@@ -2276,45 +2276,23 @@ span[data-type="legal-placeholder"] {
 .feature-card {
   position: relative;
   overflow: hidden;
-  /* Override landing-card's translateY(-4px) hover — feature cards lift via
-     the .is-expanded class instead, controlled by per-row state */
-  cursor: pointer;
+  /* Descriptions are always visible: a card that hides its own copy until
+     hover makes the page read as a wall of labels. Hover now lifts 2px. */
+  cursor: default;
 }
-.feature-card.is-expanded {
-  transform: translateY(-4px);
+.feature-card:hover {
+  transform: translateY(-2px);
   border-color: var(--feature-accent, var(--color-moss));
-  box-shadow: 0 12px 24px -8px rgb(15 23 42 / 0.12),
-              0 4px 8px -4px var(--feature-accent-shadow, rgba(22 163 74 / 0.15));
+  box-shadow: 0 10px 22px -10px rgb(15 23 42 / 0.16),
+              0 3px 8px -4px var(--feature-accent-shadow, rgba(22 163 74 / 0.15));
 }
-/* Description — uses max-height transition for smooth open AND close.
-   Both directions: 300ms ease-out (matched timing). */
+/* Description — always on, so every card states its case up front. */
 .feature-card__desc {
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  transition: max-height 300ms var(--ease-out),
-              opacity 250ms var(--ease-out),
-              margin-top 300ms var(--ease-out);
-}
-.feature-card.is-expanded .feature-card__desc {
-  max-height: 240px;
-  opacity: 1;
   margin-top: 0.75rem;
 }
-/* Accent bar that slides in on expand */
+/* Accent bar retired with the expand interaction. */
 .feature-card__accent {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 3px;
-  height: 100%;
-  background: var(--feature-accent, var(--color-moss));
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 300ms var(--ease-out);
-}
-.feature-card.is-expanded .feature-card__accent {
-  transform: scaleY(1);
+  display: none;
 }
 
 /* ===== Image Parallax on Scroll ===== */

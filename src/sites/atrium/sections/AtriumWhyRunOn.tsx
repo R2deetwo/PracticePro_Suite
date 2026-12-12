@@ -53,7 +53,7 @@ export const AtriumWhyRunOn: React.FC = () => {
                         How Atrium helps Nigerian property managers and owners keep collections on schedule.
                     </p>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-8 max-w-5xl mx-auto">
+                <div className="grid grid-cols-1 md:grid-cols-3 md:items-start gap-5 md:gap-8 max-w-5xl mx-auto">
                     {WHY_RUN_ON.map((c, i) => (
                         <div key={i} className="p-8 transition-shadow bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md">
                             <div className="w-11 h-11 flex items-center justify-center mb-5 rounded-xl bg-emerald-50 text-emerald-600">

@@ -35,12 +35,14 @@ export const AtriumHero: React.FC<{
                     loading="eager"
                     fetchPriority="high"
                 />
-                {/* Photographic scrim — legibility treatment, not decoration */}
+                {/* Photographic scrim — legibility treatment, not decoration.
+                    The left gradient carries the headline over the bright
+                    courtyard; the bottom gradient carries the CTA. */}
                 <div
                     className="absolute inset-0"
                     style={{
                         background:
-                            'linear-gradient(to top, rgba(20, 24, 18, 0.82) 0%, rgba(20, 24, 18, 0.45) 38%, rgba(20, 24, 18, 0.12) 70%, rgba(20, 24, 18, 0.18) 100%)',
+                            'linear-gradient(90deg, rgba(20, 24, 18, 0.78) 0%, rgba(20, 24, 18, 0.5) 38%, rgba(20, 24, 18, 0.12) 68%, rgba(20, 24, 18, 0.05) 100%), linear-gradient(to top, rgba(20, 24, 18, 0.82) 0%, rgba(20, 24, 18, 0.45) 38%, rgba(20, 24, 18, 0.12) 70%, rgba(20, 24, 18, 0.18) 100%)',
                     }}
                     aria-hidden="true"
                 />
@@ -53,8 +55,8 @@ export const AtriumHero: React.FC<{
                             {eyebrow}
                         </p>
                         <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.12] text-white mb-6">
-                            Revenue Monitor for{' '}
-                            <span className="text-emerald-300">Property Managers</span>
+                            Every unit.<br className="sm:hidden" /> Every naira.<br className="sm:hidden" />{' '}
+                            <span className="text-emerald-300">One ledger.</span>
                         </h1>
                         <p className="text-lg leading-[1.7] text-white/85 max-w-xl mb-10">
                             Rent and service-charge collection, a residents&rsquo; portal, maintenance

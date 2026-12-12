@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { DocumentIcon, OfficeBuildingIcon, ShieldCheckIcon, SparklesIcon } from '../../../constants';
 
 /**
@@ -107,11 +107,9 @@ function useScrollReveal<T extends HTMLElement = HTMLDivElement>() {
 }
 
 export const AtriumFeatures: React.FC = () => {
-    // Per-ROW expand state (not per-card): hovering ANY card in a category's
-    // row expands ALL cards in that row; mouseleave from the row collapses
-    // them together. Mobile/tap is an accordion (one card at a time).
-    const [expandedRow, setExpandedRow] = useState<number | null>(null);
-    const [tappedCard, setTappedCard] = useState<string | null>(null);
+    // Descriptions are always on: a feature card that hides its own copy
+    // until hover reads as a wall of labels, and the copy is the argument.
+    // Hover now lifts the card 2px (the motion layer), nothing expands.
     // Atrium's accent is its registered emerald via the token system —
     // never the moss brand ramp.
     const accentColorValue = 'rgb(var(--color-atrium-emerald))';
@@ -134,24 +132,13 @@ export const AtriumFeatures: React.FC = () => {
                     <p className="text-lg max-w-2xl mx-auto leading-relaxed text-slate-600">
                         From rent collection to defaulter management, Atrium covers every aspect of your property portfolio — residents, maintenance, and financials.
                     </p>
-                    {/* Hint for interactivity */}
-                    <p className="text-xs mt-4 text-slate-400 font-medium tracking-wide">
-                        <span className="hidden md:inline">Hover a category to expand all cards</span>
-                        <span className="md:hidden">Tap a card to learn more</span>
-                    </p>
                 </div>
 
-                {/* Feature Categories — each row is independent */}
+                {/* Feature Categories — every card states its case up front */}
                 <div ref={sectionsRef} className="scroll-reveal scroll-reveal-stagger">
-                    {ATRIUM_FEATURE_CATEGORIES.map((cat, catIndex) => {
-                        const isRowExpanded = expandedRow === catIndex;
+                    {ATRIUM_FEATURE_CATEGORIES.map((cat) => {
                         return (
-                            <div
-                                key={cat.category}
-                                className="mb-14 last:mb-0"
-                                onMouseEnter={() => setExpandedRow(catIndex)}
-                                onMouseLeave={() => setExpandedRow(null)}
-                            >
+                            <div key={cat.category} className="mb-14 last:mb-0">
                                 <div className="flex items-center gap-3 mb-8">
                                     <div
                                         className="w-10 h-10 rounded-lg flex items-center justify-center"
@@ -161,36 +148,21 @@ export const AtriumFeatures: React.FC = () => {
                                     </div>
                                     <h3 className="font-display text-2xl font-bold tracking-tight" style={{ color: 'var(--color-ink)' }}>{cat.category}</h3>
                                 </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                                <div className={`grid grid-cols-1 gap-5 ${cat.items.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'}`}>
                                     {cat.items.map((item) => {
-                                        const cardKey = `${cat.category}-${item.title}`;
-                                        const isCardTapped = tappedCard === cardKey;
-                                        const showExpanded = isRowExpanded || isCardTapped;
                                         return (
                                             <div
                                                 key={item.title}
-                                                className={`landing-card feature-card cursor-pointer ${showExpanded ? 'is-expanded' : ''}`}
+                                                className="landing-card feature-card"
                                                 style={{
                                                     '--feature-accent': accentColorValue,
                                                     '--feature-accent-shadow': accentShadow,
                                                     '--border-card-hover': `${accentColorValue}66`,
                                                 } as React.CSSProperties}
-                                                onClick={() => setTappedCard(isCardTapped ? null : cardKey)}
-                                                role="button"
-                                                tabIndex={0}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter' || e.key === ' ') {
-                                                        e.preventDefault();
-                                                        setTappedCard(isCardTapped ? null : cardKey);
-                                                    }
-                                                }}
                                             >
-                                                {/* Accent bar — slides in on hover/expand */}
-                                                <div className="feature-card__accent" aria-hidden="true" />
                                                 <h4 className="font-display text-base font-bold text-slate-900 pr-4">
                                                     {item.title}
                                                 </h4>
-                                                {/* Description — hidden by default, expands on row hover/tap */}
                                                 <div className="feature-card__desc">
                                                     <p className="text-sm leading-relaxed text-slate-600">
                                                         {item.desc}

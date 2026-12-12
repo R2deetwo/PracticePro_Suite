@@ -65,7 +65,7 @@ export const AtriumAI: React.FC = () => {
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8 max-w-5xl mx-auto">
+                <div className="grid grid-cols-1 md:grid-cols-3 md:items-start gap-6 md:gap-8 max-w-5xl mx-auto">
                     {config.capabilities.map((cap, i) => (
                         <div key={i} className={`bg-white rounded-2xl border border-slate-200/70 shadow-elevation-2 p-8 ${accentBorder} transition-colors`}>
                             <div className={`w-12 h-12 rounded-xl ${accentBg} flex items-center justify-center mb-5`}>
