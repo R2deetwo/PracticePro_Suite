@@ -24450,3 +24450,7 @@ Work Log:
   pushed; no production promotion occurred. Its first remote run failed two
   tests (retired-agent path and raw-table ratchet), prompting the follow-up
   fixes above. Promotion remains gated on a fresh passing production workflow.
+- The next CI run passed the compile/security/design/primitive gates and 5,300
+  tests, but exposed one time-dependent reminder test failure at the current
+  Lagos day boundary. Its fixture now anchors test dates to the Lagos calendar
+  day; the 16-test file passes locally. A new full remote run is still required.

@@ -156,8 +156,14 @@ function makeCtx(fix: { tables?: Record<string, Row[]> } = {}) {
 const call = (fn: any, ctx: any, args: any = {}) => (fn as any)._handler(ctx, args);
 
 const dayFromNow = (n: number) => {
-  const d = new Date(Date.now() + 60 * 60_000 + n * 86_400_000);
-  return d.toISOString();
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + n, 12)).toISOString();
 };
 
 function world() {
