@@ -909,9 +909,12 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaSuite).toContain("/assets/landing/app/tasks-team.jpg");
     expect(vegaSuite).toContain("/assets/landing/app/matter-notes.jpg");
     // R74: the 'LIVE CAPTURE —' label prefix retires everywhere (owner:
-    // a live shot needs no caption — showing it says it). The captions
-    // keep describing WHAT the screen is, without the label.
-    expect(vegaSuite).toContain("THE MATTERS LEDGER");
+    // a live shot needs no caption — showing it says it). TASTE PASS
+    // 2026-12-12 (the Atrium page's caption retirement, applied to Vega):
+    // the mono museum-captions under the exhibits are gone entirely —
+    // the exhibit chip labels the view, the tab copy explains it.
+    expect(vegaSuite).toContain("label: 'Ledger'");
+    expect(vegaSuite).not.toContain("caption:");
     expect(vegaSuite).not.toContain("LIVE CAPTURE");
   });
 
@@ -1368,12 +1371,15 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(board).toContain("All Users · ");
     expect(board).toContain("Preview");
     // WIRED into both seats: the gallery exhibits and the suite panel
-    // (compact), with the redundant Task list retired.
+    // (compact), with the redundant Task list retired. TASTE PASS
+    // 2026-12-12: the exhibits' museum-captions retired with the rest —
+    // the selector chips (Task board / Team tasks) carry the labels.
     expect(suite).toContain("preview: 'taskboard'");
     expect(suite).toContain("preview: 'teamtasks'");
     expect(suite).toContain("TaskBoardPreview");
-    expect(suite).toContain("THE TASK BOARD — A TRUE KANBAN: CLICK A CARD TO ADVANCE IT");
-    expect(suite).toContain("TEAM TASKS — FILTER BY COUNSEL; SHARED FILES CARRY CO-ASSIGNEES");
+    expect(suite).toContain("label: 'Task board'");
+    expect(suite).toContain("label: 'Team tasks'");
+    expect(suite).not.toContain("caption:");
     expect(suite).not.toContain("label: 'Task list'");
     expect(lightbox).toContain("TaskBoardPreview");
     expect(lightbox).toContain("current.preview");
@@ -1960,26 +1966,52 @@ describe("W4 — structured data: Organization + per-product apps", () => {
     // is inside, at the bottom... I say built by Practice Pro." And: "the
     // resources should not be inside Practice Pro anymore... the Atrium one
     // should be in Atrium, the Vega one should be in Vega."
-    const resources = read("src", "components", "ResourcesPage.tsx");
+    // OWNER SPEC 2026-12-12 (Chunk 1): the ONE shared ResourcesPage — and
+    // its "Law Firms / Property Managers" switcher — is retired for two
+    // product-separated pages. The shared shell owns the chrome only;
+    // each page carries ONLY its own product's corpus.
+    const legal = read("src", "components", "resources", "LegalResourcesPage.tsx");
+    const atrium = read("src", "components", "resources", "AtriumResourcesPage.tsx");
+    const shell = read("src", "components", "resources", "ResourcesShell.tsx");
+    expect(() => read("src", "components", "ResourcesPage.tsx")).toThrow();
     // The header carries the PRODUCT's mark and name — not the company's.
-    expect(resources).toContain("<ProductMark product={activeProduct}");
-    expect(resources).toContain("{productDisplay}");
+    expect(shell).toContain("<ProductMark product={product}");
+    expect(shell).toContain("{productDisplay}");
     // The document identity (favicon + title) follows the product.
     // Mount-gated identity child (never clobbers the in-app shell
     // identity when the flag is absent).
-    expect(resources).toContain("useProductBranding(product, true)");
-    expect(resources).toContain("applyDocumentIdentity && <ProductIdentity");
-    // Switching product navigates to that product's own resources page.
-    expect(resources).toContain("onSwitchProduct");
+    expect(shell).toContain("useProductBranding(product, true)");
+    expect(shell).toContain("applyDocumentIdentity && <ProductIdentity");
+    // NO product switching anywhere: the shared toggle is retired for
+    // good — no handler, no copy. The chrome carries no audience-toggle
+    // strings; each page carries only its OWN audience's vocabulary (the
+    // legal page may say "Law Firms" in its own prose — the Atrium page
+    // may not, and vice versa).
+    expect(shell).not.toContain("onSwitchProduct");
+    expect(shell).not.toContain("Law Firms");
+    expect(shell).not.toContain("Property Managers");
+    expect(legal).not.toContain("Property Managers");
+    expect(atrium).not.toContain("Law Firms");
+    // Strict content separation: the legal page carries the legal
+    // corpus; the Atrium page carries the property corpus.
+    expect(legal).toContain("NDPA 2023 Compliance Primer");
+    expect(legal).toContain("Getting Started with Vega");
+    expect(legal).not.toContain("Atrium OS");
+    expect(atrium).toContain("Tenancy Ledger Governance");
+    expect(atrium).toContain("Lease Renewal & Arrears Recovery Workflow");
+    expect(atrium).not.toContain("ALOA AI Copilot");
+    // Both routes stay product-scoped in the app wiring.
     expect(appIndex).toContain("'/vega/resources'");
     expect(appIndex).toContain("'/atrium/resources'");
     // PracticePro appears exactly where the owner puts it: the builder's
     // credit at the bottom — never as the product's name.
-    expect(resources).toContain("is built by PracticePro Systems Ltd");
-    expect(resources).not.toContain("PracticePro Vega");
-    expect(resources).not.toContain("PracticePro Atrium");
-    expect(resources).not.toContain("PracticePro VEGA");
-    expect(resources).not.toContain("PracticePro ATRIUM");
+    expect(shell).toContain("is built by PracticePro Systems Ltd");
+    for (const src of [legal, atrium, shell]) {
+      expect(src).not.toContain("PracticePro Vega");
+      expect(src).not.toContain("PracticePro Atrium");
+      expect(src).not.toContain("PracticePro VEGA");
+      expect(src).not.toContain("PracticePro ATRIUM");
+    }
     // The company (hub) page no longer routes to a company resources page —
     // resources live with the products.
     expect(hubShell).not.toContain("onResources");

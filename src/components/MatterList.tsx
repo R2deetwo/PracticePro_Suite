@@ -238,7 +238,7 @@ const MatterCardItem: React.FC<{
     return (
         <div
             onClick={() => selectionMode && onSelect ? onSelect(matter.id, !isSelected) : navigateTo('matterDetail', matter.id)}
-            className={`group relative p-3 mb-2 rounded-lg border-l-4 cursor-pointer transition-all duration-300 hover:shadow-lg hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
+            className={`group relative p-2.5 mb-1.5 rounded-lg border-l-4 cursor-pointer transition-all duration-300 hover:shadow-lg hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
                 // UNIFORM SELECTION (owner brief 2026-11-24): selected rows
                 // share the Documents-list treatment (primary highlight +
                 // primary border) — previously Matters used indigo.
@@ -247,19 +247,16 @@ const MatterCardItem: React.FC<{
                 : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'
             }`}
         >
-            {/* CHUNK 4 (owner spec 2026-12-08) — layout rework:
-                1. The multi-select checkbox is centered on the card
-                   (items-center / self-center) instead of top-anchored.
-                2. The matter TITLE owns its own top row with full horizontal
-                   priority (flex-1 min-w-0) — right-side icon actions are a
-                   shrink-0 cluster and can never squeeze the title into
-                   "Femi Owolabi …".
-                3. ALL metadata pills (client, stage switcher, 22 JAN,
-                   Review in 1 day, overdue, avatars) ride ONE wrapping
-                   flex-wrap items-center gap-1.5 row with whitespace-nowrap
-                   per pill — tight panes wrap to a second line instead of
-                   crushing anything. */}
-            <div className="flex items-center">
+            {/* OWNER SPEC 2026-12-12 (Chunk 3): the checkbox aligns with the
+                TITLE ROW, not the card's vertical center — the old
+                items-center/self-center centering floated it mid-card on
+                tall rows and read as misaligned. The outer flex is
+                items-start now; the checkbox slot carries mt-0.5 so the
+                24px input optically centers on the ~26px title row. The
+                card is also SLIMMED: p-3→p-2.5, mb-2→mb-1.5, and the
+                title row's mb-1.5→mb-1 — matching the Property cards'
+                density (Property cards themselves are untouched). */}
+            <div className="flex items-start">
                 {/* Checkbox — a DEDICATED FLEX SLOT, not an overlay.
                     SLIM-ROW HOVER FIX (owner report 2026-11-22): the checkbox
                     used to float absolutely over the card's top-left corner and
@@ -273,7 +270,7 @@ const MatterCardItem: React.FC<{
                     now always open at every breakpoint.
                     Keyboard: the input is the real control (24px WCAG 2.2 AA). */}
                 <div
-                    className="shrink-0 self-center overflow-hidden transition-all duration-200 ease-in-out w-6 mr-2"
+                    className="shrink-0 self-start mt-0.5 overflow-hidden transition-all duration-200 ease-in-out w-6 mr-2"
                 >
                     <input autoComplete="off" data-lpignore="true"
                         type="checkbox"
@@ -286,7 +283,7 @@ const MatterCardItem: React.FC<{
                 </div>
                 <div className="flex-1 min-w-0">
                     {/* ROW 1 — the title, with nothing but the icon actions beside it. */}
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="flex items-center justify-between gap-2 mb-1">
                         <h3 className="flex-1 min-w-0 text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-tight">{matter.title}</h3>
                         <div className="flex items-center gap-1 shrink-0">
                             {isClosed ? (

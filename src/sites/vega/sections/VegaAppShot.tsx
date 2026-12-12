@@ -9,8 +9,8 @@ import { ExpandHint } from './AppShotLightbox';
  *
  * Owner direction (R28, kept): "The images do not look like what the app
  * looks like — let us use stuff from the app so we are not showing false
- * images." The captures are live from the product; each states what it
- * is in the mono caption; nothing is staged. R38: the old deep-shadow
+ * images." The captures are live from the product; the exhibit's chip
+ * label names it; nothing is staged. R38: the old deep-shadow
  * "paper under a desk lamp" chrome (built for the dark register) is
  * replaced by a quiet CREAM SHEET on the ivory ground — one hairline, a
  * soft warm shadow, generous padding. The capture is the exhibit; the
@@ -46,8 +46,6 @@ export const VegaAppShot: React.FC<{
     /** Absolute path under /assets/landing/ */
     src: string;
     alt: string;
-    /** Mono caption under the sheet — states WHAT was captured. */
-    caption: string;
     className?: string;
     /** R69: render the team-presence overlay (default true; false for
      *  captures without the standard app header, e.g. the editor). */
@@ -58,7 +56,7 @@ export const VegaAppShot: React.FC<{
     label?: string;
     /** R69: signup hand-off for the presence menu's demo note. */
     onSignup?: () => void;
-}> = ({ src, alt, caption, className = '', collab = true, onExpand, label, onSignup }) => {
+}> = ({ src, alt, className = '', collab = true, onExpand, label, onSignup }) => {
     // R78: the presence overlay mounts per-exhibit (keyed by src) and
     // only after the image paints — swapping exhibits closes any open
     // roster and never shows the stack over an unloaded frame.
@@ -99,7 +97,7 @@ export const VegaAppShot: React.FC<{
                 )}
             </div>
         </div>
-        <figcaption className="font-mono text-2xs tracking-widest text-slate-600 mt-4">{caption}</figcaption>
+        <figcaption className="sr-only">{alt}</figcaption>
     </figure>
     );
 };

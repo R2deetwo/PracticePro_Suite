@@ -177,7 +177,13 @@ const PortalTermsOfUse = lazyWithReload(() => import('./PortalTermsOfUse').then(
 const DataProcessingAgreement = lazyWithReload(() => import('./DataProcessingAgreement'));
 const CookiePolicy = lazyWithReload(() => import('./CookiePolicy'));
 const UsagePolicy = lazyWithReload(() => import('./UsagePolicy'));
-const ResourcesPage = lazyWithReload(() => import('./ResourcesPage'));
+// OWNER SPEC 2026-12-12 (Chunk 1): Resources pages are SPLIT BY PRODUCT —
+// /atrium/resources renders the Atrium (property management) page, and
+// /resources + /vega/resources render the legal page. The shared
+// "Law Firms / Property Managers" toggle is retired with the old single
+// component. Each page carries ONLY its product's content.
+const LegalResourcesPage = lazyWithReload(() => import('./resources/LegalResourcesPage'));
+const AtriumResourcesPage = lazyWithReload(() => import('./resources/AtriumResourcesPage'));
 // TRS-16 (2026-12-10 audit): the REAL sales-inquiry drawer, mounted once at
 // App level so public Resources "Talk to Sales" submits submitSalesInquiry
 // in place instead of redirecting to the product landing page.
@@ -1944,7 +1950,7 @@ export const App: React.FC = () => {
             // your 30-day free trial of PracticePro Atrium today"). The trial
             // CTA now carries that product into the signup modal so the copy
             // and the actual signup match.
-            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => setResourcesSalesDrawerOpen(true)} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
+            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'atrium' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'vega' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity />}</React.Suspense>;
             // TASK: Native app behavior — when running inside the Capacitor APK,
             // show a clean auth landing screen with permanent Log In + Sign Up buttons.
             // The user explicitly requested:
@@ -2177,20 +2183,7 @@ export const App: React.FC = () => {
         // own product identity (useAppProductIdentity) stays in charge of
         // the tab, so no document-identity prop is passed here.
         if (view === 'resources') {
-            return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage
-                onBack={goBack}
-                onPrivacyClick={() => navigateTo('privacyPolicy')}
-                onTermsClick={() => navigateTo('termsOfService')}
-                onCookieClick={() => navigateTo('cookiePolicy')}
-                onDPAClick={() => navigateTo('dataProcessingAgreement')}
-                onUsageClick={() => navigateTo('usagePolicy')}
-                onPortalTermsClick={() => navigateTo('portalTermsOfUse')}
-                onStartTrial={() => openModal('upgradePlan')}
-                onContactSales={() => setResourcesSalesDrawerOpen(true)}
-                activeProduct={resourcesProduct}
-                setActiveProduct={setResourcesProduct}
-                onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')}
-            /></React.Suspense>;
+            return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} />}</React.Suspense>;
         }
 
         return (

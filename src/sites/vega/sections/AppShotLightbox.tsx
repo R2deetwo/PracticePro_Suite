@@ -65,7 +65,6 @@ import { Z_CLASS } from '../../../overlays/constants';
 export interface LightboxExhibit {
     src: string;
     alt: string;
-    caption: string;
     label: string;
     /** 2026-11-22: render an interactive HTML preview instead of the
      * static capture — 'taskboard' (the Kanban) or 'teamtasks' (the
@@ -210,7 +209,7 @@ export const AppShotLightbox: React.FC<{
             </div>
 
             {/* The stage — the capture at its largest, prev/next at the
-                sides, the caption under it. R81: the stage SCROLLS (the
+                sides. R81: the stage SCROLLS (the
                 1:1 mode renders the capture at native logical width,
                 1440px); drag-to-pan on fine pointers. */}
             <div
@@ -315,9 +314,7 @@ export const AppShotLightbox: React.FC<{
                             </>
                         )}
                     </div>
-                    <figcaption className="mt-3 font-mono text-2xs tracking-widest text-slate-400 text-center px-14 sm:px-2 w-full">
-                        {current.caption}
-                    </figcaption>
+                    <figcaption className="sr-only">{current.alt}</figcaption>
                 </figure>
                 <Button
                     variant="bare"

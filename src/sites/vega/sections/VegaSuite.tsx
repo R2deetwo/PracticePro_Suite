@@ -46,7 +46,11 @@ import { AppShotLightbox, type LightboxGroup } from './AppShotLightbox';
 type Shot = {
     src: string;
     alt: string;
-    caption: string;
+    /** The short chip label (the exhibit selector + the lightbox title).
+     *  The old mono museum-captions under the visuals are RETIRED (the
+     *  same taste pass the Atrium page received, 2026-12-12): no caption
+     *  or description under any image — the name rides the selector chip,
+     *  the explanation rides the tab copy beside it. */
     label: string;
     /** 2026-11-22: render the interactive TaskBoardPreview instead of a
      *  static capture (the Kanban / the per-counsel table). */
@@ -90,13 +94,11 @@ const TABS: SuiteTab[] = [
             {
                 src: '/assets/landing/app/matters-ledger.jpg',
                 alt: "Vega matters ledger — every case with its client, stage and court",
-                caption: 'THE MATTERS LEDGER — HOVER THE SEARCH, THE FILTERS, THE STAGES, COUNSEL OR THE DETAIL PANE',
                 label: 'Ledger',
             },
             {
                 src: '/assets/landing/app/contacts.jpg',
                 alt: 'Vega contacts — a contact record with details, relationships and activity',
-                caption: 'CONTACTS & PARTIES: RELATIONSHIPS AND ACTIVITY, AUTO-LINKED TO MATTERS',
                 label: 'Contacts',
             },
         ],
@@ -124,19 +126,16 @@ const TABS: SuiteTab[] = [
             {
                 src: '/assets/landing/app/editor-r81.jpg',
                 alt: 'DraftPro editor — a statement of claim under drafting, with the legal tools ribbon',
-                caption: 'THE DRAFTPRO EDITOR: A4 PAGINATION, LEGAL FONTS, [PLACEHOLDER] GUARDRAILS',
                 label: 'Editor',
             },
             {
                 src: '/assets/landing/app/documents.jpg',
                 alt: 'Vega document vault — filings and drafts organized by matter',
-                caption: 'THE DOCUMENT VAULT: VERSION HISTORY, ACCESS CONTROLS, NDPA 2023-ALIGNED METADATA',
                 label: 'Vault',
             },
             {
                 src: '/assets/landing/app/research.jpg',
                 alt: 'Vega Research Studio — notebooks, sources and the Argument Lab',
-                caption: 'THE RESEARCH STUDIO: NOTEBOOKS, SOURCES AND THE ARGUMENT LAB',
                 label: 'Research',
             },
         ],
@@ -164,19 +163,16 @@ const TABS: SuiteTab[] = [
             {
                 src: '/assets/landing/app/billing.jpg',
                 alt: 'Vega billing — invoices, receipts and the financial dashboard',
-                caption: 'BILLING: INVOICES, RECEIPTS AND THE FINANCIAL DASHBOARD',
                 label: 'Billing',
             },
             {
                 src: '/assets/landing/app/invoice-bank.jpg',
                 alt: 'A Vega invoice with naira bank transfer details',
-                caption: 'AN INVOICE WITH NAIRA-FIRST BANK TRANSFER FLOWS',
                 label: 'Invoice',
             },
             {
                 src: '/assets/landing/app/analytics.jpg',
                 alt: 'Vega analytics — the practice\u2019s earnings and matter load',
-                caption: 'ANALYTICS: THE PRACTICE\u2019S EARNINGS AND MATTER LOAD',
                 label: 'Analytics',
             },
         ],
@@ -204,27 +200,23 @@ const TABS: SuiteTab[] = [
             {
                 src: '/assets/landing/app/tasks-status.jpg',
                 alt: 'Vega task board — a kanban of To Do, In Progress and Done columns, each card carrying its matter, due date, priority and assignees',
-                caption: 'THE TASK BOARD — A TRUE KANBAN: CLICK A CARD TO ADVANCE IT',
                 label: 'Task board',
                 preview: 'taskboard',
             },
             {
                 src: '/assets/landing/app/tasks-team.jpg',
                 alt: 'Vega team tasks — work assigned per counsel, with overlapping co-assignee avatars on shared files',
-                caption: 'TEAM TASKS — FILTER BY COUNSEL; SHARED FILES CARRY CO-ASSIGNEES',
                 label: 'Team tasks',
                 preview: 'teamtasks',
             },
             {
                 src: '/assets/landing/app/calendar.jpg',
                 alt: 'Vega calendar — hearings and firm events in one diary',
-                caption: 'THE FIRM CALENDAR: HEARINGS AND EVENTS IN ONE DIARY',
                 label: 'Calendar',
             },
             {
                 src: '/assets/landing/app/matter-notes.jpg',
                 alt: 'Vega matter notes — the discussion kept with the matter',
-                caption: 'MATTER NOTES: THE FILE DISCUSSES ITSELF',
                 label: 'Notes',
             },
         ],
@@ -241,12 +233,12 @@ export const SUITE_GROUPS: LightboxGroup[] = TABS.map((t) => ({
     exhibits: t.shots,
 }));
 
-/** The hero's Dashboard exhibit — shared with PAGE_GROUPS. R80: the
- *  caption points at the interactive preview it now carries. */
+/** The hero's Dashboard exhibit — shared with PAGE_GROUPS. R80: it
+ *  carries the interactive preview (its affordances live in the overlay
+ *  itself — zones, hints, menus — not in a caption). */
 const DASHBOARD_EXHIBIT = {
     src: '/assets/landing/app/dashboard.jpg',
     alt: 'Vega dashboard — the practice at a glance: matters, hearings, billing and tasks',
-    caption: 'THE VEGA DASHBOARD — HOVER THE WORKSPACE, YOUR PROFILE, THE TEAM, ALOA, THE CARDS OR THE CALENDAR',
     label: 'Dashboard',
 };
 
@@ -481,13 +473,12 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                                         </Button>
                                     </div>
                                 </div>
-                                <figcaption className="font-mono text-2xs tracking-widest text-slate-600 mt-4">{exhibit.caption}</figcaption>
+                                <figcaption className="sr-only">{exhibit.alt}</figcaption>
                             </figure>
                         ) : (
                             <VegaAppShot
                                 src={exhibit.src}
                                 alt={exhibit.alt}
-                                caption={exhibit.caption}
                                 label={exhibit.label}
                                 onSignup={onSignup}
                                 onExpand={() => openLightboxAt(exhibit.src)}
