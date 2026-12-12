@@ -4,6 +4,7 @@ import { api } from '../../convex/_generated/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import { Badge, Button, Card, Input, Select } from './ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/Table';
 import { buildCsv, downloadCsv } from '../utils/csvExport';
 import { downloadTaxPackXlsx } from '../utils/taxPackExport';
 
@@ -639,13 +640,13 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
         <h1>PracticePro — Tax &amp; Compliance summary</h1>
         <p>Exported {new Date().toISOString()} · Scope: {productScope} · All monetary source values are integer kobo.</p>
         <p>Review flags: {reviewCount} · No statutory liability is inferred from unreviewed rules.</p>
-        <table><thead><tr>{exportHeaders.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>
-          {exportRows.map((row, index) => <tr key={index}>{exportHeaders.map((header) => <td key={header}>{String(row[header] ?? '')}</td>)}</tr>)}
-        </tbody></table>
+        <Table density="compact"><TableHeader><TableRow>{exportHeaders.map((header) => <TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader><TableBody>
+          {exportRows.map((row, index) => <TableRow key={index}>{exportHeaders.map((header) => <TableCell key={header}>{String(row[header] ?? '')}</TableCell>)}</TableRow>)}
+        </TableBody></Table>
         <h2>Property disposal worksheets — all require review</h2>
-        <table><thead><tr><th>Description</th><th>Property</th><th>Proceeds (kobo)</th><th>Acquisition (kobo)</th><th>Improvements (kobo)</th><th>Disposal (kobo)</th><th>Gain / loss (kobo)</th><th>Status</th></tr></thead><tbody>
-          {(workspace.disposals ?? []).map((item: TaxRecord) => <tr key={item._id}><td>{item.description}</td><td>{item.sourceRecordId}</td><td>{item.proceedsKobo}</td><td>{item.acquisitionCostKobo}</td><td>{item.improvementCostsKobo}</td><td>{item.disposalCostsKobo}</td><td>{item.gainKobo}</td><td>Needs review</td></tr>)}
-        </tbody></table>
+        <Table density="compact"><TableHeader><TableRow><TableHead>Description</TableHead><TableHead>Property</TableHead><TableHead>Proceeds (kobo)</TableHead><TableHead>Acquisition (kobo)</TableHead><TableHead>Improvements (kobo)</TableHead><TableHead>Disposal (kobo)</TableHead><TableHead>Gain / loss (kobo)</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
+          {(workspace.disposals ?? []).map((item: TaxRecord) => <TableRow key={item._id}><TableCell>{item.description}</TableCell><TableCell>{item.sourceRecordId}</TableCell><TableCell>{item.proceedsKobo}</TableCell><TableCell>{item.acquisitionCostKobo}</TableCell><TableCell>{item.improvementCostsKobo}</TableCell><TableCell>{item.disposalCostsKobo}</TableCell><TableCell>{item.gainKobo}</TableCell><TableCell>Needs review</TableCell></TableRow>)}
+        </TableBody></Table>
       </div>
     </div>
   );

@@ -24440,4 +24440,13 @@ Work Log:
   full suite has 5,182 passed, 19 failed and 1 skipped; lint has zero ESLint
   errors but fails the proceedings-writer allowlist gate; production build
   passes. The tax audit records the unresolved failures and implementation
-  limits. No commit, push, merge, or deploy has been performed.
+  limits. At this initial audit checkpoint, no tax commit, push, merge, or
+  deployment had been performed.
+- Follow-up production-gate fixes: removed the deleted tax agent from the
+  Gemini lazy-loading test inventory, moved print tables onto `ui/Table`, and
+  made its primitive-count test Windows-path agnostic. All 69 related tests
+  pass locally; remote full-suite validation is pending before promotion.
+- The tax foundation was subsequently committed to `main` as `a4f751bd` and
+  pushed; no production promotion occurred. Its first remote run failed two
+  tests (retired-agent path and raw-table ratchet), prompting the follow-up
+  fixes above. Promotion remains gated on a fresh passing production workflow.
