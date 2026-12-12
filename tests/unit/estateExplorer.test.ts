@@ -40,7 +40,12 @@ describe("estate band (R41) — the two playable frames", () => {
   });
 
   it("labels itself honestly as an interactive preview, never a live capture", () => {
-    expect(atriumEstate).toContain("INTERACTIVE PREVIEW");
+    // The honest labelling moved into the section copy (taste pass
+    // 2026-12-12: the mono museum-caption under the frames was retired):
+    // "Both windows below are the app itself, running on a real demo
+    // estate … Click into them" — that is the claim under test.
+    expect(atriumEstate).toContain("Both windows below are the app itself");
+    expect(atriumEstate).toContain("Click into them");
     expect(atriumEstate).not.toContain("LIVE CAPTURE");
   });
 
@@ -61,10 +66,11 @@ describe("estate band (R41) — the two playable frames", () => {
     // it sort of squeezes to the left, it doesn't hit the right hand
     // side." Root cause: the long figcaption stretched the figure, the
     // block bezel stretched with it, and the fixed-width screen sat left
-    // inside a ~55px gap. The bezel now fits its content (w-fit) and the
-    // caption wraps (max-w) instead of stretching the frame.
+    // inside a ~55px gap. The bezel fits its content (w-fit); the taste
+    // pass (2026-12-12) removed the caption entirely, so nothing can
+    // stretch the frame any more.
     expect(atriumEstate).toContain("w-fit rounded-[2.2rem]");
-    expect(atriumEstate).toContain("max-w-[290px]");
+    expect(atriumEstate).not.toContain("figcaption");
     // The modest handset (0.72 — the owner found 0.78 "a bit too large").
     expect(estatePhone).toContain("const SCALE = 0.72");
     // The compact (phone) panel drops the desktop middle-column border —
