@@ -24352,3 +24352,9 @@ Stage Summary:
   docs/ui-ergonomics/. No business logic touched; Atrium/Vega product
   separation preserved (each workspace wears its own register,
   consistently across inline/immersive).
+- Deployed: r89 pushed as 37a82c7a (rebased onto origin/main); CI all
+  green (Tests 651, E2E 269, Staging 516, CodeQL 272, APK 1422);
+  production frontend promoted via the targeted Vercel workflow (run
+  48994942959) — live-verified sha 2a3d1e51 on practice-pro-vega.vercel.app
+  (healthy, APK 1.0.1001). No Convex changes this round (frontend/docs
+  only); the backend remains on run 92's schema.
