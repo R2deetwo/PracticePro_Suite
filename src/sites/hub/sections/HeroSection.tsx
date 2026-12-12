@@ -75,7 +75,8 @@ export const HubHero: React.FC<{
                     </p>
 
                     <h1 className="font-display text-[2.4rem] sm:text-5xl md:text-6xl leading-[1.06] tracking-[-0.02em] mb-7 text-white">
-                        We design, build, and run custom business solutions.
+                        We design, build, and run{' '}
+                        <span className="text-emerald-300">custom business solutions.</span>
                     </h1>
 
                     <p className="text-lg md:text-xl leading-[1.75] text-slate-300 mb-10 max-w-xl">

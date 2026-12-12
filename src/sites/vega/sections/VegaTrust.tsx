@@ -85,36 +85,55 @@ export const VegaTrust: React.FC = () => (
                 </p>
             </div>
 
-            {/* The attestations — ruled rows on white cards. */}
-            <div className="grid sm:grid-cols-2 gap-5 mb-14 md:mb-20" data-vg-reveal>
-                {ATTESTATIONS.map((a) => (
-                    <div
+            {/* The attestations — the assurance ledger (the same taste
+                elevation the Atrium page received): numbered ruled rows
+                with hairline separators, not a uniform card grid. Every
+                row states one live capability, as the system runs it. */}
+            <ol
+                className="mb-14 md:mb-20 border-t border-slate-200/80"
+                data-vg-reveal
+            >
+                {ATTESTATIONS.map((a, i) => (
+                    <li
                         key={a.title}
-                        className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm"
+                        className="grid sm:grid-cols-[auto_1fr] md:grid-cols-[auto_minmax(11rem,15rem)_1fr] gap-x-5 lg:gap-x-8 gap-y-2 py-6 md:py-7 border-b border-slate-200/80 items-start"
                     >
-                        <h3 className="font-display text-lg font-semibold tracking-tight text-slate-900 mb-2">
+                        <span
+                            className="font-mono text-2xs font-semibold tracking-[0.16em] text-indigo-600 pt-1.5"
+                            aria-hidden="true"
+                        >
+                            {String(i + 1).padStart(2, '0')}
+                        </span>
+                        <h3 className="font-display text-lg font-semibold tracking-tight text-slate-900 leading-snug">
                             {a.title}
                         </h3>
-                        <p className="text-sm leading-[1.7] text-slate-600">{a.body}</p>
-                    </div>
+                        <p className="text-sm leading-[1.7] text-slate-600 md:col-start-3 sm:col-start-2">
+                            {a.body}
+                        </p>
+                    </li>
                 ))}
-            </div>
+            </ol>
 
-            {/* The segments — litigation and transactional. */}
-            <div className="grid lg:grid-cols-2 gap-5" data-vg-reveal>
+            {/* The segments — litigation and transactional. One ruled
+                white sheet with a hairline spine between the two desks,
+                the points ruled beneath their leads. */}
+            <div
+                className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden grid lg:grid-cols-2 lg:divide-x divide-y divide-slate-200/80 lg:divide-slate-200/80"
+                data-vg-reveal
+            >
                 {SEGMENTS.map((seg) => (
                     <div
                         key={seg.id}
-                        className="rounded-2xl border border-slate-200/80 bg-white p-6 md:p-8 shadow-sm"
+                        className="p-6 md:p-8"
                     >
                         <h3 className="font-display text-xl md:text-2xl font-semibold tracking-tight text-slate-900 mb-6">
                             {seg.title}
                         </h3>
-                        <ul className="space-y-4">
+                        <ul className="divide-y divide-slate-200/70">
                             {seg.points.map((pt) => {
                                 const [head, ...rest] = pt.split(' — ');
                                 return (
-                                    <li key={pt} className="flex gap-3">
+                                    <li key={pt} className="flex gap-3 py-3.5">
                                         <span
                                             className="mt-[7px] inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full bg-[#1E3A8A]"
                                             aria-hidden="true"

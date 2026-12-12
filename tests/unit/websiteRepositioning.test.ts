@@ -131,7 +131,11 @@ describe("W6/W7 — the root page is the company's corporate home", () => {
     // R42→R46: the hero copy is the owner-supplied brief; the visual is
     // the ambient workspace photograph, STOPPED (R46: "you can use the
     // same image but stop it from moving about and being creepy").
-    expect(hub).toContain("We design, build, and run custom business solutions.");
+    // 2026-12-12 taste pass: the closing phrase carries the Atrium-style
+    // emphasis span (mint on the navy ground) — the copy itself is
+    // unchanged, so the guard asserts both fragments.
+    expect(hub).toContain("We design, build, and run");
+    expect(hub).toContain("custom business solutions.");
     expect(hub).toContain("End-to-End Digital Infrastructure");
     expect(hub).toContain("we build and manage the complete digital foundation");
     expect(hub).not.toContain("We build business software in Lagos");
@@ -404,7 +408,8 @@ describe("W8 — structured fluidity: the lattice system", () => {
     expect(hubHeroSection).not.toContain("NetworkScene");
     expect(hubHeroSection).not.toContain("w8-scene-enter");
     expect(hubHeroSection).toContain("End-to-End Digital Infrastructure");
-    expect(hubHeroSection).toContain("We design, build, and run custom business solutions.");
+    expect(hubHeroSection).toContain("We design, build, and run");
+    expect(hubHeroSection).toContain("custom business solutions.");
     // R55: the hairline-ribbon hero — the R53 WebGL2 contour-field shader
     // is RETIRED (owner: "NO topographic / contour-map look. NO noise,
     // NO fbm… NO WebGL, NO shaders… Plain 2D canvas only") and replaced
@@ -720,7 +725,8 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     // retired Sound-familiar? mirror; the hero now states what we do.
     // R42: the hero copy is the owner-supplied glassmorphic brief.
     expect(hub).not.toContain("Spreadsheets, chat threads, memory and paper");
-    expect(hub).toContain("We design, build, and run custom business solutions.");
+    expect(hub).toContain("We design, build, and run");
+    expect(hub).toContain("custom business solutions.");
     expect(hub).toContain("From custom software and system integrations");
   });
 
