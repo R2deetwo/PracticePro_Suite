@@ -338,30 +338,23 @@ const SetupPassword: React.FC = () => {
     // which accounts for Safari's dynamic toolbar (100vh is too tall on iOS).
     return (
         <div
-            className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 flex flex-col overflow-x-hidden overflow-y-auto"
+            className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 flex items-center justify-center p-4 sm:p-6 overflow-x-hidden overflow-y-auto relative"
             style={{ WebkitOverflowScrolling: 'touch' }}
         >
             {/* Ambient glow */}
             <div className={`absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[800px] h-[400px] rounded-full blur-[120px] ${glowClass} pointer-events-none`} />
 
-            {/* Brand header */}
-            <div className="relative z-10 flex-shrink-0">
-                <div className="container mx-auto px-4 sm:px-6 h-16 flex items-center">
-                    <div className="flex items-center gap-2.5">
-                        <Logo className="h-7 w-7 text-primary-500" />
-                        <span className="text-lg font-bold tracking-tight text-white flex items-center">
-                            Practice<span className="text-primary-500">Pro</span>
-                            <span className={`ml-2 text-sm font-black uppercase tracking-tight ${brandTextClass}`}>
-                                {productName}
-                            </span>
+            {/* Centered brand + form card */}
+            <div className="relative z-10 w-full max-w-md my-auto py-4">
+                <div className="flex items-center justify-center gap-2.5 mb-5">
+                    <Logo className="h-7 w-7 text-primary-500" />
+                    <span className="text-lg font-bold tracking-tight text-white flex items-center">
+                        Practice<span className="text-primary-500">Pro</span>
+                        <span className={`ml-2 text-sm font-black uppercase tracking-tight ${brandTextClass}`}>
+                            {productName}
                         </span>
-                    </div>
+                    </span>
                 </div>
-            </div>
-
-            {/* Form card */}
-            <div className="flex-1 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
-                <div className="relative z-10 w-full max-w-md">
                     {/* Header — condensed */}
                     <div className="text-center mb-4">
                         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/20 flex items-center justify-center mx-auto mb-3">
@@ -621,7 +614,6 @@ const SetupPassword: React.FC = () => {
                         <span className="text-2xs text-slate-600 font-semibold uppercase tracking-wider">NDPA 2023 · AES-256 · PBKDF2</span>
                     </div>
                 </div>
-            </div>
         </div>
     );
 };

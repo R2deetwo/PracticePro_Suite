@@ -275,14 +275,29 @@ const MessagesView: React.FC = () => {
         }
         // If navigating to inbox with a specific inbound message ID, select it
         if (hint === 'inbox' && currentHistoryEntry.context?.selectedInboxId) {
-            setSelectedInboxId(currentHistoryEntry.context.selectedInboxId);
+            setSelectedInboxId(String(currentHistoryEntry.context.selectedInboxId));
             // Also set the inbox section if provided (e.g. 'team' for team chat
-            // notifications). Legacy contexts carry the OLD inbox-type strings;
-            // mapLegacyInboxType() converts them to the collapsed taxonomy.
+            // notifications, 'conversation' for portal threads).
             const legacyType = currentHistoryEntry.context?.selectedInboxType;
             const section = mapLegacyInboxType(legacyType);
             if (section) {
                 setSelectedSection(section);
+                if (section === 'client_tenant') {
+                    setCollapsedSections(prev => {
+                        const next = new Set(prev);
+                        next.delete('portal_residents');
+                        next.delete('portal_clients');
+                        return next;
+                    });
+                    defaultsAppliedRef.current = true;
+                } else if (section === 'team') {
+                    setCollapsedSections(prev => {
+                        const next = new Set(prev);
+                        next.delete('team');
+                        return next;
+                    });
+                    defaultsAppliedRef.current = true;
+                }
             }
         }
         // ─── System Inbox auto-open ───────────────────────────────────
@@ -330,30 +345,33 @@ const MessagesView: React.FC = () => {
     // wandered to another thread. Mirrors the row-click behavior:
     // inbox tab, team section, accordion open, unread badges cleared.
     useEffect(() => {
-        const convId = (currentHistoryEntry.context as any)?.activeConversationId;
-        if (!convId) return;
+        const ctx = currentHistoryEntry.context as any;
+        const convId = ctx?.activeConversationId;
+        if (!convId || ctx?.systemInbox === true) return;
         const idStr = String(convId);
         setActiveTab('inbox');
         setSelectedInboxId(idStr);
-        setSelectedSection('team');
-        // The team accordion starts collapsed (smart defaults) — open it so
-        // the requested thread is actually visible, and stand down the
-        // smart-default effect for this mount (it would otherwise re-collapse
-        // 'team' once data settles). The user's saved layout in localStorage
-        // is untouched — it restores on the next ordinary visit.
-        setCollapsedSections(prev => {
-            const next = new Set(prev);
-            next.delete('team');
-            return next;
-        });
-        defaultsAppliedRef.current = true;
+        const explicitSection = mapLegacyInboxType(ctx?.selectedInboxType);
+        if (explicitSection) {
+            setSelectedSection(explicitSection);
+            setCollapsedSections(prev => {
+                const next = new Set(prev);
+                if (explicitSection === 'team') next.delete('team');
+                if (explicitSection === 'client_tenant') {
+                    next.delete('portal_residents');
+                    next.delete('portal_clients');
+                }
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+        }
         // Same mark-read the accordion row click performs — arriving via the
         // link counts as reading this conversation's unread badges.
         const myId = String(currentUser?.id || currentUser?._id || '');
         const notifIds = (coreState.notifications || [])
             .filter((n: any) => !n.isRead && n.userId === myId &&
                 n.link?.view === 'messaging' &&
-                (n.link?.id === idStr || n.link?.context?.activeConversationId === idStr))
+                (n.link?.id === idStr || n.link?.context?.activeConversationId === idStr || n.link?.context?.selectedInboxId === idStr))
             .map((n: any) => n.id);
         if (notifIds.length > 0) handleMarkNotificationsRead(notifIds);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -529,10 +547,10 @@ const MessagesView: React.FC = () => {
     const [selectedSection, setSelectedSection] = useState<InboxSection | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) {
-            return mapLegacyInboxType(ctx?.selectedInboxType as string);
+            return mapLegacyInboxType(ctx?.selectedInboxType as string) || 'client_tenant';
         }
-        // OPEN-CHAT DEEP-LINK: team DMs live in the 'team' accordion.
-        if (ctx?.activeConversationId) return 'team';
+        // Let the reactive deep-link effect resolve portal vs team once data settles
+        if (ctx?.activeConversationId) return mapLegacyInboxType(ctx?.selectedInboxType as string) || null;
         return null;
     });
     const [inboxReply, setInboxReply] = useState('');
@@ -771,14 +789,50 @@ const MessagesView: React.FC = () => {
             });
     }, [conversations, messages, users, currentUser, activePeers, coreState.notifications]);
 
+    // ── Reactive deep-link resolver (portal vs team + auto-expand accordion) ──
+    useEffect(() => {
+        if (!selectedInboxId) return;
+        const idStr = String(selectedInboxId);
+        const portalMatch = (portalConversations as any[]).find((c: any) => String(c._id) === idStr);
+        if (portalMatch) {
+            if (selectedSection !== 'client_tenant') {
+                setSelectedSection('client_tenant');
+            }
+            const targetAccordion: InboxSectionId = portalMatch.participantRole === 'Client' ? 'portal_clients' : 'portal_residents';
+            setCollapsedSections(prev => {
+                if (!prev.has(targetAccordion)) return prev;
+                const next = new Set(prev);
+                next.delete(targetAccordion);
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+            return;
+        }
+        const teamMatch = teamConversationsForInbox.find((t: any) => String(t.conversationId) === idStr);
+        if (teamMatch) {
+            if (selectedSection !== 'team') {
+                setSelectedSection('team');
+            }
+            setCollapsedSections(prev => {
+                if (!prev.has('team')) return prev;
+                const next = new Set(prev);
+                next.delete('team');
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+        }
+    }, [selectedInboxId, portalConversations, teamConversationsForInbox, selectedSection]);
+
     // ── Portal conversation messages (when a conversation is selected) ──
     const conversationMessages = useQuery(
         api.portals.getConversationMessages,
         (selectedSection === 'client_tenant' && selectedInboxId && !mvIsDemo) ? { conversationId: selectedInboxId, sessionToken: bearerToken ?? undefined } : 'skip'
     );
 
-    // ── Admin file upload for replies ──
+    // ── Admin file upload for replies + Sentry Pass quick-action mutation ──
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    const decideResidentSentryPass = useMutation(api.portals.decideResidentSentryPassRequest);
+    const [decidingSentryMsgId, setDecidingSentryMsgId] = useState<string | null>(null);
     const [adminAttachments, setAdminAttachments] = useState<{ storageId: string; name: string }[]>([]);
     const adminFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -2122,7 +2176,9 @@ const MessagesView: React.FC = () => {
                                     // conversation ID (e.g., from a notification deep-link),
                                     // show a loading spinner instead of the misleading
                                     // "Select a conversation" placeholder.
-                                    const teamConvsLoading = !(coreState.chatConversations && coreState.chatConversations.length > 0) && !isDataLoaded;
+                                    const portalMatchLoading = portalConversationsResult === undefined ||
+                                        (portalConversations as any[]).some((c: any) => String(c._id) === String(selectedInboxId));
+                                    const teamConvsLoading = portalMatchLoading || (!(coreState.chatConversations && coreState.chatConversations.length > 0) && !isDataLoaded);
                                     return (
                                         <div className="flex-1 flex flex-col items-center justify-center text-slate-400 dark:text-zinc-600 p-8 text-center">
                                             {teamConvsLoading ? (
@@ -2480,13 +2536,85 @@ const MessagesView: React.FC = () => {
                                                                 ) : null;
                                                             }}
                                                             renderBelowBubble={(m) => {
+                                                                const raw = (m as any).raw;
+                                                                const isSentryRequest = !m.isMe && (
+                                                                    raw?.requestActionType === 'sentry_pass_enable' ||
+                                                                    raw?.subject === 'Sentry Pass Enablement Request' ||
+                                                                    /sentry pass be enabled/i.test(m.content || '')
+                                                                );
                                                                 const msgTicketId = m.linkedTicketId || m.linkedRequestId;
-                                                                if (!msgTicketId) return null;
-                                                                const msgTicketInfo = linkedTickets.find(t => t.id === String(msgTicketId));
-                                                                const msgTicketRecord = linkedTicketRecords[String(msgTicketId)];
-                                                                const isReplyingToThis = activeThreadTicketId === String(msgTicketId);
+                                                                if (!msgTicketId && !isSentryRequest) return null;
+                                                                const actionStatus = raw?.requestActionStatus || 'pending';
+                                                                const isDecidingThis = decidingSentryMsgId === String(m.id);
+                                                                const handleSentryDecision = async (decision: 'activate' | 'decline') => {
+                                                                    if (isDecidingThis) return;
+                                                                    setDecidingSentryMsgId(String(m.id));
+                                                                    try {
+                                                                        await decideResidentSentryPass({
+                                                                            messageId: m.id as any,
+                                                                            decision,
+                                                                            firmId,
+                                                                            adminId: currentUser?.id || '',
+                                                                            adminName: currentUser?.name || 'Property Manager',
+                                                                            sessionToken: bearerToken ?? undefined,
+                                                                            userEmail: currentUser?.email,
+                                                                        });
+                                                                        addToast(
+                                                                            decision === 'activate'
+                                                                                ? 'Sentry Pass activated! The resident has been notified.'
+                                                                                : 'Sentry Pass request declined.',
+                                                                            { type: decision === 'activate' ? 'success' : 'info' }
+                                                                        );
+                                                                    } catch (err: any) {
+                                                                        addToast(err?.message || 'Failed to update Sentry Pass request.', { type: 'error' });
+                                                                    } finally {
+                                                                        setDecidingSentryMsgId(null);
+                                                                    }
+                                                                };
+                                                                const msgTicketInfo = msgTicketId ? linkedTickets.find(t => t.id === String(msgTicketId)) : undefined;
+                                                                const msgTicketRecord = msgTicketId ? linkedTicketRecords[String(msgTicketId)] : undefined;
+                                                                const isReplyingToThis = msgTicketId ? activeThreadTicketId === String(msgTicketId) : false;
                                                                 return (
                                                                     <div className="w-full">
+                                                                        {isSentryRequest && (
+                                                                            <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-zinc-700 flex flex-wrap items-center gap-2">
+                                                                                {actionStatus === 'approved' ? (
+                                                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                                                                                        <CheckIcon className="w-3 h-3" /> Sentry Pass Activated{raw?.requestUnitName ? ` · Unit ${raw.requestUnitName}` : ''}
+                                                                                    </span>
+                                                                                ) : actionStatus === 'declined' ? (
+                                                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
+                                                                                        Declined{raw?.requestUnitName ? ` · Unit ${raw.requestUnitName}` : ''}
+                                                                                    </span>
+                                                                                ) : (
+                                                                                    <>
+                                                                                        <Button
+                                                                                            size="sm"
+                                                                                            variant="primary"
+                                                                                            disabled={isDecidingThis}
+                                                                                            onClick={() => handleSentryDecision('activate')}
+                                                                                        >
+                                                                                            {isDecidingThis ? 'Activating…' : 'Activate Sentry Pass'}
+                                                                                        </Button>
+                                                                                        <Button
+                                                                                            size="sm"
+                                                                                            variant="outline"
+                                                                                            disabled={isDecidingThis}
+                                                                                            onClick={() => handleSentryDecision('decline')}
+                                                                                        >
+                                                                                            Decline
+                                                                                        </Button>
+                                                                                    </>
+                                                                                )}
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onClick={() => navigateTo('settings', null, { settingsTargetId: 'portal-access' })}
+                                                                                >
+                                                                                    Portal Access Settings →
+                                                                                </Button>
+                                                                            </div>
+                                                                        )}
                                                                         {/* Ticket controls — status dropdown + assign */}
                                                                         {msgTicketInfo && msgTicketRecord && (
                                                                             <div className={`mt-2.5 pt-2 border-t ${m.isMe ? 'border-primary-500/40' : 'border-slate-200 dark:border-zinc-700'}`}>

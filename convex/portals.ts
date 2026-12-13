@@ -5168,6 +5168,10 @@ export const sendPortalMessage = mutation({
     // Sub-threading: when a portal user replies within a specific ticket's
     // thread, pass the ticket ID so the reply is grouped under that ticket.
     threadTicketId: v.optional(v.string()),
+    requestActionType: v.optional(v.string()),
+    requestUnitName: v.optional(v.string()),
+    requestPropertyName: v.optional(v.string()),
+    requestPropertyAddress: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -5298,6 +5302,11 @@ export const sendPortalMessage = mutation({
       status: "unread",
       isRead: false,
       threadTicketId: args.threadTicketId ?? undefined,
+      requestActionType: args.requestActionType ?? undefined,
+      requestActionStatus: args.requestActionType ? "pending" : undefined,
+      requestUnitName: args.requestUnitName ?? undefined,
+      requestPropertyName: args.requestPropertyName ?? undefined,
+      requestPropertyAddress: args.requestPropertyAddress ?? undefined,
       createdAt: now,
       updatedAt: now,
     });
@@ -5380,13 +5389,34 @@ export const sendPortalMessage = mutation({
     // double-notify here. sendPortalMessage is only called for free-form
     // chat messages from the portal.)
     try {
+      const isSentryRequest = args.requestActionType === "sentry_pass_enable";
+      const unitBadge = args.requestUnitName ? ` (Unit ${args.requestUnitName})` : '';
+      const propSuffix = args.requestPropertyName ? ` at ${args.requestPropertyName}` : '';
       await notifyFirmAdmins(ctx, {
         firmId: args.firmId,
-        title: `New portal message from ${args.senderName || 'portal user'}`,
-        message: `${args.senderName || 'A portal user'} sent: ${args.content.substring(0, 120)}${args.content.length > 120 ? '...' : ''}`,
+        title: isSentryRequest
+          ? `Sentry Pass Request from ${args.senderName || 'Resident'}${unitBadge}`
+          : `New portal message from ${args.senderName || 'portal user'}`,
+        message: isSentryRequest
+          ? `${args.senderName || 'A resident'} requested Sentry Pass activation${args.requestUnitName ? ` for Unit ${args.requestUnitName}` : ''}${propSuffix}.`
+          : `${args.senderName || 'A portal user'} sent: ${args.content.substring(0, 120)}${args.content.length > 120 ? '...' : ''}`,
         type: "portal_new_message",
-        // BADGE FIX: conversation link (see portal_maintenance_ticket note).
-        link: { view: "messaging", initialTab: "inbox", id: String(conversationId), context: { activeConversationId: String(conversationId), initialTab: "inbox", selectedInboxId: String(conversationId) } },
+        // Deep-link straight to the client_tenant conversation in MessagesView
+        // (selectedInboxType: "conversation") without triggering team-DM routing.
+        link: {
+          view: "messaging",
+          initialTab: "inbox",
+          id: String(conversationId),
+          context: {
+            initialTab: "inbox",
+            selectedInboxId: String(conversationId),
+            selectedInboxType: "conversation",
+            ...(isSentryRequest ? {
+              requestActionType: "sentry_pass_enable",
+              settingsTargetId: "portal-access",
+            } : {}),
+          },
+        },
         actorName: args.senderName,
         actorEmail: args.senderEmail,
       });
@@ -6932,6 +6962,161 @@ export const updateFirmPortalSettings = mutation({
         updatedAt: Date.now(),
       });
     }
+  },
+});
+
+/**
+ * decideResidentSentryPassRequest — One-click Activate / Decline from a
+ * resident's Sentry Pass enablement request card inside Messages.
+ *
+ * When activated:
+ *  - Frictionlessly enables Sentry Pass capability on the firm (vmsEnabled: true)
+ *    and operational portal_settings (vmsEnabled: true) + property override if needed
+ *    (no blocking paywall dead-end; billing follows the existing add-on pricing).
+ *  - Persists requestActionStatus ("approved" | "declined") on the portal_messages row.
+ *  - Posts an in-thread confirmation reply so the resident sees immediate feedback.
+ */
+export const decideResidentSentryPassRequest = mutation({
+  args: {
+    messageId: v.id("portal_messages"),
+    decision: v.union(v.literal("activate"), v.literal("decline")),
+    firmId: v.string(),
+    adminId: v.string(),
+    adminName: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userEmail: args.userEmail,
+      firmId: args.firmId,
+    });
+    assertSameFirm(caller, args.firmId);
+
+    const msg: any = await ctx.db.get(args.messageId);
+    if (!msg) throw new Error("Request message not found");
+    if (String(msg.firmId || "") !== String(args.firmId)) {
+      throw new Error("Not authorized: cross-firm request action denied.");
+    }
+    if (msg.requestActionStatus && msg.requestActionStatus !== "pending") {
+      return { success: true, alreadyDecided: true, status: msg.requestActionStatus };
+    }
+
+    const now = Date.now();
+    const newStatus = args.decision === "activate" ? "approved" : "declined";
+    const actorName = args.adminName || (caller as any).name || "Property Manager";
+
+    await ctx.db.patch(msg._id, {
+      requestActionStatus: newStatus,
+      requestDecidedAt: now,
+      requestDecidedBy: String(args.adminId || (caller as any)._id || ""),
+      requestDecidedByName: actorName,
+      status: "replied",
+      isRead: true,
+      updatedAt: now,
+    } as any);
+
+    if (args.decision === "activate") {
+      // 1. Ensure firm-level vmsEnabled capability is active (frictionless add-on activation)
+      let firmRow: any = await ctx.db
+        .query("firms")
+        .filter((q: any) => q.eq(q.field("id"), args.firmId))
+        .first();
+      if (!firmRow) {
+        try { firmRow = await ctx.db.get(args.firmId as any); } catch { /* ignore */ }
+      }
+      if (firmRow) {
+        await ctx.db.patch(firmRow._id, {
+          vmsEnabled: true,
+          vmsRequestStatus: "approved",
+          vmsApprovedAt: firmRow.vmsApprovedAt ?? now,
+        } as any);
+      }
+
+      // 2. Ensure portal_settings.vmsEnabled is true
+      const existingSettings = await ctx.db
+        .query("portal_settings")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .first();
+      if (existingSettings) {
+        await ctx.db.patch(existingSettings._id, {
+          vmsEnabled: true,
+          updatedAt: now,
+        });
+      } else {
+        await ctx.db.insert("portal_settings", {
+          firmId: args.firmId,
+          tenantMessagingEnabled: true,
+          clientMessagingEnabled: false,
+          paymentProofUploadEnabled: true,
+          vmsEnabled: true,
+          vmsGatekeeperNotifications: true,
+          vmsResidentNotifications: true,
+          vmsGracePeriodMinutes: 30,
+          vmsDefaultExpiryHours: 6,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      // 3. Ensure per-property automationSettings.vmsEnabled is not explicitly false
+      if (msg.propertyId) {
+        const propRow: any = await ctx.db
+          .query("properties")
+          .withIndex("by_custom_id", (q: any) => q.eq("id", msg.propertyId))
+          .first();
+        if (propRow && propRow.automationSettings?.vmsEnabled === false) {
+          await ctx.db.patch(propRow._id, {
+            automationSettings: {
+              ...(propRow.automationSettings || {}),
+              vmsEnabled: true,
+            },
+          } as any);
+        }
+      }
+    }
+
+    // Post in-thread confirmation/decline feedback for the resident
+    const unitPart = msg.requestUnitName ? `Unit ${msg.requestUnitName}` : "your unit";
+    const propPart = msg.requestPropertyName ? ` at ${msg.requestPropertyName}` : "";
+    const replyContent = args.decision === "activate"
+      ? `✅ Sentry Pass has been activated for ${unitPart}${propPart}. You can now open the Visitors tab in your Residents' Portal to generate 6-digit visitor access codes.`
+      : `Your request to enable Sentry Pass for ${unitPart}${propPart} was declined by ${actorName}. Please reply here if you have any questions.`;
+
+    if (msg.conversationId) {
+      await ctx.db.insert("portal_messages", {
+        firmId: args.firmId,
+        conversationId: String(msg.conversationId),
+        senderId: String(args.adminId || (caller as any)._id || "admin"),
+        senderName: actorName,
+        senderRole: "Admin",
+        subject: args.decision === "activate" ? "Sentry Pass Activated" : "Sentry Pass Request Declined",
+        content: replyContent,
+        attachments: [],
+        attachmentNames: [],
+        propertyId: msg.propertyId,
+        unitId: msg.unitId,
+        status: "unread",
+        isRead: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const conv: any = await ctx.db.get(msg.conversationId as any);
+      if (conv) {
+        await ctx.db.patch(conv._id, {
+          lastMessageAt: now,
+          lastMessagePreview: replyContent.substring(0, 80),
+          lastMessageBy: "admin",
+          lastMessageIsAutomation: false,
+          unreadByParticipant: (conv.unreadByParticipant || 0) + 1,
+          unreadByAdmin: 0,
+          updatedAt: now,
+        });
+      }
+    }
+
+    return { success: true, status: newStatus };
   },
 });
 

@@ -2688,6 +2688,15 @@ export default defineSchema({
     scheduledMessageId: v.optional(v.id("scheduled_messages")),
     workflowKey: v.optional(v.string()),    // e.g. "rent_collection"
     stepKey: v.optional(v.string()),        // e.g. "pre_7", "late_14"
+    // ─── Inline Quick-Action Requests (e.g. Sentry Pass Enablement) ──
+    requestActionType: nullableString,      // e.g. "sentry_pass_enable"
+    requestActionStatus: nullableString,    // "pending" | "approved" | "declined"
+    requestUnitName: nullableString,
+    requestPropertyName: nullableString,
+    requestPropertyAddress: nullableString,
+    requestDecidedAt: nullableNumber,
+    requestDecidedBy: nullableString,
+    requestDecidedByName: nullableString,
     createdAt: v.number(),
     updatedAt: v.number(),
   })
