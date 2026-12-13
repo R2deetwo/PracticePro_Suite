@@ -5,7 +5,7 @@ import { logError } from "./observability";
 import { requireFirmUser } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, resolveCaller, assertSameFirm } from "./callerAuth";
 import { withCronReporting } from "./observability";
-import { buildAutomatedEmailHtml } from "./emailBranding";
+import { buildAutomatedEmailHtml, portalCtaForMessageType, workspaceLoginUrl, portalLoginUrl, RESIDENT_MESSAGE_TYPES, CLIENT_MESSAGE_TYPES } from "./emailBranding";
 // Task 48: Automation Studio rule engine — participant-sent portal
 // attachments fire the document_uploaded trigger (see sendPortalMessage).
 import { dispatchRulesForEvent } from "./automationRules";
@@ -424,19 +424,26 @@ export const updateMaintenanceTicketStatus = mutation({
         // don't check the portal regularly would miss status updates.
         if (ticket.tenantEmail) {
           try {
+            // 2026-12-13 (owner spec): resident-facing email carries a
+            // "Go to Portal" CTA deep-linked to the Resident Portal login
+            // with the tenant's email prefilled — never a bare "log in to
+            // your portal" paragraph with no link.
             ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
               to: ticket.tenantEmail,
               toName: ticket.tenantName || undefined,
               subject: `Maintenance Update: ${ticket.subject}`,
               htmlContent: `
-                <div style="font-family: sans-serif; max-width: 600px; margin: auto;">
-                  <h2 style="color: #10b981;">Maintenance Request Update</h2>
-                  <p>Hi ${ticket.tenantName || 'Resident'},</p>
-                  <p>Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
-                  <p><strong>Status:</strong> ${updates.status}<br/>
+                <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">
+                  <h2 style="color:#0f766e;margin:0 0 16px;font-size:18px;">Maintenance Request Update</h2>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;">Hello ${ticket.tenantName || 'Resident'},</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;">Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;"><strong>Status:</strong> ${updates.status}<br/>
                   <strong>Resolution:</strong> ${updates.resolution}</p>
-                  <p>Please log in to your resident portal to view the full conversation.</p>
-                  <p style="color: #64748b; font-size: 12px; margin-top: 20px;">PracticePro Systems Limited — Lagos, Nigeria</p>
+                  <div style="text-align:center;margin:24px 0 8px;">
+                    <a href="${portalLoginUrl('tenant', ticket.tenantEmail)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Go to Portal</a>
+                  </div>
+                  <p style="color:#64748b;font-size:12px;line-height:1.6;margin:0 0 8px;">You can view the full conversation, reply and add photos right inside your Residents' Portal.</p>
+                  <p style="color:#94a3b8;font-size:11px;line-height:1.6;margin-top:20px;">PracticePro Systems Limited — Lagos, Nigeria</p>
                 </div>
               `,
               firmId: ticket.firmId || 'system',
@@ -3517,8 +3524,15 @@ export const processScheduledMessages = internalAction({
           // letterhead + the footer the user specified — "this is an automated
           // message", an unsubscribe link, and a small "Powered by PracticePro
           // Systems" line. Manual sends keep their composer-provided HTML.
+          // 2026-12-13 (owner spec): the branded shell now applies by MESSAGE
+          // TYPE too (a payment receipt is a resident-facing automated notice
+          // even when the row wasn't engine-enqueued), and resident/client
+          // message types gain a "Go to Portal" CTA deep-linked to the
+          // portal login with the recipient's email prefilled — never the
+          // marketing landing page.
           let firmNameForEmail = "PracticePro";
-          if (msg.isAutomation) {
+          const typeIsAutomatedShell = !!msg.isAutomation || RESIDENT_MESSAGE_TYPES.has(String(msg.messageType)) || CLIENT_MESSAGE_TYPES.has(String(msg.messageType));
+          if (typeIsAutomatedShell) {
             firmNameForEmail = await getFirmName(String(msg.firmId));
           }
           for (const rcpt of emails) {
@@ -3530,12 +3544,18 @@ export const processScheduledMessages = internalAction({
                 to: rcpt.email,
                 toName: rcpt.name || rcpt.email,
                 subject: msg.messageType ? `${msg.messageType.replace(/_/g, ' ')}` : 'Message from your Property Manager',
-                htmlContent: msg.isAutomation
+                htmlContent: typeIsAutomatedShell
                   ? buildAutomatedEmailHtml({
                       firmId: String(msg.firmId),
                       firmName: firmNameForEmail,
                       body: msg.content,
                       contactKey: rcpt.email.toLowerCase(),
+                      // Transactional receipts keep the unsubscribe footer
+                      // (includeUnsubscribe false keeps the "concerns your
+                      // tenancy" line) but still get the branded shell +
+                      // portal CTA.
+                      ...(msg.messageType === "payment_receipt" ? { includeUnsubscribe: false } : {}),
+                      portalCta: portalCtaForMessageType(msg.messageType, rcpt.email),
                     })
                   : `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;"><p style="white-space:pre-line;">${msg.content}</p></div>`,
               });
@@ -6332,6 +6352,32 @@ export const submitPaymentProof = mutation({
         console.warn("[paymentProof] suppression hold failed:", e?.message);
       }
     }
+
+    // ── NOTIFY THE PROPERTY MANAGER (owner spec 2026-12-13) ────────────
+    // portal_payment_proof was DEFINED in NOTIFICATION_TYPE_DEFAULTS but
+    // never fired — a resident could submit a payment proof and the firm's
+    // review queue filled silently: no bell, no push, no email. Now the
+    // same notifyFirmAdmins rail as tickets/service requests alerts the
+    // admin team, with the REAL-WORLD actor cast correctly: the RESIDENT /
+    // TENANT is the payer/submitter (never "the landlord" — a landlord
+    // receives rent remittances; a tenant submits payment proofs). The
+    // in-app notification deep-links to Financials → Payment Proofs.
+    try {
+      const submitter = args.tenantName || "A resident";
+      const amountNote = args.amount ? ` of ₦${args.amount.toLocaleString("en-NG")}` : "";
+      await notifyFirmAdmins(ctx, {
+        firmId: args.firmId,
+        title: "New Payment Proof Submitted",
+        message: `${submitter} (Resident) submitted a payment proof${amountNote} for review.\n\nReference: ${args.paystackReference || args.idempotencyKey || String(proofId)}\nSubmitted: just now\n\nOpen the Payment Proofs screen to review and confirm the payment.`,
+        type: "portal_payment_proof",
+        link: { view: "billing", context: { billingTab: "inbox" } },
+        actorName: args.tenantName || undefined,
+        actorEmail: args.tenantEmail || undefined,
+      });
+    } catch (e: any) {
+      console.warn("[paymentProof] admin notification failed:", e?.message);
+    }
+
     return proofId;
   },
 });
@@ -7784,6 +7830,32 @@ export const sendAdminNotificationEmail = internalAction({
   },
   handler: async (ctx, args) => {
     try {
+      // 2026-12-13 (owner spec): this is an INTERNAL staff notification —
+      // the recipient is the firm's own team member, so the CTA is a
+      // "Log In" button deep-linked to the exact workspace screen the
+      // notification is about (never "Go to Portal", never the marketing
+      // landing page): a submitted payment proof opens the Payment Proofs
+      // review screen in Financials; messages/tickets/service requests
+      // open the Messaging inbox; automation digests open Messages.
+      // The firm's product picks the login-modal theme (Atrium emerald for
+      // property firms, Vega blue for legal).
+      let firmProduct: string | null = null;
+      try {
+        const firmInfo = await ctx.runQuery(internal.communications.getFirmProductInternal, {
+          firmId: args.firmId,
+        });
+        firmProduct = firmInfo ?? null;
+      } catch { /* best-effort theming */ }
+
+      const deepPath = args.notificationType === "portal_payment_proof"
+        ? "/billing?billingTab=inbox"
+        : "/messaging";
+      const ctaUrl = workspaceLoginUrl(firmProduct, deepPath);
+      const ctaLabel = args.notificationType === "portal_payment_proof"
+        ? "Log In — Review in Payment Proofs"
+        : "Log In";
+      const brandColor = firmProduct === "legal" ? "#1E3A8A" : "#059669";
+
       const htmlBody = `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
@@ -7794,16 +7866,20 @@ export const sendAdminNotificationEmail = internalAction({
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px -2px rgba(0,0,0,0.08);">
           <!-- Header -->
           <tr>
-            <td style="background:linear-gradient(135deg,#10b981 0%,#059669 100%);padding:24px 32px;text-align:center;">
+            <td style="background:linear-gradient(135deg,${brandColor} 0%,#0F172A 100%);padding:24px 32px;text-align:center;">
               <span style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#fef3c7;">Pro</span></span>
             </td>
           </tr>
           <!-- Body -->
           <tr>
             <td style="padding:32px;">
+              <p style="font-size:15px;font-weight:600;color:#0f172a;margin:0 0 8px;">Hello ${args.toName || 'there'},</p>
               <h1 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">${args.title}</h1>
               <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px;white-space:pre-line;">${args.body}</p>
-              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #10b981;">
+              <div style="text-align:center;margin:24px 0 8px;">
+                <a href="${ctaUrl}" style="display:inline-block;background-color:${brandColor};color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">${ctaLabel}</a>
+              </div>
+              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid ${brandColor};">
                 <p style="font-size:12px;color:#64748b;margin:0;">This notification was sent because a portal user took an action that requires your attention. You can manage which notifications you receive in Settings → Notifications.</p>
               </div>
             </td>

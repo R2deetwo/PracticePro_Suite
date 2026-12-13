@@ -372,6 +372,18 @@ export const BillingView: React.FC = () => {
         // UX-38: a pure-property firm lands on Overview (its money dashboard),
         // not the legal-flavoured Invoices tab.
         if (t) return t;
+        // 2026-12-13 (owner spec): emailed deep links may preselect a tab —
+        // /billing?billingTab=inbox is the "Log In — Review in Payment
+        // Proofs" CTA from the payment-proof notification email. The param
+        // is honoured once on mount (the email action effect strips the URL
+        // afterward), and unknown values fall through to the product default.
+        try {
+            const urlTab = new URLSearchParams(window.location.search).get('billingTab') as FinancialsTab | null;
+            if (urlTab && [
+                'overview', 'invoices', 'revenue', 'payments', 'vacancies', 'automations',
+                'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'maintenance', 'residents', 'tax',
+            ].includes(urlTab)) return urlTab;
+        } catch { /* no query params / not a browser context */ }
         return isProperty && !isUnified ? 'overview' : 'invoices';
     });
     // Unified composer state — opened by ServiceChargeMonitor's per-charge

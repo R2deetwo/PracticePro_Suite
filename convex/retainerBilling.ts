@@ -44,6 +44,7 @@ import { requireFirmUser } from "./authHelpers";
 import { withCronReporting } from "./observability";
 import { computeInvoiceTotals, normalizeTaxRate } from "./invoiceFinancials";
 import { issueInvoiceNumber } from "./invoiceNumbering";
+import { portalLoginUrl } from "./emailBranding";
 
 // ─── V2 RETAINER HONESTY (V-FIN-3/5) ─────────────────────────────────────────
 //
@@ -809,16 +810,45 @@ export const processOutboxEntry = internalAction({
       const dueDate = entry.dueDate || nowISO;
       let emailResult: any = null;
       try {
+        // 2026-12-13 (owner spec): the retainer/fee-note email is addressed
+        // to a CLIENT (an individual or corporate representative) — the
+        // greeting, itemization and CTA must read like a law-firm fee note:
+        // "Dear Mr./Mrs. <client>", what the invoice covers, the total, the
+        // due date, and a "Go to Portal" button deep-linked to the CLIENT
+        // PORTAL login (email prefilled) where they view the itemized fee
+        // note, pay via Paystack/bank transfer and upload payment proof —
+        // not "reply to this email with your payment evidence".
+        const clientNameRaw = String(entry.clientName || "Client").trim();
+        const honorific = /^(mr|mrs|ms|miss|dr|chief|sir|madam)\b/i.test(clientNameRaw) ? "" : "Mr. ";
+        const greeting = clientNameRaw === "Client" ? "Dear Client" : `Dear ${honorific}${clientNameRaw}`;
+        const invoiceNo = entry.invoiceNumber || cycleLabelFallback(entry);
+        const portalUrl = portalLoginUrl("client", entry.clientEmail);
         emailResult = await ctx.runAction(internal.communications.sendEmailCore, {
           to: entry.clientEmail,
           toName: entry.clientName || undefined,
-          subject: `Invoice ${entry.invoiceNumber || ""} from ${firmName}`.replace(/\s+/g, " ").trim(),
-          htmlContent:
-            `<p>Dear ${entry.clientName || "Client"},</p>` +
-            `<p>Your retainer invoice <strong>${entry.invoiceNumber || cycleLabelFallback(entry)}</strong> for <strong>${amountStr}</strong> ` +
-            `(covering: ${entry.cycleLabel || "retainer services"}) has been issued${dueDate ? ` and is due on ${dueDate}` : ""}.</p>` +
-            `<p>Please arrange payment according to our agreed terms and reply to this email with your payment evidence.</p>` +
-            `<p>Thank you.</p>`,
+          subject: `Fee Note ${invoiceNo} from ${firmName}`.replace(/\s+/g, " ").trim(),
+          htmlContent: [
+            `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">`,
+            `<div style="border-bottom:3px solid #1E3A8A;padding-bottom:12px;margin-bottom:20px;">`,
+            `<span style="font-size:18px;font-weight:700;color:#0f172a;">${firmName}</span>`,
+            `<span style="display:inline-block;margin-left:10px;font-size:11px;font-weight:800;color:#1E3A8A;background:#EFF6FF;padding:3px 10px;border-radius:6px;letter-spacing:1.5px;">VEGA</span>`,
+            `</div>`,
+            `<p style="color:#1f2937;font-size:15px;line-height:1.7;">${greeting},</p>`,
+            `<p style="color:#1f2937;font-size:15px;line-height:1.7;">Your fee note for this billing cycle is ready:</p>`,
+            `<div style="margin:16px 0;">`,
+            `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;"><span style="font-size:13px;color:#64748b;font-weight:600;">Fee Note</span><span style="font-size:13px;color:#1e293b;font-weight:700;">${invoiceNo}</span></div>`,
+            `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;"><span style="font-size:13px;color:#64748b;font-weight:600;">Covers</span><span style="font-size:13px;color:#1e293b;font-weight:700;">${entry.cycleLabel || "retainer services"}</span></div>`,
+            `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;"><span style="font-size:13px;color:#64748b;font-weight:600;">Amount Due</span><span style="font-size:13px;color:#1e293b;font-weight:700;">${amountStr}</span></div>`,
+            `<div style="display:flex;justify-content:space-between;padding:8px 0;"><span style="font-size:13px;color:#64748b;font-weight:600;">Due Date</span><span style="font-size:13px;color:#1e293b;font-weight:700;">${dueDate}</span></div>`,
+            `</div>`,
+            `<div style="text-align:center;margin:24px 0 8px;">`,
+            `<a href="${portalUrl}" style="display:inline-block;background-color:#1E3A8A;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Pay Invoice in Portal</a>`,
+            `</div>`,
+            `<p style="color:#64748b;font-size:12px;line-height:1.6;margin:0 0 8px;">In your Client Portal you can review the itemized fee note, pay securely by card (Paystack) or bank transfer, and upload your payment evidence — the firm confirms receipt directly in the portal.</p>`,
+            `<p style="color:#64748b;font-size:12px;line-height:1.6;margin:0 0 8px;">If you prefer a bank transfer, the firm's account details are on the fee note in the portal; upload your transfer slip there so the firm can reconcile it promptly.</p>`,
+            `<p style="margin:16px 0 0;color:#64748b;font-size:11px;line-height:1.6;border-top:1px solid #e2e8f0;padding-top:12px;">Sent via <span style="font-weight:600;color:#64748b;">Vega</span> on behalf of ${firmName} — built by PracticePro.</p>`,
+            `</div>`,
+          ].join(""),
           firmId: entry.firmId,
           recordLog: true,
         });

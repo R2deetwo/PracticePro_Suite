@@ -4,7 +4,7 @@ import { logError } from "./observability";
 import { api, internal } from "./_generated/api";
 import { requireFirmUser } from "./authHelpers";
 import { resolveCaller, assertSameFirm } from "./callerAuth";
-import { buildAutomatedWhatsAppSuffix } from "./emailBranding";
+import { buildAutomatedWhatsAppSuffix, portalCtaForMessageType, emailCtaButton } from "./emailBranding";
 import { normaliseNgPhone, formatNgPhoneE164 } from "./ngPhone";
 import { userWhatsAppNumber } from "./reminderChannels";
 // GATEWAY SELECTION (2026-12-13, owner request: "cut out Chakra"): direct
@@ -381,6 +381,17 @@ export const getFirmNameInternal = internalQuery({
   },
 });
 
+/** The firm's product ('legal' | 'property' | 'unified' | null) — the
+ *  login-modal theme key + branding for INTERNAL-staff email CTAs (the
+ *  "Log In" deep link needs to know which product-scoped login to open). */
+export const getFirmProductInternal = internalQuery({
+  args: { firmId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    return firm?.product ? String(firm.product) : null;
+  },
+});
+
 /** OWNER-VISIBILITY (owner report 2026-12-08): the address the automated
  *  WhatsApp→email fallback CCs so the OWNER always receives a visible copy.
  *  Resolution order: the firm record's createdBy when it holds an email →
@@ -661,11 +672,24 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       const subject = args.fallback?.messageType
         ? `PracticePro ${String(args.fallback.messageType).replace(/_/g, " ")}`
         : "PracticePro message";
-      const html = (args.messageText || "")
-        .split(/\n+/)
-        .filter(Boolean)
-        .map((line) => `<p>${line}</p>`)
-        .join("") || "<p>(no message body)</p>";
+      // 2026-12-13 (owner spec): the WhatsApp→email fallback wears the
+      // branded automated shell (firm letterhead + automated notice +
+      // unsubscribe footer via emailBranding) and, for resident/client
+      // message types, a "Go to Portal" CTA deep-linked to the portal
+      // login with the recipient's email prefilled — never the bare
+      // unbranded <p> paragraphs it used to be, and never the marketing
+      // landing page.
+      const portalCta = portalCtaForMessageType(args.fallback?.messageType, email);
+      const html = [
+        `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">`,
+        ...(args.messageText || "").split(/\n+/).filter(Boolean).map((line) => `<p style="color:#1f2937;font-size:15px;line-height:1.7;margin:0 0 12px;">${line}</p>`),
+        portalCta ? emailCtaButton(portalCta.url, portalCta.label) : "",
+        `<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:11px;line-height:1.7;color:#94a3b8;">`,
+        `<div>This is an automated message sent via PracticePro. If it reached you in error, please disregard it.</div>`,
+        `<div style="margin-top:4px;">Powered by <span style="font-weight:600;color:#64748b;">PracticePro Systems</span></div>`,
+        `</div>`,
+        `</div>`,
+      ].join("") || "<p>(no message body)</p>";
       let sent = false;
       let messageId: string | undefined;
       let error: string | undefined;

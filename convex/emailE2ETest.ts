@@ -29,6 +29,7 @@
 import { internalAction, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { buildAutomatedEmailHtml } from "./emailBranding";
 
 /** Resolve the firm for a live test send (the Femi Owolabi matter's firm
  *  when present — consistent with round54LiveTest — else the first firm). */
@@ -222,32 +223,41 @@ export const checkBrevoMessage = internalAction({
   },
 });
 
-// ─── ROLE MATRIX (owner spec 2026-12-13) ─────────────────────────────────────
+// ─── ROLE MATRIX (owner spec 2026-12-13, overhauled) ───────────────────────
 //
 // "here are emails you can use to run some of the end to end tests… have them
 //  shared into the different accounts such as app user, resident, client,
 //  landlord (who receives or shares with the property manager / app user in
 //  some cases). i need to see the emails and what they look like."
 //
-// THE EMAILS ARE THE REAL PRODUCTION TEMPLATES — not new designs. Each body
-// below is a faithful copy of the exact HTML/text the production pipeline
-// sends for that role today (same rail: internal.communications.sendEmailCore
-// → Brevo, same sender identity, same subject shape), with E2E sample data
-// and a marker-stamped subject for inbox correlation:
+// THE EMAILS ARE THE REAL PRODUCTION TEMPLATES — the post-2026-12-13
+// overhaul, not the pre-overhaul shapes. Every body below mirrors the exact
+// template the production pipeline now sends for that role (same rail:
+// internal.communications.sendEmailCore → Brevo, same sender identity), with
+// E2E sample data and a marker-stamped subject for inbox correlation:
 //
-//   app_user   → "New Task Assigned" (myFunctions createTask external-assignee
-//                email — green gradient template)
-//   app_user   → "New Payment Proof Submitted" admin notification
-//                (portals.sendAdminNotificationEmail — the share-with-the-
-//                property-manager case when a landlord/resident submits proof)
-//   resident   → "You're Invited: Residents' Portal" (portals.createPortalInvite)
-//   resident   → rent reminder (communications.sendWhatsAppCore's Brevo email
-//                fallback shape — plain paragraphs, subject
-//                "PracticePro rent reminder")
-//   client     → retainer invoice (retainerBilling.processOutboxEntry —
-//                plain paragraphs, subject "Invoice … from <firm>")
-//   landlord   → payment receipt (the payment_receipt email-fallback shape,
-//                subject "PracticePro payment receipt")
+//   app_user   → "New Task Assigned" (myFunctions createTask INTERNAL-assignee
+//                email): staff greeting by name, "Log In" CTA deep-linked to
+//                /tasks/<id>?login=atrium — the workspace, never the portal
+//                and never the marketing landing page
+//   app_user   → "New Payment Proof Submitted" (portals.submitPaymentProof →
+//                notifyFirmAdmins → sendAdminNotificationEmail): the RESIDENT
+//                is named as the submitter (never "(landlord)"), "Log In —
+//                Review in Payment Proofs" CTA → /billing?billingTab=inbox
+//   resident   → "You're Invited: Residents' Portal" (createPortalInvite;
+//                Set Up My Password → /setup-password?token=…)
+//   resident   → rent reminder (processScheduledMessages →
+//                buildAutomatedEmailHtml): firm letterhead, payment link,
+//                "Go to Portal" CTA → /portal/tenant/login?email=…
+//   resident   → payment receipt (same branded shell, transactional — no
+//                unsubscribe link): "Go to Portal" CTA
+//   client     → fee note (retainerBilling.processOutboxEntry): "Dear Mr.
+//                Emeka Okafor", itemized rows, Vega badge, "Pay Invoice in
+//                Portal" CTA → /portal/client/login?email=…
+//   landlord   → rent collection notice: rent received from the tenant, net
+//                remittance per the management agreement — landlords are NOT
+//                portal users, so no portal CTA (the property manager handles
+//                remittance/statement)
 //
 // INTERNAL action — invocable only with the production deploy key via the
 // email-e2e-test workflow (mode=role_matrix), never from a client.
@@ -282,10 +292,13 @@ function e2eBannerHtml(marker: string, stamp: string): string {
   );
 }
 
-/** The EXACT production task-assigned template (myFunctions.ts createTask). */
+/** The EXACT post-overhaul INTERNAL task-assigned template
+ *  (myFunctions.ts createTask — internal team assignee): staff greeting,
+ *  "Log In" CTA deep-linked to the task inside the workspace
+ *  (/tasks/<id>?login=atrium). */
 function buildTaskAssignedHtml(
   assigneeName: string, creatorName: string, title: string, description: string,
-  dueDate: string, marker: string, stamp: string,
+  dueDate: string, loginUrl: string, marker: string, stamp: string,
 ): string {
   return `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
@@ -305,7 +318,7 @@ function buildTaskAssignedHtml(
               ${e2eBannerHtml(marker, stamp)}
               <p style="${E2E_FONT}font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeName},</p>
               <p style="${E2E_FONT}font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
-                ${creatorName} has assigned you a task:
+                ${creatorName} assigned you an internal task:
               </p>
               <div style="background:#f8fafc;padding:16px;border-radius:8px;margin:16px 0;border-left:4px solid #16A34A;">
                 <h3 style="margin:0 0 8px;${E2E_FONT}color:#0F172A;">${title}</h3>
@@ -313,16 +326,16 @@ function buildTaskAssignedHtml(
                 <p style="color:#dc2626;margin:8px 0 0;${E2E_FONT}"><strong>Due: ${dueDate}</strong></p>
               </div>
               <p style="${E2E_FONT}font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
-                Please log in to your portal to view and complete this task.
+                Open the task in your workspace to see the full brief, attach files and update its status.
               </p>
               <div style="text-align:center;margin:28px 0 32px;">
-                <a href="https://practice-pro-vega.vercel.app" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;${E2E_FONT}">Go to Portal</a>
+                <a href="${loginUrl}" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;${E2E_FONT}">Log In</a>
               </div>
             </td>
           </tr>
           <tr>
             <td style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-              <p style="text-align:center;${E2E_FONT}font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; Practice Management</p>
+              <p style="text-align:center;${E2E_FONT}font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; Atrium &bull; Property Management</p>
             </td>
           </tr>
         </table>
@@ -333,9 +346,12 @@ function buildTaskAssignedHtml(
 </html>`;
 }
 
-/** The EXACT production admin-notification template (portals.sendAdminNotificationEmail). */
+/** The EXACT post-overhaul admin-notification template
+ *  (portals.sendAdminNotificationEmail): staff greeting + the per-type
+ *  "Log In" CTA (payment proofs → /billing?billingTab=inbox&login=atrium). */
 function buildAdminNotificationHtml(
-  title: string, body: string, marker: string, stamp: string,
+  recipientName: string, title: string, body: string,
+  ctaUrl: string, ctaLabel: string, marker: string, stamp: string,
 ): string {
   return `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
@@ -346,16 +362,20 @@ function buildAdminNotificationHtml(
       <td align="center" style="padding:32px 16px;">
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px -2px rgba(0,0,0,0.08);">
           <tr>
-            <td style="background:linear-gradient(135deg,#10b981 0%,#059669 100%);padding:24px 32px;text-align:center;">
+            <td style="background:linear-gradient(135deg,#059669 0%,#0F172A 100%);padding:24px 32px;text-align:center;">
               <span style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#fef3c7;">Pro</span></span>
             </td>
           </tr>
           <tr>
             <td style="padding:32px;">
               ${e2eBannerHtml(marker, stamp)}
+              <p style="font-size:15px;font-weight:600;color:#0f172a;margin:0 0 8px;">Hello ${recipientName},</p>
               <h1 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">${title}</h1>
               <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px;white-space:pre-line;">${body}</p>
-              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #10b981;">
+              <div style="text-align:center;margin:24px 0 8px;">
+                <a href="${ctaUrl}" style="display:inline-block;background-color:#059669;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">${ctaLabel}</a>
+              </div>
+              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #059669;">
                 <p style="font-size:12px;color:#64748b;margin:0;">This notification was sent because a portal user took an action that requires your attention. You can manage which notifications you receive in Settings &rarr; Notifications.</p>
               </div>
             </td>
@@ -487,33 +507,50 @@ export const sendLiveRoleEmails = internalAction({
     }
 
     const firmName = firm.firmName || "PracticePro";
-    const inviteUrl = "https://practice-pro-vega.vercel.app?token=pp-e2e-sample-invite-token";
+    // The invite link shape production uses: /setup-password?token=<token>
+    // (resolvePortalBase → `${origin}/setup-password`), never the bare origin.
+    const inviteUrl = "https://practice-pro-vega.vercel.app/setup-password?token=pp-e2e-sample-invite-token";
     const pollSeconds = Math.min(30, Math.max(8, args.eventPollSeconds ?? 15));
 
-    // The six real production templates, mapped onto the four owner inboxes.
+    // Deep links — the post-overhaul CTA routing (owner spec 2026-12-13):
+    // internal staff → "Log In" → workspace; residents/clients → "Go to
+    // Portal" → their portal login (email prefilled).
+    const TASK_LOGIN_URL = "https://practice-pro-vega.vercel.app/tasks/e2e-tenancy-file-0001?login=atrium";
+    const PROOFS_LOGIN_URL = "https://practice-pro-vega.vercel.app/billing?billingTab=inbox&login=atrium";
+    const residentPortalUrl = (email: string) =>
+      `https://practice-pro-vega.vercel.app/portal/tenant/login?email=${encodeURIComponent(email.trim().toLowerCase())}`;
+    const clientPortalUrl = (email: string) =>
+      `https://practice-pro-vega.vercel.app/portal/client/login?email=${encodeURIComponent(email.trim().toLowerCase())}`;
+
+    // The real production templates, mapped onto the four owner inboxes.
     const sends: { role: string; to: string; subject: string; htmlContent: string }[] = [
       {
         // APP USER (workspace practitioner) — what a staff member receives
-        // when a task is assigned to them (createTask external path).
+        // when an INTERNAL task is assigned to them (createTask internal
+        // path): staff greeting + "Log In" CTA → the task in the workspace.
         role: "app_user__task_assigned",
         to: args.appUserEmail,
         subject: `[E2E ${marker}] New Task Assigned: Prepare tenancy file — Block C, Unit 7`,
         htmlContent: buildTaskAssignedHtml(
           "Chigozie", firmName, "Prepare tenancy file — Block C, Unit 7",
-          "Compile the executed tenancy agreement, inventory and last payment receipts for the Block C renewal review.",
-          "20/12/2026", marker, stamp,
+          "Compile the executed tenancy agreement, inventory schedule and last payment receipts for the Block C renewal review.",
+          "20/12/2026", TASK_LOGIN_URL, marker, stamp,
         ),
       },
       {
-        // APP USER / PROPERTY MANAGER — the share-with-the-PM case: what the
-        // property manager receives when a landlord/resident submits a
-        // payment proof from the portal (sendAdminNotificationEmail).
+        // APP USER / PROPERTY MANAGER — what the property manager receives
+        // when a RESIDENT submits a payment proof from the portal
+        // (submitPaymentProof → notifyFirmAdmins → sendAdminNotificationEmail).
+        // THE ACTOR IS THE RESIDENT/TENANT — the payer — never "(landlord)"
+        // (a landlord receives rent remittances; a tenant submits payment
+        // proofs). CTA opens the Payment Proofs review screen in Financials.
         role: "app_user__payment_proof_submitted",
         to: args.appUserEmail,
         subject: `[E2E ${marker}] New Payment Proof Submitted`,
         htmlContent: buildAdminNotificationHtml(
-          "New Payment Proof Submitted",
-          `Adeola Balogun (landlord) submitted a payment proof for the tenancy at Plot 12, Test Close.\n\nAmount: NGN 450,000\nReference: TRF-E2E-${Date.now()}\nSubmitted: just now\n\nOpen the Payment Proofs screen to review and confirm the payment.`,
+          "Chigozie", "New Payment Proof Submitted",
+          `Ngozi Eze (Resident) submitted a payment proof of ₦450,000 for the tenancy at Plot 12, Test Close.\n\nReference: TRF-E2E-${Date.now()}\nSubmitted: just now\n\nOpen the Payment Proofs screen to review and confirm the payment.`,
+          PROOFS_LOGIN_URL, "Log In — Review in Payment Proofs",
           marker, stamp,
         ),
       },
@@ -527,50 +564,105 @@ export const sendLiveRoleEmails = internalAction({
         ),
       },
       {
-        // RESIDENT — the rent reminder exactly as the automated WhatsApp→
-        // email fallback delivers it (plain paragraphs, same subject).
-        role: "resident__rent_reminder_fallback",
+        // RESIDENT — the rent reminder exactly as the automation engine's
+        // email channel delivers it (processScheduledMessages →
+        // buildAutomatedEmailHtml): firm letterhead, the payment link, a
+        // "Go to Portal" CTA and the automated/unsubscribe footer.
+        role: "resident__rent_reminder",
         to: args.residentEmail,
-        subject: `[E2E ${marker}] PracticePro rent reminder`,
-        htmlContent: [
-          e2eBannerHtml(marker, stamp),
-          `<p>Hello Ngozi,</p>`,
-          `<p>This is a reminder that your rent of NGN 450,000 for Plot 12, Test Close is due on 31/12/2026.</p>`,
-          `<p>Total payable this cycle: NGN 562,500 (rent + service charge).</p>`,
-          `<p>Please arrange payment to your property manager's account on file and upload your proof in the Residents' Portal.</p>`,
-          `<p>&mdash; ${firmName}, via PracticePro</p>`,
-        ].join(""),
+        subject: `[E2E ${marker}] Rent reminder — ${firmName}`,
+        htmlContent: e2eBannerHtml(marker, stamp) + buildAutomatedEmailHtml({
+          firmId: String(firm.firmId),
+          firmName,
+          body:
+            `Hi Ngozi Eze,\n\n` +
+            `A reminder that your rent of ₦450,000 for Unit 7, Block C at Plot 12, Test Close is due on 31/12/2026.\n\n` +
+            `Total payable this cycle: ₦562,500 (rent ₦450,000 + service charge ₦112,500).\n\n` +
+            `Pay securely: ${residentPortalUrl(args.residentEmail)}\n` +
+            `If you have already paid, please upload your receipt in the portal so we can confirm quickly.\n\n` +
+            `Thank you,\n${firmName}`,
+          contactKey: args.residentEmail.trim().toLowerCase(),
+          portalCta: { label: "Go to Portal", url: residentPortalUrl(args.residentEmail) },
+        }),
       },
       {
-        // CLIENT — the retainer invoice exactly as retainerBilling's
-        // processOutboxEntry sends it.
-        role: "client__retainer_invoice",
+        // RESIDENT — the payment receipt exactly as the payment_receipt
+        // email channel delivers it: same branded shell, transactional
+        // (no unsubscribe link — "it concerns your tenancy"), "Go to Portal" CTA.
+        role: "resident__payment_receipt",
+        to: args.residentEmail,
+        subject: `[E2E ${marker}] Payment receipt — ${firmName}`,
+        htmlContent: e2eBannerHtml(marker, stamp) + buildAutomatedEmailHtml({
+          firmId: String(firm.firmId),
+          firmName,
+          body:
+            `Dear Ngozi Eze,\n\n` +
+            `We confirm receipt of your rent payment of ₦450,000 for Plot 12, Test Close (December 2026 cycle).\n\n` +
+            `Receipt No: RCP-E2E-0001\n` +
+            `Payment date: ${stamp.slice(0, 10)}\n\n` +
+            `Your account is now fully settled. Thank you for your prompt payment.`,
+          contactKey: null,
+          includeUnsubscribe: false,
+          portalCta: { label: "Go to Portal", url: residentPortalUrl(args.residentEmail) },
+        }),
+      },
+      {
+        // CLIENT — the fee note (retainer invoice) exactly as
+        // retainerBilling's processOutboxEntry now sends it: a law-firm fee
+        // note addressed to a CLIENT ("Dear Mr. Emeka Okafor"), itemized
+        // rows, Vega branding, and a "Pay Invoice in Portal" CTA deep-linked
+        // to the Client Portal login — not "reply with your payment evidence".
+        role: "client__fee_note",
         to: args.clientEmail,
-        subject: `[E2E ${marker}] Invoice INV-E2E-0001 from ${firmName}`,
-        htmlContent: [
-          e2eBannerHtml(marker, stamp),
-          `<p>Dear Barr. Emeka,</p>`,
-          `<p>Your retainer invoice <strong>INV-E2E-0001</strong> for <strong>&#8358;750,000</strong> (covering: December 2026 retainer services) has been issued and is due on 31/12/2026.</p>`,
-          `<p>Please arrange payment according to our agreed terms and reply to this email with your payment evidence.</p>`,
-          `<p>Thank you.</p>`,
+        subject: `[E2E ${marker}] Fee Note INV-E2E-0001 from ${firmName}`,
+        htmlContent: e2eBannerHtml(marker, stamp) + [
+          `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">`,
+          `<div style="border-bottom:3px solid #1E3A8A;padding-bottom:12px;margin-bottom:20px;">`,
+          `<span style="font-size:18px;font-weight:700;color:#0f172a;">${firmName}</span>`,
+          `<span style="display:inline-block;margin-left:10px;font-size:11px;font-weight:800;color:#1E3A8A;background:#EFF6FF;padding:3px 10px;border-radius:6px;letter-spacing:1.5px;">VEGA</span>`,
+          `</div>`,
+          `<p style="color:#1f2937;font-size:15px;line-height:1.7;">Dear Mr. Emeka Okafor,</p>`,
+          `<p style="color:#1f2937;font-size:15px;line-height:1.7;">Your fee note for this billing cycle is ready:</p>`,
+          `<div style="margin:16px 0;">`,
+          `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;"><span style="font-size:13px;color:#64748b;font-weight:600;">Fee Note</span><span style="font-size:13px;color:#1e293b;font-weight:700;">INV-E2E-0001</span></div>`,
+          `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;"><span style="font-size:13px;color:#64748b;font-weight:600;">Covers</span><span style="font-size:13px;color:#1e293b;font-weight:700;">December 2026 retainer services</span></div>`,
+          `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;"><span style="font-size:13px;color:#64748b;font-weight:600;">Amount Due</span><span style="font-size:13px;color:#1e293b;font-weight:700;">₦750,000</span></div>`,
+          `<div style="display:flex;justify-content:space-between;padding:8px 0;"><span style="font-size:13px;color:#64748b;font-weight:600;">Due Date</span><span style="font-size:13px;color:#1e293b;font-weight:700;">31/12/2026</span></div>`,
+          `</div>`,
+          `<div style="text-align:center;margin:24px 0 8px;">`,
+          `<a href="${clientPortalUrl(args.clientEmail)}" style="display:inline-block;background-color:#1E3A8A;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Pay Invoice in Portal</a>`,
+          `</div>`,
+          `<p style="color:#64748b;font-size:12px;line-height:1.6;margin:0 0 8px;">In your Client Portal you can review the itemized fee note, pay securely by card (Paystack) or bank transfer, and upload your payment evidence — the firm confirms receipt directly in the portal.</p>`,
+          `<p style="margin:16px 0 0;color:#64748b;font-size:11px;line-height:1.6;border-top:1px solid #e2e8f0;padding-top:12px;">Sent via <span style="font-weight:600;color:#64748b;">Vega</span> on behalf of ${firmName} — built by PracticePro.</p>`,
+          `</div>`,
         ].join(""),
       },
       {
-        // LANDLORD — the payment receipt as the payment_receipt email
-        // fallback delivers it.
-        role: "landlord__payment_receipt",
+        // LANDLORD — the rent-collection notice. Real-world casting (owner
+        // spec 2026-12-13): the TENANT pays the rent; the LANDLORD receives
+        // the collection confirmation + remittance expectation. Landlords are
+        // NOT portal users in this system — so NO portal CTA and NO
+        // "Log In": the property manager handles remittance and statements.
+        role: "landlord__rent_collection_notice",
         to: args.landlordEmail,
-        subject: `[E2E ${marker}] PracticePro payment receipt`,
-        htmlContent: [
-          e2eBannerHtml(marker, stamp),
-          `<p>Dear Adeola,</p>`,
-          `<p>This is to confirm the rent payment received for Plot 12, Test Close.</p>`,
-          `<p>Amount: NGN 450,000</p>`,
-          `<p>Receipt No: RCP-E2E-0001</p>`,
-          `<p>Payment date: ${stamp.slice(0, 10)}</p>`,
-          `<p>Your property manager has been notified and the ledger has been updated.</p>`,
-          `<p>&mdash; ${firmName}, via PracticePro</p>`,
-        ].join(""),
+        subject: `[E2E ${marker}] Rent collected — Plot 12, Test Close (December 2026)`,
+        htmlContent: e2eBannerHtml(marker, stamp) + buildAutomatedEmailHtml({
+          firmId: String(firm.firmId),
+          firmName,
+          body:
+            `Dear Mrs. Adeola Balogun,\n\n` +
+            `This is to confirm that rent has been collected on your property at Plot 12, Test Close.\n\n` +
+            `Tenant: Ngozi Eze (Unit 7, Block C)\n` +
+            `Amount received: ₦450,000\n` +
+            `Cycle: December 2026\n` +
+            `Receipt No: RCP-E2E-0001\n` +
+            `Payment date: ${stamp.slice(0, 10)}\n\n` +
+            `The tenancy ledger has been updated. In line with your management agreement, the net remittance (after the agreed management fee) will be paid into your designated account following reconciliation, and your statement is available from your property manager on request.\n\n` +
+            `${firmName}`,
+          contactKey: null,
+          includeUnsubscribe: false,
+          portalCta: null,
+        }),
       },
     ];
 

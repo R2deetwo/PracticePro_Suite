@@ -38,6 +38,7 @@ import { resolveUserBySessionToken, hashSessionToken } from "./sessions";
 // run in the ruleEngineSweep cron — convex/automationRules.ts).
 import { dispatchRulesForEvent } from "./automationRules";
 import { notifyFounders } from "./founderNotifications";
+import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
 // ROUND 53 (owner spec 2026-12-06): per-user reminder delivery channels —
 // default-true { inApp, email, whatsapp } preferences, E.164 user numbers.
@@ -4123,6 +4124,7 @@ export const checkJoinRequestStillPending = internalQuery({
     return {
       stillPending: true,
       firmName: String(firm?.name || "your workspace"),
+      firmProduct: String(firm?.product || ""),
       joinerName: String(user.name || user.email || "A new user"),
       joinerEmail: String(user.email || ""),
       admins,
@@ -4174,6 +4176,9 @@ export const sendJoinRequestEmailFallback = internalAction({
               <div style="margin-top:8px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #2563eb;">
                 <p style="font-size:13px;color:#334155;margin:0 0 6px;font-weight:700;">To approve:</p>
                 <p style="font-size:13px;color:#475569;margin:0;">Open the PracticePro app → Settings → Firm → Team → find ${state.joinerName} → <strong>Grant Access</strong>.</p>
+              </div>
+              <div style="text-align:center;margin:28px 0 32px;">
+                <a href="${workspaceLoginUrl(state.firmProduct, "/settings")}" style="display:inline-block;background-color:#2563eb;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Log In</a>
               </div>
               <p style="font-size:12px;color:#94a3b8;margin:16px 0 0;">
                 You're receiving this because the join request hasn't been actioned in the 24 hours
@@ -5640,10 +5645,26 @@ export const createTask = mutation({
     await ctx.db.insert("tasks", taskDoc);
 
     // 4. Create notifications for ALL assignees
-    //    - Internal team: in-app only
+    //    - Internal team: in-app (+ push via the notification pipeline) +
+    //      the task email below when the member has no push device
     //    - External (client/tenant): in-app + email (+ WhatsApp if opted in)
     const assigneeType = args.assigneeType || "team";
     const isExternal = assigneeType === "client" || assigneeType === "tenant";
+
+    // FIRM PRODUCT → branding (footer product label) + the ?login= theme
+    // key for the workspace deep link (owner spec 2026-12-13: internal
+    // staff CTAs say "Log In" and land on the workspace login, never the
+    // marketing landing page).
+    let firmProduct: string | null = null;
+    try {
+      const firmRow: any = await ctx.db.get(firmId as any);
+      firmProduct = firmRow?.product ?? null;
+    } catch { /* best-effort branding */ }
+    const productFooter =
+      firmProduct === "property" ? "Atrium &middot; Property Management"
+      : firmProduct === "unified" ? "Komplete &middot; Legal &amp; Property Management"
+      : firmProduct === "legal" ? "Vega &middot; Legal Practice Management"
+      : "Practice Management";
 
     // Use Promise.allSettled instead of Promise.all so that if ONE
     // notification insert fails, it doesn't reject the entire mutation.
@@ -5673,43 +5694,32 @@ export const createTask = mutation({
           updatedAt: Date.now(),
         });
 
-        // For external assignees, schedule email + WhatsApp dispatch
-        // (best-effort — failures here don't affect the task or notification)
+        // Look up the assignee user to get their email/phone.
+        // assigneeId might be a custom UUID (not a Convex _id), so
+        // ctx.db.get() may throw — use a query fallback instead.
+        let assigneeUser: any = null;
+        try {
+          assigneeUser = await ctx.db.get(assigneeId as any) as any;
+        } catch {
+          // assigneeId is not a valid Convex _id — try looking up
+          // by the custom 'id' field in the users table
+          assigneeUser = await ctx.db
+            .query("users")
+            .withIndex("by_custom_id", (q: any) => q.eq("id", assigneeId))
+            .first();
+        }
+        const assigneeEmail = assigneeUser ? (assigneeUser.email || assigneeUser.tokenIdentifier) : null;
+
         if (isExternal) {
-          try {
-            // Look up the assignee user to get their email/phone.
-            // assigneeId might be a custom UUID (not a Convex _id), so
-            // ctx.db.get() may throw — use a query fallback instead.
-            let assigneeUser: any = null;
+          // ── EXTERNAL (client/tenant) assignee — the PORTAL email ──────
+          // CTA contract: "Go to Portal" → the assignee's portal login with
+          // the email prefilled (never the marketing landing page).
+          if (assigneeEmail) {
             try {
-              assigneeUser = await ctx.db.get(assigneeId as any) as any;
-            } catch {
-              // assigneeId is not a valid Convex _id — try looking up
-              // by the custom 'id' field in the users table
-              assigneeUser = await ctx.db
-                .query("users")
-                .withIndex("by_custom_id", (q: any) => q.eq("id", assigneeId))
-                .first();
-            }
-
-            if (assigneeUser) {
-              const email = assigneeUser.email || assigneeUser.tokenIdentifier;
-              // ROUND 53: whatsappNumber is the purpose-specific destination
-              // (phone is the fallback); the opt-in check is the DEFAULT-TRUE
-              // notificationPreferences.whatsapp (reminderChannels.ts).
-              const phone = assigneeUser.whatsappNumber || assigneeUser.phone;
-              const whatsappOptIn = userWhatsAppOptIn(assigneeUser);
-
-              // Schedule email dispatch (primary external channel)
-              // NOTE: sendEmail expects `htmlContent` (not `html`) and
-              // requires `firmId`. Previously this passed `html` and omitted
-              // `firmId`, causing the scheduled action to fail.
-              if (email) {
-                try {
-                  await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
-                    to: email,
-                    subject: `New Task Assigned: ${args.title}`,
-                    htmlContent: `<!DOCTYPE html>
+              await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+                to: assigneeEmail,
+                subject: `New Task Assigned: ${args.title}`,
+                htmlContent: `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
 <body style="margin:0;padding:0;background:#f4f6f8;-webkit-text-size-adjust:100%;">
@@ -5724,9 +5734,9 @@ export const createTask = mutation({
           </tr>
           <tr>
             <td style="background:#ffffff;padding:32px 32px 24px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeUser.name || 'there'},</p>
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeUser?.name || 'there'},</p>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
-                ${creatorName} has assigned you a task:
+                ${creatorName} has shared a task with you:
               </p>
               <div style="background:#f8fafc;padding:16px;border-radius:8px;margin:16px 0;border-left:4px solid #16A34A;">
                 <h3 style="margin:0 0 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">${args.title}</h3>
@@ -5734,16 +5744,16 @@ export const createTask = mutation({
                 ${args.dueDate ? `<p style="color:#dc2626;margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><strong>Due: ${new Date(args.dueDate).toLocaleDateString('en-GB')}</strong></p>` : ''}
               </div>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
-                Please log in to your portal to view and complete this task.
+                You can view this item, track updates and reply to your team right inside your portal.
               </p>
               <div style="text-align:center;margin:28px 0 32px;">
-                <a href="https://practice-pro-vega.vercel.app" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Go to Portal</a>
+                <a href="${portalLoginUrl(assigneeType === 'client' ? 'client' : 'tenant', assigneeEmail)}" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Go to Portal</a>
               </div>
             </td>
           </tr>
           <tr>
             <td style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-              <p style="text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; Practice Management</p>
+              <p style="text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; ${productFooter}</p>
             </td>
           </tr>
         </table>
@@ -5752,29 +5762,90 @@ export const createTask = mutation({
   </table>
 </body>
 </html>`,
-                    firmId,
-                  });
-                } catch (e) {
-                  console.warn("[createTask] Email scheduling failed:", e);
-                }
-              }
-
-              // Schedule WhatsApp dispatch (secondary, only if opted in)
-              if (phone && whatsappOptIn) {
-                try {
-                  await ctx.scheduler.runAfter(0, internal.communications.sendWhatsAppCore as any, {
-                    to: phone,
-                    messageText: `New task assigned: "${args.title}"${args.dueDate ? ` — due ${new Date(args.dueDate).toLocaleDateString('en-GB')}` : ''}. Log in to your portal to view and complete it.`,
-                    firmId,
-                  });
-                } catch (e) {
-                  console.warn("[createTask] WhatsApp scheduling failed:", e);
-                }
-              }
+                firmId,
+              });
+            } catch (e) {
+              console.warn("[createTask] Email scheduling failed:", e);
             }
-          } catch (e) {
-            // External notification dispatch is best-effort — don't fail
-            console.error("[createTask] External notification dispatch failed:", e);
+          }
+
+          // Schedule WhatsApp dispatch (secondary, only if opted in)
+          const phone = assigneeUser ? (assigneeUser.whatsappNumber || assigneeUser.phone) : null;
+          const whatsappOptIn = assigneeUser ? userWhatsAppOptIn(assigneeUser) : false;
+          if (phone && whatsappOptIn) {
+            try {
+              await ctx.scheduler.runAfter(0, internal.communications.sendWhatsAppCore as any, {
+                to: phone,
+                messageText: `New task assigned: "${args.title}"${args.dueDate ? ` — due ${new Date(args.dueDate).toLocaleDateString('en-GB')}` : ''}. Log in to your portal to view and complete it.`,
+                firmId,
+              });
+            } catch (e) {
+              console.warn("[createTask] WhatsApp scheduling failed:", e);
+            }
+          }
+        } else {
+          // ── INTERNAL team assignee — the WORKSPACE email ─────────────
+          // (owner spec 2026-12-13): internal tasks ("Prepare tenancy
+          // file…") address the staff member by name and carry a "Log In"
+          // CTA deep-linked to the task inside the workspace —
+          // /tasks/<taskId>?login=<product> opens the product-scoped login
+          // modal for an unauthenticated clicker and lands an
+          // authenticated one straight on the record. SMART DELIVERY: an
+          // assignee with push notifications enabled gets the FCM push
+          // instead — email + push together would be double-notification.
+          if (assigneeEmail && (assigneeUser as any)?.pushNotificationEnabled !== true) {
+            try {
+              await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+                to: assigneeEmail,
+                subject: `New Task Assigned: ${args.title}`,
+                htmlContent: `<!DOCTYPE html>
+<html lang="en" style="margin:0;padding:0;">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
+<body style="margin:0;padding:0;background:#f4f6f8;-webkit-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;min-height:100vh;">
+    <tr>
+      <td align="center" style="padding:40px 16px;">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0F172A 0%,#16A34A 100%);border-radius:16px 16px 0 0;padding:28px 32px 20px;text-align:center;">
+              <span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:26px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#16A34A;">Pro</span></span>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#ffffff;padding:32px 32px 24px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeUser?.name || 'there'},</p>
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
+                ${creatorName} assigned you an internal task:
+              </p>
+              <div style="background:#f8fafc;padding:16px;border-radius:8px;margin:16px 0;border-left:4px solid #16A34A;">
+                <h3 style="margin:0 0 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">${args.title}</h3>
+                ${args.description ? `<p style="color:#64748b;margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">${args.description}</p>` : ''}
+                ${args.dueDate ? `<p style="color:#dc2626;margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><strong>Due: ${new Date(args.dueDate).toLocaleDateString('en-GB')}</strong></p>` : ''}
+              </div>
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
+                Open the task in your workspace to see the full brief, attach files and update its status.
+              </p>
+              <div style="text-align:center;margin:28px 0 32px;">
+                <a href="${workspaceLoginUrl(firmProduct, `/tasks/${taskId}`)}" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Log In</a>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
+              <p style="text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; ${productFooter}</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
+                firmId,
+              });
+            } catch (e) {
+              console.warn("[createTask] Internal staff email scheduling failed:", e);
+            }
           }
         }
       } catch (e) {
@@ -9177,10 +9248,23 @@ async function sendTaskReminder(ctx: any, task: any, type: 'halfway' | 'final') 
             // scheduler rejected it at validation on every run (silently —
             // swallowed by the .catch) and external task reminder emails
             // NEVER went out.
+            // 2026-12-13 (owner spec): the reminder wears the branded shell
+            // with a "Go to Portal" CTA to the assignee's portal login —
+            // never a bare "log in to your portal" paragraph with no link.
+            const portalKind = (task.assigneeType === 'client') ? 'client' : 'tenant';
             await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
               to: email,
               subject: `${type === 'halfway' ? 'Task Reminder' : 'Final Reminder'}: ${task.title}`,
-              htmlContent: `<p>Hi ${user.name || 'there'},</p><p>${messageText}</p><p>Please log in to your portal to complete this task.</p>`,
+              htmlContent: [
+                `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">`,
+                `<p style="color:#1f2937;font-size:15px;line-height:1.7;">Hello ${user.name || 'there'},</p>`,
+                `<p style="color:#1f2937;font-size:15px;line-height:1.7;">${messageText}</p>`,
+                `<div style="text-align:center;margin:24px 0 8px;">`,
+                `<a href="${portalLoginUrl(portalKind as any, email)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Go to Portal</a>`,
+                `</div>`,
+                `<p style="color:#64748b;font-size:12px;line-height:1.6;">Open the task, add any updates and mark it done right inside your portal.</p>`,
+                `</div>`,
+              ].join(""),
               firmId: task.firmId,
             }).catch(() => {});
           }
