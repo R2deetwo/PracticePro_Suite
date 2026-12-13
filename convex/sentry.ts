@@ -975,6 +975,9 @@ export const logAutomation = mutation({
       v.literal("lease_renewal"),
       v.literal("court_reminder"),
       v.literal("court_update"),
+      // ROUND 53 — lawyer calendar-event reminders (proactive.sendEvent-
+      // Reminders); logged with its matter linkage when the event has one.
+      v.literal("event_reminder"),
     ),
     channel: v.union(v.literal("whatsapp"), v.literal("email"), v.literal("sms"), v.literal("portal"), v.literal("in-app")),
     recipient: v.string(),

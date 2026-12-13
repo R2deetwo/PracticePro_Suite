@@ -26,7 +26,7 @@ import TeamDiscussionTab from './TeamDiscussionTab';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { Button } from '../ui';
+import { Button, Menu, MenuItem, MenuSeparator } from '../ui';
 import { useMatterState } from '../../contexts/MatterContext';
 import { useDocumentState } from '../../contexts/DocumentContext';
 import { useExecutionState } from '../../contexts/ExecutionContext';
@@ -41,12 +41,27 @@ import { resolveContactById } from '../../utils/resolveContact';
 // diary agree on what counts as a court matter.
 import { getCourtModeMatters } from '../aloa/courtModeUtils';
 import { useProduct } from '../../contexts/ProductContext';
+// ROUND 57 (owner spec 2026-12-09, appeals chunk): the appeal-chain strip —
+// Linked Matters navigation (originating matter → Court of Appeal → Supreme
+// Court) and the derived "On appeal" marker.
+import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
+// ROUND 1 — C4: the court-orders surface (read + record + the append-only
+// status transitions). 2026-12-12 (the four-chunk brief): the orders and
+// the applications moved OUT of Endorsements into their own dedicated
+// APPLICATIONS & ORDERS tab on this view.
+import { CourtOrdersCard } from './CourtOrdersCard';
+import { ApplicationsCard } from './ApplicationsCard';
+import { FeesCard } from './FeesCard';
+// UI polish round (owner spec): the review-reminder banner — overdue /
+// imminent file reviews are unmistakable on the matter header, with the
+// explicit Mark-as-reviewed vs Clear actions.
+import ReviewReminderBanner from './ReviewReminderBanner';
 
-const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, ...rest }) => (
+const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; compact?: boolean; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, compact, ...rest }) => (
     <button
         onClick={onClick}
         data-tour-id={rest['data-tour-id']}
-        className={`flex-none text-center relative whitespace-nowrap py-3 px-4 border-b-2 font-semibold text-sm transition-colors ${isActive
+        className={`flex-none text-center relative whitespace-nowrap border-b-2 font-semibold transition-colors ${compact ? 'px-2.5 sm:px-3 text-xs sm:text-sm' : 'px-4 text-sm'} ${isActive
             ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-50/50 dark:bg-primary-900/10'
             : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
@@ -70,7 +85,7 @@ const SlimDetailItem: React.FC<{ label: string, value: React.ReactNode, icon?: R
     </div>
 );
 
-type MatterTab = 'notes' | 'schedule_tasks' | 'billing' | 'documents';
+type MatterTab = 'notes' | 'applications_orders' | 'schedule_tasks' | 'billing' | 'documents';
 
 const MatterDetailViewContent: React.FC = () => {
     const { addToast, closeModal, openModal, navigateTo, selectedId, currentHistoryEntry, updateCurrentHistoryEntry } = useUI();
@@ -98,14 +113,16 @@ const MatterDetailViewContent: React.FC = () => {
     // Omitting it (as before) let any firm member deep-link into a private
     // matter's full details.
     const onDemandMatter = useQuery(
-        api.myFunctions.getMatterDetails, 
-        (!matterState.matters.find(m => m.id === selectedId) && selectedId && currentUser?.firmId) 
+        api.myFunctions.getMatterDetails,
+        (selectedId && currentUser?.firmId)
             ? { matterId: selectedId, firmId: currentUser.firmId, requestUserId: currentUser?.id, sessionToken: (bearerToken ?? undefined) } 
             : 'skip'
     );
 
-    // Track whether the on-demand query is still loading (undefined = loading, null = not found)
-    const isOnDemandLoading = selectedId && onDemandMatter === undefined && !matterState.matters.find(m => m.id === selectedId);
+    // Load the matter-scoped records even when the matter itself is already
+    // in the firm list: that list is intentionally bounded and may carry
+    // records under either the legacy UUID or Convex _id convention.
+    const isOnDemandLoading = Boolean(selectedId && currentUser?.firmId && onDemandMatter === undefined);
 
     // TASK: Timeout fallback — if the on-demand query takes more than 8 seconds,
     // stop showing the skeleton and show a "not found" message instead.
@@ -132,9 +149,13 @@ const MatterDetailViewContent: React.FC = () => {
     
     const matterData = useMemo(() => {
         const inState = matterState.matters.find(m => m.id === selectedId);
-        if (inState) return inState;
-        return onDemandMatter ? onDemandMatter : null;
+        if (onDemandMatter !== undefined) return onDemandMatter || null;
+        return inState || null;
     }, [matterState.matters, selectedId, onDemandMatter]);
+    const matterReferenceIds = useMemo(
+        () => new Set([selectedId, matterData?.id, String((matterData as any)?._id || "")].filter(Boolean).map(String)),
+        [selectedId, matterData],
+    );
     
     // Filtered data for this matter — all computed unconditionally so hooks always fire in same order
     // V3 (V-MATTER-13): documents match EITHER convention — the legacy
@@ -143,46 +164,51 @@ const MatterDetailViewContent: React.FC = () => {
     const documents = useMemo(() => {
         if (onDemandMatter?.documents) return onDemandMatter.documents;
         return documentState.documents.filter(d =>
-            d.matterId === selectedId || (d as any).matter?.id === selectedId
+            matterReferenceIds.has(String(d.matterId || "")) || matterReferenceIds.has(String(d.matter?.id || ""))
         );
-    }, [documentState.documents, selectedId, onDemandMatter]);
+    }, [documentState.documents, matterReferenceIds, onDemandMatter]);
 
     const tasks = useMemo(() => {
         if (onDemandMatter?.tasks) return onDemandMatter.tasks;
-        return executionState.tasks.filter(t => t.matterId === selectedId);
-    }, [executionState.tasks, selectedId, onDemandMatter]);
+        return executionState.tasks.filter(t => matterReferenceIds.has(String(t.matterId || "")));
+    }, [executionState.tasks, matterReferenceIds, onDemandMatter]);
 
     const timeEntries = useMemo(() => {
         if (onDemandMatter?.timeEntries) return onDemandMatter.timeEntries;
-        return financeState.timeEntries.filter(t => t.matterId === selectedId);
-    }, [financeState.timeEntries, selectedId, onDemandMatter]);
+        return financeState.timeEntries.filter(t => matterReferenceIds.has(String(t.matterId || "")));
+    }, [financeState.timeEntries, matterReferenceIds, onDemandMatter]);
 
     const expenses = useMemo(() => {
         if (onDemandMatter?.expenses) return onDemandMatter.expenses;
-        return financeState.expenses.filter(e => e.matterId === selectedId);
-    }, [financeState.expenses, selectedId, onDemandMatter]);
+        return financeState.expenses.filter(e => matterReferenceIds.has(String(e.matterId || "")));
+    }, [financeState.expenses, matterReferenceIds, onDemandMatter]);
 
     const events = useMemo(() => {
         if (onDemandMatter?.events) return onDemandMatter.events;
-        return executionState.events.filter(e => e.matterId === selectedId);
-    }, [executionState.events, selectedId, onDemandMatter]);
+        return executionState.events.filter(e => matterReferenceIds.has(String(e.matterId || "")));
+    }, [executionState.events, matterReferenceIds, onDemandMatter]);
 
     const invoices = useMemo(() => {
         // V3 (V-MATTER-14): invoices relate to matters via EITHER the new
         // `matterId` column or the legacy `matter: {id}` snapshot — the old
         // snapshot-only filter hid every invoice created with the new link.
         return financeState.invoices.filter(i =>
-            (i.matter && i.matter.id === selectedId) || (i as any).matterId === selectedId
+            (i.matter && matterReferenceIds.has(String(i.matter.id || ""))) || matterReferenceIds.has(String((i as any).matterId || ""))
         );
-    }, [financeState.invoices, selectedId]);
+    }, [financeState.invoices, matterReferenceIds]);
 
     const notePages = useMemo(() => {
         if (onDemandMatter?.notes) return onDemandMatter.notes;
-        return documentState.notePages.filter(n => n.matterId === selectedId);
-    }, [documentState.notePages, selectedId, onDemandMatter]);
+        return documentState.notePages.filter(n => matterReferenceIds.has(String(n.matterId || "")));
+    }, [documentState.notePages, matterReferenceIds, onDemandMatter]);
 
     const resolveTab = (t?: string): MatterTab => {
         if (t === 'endorsements_logs' || t === 'endorsements') return 'notes';
+        // 2026-12-12 (the four-chunk brief): the dedicated Applications &
+        // Orders tab — applications and orders moved out of Endorsements.
+        // Deep-link aliases: 'applications_orders' (the tab's own key),
+        // 'applications' and 'orders' (the singular surfaces).
+        if (t === 'applications_orders' || t === 'applications' || t === 'orders') return 'applications_orders';
         // Legacy aliases: 'overview' (old Brief tab) and 'processes' both
         // redirect to 'notes' (Endorsements) since the Brief tab was removed
         // per user request — it was non-functional.
@@ -192,7 +218,7 @@ const MatterDetailViewContent: React.FC = () => {
         // silently. Mapped explicitly to documents (the closest shared-content
         // tab) until a dedicated matter-messages tab exists.
         if (t === 'messages' || t === 'communications') return 'documents';
-        const validTabs: MatterTab[] = ['notes', 'schedule_tasks', 'billing', 'documents'];
+        const validTabs: MatterTab[] = ['notes', 'applications_orders', 'schedule_tasks', 'billing', 'documents'];
         return validTabs.includes(t as MatterTab) ? (t as MatterTab) : 'notes'; // default to Endorsements (first tab)
     };
 
@@ -200,6 +226,11 @@ const MatterDetailViewContent: React.FC = () => {
     const [activeTab, setActiveTab] = useState<MatterTab>(resolveTab(initialTab));
     const [showWorkflow, setShowWorkflow] = useState(false);
     const [showMoreMenu, setShowMoreMenu] = useState(false);
+    // CHUNK 5 (owner spec 2026-12-08): the ⋮ menu rides the shared ui/Menu
+    // primitive — portal-anchored, collision-clamped, compact 200-280px,
+    // one MenuItem grammar (16px stroke icons, gap-3, medium labels) and a
+    // separator before destructive actions.
+    const moreMenuTriggerRef = useRef<HTMLButtonElement>(null);
     const [updatingStage, setUpdatingStage] = useState<string | null>(null);
 
     // Reset active tab if the current tab's render condition becomes false
@@ -234,12 +265,12 @@ const MatterDetailViewContent: React.FC = () => {
     // Auto-initialize baseline for new matters to avoid "everything is unread" shock
     // SIMPLIFY FIX: 'overview' is a removed tab (resolveTab maps it to notes) and
     // 'documents' was never initialized — fresh matters could show phantom unread
-    // counts on the Documents tab. Iterate over the four real tabs instead.
+    // counts on the Documents tab. Iterate over the five real tabs instead.
     useEffect(() => {
         if (!matterData) return;
         const isNewMatter = matterData.createdAt && (Date.now() - new Date(matterData.createdAt).getTime() < 60000);
         if (isNewMatter) {
-            (['notes', 'schedule_tasks', 'billing', 'documents'] as MatterTab[]).forEach(t => {
+            (['notes', 'applications_orders', 'schedule_tasks', 'billing', 'documents'] as MatterTab[]).forEach(t => {
                 if (getTabBaseline(t) === 0) {
                     updateTabBaseline(t);
                 }
@@ -501,126 +532,170 @@ const MatterDetailViewContent: React.FC = () => {
                                 />
                             )}
 
-                            {/* ⋮ More menu */}
+                            {/* ⋮ More menu — ui/Menu primitive (CHUNK 5) */}
                             <div className="relative">
                                 <button
+                                    ref={moreMenuTriggerRef}
                                     onClick={(e) => { e.stopPropagation(); setShowMoreMenu(m => !m); }}
                                     className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
                                     title="More actions"
+                                    aria-haspopup="menu"
+                                    aria-expanded={showMoreMenu}
                                 >
                                     <MoreVertical className="w-4 h-4" />
                                 </button>
-                                {showMoreMenu && (
-                                    <>
-                                        <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-                                        <div className="absolute right-0 top-full mt-1 z-50 min-w-[200px] bg-white dark:bg-zinc-800 rounded-lg shadow-lg border border-slate-200 dark:border-zinc-700 py-1 overflow-hidden">
-                                            {/* ONE shared row grammar for every item (owner spec
-                                                2026-11-29): identical layout, padding, icon slot
-                                                (w-4 h-4 shrink-0), gap-3, and text-sm typography
-                                                so all icons and labels align on a single axis.
-                                                ROOT CAUSE of the old misalignment: the middle rows
-                                                came from <Button> (which injects the default md
-                                                size's px-4 py-2 text-sm, beating the callers' px-3
-                                                text-2xs in Tailwind's lexicographic emission)
-                                                while the first/last rows were raw buttons at
-                                                text-2xs — two sizes and two indents in one menu.
-                                                Only the semantic color tier varies now:
-                                                standard / caution / destructive. */}
-                                            <Button
-                                                variant="bare"
-                                                icon={EditIcon}
-                                                onClick={() => { setShowMoreMenu(false); openModal('editMatter', matterData.id); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                            >
-                                                Edit Matter
-                                            </Button>
-                                            {/* V3 (V-MATTER-3/15): the lifecycle menu — Close/Reopen
-                                                (validated transitions), Assign Team (single-matter;
-                                                the modal path existed but nothing opened it) and
-                                                Link Contacts (secondary contacts on the REAL field). */}
-                                            {(matterData as any).status === 'Closed' ? (
-                                                <Button
-                                                    variant="bare"
-                                                    onClick={() => { setShowMoreMenu(false); matterActions.handleReopenMatter(matterData.id).catch(() => {}); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                                >
-                                                    <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg> Reopen Matter
-                                                </Button>
-                                            ) : (
-                                                <Button
-                                                    variant="bare"
-                                                    onClick={() => { setShowMoreMenu(false); openModal('closeMatter', matterData.id); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                                >
-                                                    <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg> Close Matter
-                                                </Button>
-                                            )}
-                                            <Button
-                                                variant="bare"
-                                                onClick={() => { setShowMoreMenu(false); openModal('assignUsers', matterData.id, { item: matterData, itemType: 'Matter', itemTitle: matterData.title }); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                            >
-                                                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Assign Team
-                                            </Button>
-                                            <Button
-                                                variant="bare"
-                                                onClick={() => { setShowMoreMenu(false); openModal('linkContactToMatter', matterData.id); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                            >
-                                                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg> Link Contacts
-                                            </Button>
-                                            {canArchiveMatters && (
-                                                <Button
-                                                    variant="bare"
-                                                    onClick={() => { setShowMoreMenu(false); openModal('archiveMatter', matterData.id); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-amber-600 hover:bg-amber-50/70 dark:text-amber-400 dark:hover:bg-amber-900/20"
-                                                >
-                                                    <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg> Archive Matter
-                                                </Button>
-                                            )}
-                                            {currentUser?.role === 'Admin' && (
-                                                <Button
-                                                    variant="bare"
-                                                    icon={CogIcon}
-                                                    onClick={() => { setShowMoreMenu(false); openModal('editWorkflow', workflow?.id, { subCategoryName: matterData.subCategory }); }}
-                                                    className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                                                >
-                                                    Edit Workflow
-                                                </Button>
-                                            )}
-                                            <div className="border-t border-slate-100 dark:border-zinc-700" />
-                                            <Button
-                                                variant="bare"
-                                                disabled={privacyLoading}
-                                                onClick={() => { setShowMoreMenu(false); handleTogglePrivacy(); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-amber-600 hover:bg-amber-50/70 dark:text-amber-400 dark:hover:bg-amber-900/20"
-                                            >
-                                                <LockClosedIcon className="w-4 h-4 shrink-0" />
-                                                {(matterData as any).isPrivate ? 'Remove Privacy' : 'Make Private'}
-                                                {privacyLoading && <span className="ml-auto opacity-60" aria-hidden="true">...</span>}
-                                            </Button>
-                                            <div className="border-t border-slate-100 dark:border-zinc-700" />
-                                            <Button
-                                                variant="bare"
-                                                icon={TrashIcon}
-                                                onClick={() => { setShowMoreMenu(false); confirmDelete(); }}
-                                                className="w-full flex items-center justify-start gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 transition-colors text-red-600 hover:bg-red-50/70 dark:text-red-400 dark:hover:bg-red-900/20"
-                                            >
-                                                Delete Matter
-                                            </Button>
-                                        </div>
-                                    </>
-                                )}
+                                <Menu
+                                    anchorRef={moreMenuTriggerRef}
+                                    open={showMoreMenu}
+                                    onClose={() => setShowMoreMenu(false)}
+                                    align="end"
+                                    minWidth={200}
+                                    maxWidth={280}
+                                    ariaLabel="Matter actions"
+                                >
+                                    <MenuItem icon={<EditIcon />} onClick={() => { setShowMoreMenu(false); openModal('editMatter', matterData.id); }}>
+                                        Edit Matter
+                                    </MenuItem>
+                                    {/* V3 (V-MATTER-3/15): the lifecycle menu — Close/Reopen
+                                        (validated transitions), Assign Team (single-matter;
+                                        the modal path existed but nothing opened it) and
+                                        Link Contacts (secondary contacts on the REAL field). */}
+                                    {(matterData as any).status === 'Closed' ? (
+                                        <MenuItem
+                                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>}
+                                            onClick={() => { setShowMoreMenu(false); matterActions.handleReopenMatter(matterData.id).catch(() => {}); }}
+                                        >
+                                            Reopen Matter
+                                        </MenuItem>
+                                    ) : (
+                                        <MenuItem
+                                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
+                                            onClick={() => { setShowMoreMenu(false); openModal('closeMatter', matterData.id); }}
+                                        >
+                                            Close Matter
+                                        </MenuItem>
+                                    )}
+                                    <MenuItem
+                                        icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
+                                        onClick={() => { setShowMoreMenu(false); openModal('assignUsers', matterData.id, { item: matterData, itemType: 'Matter', itemTitle: matterData.title }); }}
+                                    >
+                                        Assign Team
+                                    </MenuItem>
+                                    <MenuItem
+                                        icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>}
+                                        onClick={() => { setShowMoreMenu(false); openModal('linkContactToMatter', matterData.id); }}
+                                    >
+                                        Link Contacts
+                                    </MenuItem>
+                                    {canArchiveMatters && (
+                                        <MenuItem
+                                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg>}
+                                            onClick={() => { setShowMoreMenu(false); openModal('archiveMatter', matterData.id); }}
+                                            className="text-amber-600 dark:text-amber-400"
+                                        >
+                                            Archive Matter
+                                        </MenuItem>
+                                    )}
+                                    {currentUser?.role === 'Admin' && (
+                                        <MenuItem icon={<CogIcon />} onClick={() => { setShowMoreMenu(false); openModal('editWorkflow', workflow?.id, { subCategoryName: matterData.subCategory }); }}>
+                                            Edit Workflow
+                                        </MenuItem>
+                                    )}
+                                    <MenuSeparator />
+                                    <MenuItem
+                                        icon={<LockClosedIcon />}
+                                        disabled={privacyLoading}
+                                        onClick={() => { setShowMoreMenu(false); handleTogglePrivacy(); }}
+                                        className="text-amber-600 dark:text-amber-400"
+                                    >
+                                        {(matterData as any).isPrivate ? 'Remove Privacy' : 'Make Private'}
+                                    </MenuItem>
+                                    <MenuSeparator />
+                                    <MenuItem
+                                        icon={<TrashIcon />}
+                                        onClick={() => { setShowMoreMenu(false); confirmDelete(); }}
+                                        danger
+                                    >
+                                        Delete Matter
+                                    </MenuItem>
+                                </Menu>
                             </div>
 
                         </div>
                     </div>
                     <div className="mb-1">
                         <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight truncate">{matterData.title}</h2>
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className="flex items-center gap-2 mt-0.5 flex-wrap min-w-0 max-w-full">
                             <span className="text-2xs font-mono text-slate-400">{matterData.referenceNumber}</span>
+                            {matterData.appealNumber ? (
+                                <span className="text-2xs font-mono text-amber-700 dark:text-amber-400 min-w-0 max-w-full break-words">Appeal No: {matterData.appealNumber}</span>
+                            ) : null}
+                            {/* ROUND 57 (appeals chunk): the derived "Gone on
+                                appeal" marker — true when the flag is set OR a
+                                linked appellate matter exists, so it can never
+                                drift from the chain. */}
+                            {isOnAppeal(matterData, matterState.matters) ? (
+                                <span className="inline-flex items-center gap-1 text-2xs font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/50 rounded-full px-2 py-0.5 min-w-0 max-w-full">
+                                    On appeal{matterData.whoAppealed ? ` — ${appealWhoLabel(matterData.whoAppealed).toLowerCase()}` : ''}
+                                </span>
+                            ) : null}
                         </div>
                     </div>
+                    {/* ROUND 57 (appeals chunk): Linked Matters navigation —
+                        move back and forth along the appeal chain (originating
+                        matter → Court of Appeal → Supreme Court). Current
+                        matter is highlighted; every other chip navigates.
+                        CONTAINMENT (UI polish round): the row and every chip
+                        carry min-w-0 + max-w-full, and the chips wrap/truncate
+                        INSIDE the pill — a long tier label (“STATE HIGH
+                        COURT (ORIGINATING)”) or Appeal No
+                        (CA/LAG/CV/1206/2026) can never spill past the card's
+                        right edge or clip its first letter in narrow panes. */}
+                    {(() => {
+                        const chain = appealChainOf(matterData, matterState.matters);
+                        if (chain.length === 0) return null;
+                        return (
+                            <div className="mb-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                                <span className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500 mr-0.5">Linked matters</span>
+                                {chain.map((chainMatter, index) => (
+                                    <React.Fragment key={chainMatter.id}>
+                                        {index > 0 ? <span className="text-slate-300 dark:text-zinc-600 text-xs" aria-hidden="true">→</span> : null}
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            type="button"
+                                            onClick={() => chainMatter.id !== matterData.id && navigateTo('matterDetail', chainMatter.id)}
+                                            disabled={chainMatter.id === matterData.id}
+                                            title={chainMatter.title}
+                                            className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                                                chainMatter.id === matterData.id
+                                                    ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300'
+                                                    : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-primary-300 hover:text-primary-700 dark:hover:text-primary-300'
+                                            }`}
+                                        >
+                                            {/* UI polish (owner spec): the pill is the clean
+                                                COURT RUNG + its identifier — 'High Court · LSD/54321/2026',
+                                                'Court of Appeal · CA/LAG/CV/1206/2026'. The matter title is
+                                                NEVER repeated inside the pill — it lives on the tooltip. */}
+                                            <span className="min-w-0 max-w-full break-words font-black opacity-80">{appealChipTier(chainMatter)}</span>
+                                            {appealChipIdentifier(chainMatter) ? (
+                                                <>
+                                                    <span className="shrink-0 opacity-40" aria-hidden="true">·</span>
+                                                    <span className="min-w-0 max-w-full break-words font-mono opacity-75">{appealChipIdentifier(chainMatter)}</span>
+                                                </>
+                                            ) : null}
+                                        </Button>
+                                    </React.Fragment>
+                                ))}
+                            </div>
+                        );
+                    })()}
+                    {/* UI polish round (owner spec): the review-reminder banner —
+                        overdue / imminent file reviews, unmistakable, with the
+                        explicit completion flow. Renders only when the reminder
+                        is due within 3 days or lapsed (a distant review stays
+                        the quiet list chip). */}
+                    <ReviewReminderBanner matter={matterData} />
                     {showWorkflow && (
                         <div className="mb-2">
                             {stages && stages.length > 0 ? (
@@ -638,14 +713,20 @@ const MatterDetailViewContent: React.FC = () => {
 
 
                 <nav className="flex w-full overflow-x-auto custom-scrollbar border-t border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-                    {/* Tab order: Endorsements (first) → Tasks → Finance → Documents (last).
-                        The 'Brief' tab was removed per user request — it was non-functional
-                        (MatterBrief component rendered mostly-empty widgets that duplicated
-                        info already shown in Endorsements and Tasks). */}
-                    {/* ROUND 23 (owner vocabulary): the tab is ENDORSEMENTS —
+                    {/* Tab order: Endorsements (first) → Applications & Orders →
+                        Tasks & Events → Financials → Documents (last).
+                        2026-12-12 (the four-chunk brief): Applications and
+                        Orders moved OUT of Endorsements into their own
+                        dedicated tab — counsel references rulings/judgments
+                        and tracks pending applications (ours and the opposing
+                        party's) in one place. Fees are kept with Financials,
+                        not Endorsements. The tab renders compact so the label
+                        never overflows or wraps awkwardly on mobile. */}
+                    {/* ROUND 23 (owner vocabulary): the first tab is ENDORSEMENTS —
                         never "Notes", never "Court endorsements". Plain notes
                         stay listed distinctly inside (TeamDiscussionTab). */}
                     <TabButton label="Endorsements" isActive={activeTab === 'notes'} onClick={() => handleTabClick('notes')} badgeCount={tabBadges.notes} />
+                    <TabButton label="Applications & Orders" compact isActive={activeTab === 'applications_orders'} onClick={() => handleTabClick('applications_orders')} data-tour-id="matter-tab-applications-orders" />
                     {/* DEEP AUDIT FIX: Renamed "Tasks" to "Tasks & Events" so users know
                         court dates (which are events) live here. The checklist hint
                         previously said "Schedule tab" which didn't exist. */}
@@ -680,7 +761,24 @@ const MatterDetailViewContent: React.FC = () => {
                                     lastViewedAt={getTabBaseline('notes')}
                                     filterType="all"
                                 />
-                            </div>
+                        </div>
+                    ) : activeTab === 'applications_orders' ? (
+                        <div className="space-y-4">
+                            {/* 2026-12-12 (the four-chunk brief): the dedicated
+                                Applications & Orders tab — filed applications
+                                (OURS and the OPPOSING party's, the ones that
+                                require a response) alongside court orders,
+                                rulings and judgments; each record can carry
+                                its uploaded process document, ALDIA's read
+                                of it (classification, response timing) and
+                                the DraftPro response launch. */}
+                            <ApplicationsCard matterId={matterData.id} matter={matterData} documents={documents} />
+                            {/* ROUND 1 — C4: the structured court orders — the order the
+                                court made, its own compliance window computed by the
+                                deterministic engine, and its append-only status chain
+                                (complied / vacated with mandatory reasons). */}
+                            <CourtOrdersCard matterId={matterData.id} matter={matterData} />
+                        </div>
                     ) : activeTab === 'schedule_tasks' ? (
                         <div className="space-y-3">
                             {/* UX-03: a time-entry affordance visible to ALL staff on
@@ -725,7 +823,12 @@ const MatterDetailViewContent: React.FC = () => {
                             />
                         </div>
                     ) : activeTab === 'billing' ? (
-                        !canViewBilling ? null : <BillingSummaryWidget matter={matterData} timeEntries={timeEntries} expenses={expenses} invoices={invoices} openModal={openModal} onDeleteTimeEntry={onDeleteTimeEntry} onDeleteExpense={onDeleteExpense} navigateTo={navigateTo} />
+                        !canViewBilling ? null : (
+                            <div className="space-y-4">
+                                <BillingSummaryWidget matter={matterData} timeEntries={timeEntries} expenses={expenses} invoices={invoices} openModal={openModal} onDeleteTimeEntry={onDeleteTimeEntry} onDeleteExpense={onDeleteExpense} navigateTo={navigateTo} />
+                                <FeesCard matterId={matterData.id} matter={matterData} />
+                            </div>
+                        )
                     ) : activeTab === 'documents' ? (
                         // Top-level Documents tab — promoted from the Brief sub-tab
                         // so the matter detail page has a cleaner tab order.

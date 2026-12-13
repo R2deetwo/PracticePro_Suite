@@ -19,6 +19,9 @@
  * the deterministic UI layer and the generative extraction layer agree.
  */
 
+// ROUND 54 (unified dates): the Lagos day-key resolver — see dayKeyOfIso.
+import { lagosDayKeyOf } from "./lagosDate";
+
 /** Court-appearance aliases that must display as the firm's canonical
  * "Court Hearing" type (legacy rows + LLM-extracted values). */
 const COURT_TYPE_ALIASES = new Set([
@@ -248,10 +251,12 @@ const dayLabel = (iso?: string | null): string => {
   return `${WEEKDAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
 };
 
-/** Local `YYYY-MM-DD` day key from an event's ISO date string (no UTC drift). */
+/** LAGOS day key from an event's ISO date string (ROUND 54, unified
+ *  dates: anchored to Africa/Lagos — never the raw UTC date of the ISO
+ *  string, which sat one day off for evening sittings). */
 const dayKeyOfIso = (iso?: string | null): string => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((iso || "").trim());
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+  const key = lagosDayKeyOf(iso);
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : "";
 };
 
 /** Split CO-ACCUSED names on "and" ("Femi Owolabi and Rashid" — the two

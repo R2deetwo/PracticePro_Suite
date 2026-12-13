@@ -41,7 +41,10 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
   //    normalizeTaxRate reconciles either storage shape. The pre-V2 code
   //    multiplied the raw setting (fraction) — a firm that saved 7.5 was
   //    billed 750% VAT.
-  const vatRatePct = normalizeTaxRate(coreState.firmDetails.taxSettings?.vatRate);
+  const configuredVatRate = coreState.firmDetails.taxSettings?.vatRate;
+  const effectiveVatRate = invoiceToEdit?.taxApplicable ? invoiceToEdit.taxRate : configuredVatRate;
+  const hasVatRate = typeof effectiveVatRate === 'number';
+  const vatRatePct = normalizeTaxRate(effectiveVatRate, 0);
   const vatPercentage = vatRatePct.toFixed(1);
 
   // ─── V2 NUMBERING (V-FIN-6): new invoices no longer carry a client-side
@@ -65,10 +68,13 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
   const defaultAccount = safeBankAccounts.find(acc => acc.isDefault) || safeBankAccounts[0];
   const [paymentAccountId, setPaymentAccountId] = useState<string>(defaultAccount?.id || '');
 
-  const [applyVat, setApplyVat] = useState(true);
+  const [applyVat, setApplyVat] = useState(false);
   const [applyWht, setApplyWht] = useState(false);
   // V2: percent semantics + the firm's configured rate when present.
-  const whtRatePct = normalizeTaxRate(coreState.firmDetails.taxSettings?.whtRate, 10);
+  const configuredWhtRate = coreState.firmDetails.taxSettings?.whtRate;
+  const effectiveWhtRate = (invoiceToEdit as any)?.withholdingApplicable ? (invoiceToEdit as any)?.withholdingRate : configuredWhtRate;
+  const hasWhtRate = typeof effectiveWhtRate === 'number';
+  const whtRatePct = normalizeTaxRate(effectiveWhtRate, 0);
   const whtPercentage = whtRatePct.toFixed(0);
 
   // R40 — the Scale of Charges computation (land-documentation matters).
@@ -142,8 +148,9 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
       setIssueDate(invoiceToEdit.issueDate);
       setDueDate(invoiceToEdit.dueDate);
       setPaymentAccountId(invoiceToEdit.paymentDetails?.id || '');
-      setApplyVat(invoiceToEdit.taxApplicable !== undefined ? invoiceToEdit.taxApplicable : (invoiceToEdit.taxAmount !== undefined && invoiceToEdit.taxAmount > 0));
-      setApplyWht(!!(invoiceToEdit as any).withholdingApplicable);
+      setApplyVat(hasVatRate && (invoiceToEdit.taxApplicable === true ||
+        (invoiceToEdit.taxApplicable === undefined && (invoiceToEdit.taxAmount ?? 0) > 0)));
+      setApplyWht(hasWhtRate && !!(invoiceToEdit as any).withholdingApplicable);
     } else if (clients.length > 0) {
       setClientId(clients[0].id);
     }
@@ -152,7 +159,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
     if (!paymentAccountId && safeBankAccounts.length > 0) {
       setPaymentAccountId(safeBankAccounts[0].id);
     }
-  }, [isEditing, invoiceToEdit, clients, safeBankAccounts, paymentAccountId]);
+  }, [isEditing, invoiceToEdit, clients, safeBankAccounts, paymentAccountId, hasVatRate, hasWhtRate]);
 
   useEffect(() => {
     if (clientId) {
@@ -546,16 +553,16 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                           </div>
                           <div className="flex justify-between items-center gap-4">
                               <div className="flex items-center gap-3 min-w-0">
-                                  <input autoComplete="off" data-lpignore="true"  type="checkbox" id="vat" checked={applyVat} onChange={e => setApplyVat(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-primary-500 focus:ring-primary-500 flex-shrink-0" />
-                                  <label htmlFor="vat" className="text-2xs uppercase tracking-widest text-zinc-400 cursor-pointer truncate">VAT ( {vatPercentage}%)</label>
+                                  <input autoComplete="off" data-lpignore="true" type="checkbox" id="vat" checked={applyVat} disabled={!hasVatRate} onChange={e => setApplyVat(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-primary-500 focus:ring-primary-500 flex-shrink-0 disabled:opacity-40" />
+                                  <label htmlFor="vat" className="text-2xs uppercase tracking-widest text-zinc-400 cursor-pointer truncate">{hasVatRate ? `VAT (${vatPercentage}%)` : 'VAT — no rate configured; no default is assumed'}</label>
                               </div>
                               <span className="text-sm font-bold text-white tabular-nums flex-shrink-0"><NairaSymbol />{formatNumberWithCommas(vatAmount)}</span>
                           </div>
                           {isCorporate && (
                               <div className="flex justify-between items-center gap-4">
                                   <div className="flex items-center gap-3 min-w-0">
-                                      <input autoComplete="off" data-lpignore="true"  type="checkbox" id="wht" checked={applyWht} onChange={e => setApplyWht(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-rose-500 focus:ring-rose-500 flex-shrink-0" />
-                                      <label htmlFor="wht" className="text-2xs uppercase tracking-widest text-zinc-400 cursor-pointer truncate">Withholding ( {whtPercentage}%)</label>
+                                      <input autoComplete="off" data-lpignore="true" type="checkbox" id="wht" checked={applyWht} disabled={!hasWhtRate} onChange={e => setApplyWht(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-rose-500 focus:ring-rose-500 flex-shrink-0 disabled:opacity-40" />
+                                      <label htmlFor="wht" className="text-2xs uppercase tracking-widest text-zinc-400 cursor-pointer truncate">{hasWhtRate ? `Withholding (${whtPercentage}%)` : 'Withholding — no rate configured; no default is assumed'}</label>
                                   </div>
                                   <span className="text-sm font-bold text-rose-400 tabular-nums flex-shrink-0">-(<NairaSymbol />{formatNumberWithCommas(whtAmount)})</span>
                               </div>

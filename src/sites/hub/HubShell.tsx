@@ -126,7 +126,7 @@ export const HubNavBar: React.FC<{
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1.5 w-[210px] menu-in origin-top-left">
-                            <div className="bg-white border border-slate-200 rounded-xl shadow-lg shadow-slate-900/10 flex flex-col p-1">
+                            <div className="bg-white border border-slate-200 rounded-2xl shadow-lg shadow-slate-900/10 flex flex-col p-1">
                                 <button
                                     onClick={() => { onOpenProduct('vega'); setProductsOpen(false); }}
                                     className="px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-all duration-150 active:scale-[0.98] flex items-center gap-2 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -242,7 +242,7 @@ export const HubFooter: React.FC<{
     onUsageClick: () => void;
     onContactSales: () => void;
 }> = ({ onPrivacyClick, onTermsClick, onCookieClick, onUsageClick, onContactSales }) => (
-    <footer className="bg-slate-950 border-t border-white/5 py-10 md:py-16 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-16">
+    <footer className="bg-[#11181C] border-t border-white/5 py-10 md:py-16 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-16">
         <div className="container mx-auto px-4 sm:px-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 md:gap-10 mb-12">
                 {/* Brand */}

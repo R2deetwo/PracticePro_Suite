@@ -33,18 +33,31 @@ import java.util.Map;
  * foreground, background, or killed — this service is the single owner of
  * the tray row in every app state:
  *
- *   - MessagingStyle: the notification shows the conversation's recent
- *     messages stacked (per-tag history persisted in SharedPreferences).
- *   - Per-conversation collapse: posted with (tag, stable id) — the Nth
- *     message REPLACES the row and appends to the stack, exactly like
- *     WhatsApp's single row per chat.
+ *   - Messages channel → MessagingStyle: the notification shows the
+ *     conversation's recent messages stacked (per-tag history persisted
+ *     in SharedPreferences).
+ *   - Every OTHER channel → BigTextStyle with the STANDARD header and
+ *     action slots (2026-12-11 owner fix): non-conversation pushes
+ *     (tasks, reminders, signups, watchdog, general) previously rendered
+ *     as a one-message fake "conversation" — a Person bubble stack the
+ *     messaging layout was never meant to draw — and the explicit
+ *     setNumber(count) badge fought the system header's timestamp and
+ *     expand chevron for space on OEM skins (the reported
+ *     timestamp/crowding overlap). They are now plain, clean
+ *     BigTextStyle rows: title slot, body slot, timestamp slot — nothing
+ *     custom, nothing overlapping.
+ *   - Per-conversation collapse: MESSAGES are posted with (tag, stable
+ *     id) — the Nth message REPLACES the row and appends to the stack,
+ *     exactly like WhatsApp's single row per chat.
  *   - Inline reply: a RemoteInput action (only when the server marked the
  *     message replyable — team chat, not payments/tasks/updates) posts to
  *     /api/push-reply with a server-minted, 24h, conversation-bound
  *     replyToken. See PushReplyReceiver.
  *   - Categorization: the channel comes from the server (__channel:
- *     messages / tasks / signups / general) so per-category sound and
- *     vibration settings keep working.
+ *     messages / reminders / tasks / signups / watchdog / general) so
+ *     per-category sound and vibration settings keep working. setNumber
+ *     is GONE everywhere: MessagingStyle derives its own count and the
+ *     header's right side belongs to the system (timestamp + chevron).
  *   - Tap: launches MainActivity with the FCM data as extras +
  *     google.message_id — the Capacitor plugin's handleOnNewIntent then
  *     fires pushNotificationActionPerformed with that data, so the
@@ -65,8 +78,15 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
     public static final String KEY_TAG = "__tag";
     public static final String KEY_COUNT = "__count";
     public static final String KEY_REPLY_TOKEN = "__replyToken";
+    public static final String KEY_TS = "__ts";
 
-    private static final String FALLBACK_CHANNEL = "practicepro-general";
+    public static final String CHANNEL_MESSAGES = "practicepro-messages";
+    public static final String CHANNEL_REMINDERS = "practicepro-reminders";
+    public static final String CHANNEL_TASKS = "practicepro-tasks";
+    public static final String CHANNEL_SIGNUPS = "practicepro-signups";
+    public static final String CHANNEL_WATCHDOG = "practicepro-watchdog";
+    public static final String FALLBACK_CHANNEL = "practicepro-general";
+
     private static final long[] VIBRATE_PATTERN = {0, 250, 120, 250};
 
     @Override
@@ -125,7 +145,8 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
         return (int) (h == 0 ? 1 : h);
     }
 
-    /** Build + post the MessagingStyle notification for a message. */
+    /** Build + post the notification for a message: MessagingStyle for the
+     *  messages channel, clean BigTextStyle for every other category. */
     private static void postNotification(Context ctx, RemoteMessage remoteMessage) {
         try {
             Map<String, String> data = remoteMessage.getData();
@@ -152,9 +173,12 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
                     ? data.get(KEY_CHANNEL)
                     : channelForType(data.containsKey("type") ? data.get("type") : null);
             String conversationId = data.containsKey("conversationId") ? data.get("conversationId") : null;
-            String tag = data.containsKey(KEY_TAG) && !data.get(KEY_TAG).isEmpty()
-                    ? data.get(KEY_TAG)
-                    : (conversationId != null ? "conversation:" + conversationId : "pp-" + title);
+            boolean isConversation = CHANNEL_MESSAGES.equals(channel) && conversationId != null;
+            String tag = isConversation
+                    ? (data.containsKey(KEY_TAG) && !data.get(KEY_TAG).isEmpty()
+                        ? data.get(KEY_TAG) : "conversation:" + conversationId)
+                    : (data.containsKey(KEY_TAG) && !data.get(KEY_TAG).isEmpty()
+                        ? data.get(KEY_TAG) : "pp-" + title);
             String senderName = data.containsKey("senderName") ? data.get("senderName") : title;
             String replyToken = data.containsKey(KEY_REPLY_TOKEN) ? data.get(KEY_REPLY_TOKEN) : null;
             int count = 1;
@@ -162,40 +186,15 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
                 if (data.containsKey(KEY_COUNT)) count = Integer.parseInt(data.get(KEY_COUNT));
             } catch (NumberFormatException ignored) {
             }
+            long when = System.currentTimeMillis();
+            try {
+                if (data.containsKey(KEY_TS) && !data.get(KEY_TS).isEmpty()) {
+                    when = Long.parseLong(data.get(KEY_TS));
+                }
+            } catch (NumberFormatException ignored) {
+            }
 
             ensureChannel(ctx, channel);
-            List<PushNotificationHistory.Entry> history =
-                    PushNotificationHistory.append(ctx, tag, senderName, body);
-
-            // ── MessagingStyle: stack the conversation ──
-            Person.Builder personBuilder = new Person.Builder().setName(senderName).setKey(senderName);
-            NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(personBuilder.build());
-            for (PushNotificationHistory.Entry e : history) {
-                style.addMessage(e.text, e.ts,
-                        new Person.Builder().setName(e.sender).setKey(e.sender).build());
-            }
-            if (count > 1) {
-                style.setConversationTitle(title + " · " + count + " messages");
-            } else {
-                style.setConversationTitle(title);
-            }
-
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channel)
-                    .setSmallIcon(ctx.getResources().getIdentifier("ic_notification", "drawable", ctx.getPackageName()))
-                    .setColor(0xFF16A34A)
-                    .setStyle(style)
-                    .setContentTitle(title)
-                    .setContentText(body)
-                    .setNumber(count)
-                    .setWhen(System.currentTimeMillis())
-                    .setShowWhen(true)
-                    .setAutoCancel(true)
-                    // Replace (not stack) per conversation — the row is
-                    // updated in place; sound/vibration only on the first.
-                    .setOnlyAlertOnce(false)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .setVibrate(VIBRATE_PATTERN);
 
             // ── Tap → MainActivity with the data extras ──
             Intent launch = new Intent(ctx, MainActivity.class);
@@ -210,34 +209,6 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
             PendingIntent contentIntent = PendingIntent.getActivity(
                     ctx, requestCode, launch,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            builder.setContentIntent(contentIntent);
-
-            // ── Inline reply action (only for replyable messages) ──
-            if (replyToken != null && !replyToken.isEmpty() && conversationId != null) {
-                RemoteInput remoteInput = new RemoteInput.Builder(PushReplyReceiver.KEY_REPLY_TEXT)
-                        .setLabel("Reply…")
-                        .build();
-                Intent replyIntent = new Intent(ctx, PushReplyReceiver.class);
-                replyIntent.setAction(PushReplyReceiver.ACTION_REPLY);
-                replyIntent.putExtra(PushReplyReceiver.EXTRA_REPLY_TOKEN, replyToken);
-                replyIntent.putExtra(PushReplyReceiver.EXTRA_CONVERSATION_ID, conversationId);
-                replyIntent.putExtra(PushReplyReceiver.EXTRA_TAG, tag);
-                replyIntent.putExtra(PushReplyReceiver.EXTRA_TITLE, title);
-                replyIntent.putExtra(PushReplyReceiver.EXTRA_CHANNEL, channel);
-                PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
-                        ctx, requestCode + 1, replyIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
-                NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
-                        0, "Reply", replyPendingIntent)
-                        .addRemoteInput(remoteInput)
-                        // Action.Builder has no setAllowSystemGeneratedContextualActions —
-                        // that lives on NotificationCompat.Builder. The Action-level
-                        // equivalent (suppress system-generated smart replies for this
-                        // RemoteInput) is setAllowGeneratedReplies(false).
-                        .setAllowGeneratedReplies(false)
-                        .build();
-                builder.addAction(replyAction);
-            }
 
             // ── Dismiss → clear that conversation's history ──
             Intent clearIntent = new Intent(ctx, PushReplyReceiver.class);
@@ -246,7 +217,76 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
             PendingIntent clearPendingIntent = PendingIntent.getBroadcast(
                     ctx, requestCode + 2, clearIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            builder.setDeleteIntent(clearPendingIntent);
+
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channel)
+                    .setSmallIcon(ctx.getResources().getIdentifier("ic_notification", "drawable", ctx.getPackageName()))
+                    .setColor(0xFF16A34A)
+                    .setAutoCancel(true)
+                    .setWhen(when)
+                    .setShowWhen(true)
+                    .setContentIntent(contentIntent)
+                    .setDeleteIntent(clearPendingIntent)
+                    // Replace (not stack) per tag — the row is updated in
+                    // place; sound/vibration only on the first.
+                    .setOnlyAlertOnce(false)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVibrate(VIBRATE_PATTERN);
+
+            if (isConversation) {
+                // ── MessagingStyle: stack the conversation ──
+                List<PushNotificationHistory.Entry> history =
+                        PushNotificationHistory.append(ctx, tag, senderName, body);
+                Person.Builder personBuilder = new Person.Builder().setName(senderName).setKey(senderName);
+                NotificationCompat.MessagingStyle style =
+                        new NotificationCompat.MessagingStyle(personBuilder.build());
+                for (PushNotificationHistory.Entry e : history) {
+                    style.addMessage(e.text, e.ts,
+                            new Person.Builder().setName(e.sender).setKey(e.sender).build());
+                }
+                style.setConversationTitle(count > 1 ? title + " · " + count + " messages" : title);
+                builder.setStyle(style)
+                        .setContentTitle(title)
+                        .setContentText(body)
+                        .setCategory(NotificationCompat.CATEGORY_MESSAGE);
+
+                // ── Inline reply action (only for replyable messages) ──
+                if (replyToken != null && !replyToken.isEmpty()) {
+                    RemoteInput remoteInput = new RemoteInput.Builder(PushReplyReceiver.KEY_REPLY_TEXT)
+                            .setLabel("Reply…")
+                            .build();
+                    Intent replyIntent = new Intent(ctx, PushReplyReceiver.class);
+                    replyIntent.setAction(PushReplyReceiver.ACTION_REPLY);
+                    replyIntent.putExtra(PushReplyReceiver.EXTRA_REPLY_TOKEN, replyToken);
+                    replyIntent.putExtra(PushReplyReceiver.EXTRA_CONVERSATION_ID, conversationId);
+                    replyIntent.putExtra(PushReplyReceiver.EXTRA_TAG, tag);
+                    replyIntent.putExtra(PushReplyReceiver.EXTRA_TITLE, title);
+                    replyIntent.putExtra(PushReplyReceiver.EXTRA_CHANNEL, channel);
+                    PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
+                            ctx, requestCode + 1, replyIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                    NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
+                            0, "Reply", replyPendingIntent)
+                            .addRemoteInput(remoteInput)
+                            // Action.Builder has no setAllowSystemGeneratedContextualActions —
+                            // that lives on NotificationCompat.Builder. The Action-level
+                            // equivalent (suppress system-generated smart replies for this
+                            // RemoteInput) is setAllowGeneratedReplies(false).
+                            .setAllowGeneratedReplies(false)
+                            .build();
+                    builder.addAction(replyAction);
+                }
+            } else {
+                // ── Clean native row for non-conversation categories ──
+                // Standard BigTextStyle + standard header slots: title,
+                // body, timestamp, expand chevron — zero custom views, so
+                // the system owns ALL the spacing (the timestamp/chevron
+                // crowding fix). No Person stack, no fake conversation,
+                // no setNumber badge fighting the header.
+                builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                        .setContentTitle(title)
+                        .setContentText(body)
+                        .setCategory(NotificationCompat.CATEGORY_EVENT);
+            }
 
             NotificationManagerCompat.from(ctx).notify(tag, stableId(tag), builder.build());
         } catch (Exception e) {
@@ -258,16 +298,16 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
 
     /** Channels are created by the JS layer at app boot and persist; this
      *  is the cold-start safety net (createNotificationChannel is a no-op
-     *  when the id already exists — the first creation keeps its settings). */
-    private static void ensureChannel(Context ctx, String channelId) {
+     *  when the id already exists — the first creation keeps its settings).
+     *  public static so NotificationChannelsPlugin can guarantee a channel
+     *  exists before posting a sound-preview or deep-opening its settings. */
+    public static void ensureChannel(Context ctx, String channelId) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         try {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm == null) return;
             if (nm.getNotificationChannel(channelId) != null) return;
-            int importance = ("practicepro-messages".equals(channelId) || "practicepro-watchdog".equals(channelId))
-                    ? NotificationManager.IMPORTANCE_HIGH
-                    : NotificationManager.IMPORTANCE_DEFAULT;
+            int importance = importanceFor(channelId);
             NotificationChannel ch = new NotificationChannel(
                     channelId, friendlyChannelName(channelId), importance);
             ch.setDescription("PracticePro notifications");
@@ -276,12 +316,26 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
         }
     }
 
-    private static String friendlyChannelName(String channelId) {
-        if ("practicepro-messages".equals(channelId)) return "Messages";
-        if ("practicepro-tasks".equals(channelId)) return "Tasks & Deadlines";
-        if ("practicepro-signups".equals(channelId)) return "Signups & Growth";
-        if ("practicepro-watchdog".equals(channelId)) return "Aloa X Watchdog";
-        return "General Notifications";
+    /** Importance per channel — mirrors ensureNotificationChannels() in
+     *  src/utils/notifications.ts (kept in sync deliberately). */
+    public static int importanceFor(String channelId) {
+        if (CHANNEL_MESSAGES.equals(channelId) || CHANNEL_WATCHDOG.equals(channelId)
+                || CHANNEL_REMINDERS.equals(channelId)) {
+            return NotificationManager.IMPORTANCE_HIGH;
+        }
+        if (CHANNEL_TASKS.equals(channelId) || CHANNEL_SIGNUPS.equals(channelId)) {
+            return NotificationManager.IMPORTANCE_HIGH;
+        }
+        return NotificationManager.IMPORTANCE_DEFAULT;
+    }
+
+    public static String friendlyChannelName(String channelId) {
+        if (CHANNEL_MESSAGES.equals(channelId)) return "Messages";
+        if (CHANNEL_REMINDERS.equals(channelId)) return "Court & Diary Reminders";
+        if (CHANNEL_TASKS.equals(channelId)) return "Tasks & Obligations";
+        if (CHANNEL_SIGNUPS.equals(channelId)) return "Signups & Growth";
+        if (CHANNEL_WATCHDOG.equals(channelId)) return "Aloa X Watchdog";
+        return "General Alerts";
     }
 
     /** type → channel, mirroring channelForType() in
@@ -289,7 +343,7 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
      *  src/utils/notifications.ts (kept in sync deliberately). Used for
      *  legacy notification payloads whose channel lives in the (opaque)
      *  android.notification section rather than the data map. */
-    private static String channelForType(String type) {
+    public static String channelForType(String type) {
         if (type == null) return FALLBACK_CHANNEL;
         switch (type) {
             // Aloa X watchdog + founder login alerts (2026-11-19) — kept in
@@ -297,21 +351,26 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
             case "alox_alert": case "alox_resolved": case "alox_test":
             case "founder_login": case "founder_login_failed":
             case "founder_login_locked":
-                return "practicepro-watchdog";
+                return CHANNEL_WATCHDOG;
             case "new_signup": case "signup": case "new_org": case "new_firm":
             case "sales_lead": case "addon_request": case "subscription":
             case "subscription_payment": case "trial_started":
-                return "practicepro-signups";
+                return CHANNEL_SIGNUPS;
             case "chat_message": case "message": case "portal_reply":
             case "portal_message": case "portal_new_message":
             case "incoming_message": case "feedback_user_reply":
             case "feedback_reply": case "feedback_new": case "feedback_issue":
             case "feedback_auto_reply": case "automation_digest":
-                return "practicepro-messages";
+                return CHANNEL_MESSAGES;
+            // Court & diary reminders (2026-12-11) — their own channel so
+            // the founder can give hearings a distinct sound from chores.
+            case "court_reminder": case "event_reminder": case "calendar_reminder":
+            case "court_date": case "diary_reminder":
+                return CHANNEL_REMINDERS;
             case "task": case "task_assignment": case "deadline": case "overdue":
             case "portal_maintenance_ticket": case "portal_service_request":
             case "maintenance_status":
-                return "practicepro-tasks";
+                return CHANNEL_TASKS;
             default:
                 return FALLBACK_CHANNEL;
         }

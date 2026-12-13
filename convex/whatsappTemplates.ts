@@ -31,6 +31,10 @@ import { v } from "convex/values";
 import { internal, api } from "./_generated/api";
 import { requireFirmUser } from "./authHelpers";
 import { extractWaError, explainWhatsAppError, normalisePhoneForMeta } from "./communications";
+// GATEWAY SELECTION (2026-12-13, "cut out Chakra" round): the TEST send follows
+// the production send's provider resolution — META_WA_* vars send straight to
+// Meta's Cloud API; CHAKRA_* vars keep the legacy gateway.
+import { resolveWhatsAppProvider, whatsappMessagesUrl } from "./whatsappProvider";
 
 // ─── Env (same vars sendWhatsApp uses) ──────────────────────────────────────
 function chakraCreds() {
@@ -99,6 +103,29 @@ export const syncWhatsAppTemplates = action({
   },
 });
 
+// ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the AUTHED admin
+// wrapper over the internal creation machinery, so the Settings template
+// registry card can create the six registry templates (or any set) without
+// a deploy-key session. Same auth pattern as syncWhatsAppTemplates.
+export const createTemplatesAdmin = action({
+  args: {
+    userEmail: v.string(),
+    sessionToken: v.optional(v.string()),
+    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("coverage"), v.literal("all"))),
+    dryRun: v.optional(v.boolean()),
+    names: v.optional(v.array(v.string())),
+    inspect: v.optional(v.boolean()),
+    apiVersion: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<any> => {
+    // Auth first — creating templates on the firm's WABA is admin-only.
+    await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const { userEmail: _u, sessionToken: _s, ...rest } = args;
+    return await ctx.runAction(internal.whatsappTemplates.createVegaTemplates, rest as any);
+  },
+});
+
+
 // ─── AUTO-MAPPING (keyword matching) ─────────────────────────────────
 // The user's ask (2026-09-12): "can we not have the templates synced
 // already??" — zero manual configuration for a real SaaS. After every
@@ -146,6 +173,14 @@ export const TYPE_KEYWORDS: Record<string, string[]> = {
   // with a nextAdjournedDate), so mapping it makes that flow
   // template-capable without any union/type change.
   court_reminder: ["court", "hearing", "case", "adjourn", "mention", "trial"],
+  // ── ROUND 53 (owner spec 2026-12-06) — the three missing legal-practice
+  // types: post-court / case-status client updates (ComposeModal + the
+  // one-click TeamDiscussionTab sends), lawyer calendar-event reminders
+  // (proactive.sendEventReminders), and the Settings "Send Test WhatsApp"
+  // button's delivery test.
+  court_update: ["court", "update", "case", "status", "adjourn"],
+  event_reminder: ["event", "calendar", "deadline", "schedule", "reminder"],
+  delivery_test: ["test", "delivery", "verify"],
   invoice_reminder: ["invoice", "bill", "payment"],
   document_ready: ["document", "ready", "prepared", "draft"],
   appointment_reminder: ["appointment", "consultation", "meeting"],
@@ -157,6 +192,17 @@ export const TYPE_KEYWORDS: Record<string, string[]> = {
   // `fallback.messageType: "visitor_pass"` — this keyword set is what
   // lets the daily auto-mapper pick the template up for every firm.
   visitor_pass: ["visitor", "pass", "token", "gate", "visit"],
+  // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the typed
+  // template registry's six message types — the opt-in handshake, the
+  // lawyer/client hearing reminders, client case updates + billing
+  // reminders, and the resident rent/service-charge reminder. These
+  // keyword sets let the daily auto-mapper bind the firm's synced copies.
+  welcome_optin_handshake: ["welcome", "opt", "handshake", "confirm", "stop"],
+  lawyer_hearing_reminder: ["lawyer", "hearing", "file", "sitting", "reminder"],
+  client_hearing_reminder: ["client", "hearing", "court", "reminder"],
+  client_case_update: ["client", "case", "update", "matter"],
+  client_billing_reminder: ["client", "billing", "invoice", "due"],
+  resident_rent_service_reminder: ["resident", "rent", "service", "charge", "due"],
 };
 
 // Sensible default slot order per type (sliced/padded to the template's
@@ -182,6 +228,12 @@ export const TYPE_DEFAULT_VARS: Record<string, string[]> = {
   // by createVegaTemplates below (invoice_reminder's trailing bank slots
   // are pinned by the "Bank:/Account Name:/Account Number:" labels).
   court_reminder: ["tenantName", "messageText", "dueDate", "address"],
+  // ── ROUND 53 — var orders mirror the new vega_* template bodies below:
+  // court_update (name / matter title / update text), event_reminder
+  // (name / event title / date), delivery_test (name only).
+  court_update: ["tenantName", "matterTitle", "messageText"],
+  event_reminder: ["tenantName", "messageText", "dueDate"],
+  delivery_test: ["tenantName"],
   invoice_reminder: ["tenantName", "messageText", "amount", "dueDate", "bankName", "accountName", "accountNumber"],
   document_ready: ["tenantName", "messageText"],
   appointment_reminder: ["tenantName", "dueDate", "messageText"],
@@ -355,6 +407,9 @@ export function defaultVarOrderFor(messageType: string, variableCount?: number):
 export const VEGA_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   "court_reminder", "invoice_reminder", "document_ready",
   "appointment_reminder", "engagement_followup",
+  // ROUND 53 — the legal-family additions (family alignment keeps the
+  // auto-mapper from ever handing these types an atrium_* template).
+  "court_update", "event_reminder", "delivery_test",
 ]);
 
 /** true when the template's name family matches the message type's family
@@ -1005,9 +1060,9 @@ export const testWhatsAppTemplate = action({
     messageId?: string;
   }> => {
     await requireFirmUser(ctx, args.userEmail, args.sessionToken);
-    const { TOKEN, PLUGIN_ID, PHONE_ID, WA_VER } = chakraCreds();
-    if (!TOKEN || !PLUGIN_ID || !PHONE_ID) {
-      return { success: false, error: "WhatsApp gateway not configured (missing Chakra env vars)." };
+    const creds = resolveWhatsAppProvider();
+    if ("error" in creds) {
+      return { success: false, error: creds.error };
     }
     const to = normalisePhoneForMeta(args.testPhone);
     if (!to) {
@@ -1025,11 +1080,11 @@ export const testWhatsAppTemplate = action({
           : [],
       },
     };
-    const url = `${CHAKRA_BASE}/plugin/whatsapp/${PLUGIN_ID}/api/${WA_VER}/${PHONE_ID}/messages`;
+    const url = whatsappMessagesUrl(creds);
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Authorization": `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+        headers: { "Authorization": `Bearer ${creds.token}`, "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const raw = await res.text();
@@ -1143,6 +1198,54 @@ export const VEGA_TEMPLATE_DEFS: VegaTemplateDef[] = [
     exampleVars: ["Tunde Adeyemi", "15 December 2026", "10:00 AM at our office"],
   },
   {
+    name: "vega_court_update",
+    category: "UTILITY",
+    messageType: "court_update",
+    // ROUND 53 — the missing client-side template: every manual post-court
+    // / adjournment / filing / fee-milestone update (ComposeModal + the
+    // one-click TeamDiscussionTab sends, messageType court_update) used to
+    // go out free-form ONLY — outside the 24h reply window Meta rejects
+    // free-form (131047) and there was no template to fall back on. The
+    // matter title is a fixed slot ({{2}}), the update text itself in {{3}}.
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is an update on your matter {{2}}:\n\n" +
+      "{{3}}\n\n" +
+      "Kindly log in to your client portal for the full details.\n\n" +
+      "Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Adeyemi v. Kola", "The matter was adjourned to 15 January 2027."],
+  },
+  {
+    name: "vega_event_reminder",
+    category: "UTILITY",
+    messageType: "event_reminder",
+    // ROUND 53 — the lawyer calendar-event reminder (7/3/1-day, proactive
+    // sendEventReminders): filing deadlines, depositions, client meetings —
+    // the events the assigned lawyer must not miss. Same house style:
+    // ASCII-only, transactional phrasing, no sender-identity variables.
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that {{2}} comes up on {{3}}.\n\n" +
+      "Kindly review your calendar and prepare accordingly.\n\n" +
+      "Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Filing deadline for Suit LD/1234/2026", "9 December 2026 at 10:00 AM"],
+  },
+  {
+    name: "vega_delivery_test",
+    category: "UTILITY",
+    messageType: "delivery_test",
+    // ROUND 53 — the Settings "Send Test WhatsApp" button's template: a
+    // clean single-variable body so the test reads as a test (not as a fake
+    // court reminder), and stays deliverable outside the 24h window once
+    // approved. Created via createVegaTemplates set "vega"/"all".
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a test message from your practice's WhatsApp line.\n\n" +
+      "If you received this, delivery to this number is working.\n\n" +
+      "Thank you.",
+    exampleVars: ["Tunde Adeyemi"],
+  },
+  {
     name: "vega_engagement_followup",
     // 2026-11-25 live inspect (createVegaTemplates inspect mode): Meta's
     // auto-categorizer has this template filed UTILITY alongside the rest
@@ -1164,7 +1267,7 @@ export const VEGA_TEMPLATE_DEFS: VegaTemplateDef[] = [
 // ─── GAP TEMPLATES — the missing set (2026-11-24 owner directive) ──────────
 // Owner direction: "do the ones you say are missing. lets not wait for the
 // approval meta" — create the gap-closing templates NOW, in parallel with
-// the Vega five's review. Owner directive 2026-11-24 gap analysis (grounded
+// the Vega set's review. Owner directive 2026-11-24 gap analysis (grounded
 // in the live account audit: 8 templates, 3 APPROVED + 5 PENDING — all
 // either Atrium payment-cycle or Vega practice):
 //   1. atrium_payment_receipt — payment confirmation, the most standard
@@ -1262,6 +1365,187 @@ export const GAP_TEMPLATE_DEFS: VegaTemplateDef[] = [
   },
 ];
 
+// ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the typed
+// TEMPLATE REGISTRY's create payloads — the six canonical templates
+// (welcome_optin_handshake, lawyer_hearing_reminder, client_hearing_reminder,
+// client_case_update, client_billing_reminder, resident_rent_service_reminder).
+// Same recipe as the approved sets: ASCII-only bodies, transactional
+// phrasing, no sender-identity variables, example values for every slot,
+// labels where slot inference should pin a field. The registry's metadata
+// (purpose/orderedParams + the live-status join for the approval table)
+// lives in whatsappTemplateRegistry.ts; created through the same proven
+// createVegaTemplates machinery via set: "registry".
+export const REGISTRY_TEMPLATE_DEFS: VegaTemplateDef[] = [
+  {
+    name: "welcome_optin_handshake",
+    category: "UTILITY",
+    messageType: "welcome_optin_handshake",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is {{2}} confirming you agreed to receive updates about your matter on this WhatsApp number.\n\n" +
+      "You can stop these messages at any time by replying STOP.",
+    exampleVars: ["Tunde Adeyemi", "Acme Chambers"],
+  },
+  {
+    name: "lawyer_hearing_reminder",
+    category: "UTILITY",
+    messageType: "lawyer_hearing_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that {{2}} comes up on {{3}} at {{4}}.\n\n" +
+      "Kindly prepare the file ahead of the sitting. Thank you.",
+    exampleVars: ["Ada Uzo", "Okoro v. Eze", "12 December 2026", "Lagos High Court (Criminal Division)"],
+  },
+  {
+    name: "client_hearing_reminder",
+    category: "UTILITY",
+    messageType: "client_hearing_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your matter {{2}} comes up in court on {{3}} at {{4}}.\n\n" +
+      "Kindly contact the office if you have questions. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Okoro v. Eze", "12 December 2026", "Lagos High Court"],
+  },
+  {
+    name: "client_case_update",
+    category: "UTILITY",
+    messageType: "client_case_update",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "An update on your matter {{2}}: {{3}}\n\n" +
+      "Kindly contact the office if you need further information. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "Okoro v. Eze", "the matter was adjourned to 12 December 2026 for hearing."],
+  },
+  {
+    name: "client_billing_reminder",
+    category: "UTILITY",
+    messageType: "client_billing_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your {{2}} of NGN {{3}} is due on {{4}}.\n\n" +
+      "Kindly use the reference as your payment description. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "invoice INV-2026-089", "1,400,000", "15 December 2026"],
+  },
+  {
+    name: "resident_rent_service_reminder",
+    category: "UTILITY",
+    messageType: "resident_rent_service_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your {{2}} of NGN {{3}} is due on {{4}}.\n\n" +
+      "Kindly contact the estate office if you need further information. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "December service charge", "250,000", "15 December 2026"],
+  },
+];
+
+// ── ROUND 55 (owner report 2026-12-08): the COVERAGE set — the automation
+// types the settings health-check kept reporting as unmapped/missing
+// forever ("new vendor alerts, welcome notes, promotion offer, and any
+// other unmapped entries") because NO template def existed for them.
+// Same proven recipe: ASCII-only bodies, transactional phrasing, no
+// sender-identity slots, example values everywhere, labels where slot
+// inference should pin a field. promotion is honestly MARKETING — it is
+// the one body whose content genuinely is promotional; everything else
+// stays UTILITY so Meta's auto-categorizer never flips it.
+export const COVERAGE_TEMPLATE_DEFS: VegaTemplateDef[] = [
+  {
+    name: "atrium_rent_reminder",
+    category: "UTILITY",
+    messageType: "rent_reminder",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a reminder that your rent of NGN {{2}} for {{3}} is due.\n\n" +
+      "Kindly ensure payment is completed by the due date. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "1,400,000", "12B Admiralty Way, Lekki Phase 1"],
+  },
+  {
+    name: "atrium_late_notice",
+    category: "UTILITY",
+    messageType: "late_notice",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "Our records show your rent of NGN {{2}} for {{3}} is {{4}} days overdue.\n\n" +
+      "Kindly settle the outstanding amount or contact the office to discuss it. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "1,400,000", "12B Admiralty Way, Lekki Phase 1", "14"],
+  },
+  {
+    name: "atrium_service_charge_alert",
+    category: "UTILITY",
+    messageType: "service_charge_alert",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "This is a notice that the service charge of NGN {{2}} for {{3}} is due on {{4}}.\n\n" +
+      "Kindly contact the estate office for payment details. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "250,000", "12B Admiralty Way, Lekki Phase 1", "15 December 2026"],
+  },
+  {
+    name: "atrium_access_restriction",
+    category: "UTILITY",
+    messageType: "access_restriction",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "Access to {{2}} may be restricted from {{3}} due to outstanding dues.\n\n" +
+      "Kindly contact the office to resolve this before the stated date. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "12B Admiralty Way, Lekki Phase 1", "20 December 2026"],
+  },
+  {
+    name: "atrium_penalty_notice",
+    category: "UTILITY",
+    messageType: "penalty_notice",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "A penalty of NGN {{2}} has been applied to your account for {{3}}, payable by {{4}}.\n\n" +
+      "Kindly contact the office if you wish to query this. Thank you.",
+    exampleVars: ["Tunde Adeyemi", "50,000", "late payment of service charge", "20 December 2026"],
+  },
+  {
+    name: "atrium_welcome_note",
+    category: "UTILITY",
+    messageType: "welcome_note",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "Welcome to {{2}}. We are glad to have you as a resident.\n\n" +
+      "{{3}}\n\n" +
+      "Kindly contact the estate office for anything you need. Thank you.",
+    exampleVars: [
+      "Tunde Adeyemi",
+      "Chevron Estate, Lekki",
+      "Your welcome pack and access codes are ready for collection at the estate office.",
+    ],
+  },
+  {
+    name: "atrium_promotion_offer",
+    // The one honest MARKETING body in the set — Meta requires promotional
+    // content to sit in the MARKETING category, and UTILITY bodies that
+    // read promotional are auto-REJECTED.
+    category: "MARKETING",
+    messageType: "promotion",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "{{2}} has an offer for you: {{3}}\n\n" +
+      "Kindly contact the office for details. Thank you.",
+    exampleVars: [
+      "Tunde Adeyemi",
+      "Chevron Estate, Lekki",
+      "a 10% early-payment discount on service charges settled before 31 January 2027",
+    ],
+  },
+  {
+    name: "atrium_vendor_update",
+    category: "UTILITY",
+    messageType: "vendor_update",
+    bodyText:
+      "Hello {{1}},\n\n" +
+      "{{2}} regarding {{3}}.\n\n" +
+      "Kindly contact the estate office if you need further information. Thank you.",
+    exampleVars: [
+      "Tunde Adeyemi",
+      "The landscaping vendor will visit on 18 December 2026",
+      "routine estate maintenance",
+    ],
+  },
+];
+
 /**
  * Create the Vega templates on the platform WABA, directly through the
  * Chakra pass-through (Meta Graph: POST /{waba-id}/message_templates).
@@ -1286,13 +1570,18 @@ export const createVegaTemplates = internalAction({
     // CHAKRA_WA_API_VERSION, currently v19.0). Chakra's own docs create
     // with v24.0; pass e.g. "v24.0" to match.
     apiVersion: v.optional(v.string()),
-    // WHICH def list to operate on (2026-11-24 gap set):
-    //   "vega"  — the five legal-practice templates (default; the original
-    //             behaviour — backward compatible with every prior call)
-    //   "gaps"  — the five missing templates (payment receipt, lease
-    //             renewal, visitor pass, maintenance, general notice)
-    //   "all"   — both sets in one pass.
-    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("all"))),
+    // WHICH def list to operate on (2026-11-24 gap set; round 53 grew the
+    // vega list to eight; round 54 adds the registry set):
+    //   "vega"      — the eight legal-practice templates (default; the
+    //                 original behaviour — backward compatible with every
+    //                 prior call)
+    //   "gaps"      — the five missing templates (payment receipt, lease
+    //                 renewal, visitor pass, maintenance, general notice)
+    //   "registry"  — the ROUND 54 six-template typed registry (the
+    //                 opt-in handshake, hearing/case/billing reminders and
+    //                 the resident rent/service reminder)
+    //   "all"       — every set in one pass.
+    set: v.optional(v.union(v.literal("vega"), v.literal("gaps"), v.literal("registry"), v.literal("coverage"), v.literal("all"))),
   },
   handler: async (ctx, args): Promise<{
     success: boolean;
@@ -1365,9 +1654,13 @@ export const createVegaTemplates = internalAction({
 
     const defs = (args.set === "gaps"
       ? GAP_TEMPLATE_DEFS
-      : args.set === "all"
-        ? [...VEGA_TEMPLATE_DEFS, ...GAP_TEMPLATE_DEFS]
-        : VEGA_TEMPLATE_DEFS
+      : args.set === "registry"
+        ? REGISTRY_TEMPLATE_DEFS
+        : args.set === "coverage"
+          ? COVERAGE_TEMPLATE_DEFS
+          : args.set === "all"
+            ? [...VEGA_TEMPLATE_DEFS, ...GAP_TEMPLATE_DEFS, ...REGISTRY_TEMPLATE_DEFS, ...COVERAGE_TEMPLATE_DEFS]
+            : VEGA_TEMPLATE_DEFS
     ).filter(
       (d) => !args.names?.length || args.names.includes(d.name)
     );

@@ -259,7 +259,48 @@ crons.daily(
   {}
 );
 
-// ─── MONTHLY WHATSAPP QUOTA RESET ────────────────────────────────────────────
+// ─── ROUND 53: SCHEDULED-EVENT REMINDERS ──────────────────────────────────────
+// Daily at 6:10 UTC (7:10 AM WAT), right after the court scan. Covers every
+// non-hearing calendar event with assigned users — filing deadlines,
+// depositions, client meetings — at the same 7/3/1-day milestones. In-app
+// notification + WhatsApp (the dispatcher resolves the assigned lawyer's
+// whatsappNumber and honours notificationPreferences.whatsapp at delivery
+// time, exactly like the court rows).
+crons.daily(
+  "eventDateReminders",
+  { hourUTC: 6, minuteUTC: 10 },
+  internal.proactive.sendEventReminders,
+  {}
+);
+
+// ─── ROUND 1 — C3: ORDER-DEADLINE REMINDERS ──────────────────────────────
+// Daily at 6:15 UTC (7:15 AM WAT), right after the event scan. The third
+// sibling scan: active court orders with a computed compliance deadline
+// fire 7 / 2 / 0 days BEFORE the deadline plus an OVERDUE pass AFTER it
+// lapses unmet (docs/audit/court-orders.md — deliberately distinct from the
+// hearings' 7/3/1: a missed compliance deadline is the louder alarm).
+// In-app notification + WhatsApp to the matter's assigned lawyers, same
+// dispatcher + opt-out discipline as the court/event rows.
+crons.daily(
+  "orderDeadlineReminders",
+  { hourUTC: 6, minuteUTC: 15 },
+  internal.proactive.sendOrderDeadlineReminders,
+  {}
+);
+
+// ─── UI POLISH ROUND: FILE-REVIEW REMINDER NOTIFICATIONS ────────────────────
+// Daily at 6:20 UTC (7:20 AM WAT), right after the order scan. The fourth
+// sibling scan: matters.reviewReminder reaches the notification centre —
+// 3/2/1-day pre-due, due-day and every overdue-day passes, in-app only
+// (no WhatsApp leg, no tier gate — the notifications table is free).
+crons.daily(
+  "reviewReminders",
+  { hourUTC: 6, minuteUTC: 20 },
+  internal.proactive.sendReviewReminders,
+  {}
+);
+
+// ─── MONTHLY WHATSAPP QUOTA RESET ──────────────────────────────────────────────
 // 1st of each month at 0:15 UTC. Resets whatsappMessagesSent to 0 for all firms.
 // Fixes the bug where "per month" tier limits (100/500) were effectively lifetime
 // caps because the counter was never reset.

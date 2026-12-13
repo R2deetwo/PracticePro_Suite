@@ -1048,7 +1048,21 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                     variant="bare"
                     onClick={() => {
                       if (isFreeTier) { setPaymentAction(null); handleCreate(false); }
-                      else { setPaymentAction('pay_now'); setShowPaymentModal(true); }
+                      else {
+                        // P0 AUDIT FIX (2026-12-10): the paid-tier flow previously
+                        // opened the payment modal BEFORE the firm existed and passed
+                        // NO subscriptionContext — so the confirm step was never
+                        // offered and the modal dead-ended on bank instructions with
+                        // no way to record the payment or continue onboarding.
+                        // Now: create the workspace FIRST (at Core), then open the
+                        // payment modal with a REAL subscription context so
+                        // createSubscriptionRequest writes the pending request row
+                        // (reference PP-{firmId}-…). The wizard advances to Step 3
+                        // underneath the modal; the user completes payment on top.
+                        setPaymentAction('pay_now');
+                        handleCreate(false);
+                        setShowPaymentModal(true);
+                      }
                     }}
                     disabled={isSubmitting || !hasAgreed}
                     className={`w-full py-4 text-white font-black text-xs uppercase tracking-wide-label rounded-2xl shadow-xl justify-center items-center gap-2 transition-all ${isSubmitting || !hasAgreed ? 'bg-slate-200 cursor-not-allowed shadow-none' : 'bg-primary-600 hover:bg-primary-700 shadow-primary-600/20'}`}
@@ -1102,42 +1116,11 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
             })()}
 
             {/* CRO AUDIT FIX (Track A — A3): replaced the stub "Payment Reported"
-                modal with the real PaymentGatewayModal component. Users now see
-                actual bank details, amount, and a generated transaction reference.
-                The modal calls createSubscriptionRequest to write a pending row
-                (no immediate plan flip) — the founder admin or Paystack webhook
-                activates the subscription after verification. */}
-            {paymentAction === 'pay_now' && showPaymentModal && (
-              <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50`}>
-                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-                  <PaymentGatewayModal
-                    amount={(() => {
-                      const isKompleteTier = isKomplete(product);
-                      // CRO AUDIT FIX: Komplete is annual-only at ₦2.5M/yr (no monthly option).
-                      const planPrice = isKompleteTier
-                        ? (tiers.Core?.annualPrice || 0)
-                        : (tiers[selectedTierId]?.[billingCycle === 'annual' ? 'annualPrice' : 'monthlyPrice'] || 0);
-                      return planPrice;
-                    })()}
-                    email={currentUser?.email || ''}
-                    title={`Confirm Plan — ${isKomplete(product) ? 'Komplete' : selectedTierId}`}
-                    description={`${isKomplete(product) ? 'Annual' : (billingCycle === 'annual' ? 'Annual' : 'Monthly')} subscription — ${firmName}`}
-                    forcePracticeProAccount={true}
-                    // No subscriptionContext for onboarding — the firm doesn't exist yet.
-                    // The user pays AFTER workspace creation via the in-app SubscriptionSettings.
-                    // For onboarding, "Confirm Plan" just creates the firm at Core (or trial).
-                    onSuccess={() => {
-                      setShowPaymentModal(false);
-                      // After the user reports payment, create the firm at Core.
-                      // The founder admin will see the pending payment and activate
-                      // the requested plan once verified.
-                      handleCreate(false);
-                    }}
-                    onClose={() => setShowPaymentModal(false)}
-                  />
-                </div>
-              </div>
-            )}
+                modal with the real PaymentGatewayModal component. P0 AUDIT FIX
+                (2026-12-10): this block was MOVED out of the Step 2 conditional so
+                it survives handleCreate advancing the wizard to Step 3, and it now
+                carries a real subscriptionContext (firm created first) so the
+                pending request row is actually written. */}
           </div>
         )}
 
@@ -1673,6 +1656,52 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               >
                 ← Back
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── PAYMENT MODAL (hoisted to wizard root) ─────────────────────
+            CRO AUDIT FIX (Track A — A3): replaced the stub "Payment Reported"
+            modal with the real PaymentGatewayModal component. P0 AUDIT FIX
+            (2026-12-10): moved OUT of the Step 2 conditional so it survives
+            handleCreate advancing the wizard to Step 3, and now carries a
+            REAL subscriptionContext — the firm is created BEFORE the modal
+            opens, so createSubscriptionRequest writes the pending request
+            row (reference PP-{firmId}-…) that the founder admin verifies.
+            No immediate plan flip: the founder admin or the Paystack
+            webhook activates the subscription after verification. */}
+        {paymentAction === 'pay_now' && showPaymentModal && (
+          <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50`}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
+              <PaymentGatewayModal
+                amount={(() => {
+                  const isKompleteTier = isKomplete(product);
+                  // CRO AUDIT FIX: Komplete is annual-only at ₦2.5M/yr (no monthly option).
+                  const planPrice = isKompleteTier
+                    ? (tiers.Core?.annualPrice || 0)
+                    : (tiers[selectedTierId]?.[billingCycle === 'annual' ? 'annualPrice' : 'monthlyPrice'] || 0);
+                  return planPrice;
+                })()}
+                email={currentUser?.email || ''}
+                title={`Confirm Plan — ${isKomplete(product) ? 'Komplete' : selectedTierId}`}
+                description={`${isKomplete(product) ? 'Annual' : (billingCycle === 'annual' ? 'Annual' : 'Monthly')} subscription — ${firmName}`}
+                forcePracticeProAccount={true}
+                // P0 AUDIT FIX: real subscription context. The firm was already
+                // created by the Confirm Plan button (handleCreate sets
+                // createdFirmId), so the request row is bound to the firm and
+                // the reference prefix check (PP-{firmId}-) passes server-side.
+                subscriptionContext={{
+                  firmId: createdFirmId || currentUser?.firmId || '',
+                  requestedPlan: isKomplete(product) ? String(SubscriptionPlan.Komplete) : String(tierToSubscriptionPlan[selectedTierId]),
+                  requestedProduct: product === 'property' || product === 'atrium' ? 'property' : product === 'legal' || product === 'vega' ? 'legal' : undefined,
+                  billingInterval: (isKomplete(product) || billingCycle === 'annual') ? 'annual' : 'monthly',
+                }}
+                // P0 AUDIT FIX: the firm already exists — onSuccess only closes.
+                // (The old callback called handleCreate(false) AGAIN, which would
+                // have created a SECOND firm for the same user.)
+                onSuccess={() => setShowPaymentModal(false)}
+                onClose={() => setShowPaymentModal(false)}
+              />
             </div>
           </div>
         )}

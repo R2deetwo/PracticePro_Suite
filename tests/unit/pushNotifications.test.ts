@@ -293,6 +293,12 @@ describe("channelForType — smart categorization routing (2026-09-14)", () => {
     }
   });
 
+  it("routes court dates and diary/event reminders to their own reminders channel (2026-12-11)", () => {
+    for (const type of ["court_reminder", "event_reminder", "calendar_reminder", "court_date", "diary_reminder"]) {
+      expect(channelForType(type)).toBe("practicepro-reminders");
+    }
+  });
+
   it("routes everything else (app updates, broadcasts, system) to general", () => {
     for (const type of ["app_update", "broadcast", "system", undefined]) {
       expect(channelForType(type)).toBe("practicepro-general");

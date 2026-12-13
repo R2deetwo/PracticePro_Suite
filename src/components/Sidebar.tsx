@@ -361,11 +361,16 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
 
             {/* Getting Started Checklist — Phase 2 widget from docs/archive/specs/SETUP_WIZARD_DESIGN.md.
                 Persistent, dismissible, auto-completes items when actions are done.
-                Only shown for non-portal users (Admins and Lawyers) and only when
-                the sidebar is expanded — when retracted, the icon-only mode doesn't
-                have room for a multi-item card. */}
+                ROLE GATE (owner brief 2026-12-10): the checklist drives FIRM SETUP
+                (bank account, billing rates, portal invites, team management) —
+                admin-only actions. Invited members (Lawyer/Paralegal/External
+                Counsel) now SKIP it — they get the MemberWelcome dashboard card
+                (Help Center nudge) and the app tour instead, instead of dead-end
+                permission walls. Only Admin/Founder see the widget.
+                Only when the sidebar is expanded — when retracted, the icon-only
+                mode doesn't have room for a multi-item card. */}
             {!isSidebarRetracted && currentUser?.firmId &&
-             currentUser.role !== UserRole.Client && currentUser.role !== UserRole.Tenant && (
+             (currentUser.role === UserRole.Admin || currentUser.role === UserRole.Founder) && (
                 <React.Suspense fallback={
                     <div className="mx-3 mb-3 rounded-lg border border-black/5 dark:border-white/5 p-4 space-y-2" role="status" aria-label="Loading checklist…">
                         <Skeleton variant="text" className="h-3 w-2/3" />

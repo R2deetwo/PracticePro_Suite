@@ -14,6 +14,7 @@ import { useDataActions } from '../../contexts/DataContext';
 import { haptics } from '../../utils/haptics';
 import { notificationManager } from '../../utils/notifications';
 import { getStartupViewPreference, setStartupViewPreference, type StartupViewPreference } from '../../utils/startupViewPreference';
+import { useProduct } from '../../contexts/ProductContext';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; id?: string, className?: string }> = ({ title, children, id, className }) => (
     <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md p-6 ${className || ''}`}>
@@ -275,6 +276,10 @@ const STARTUP_VIEW_OPTIONS: { value: StartupViewPreference; label: string; hint:
 
 const StartupViewPicker: React.FC = () => {
     const { currentUser } = useAuth();
+    // PRODUCT BOUNDARY (Atrium isolation): the ALOA Vox launch preference is
+    // a legal-practice surface — the capture option (and its explanation)
+    // never render for pure Atrium workspaces. Vega/Komplete unchanged.
+    const { hasLegalFeatures } = useProduct();
     const [preference, setPreference] = useState<StartupViewPreference>(() =>
         getStartupViewPreference(currentUser?.id)
     );
@@ -283,10 +288,14 @@ const StartupViewPicker: React.FC = () => {
         setPreference(getStartupViewPreference(currentUser?.id));
     }, [currentUser?.id]);
 
+    const options = hasLegalFeatures
+        ? STARTUP_VIEW_OPTIONS
+        : STARTUP_VIEW_OPTIONS.filter((o) => o.value !== 'capture');
+
     return (
         <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {STARTUP_VIEW_OPTIONS.map((opt) => {
+            <div className={`grid grid-cols-1 ${hasLegalFeatures ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2`}>
+                {options.map((opt) => {
                     // Stored 'auto' now behaves exactly like 'office' —
                     // highlight the Full Office card for it.
                     const isActive =
@@ -311,9 +320,15 @@ const StartupViewPicker: React.FC = () => {
                 })}
             </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Applies the next time you open the app. ALOA Vox launches apply to phones
-                only — desktop always keeps the full workspace. You can also flip this from the
-                “Start in ALOA Vox on mobile” switch inside ALOA Vox itself.
+                {hasLegalFeatures ? (
+                    <>
+                    Applies the next time you open the app. ALOA Vox launches apply to phones
+                    only — desktop always keeps the full workspace. You can also flip this from the
+                    “Start in ALOA Vox on mobile” switch inside ALOA Vox itself.
+                    </>
+                ) : (
+                    'Applies the next time you open the app — phones and desktop both start in the full workspace.'
+                )}
             </p>
         </div>
     );
@@ -358,16 +373,10 @@ const CalendarDayStartSetting: React.FC = () => {
 
 const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, className }) => {
     const { fontSize, setFontSize } = useUI();
-    const { currentUser, updateCurrentUser } = useAuth();
+    const { currentUser } = useAuth();
     const { updateItem } = useDataActions();
     // Re-render trigger for haptics/sound toggles (they read from localStorage)
     const [hapticsToggle, setHapticsToggle] = useState(0);
-
-    const handleToggleFlashes = () => {
-        if (!currentUser) return;
-        const newVal = !(currentUser.enableLiveFlashes ?? true);
-        updateCurrentUser({ enableLiveFlashes: newVal });
-    };
 
     return (
         <>
@@ -425,14 +434,11 @@ const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, clas
                             </div>
                         </div>
 
-                        <div className="pt-4 border-t border-slate-200 dark:border-zinc-700">
-                            <Toggle
-                                label="Live Update Flashes"
-                                description="Visually flash interface elements (counters, cards) when data updates in real-time."
-                                isChecked={currentUser?.enableLiveFlashes ?? true}
-                                onToggle={handleToggleFlashes}
-                            />
-                        </div>
+                        {/* SET-13: the "Live Update Flashes" toggle was removed.
+                            The visual-flash system it described was never built —
+                            nothing in the app consumed `enableLiveFlashes`, so the
+                            control was dead UI that silently did nothing. If a real
+                            flash layer ships later, restore the toggle alongside it. */}
                     </div>
                 </div>
             </SettingsCard>
@@ -534,7 +540,7 @@ const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, clas
                 taps) and notification sounds. These are no-ops on web. */}
             <SettingsCard title="Haptics & Sounds" className={className}>
                 <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">
-                    Customise physical feedback and sounds on your mobile device.
+                    Customize physical feedback and sounds on your mobile device.
                     These settings only apply when using the PracticePro mobile app.
                 </p>
                 <div className="space-y-4">

@@ -144,14 +144,21 @@ const ReportGenerator: React.FC = () => {
                     const outstandingInvoices = financeState.invoices.filter(i => i.status === InvoiceStatus.Unpaid || i.status === InvoiceStatus.Overdue || i.status === InvoiceStatus.Sent);
                     const today = new Date();
                     const data: ArAgingData = {
-                        buckets: { '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 },
+                        // APP-14 (2026-12-10 audit): a dedicated 'current' bucket —
+                        // outstanding invoices that are NOT YET DUE no longer land
+                        // in the 0-30 OVERDUE band, and an unparseable dueDate
+                        // (NaN) can no longer fall through every comparison into
+                        // '90+' or render "NaN" in the table.
+                        buckets: { current: 0, '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 },
                         total: 0,
                         entries: outstandingInvoices.map(i => {
                             const dueDate = parseDateString(i.dueDate);
-                            const daysOverdue = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 3600 * 24));
+                            const rawDays = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 3600 * 24));
+                            const daysOverdue = Number.isFinite(rawDays) ? rawDays : 0; // NaN guard: unknown due date counts as current
                             const amount = (i.lineItems || []).reduce((s, li) => s + li.total, 0);
 
-                            if (daysOverdue <= 30) data.buckets['0-30'] += amount;
+                            if (daysOverdue <= 0) data.buckets.current += amount;
+                            else if (daysOverdue <= 30) data.buckets['0-30'] += amount;
                             else if (daysOverdue <= 60) data.buckets['31-60'] += amount;
                             else if (daysOverdue <= 90) data.buckets['61-90'] += amount;
                             else data.buckets['90+'] += amount;

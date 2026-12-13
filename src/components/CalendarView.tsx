@@ -5,6 +5,10 @@ import { getEventTypeBadgeClass, getEventTypeColorClass, getInitials, getUserCol
 import { GridIcon, ListIcon, PlusIcon, CalendarIcon, GavelIconLarge, ContactsIcon, ChevronRightIcon, ClockIcon, LockClosedIcon } from '../constants';
 import Tooltip from './Tooltip';
 import { parseDateString, expandRecurringEvents, computeAtriumVirtualEvents } from '../utils/calendarUtils';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the main calendar's day
+// bucketing keys every stored date to its LAGOS day — the same day every
+// diary/court surface keys it to.
+import { lagosDayKeyOf } from '../utils/lagosDate';
 import { getCalendarDayStartHour, setCalendarDayStartHour, DAY_START_HOUR_EVENT, DAY_START_HOUR_OPTIONS, dayStartHourLabel } from '../utils/calendarPrefs';
 import { Select } from './ui';
 import { useCoreState } from '../contexts/CoreContext';
@@ -283,20 +287,19 @@ interface DiaryModeViewProps {
 }
 
 const DiaryModeView: React.FC<DiaryModeViewProps> = ({ selectedDate, events, tasks, openModal, eventTypes, users }) => {
-    // ─── CRITICAL: Use LOCAL date string, NOT UTC ────────────────────
+    // ─── CRITICAL: the selected day and every stored event/task date key to
+    // their LAGOS day (ROUND 54, unified dates) — one instant, one day, on
+    // every device. Grid day enumeration stays local (pure calendar math).
     const dateStr = selectedDate.toLocaleDateString('en-CA');
 
     const dayEvents = events.filter(e => {
         if (!e.date) return false;
-        // TIMEZONE FIX: same local-parse rule as getEventsForDay.
-        const eventDate = parseDateString(e.date);
-        return eventDate.toLocaleDateString('en-CA') === dateStr;
+        return lagosDayKeyOf(e.date) === dateStr;
     });
 
     const dayTasks = tasks.filter(t => {
         if (!t.dueDate) return false;
-        const taskDate = new Date(t.dueDate);
-        return taskDate.toLocaleDateString('en-CA') === dateStr;
+        return lagosDayKeyOf(t.dueDate) === dateStr;
     });
 
     // Categorize events
@@ -625,11 +628,11 @@ export const CalendarView: React.FC = () => {
         const targetDateStr = date.toLocaleDateString('en-CA');
         return expandedEvents.filter(e => {
             if (!e.date) return false;
-            // TIMEZONE FIX: parseDateString parses 'YYYY-MM-DD' as a LOCAL
-            // date (new Date() treated it as UTC midnight — events showed a
-            // day early west of Greenwich). Matches DiaryEventTile's parser.
-            const eventDate = parseDateString(e.date);
-            return eventDate.toLocaleDateString('en-CA') === targetDateStr;
+            // ROUND 54 (unified dates): the event's LAGOS day must equal the
+            // cell's calendar day — the stored instant is never keyed by the
+            // viewing device's timezone (which sat a day off off-Lagos) nor
+            // by the raw UTC projection.
+            return lagosDayKeyOf(e.date) === targetDateStr;
         });
     };
 

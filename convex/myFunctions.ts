@@ -28,6 +28,7 @@ import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./code
 import { pickUserRecord, stripAuthFields, userLookupArgs } from "./userResolution";
 import { requireFirmUser, requireAdmin } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, requireFounderCaller, assertSameFirm, resolveCaller } from "./callerAuth";
+import { loadVisibility, filterByMatter, filterByMatterRefs } from "./matterVisibility";
 // ALOA X round (2026-11-19): changeOwnPassword resolves the caller from
 // their session token and hashes the current token to protect it from the
 // revoke-other-sessions sweep (convex/sessions.ts).
@@ -37,7 +38,15 @@ import { resolveUserBySessionToken, hashSessionToken } from "./sessions";
 // run in the ruleEngineSweep cron — convex/automationRules.ts).
 import { dispatchRulesForEvent } from "./automationRules";
 import { notifyFounders } from "./founderNotifications";
+import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
+// ROUND 53 (owner spec 2026-12-06): per-user reminder delivery channels —
+// default-true { inApp, email, whatsapp } preferences, E.164 user numbers.
+import {
+  userWhatsAppOptIn,
+  normalizeUserProfilePhoneFields,
+  sanitizeNotificationPreferences,
+} from "./reminderChannels";
 // R12: subscription dunning + grace + soft downgrade — pure decision logic
 // (kept separate so tests/unit/dunning.test.ts can lock the stage machine).
 import { computeDunningAction, DunningAction } from "./dunning";
@@ -57,6 +66,11 @@ import {
   insertFirmActivity,
   appendStageHistory,
 } from "./matterLifecycle";
+// ROUND 2 — D4: the server stops trusting the form's parties array — every
+// party is validated against the LitigationParty contract (the P1 shape).
+// ROUND 2 — D6: the import is the contract module itself (the dependency-
+// free home) — the createItem + updateItem gates carry the typed path.
+import { normalizeLitigationParties } from "./litigationPartyContract";
 import { normalizeEmail } from "./contactIntegrity";
 // V4 DOCUMENT INTEGRITY: server-side file/versions fences for the
 // documents table (V-DOC-5/13) — no base64 data URLs in rows, validated
@@ -201,7 +215,18 @@ export const getActivePeers = query({
 export const startImpersonationSession = mutation({
   args: {
     sessionToken: v.optional(v.string()),
-    targetUserId: v.id("users"),
+    // 2026-12-13 (Settings "Log In As" rewire): the Settings → Portal Access
+    // list carries INVITE rows — they hold the invitee's EMAIL, not a users
+    // table _id. The old signature only accepted targetUserId (v.id("users")),
+    // so every "Log In As" click from Settings failed args validation before
+    // the handler even ran (email is not a users-table id) and the
+    // impersonation silently died in AuthContext's catch. The mutation now
+    // accepts EITHER form and resolves the target server-side — email is
+    // resolved through the same portal-first classification verifyLogin uses
+    // (findUserMatches + portal record preferred), so a duplicate-email
+    // target resolves to its PORTAL record, never to a staff twin.
+    targetUserId: v.optional(v.id("users")),
+    targetEmail: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const admin = await requireStaffCaller(ctx, { sessionToken: args.sessionToken });
@@ -209,8 +234,30 @@ export const startImpersonationSession = mutation({
       throw new Error("Impersonation is available to firm administrators only.");
     }
 
-    const target: any = await ctx.db.get(args.targetUserId);
-    if (!target) throw new Error("Target user not found.");
+    // Resolve the target: by Convex _id when supplied, otherwise by email
+    // (portal-first — a duplicated email resolves to its portal record).
+    let target: any = null;
+    if (args.targetUserId) {
+      target = await ctx.db.get(args.targetUserId);
+    } else if (args.targetEmail) {
+      const email = String(args.targetEmail).toLowerCase().trim();
+      const matches: any[] = await findUserMatches(ctx, email);
+      const nonPending = matches.filter((u: any) => u.role !== "Pending");
+      const pool = nonPending.length > 0 ? nonPending : matches;
+      target =
+        pool.find((u: any) => u.role === "Client" || u.role === "Tenant") || null;
+      if (!target) {
+        // No portal record for this email — surface exactly why, so the
+        // Settings UI can tell the admin to re-invite instead of impersonate.
+        const anyRecord = pool[0] || null;
+        throw new Error(
+          anyRecord
+            ? `Impersonation target "${email}" is registered as ${anyRecord.role || "an unknown role"}, not as a Resident/Client portal account. Only portal users can be previewed.`
+            : `Impersonation target "${email}" has no account. Send a portal invitation first — they must activate their account before you can preview their portal.`
+        );
+      }
+    }
+    if (!target) throw new Error("Target user not found. Pass targetUserId or targetEmail.");
 
     // Portal-only targets (mirrors the long-standing client-side rule).
     if (String(target.role || "") !== "Tenant" && String(target.role || "") !== "Client") {
@@ -241,7 +288,55 @@ export const startImpersonationSession = mutation({
       });
     } catch {}
 
-    return { success: true, sessionToken: session?.token, targetEmail: target.email || target.tokenIdentifier };
+    return {
+      success: true,
+      sessionToken: session?.token,
+      targetEmail: target.email || target.tokenIdentifier,
+      // The client needs these to build the portal user object for the
+      // session swap (display name + role survive even when the caller
+      // only knew the invite row).
+      targetName: target.name || target.email || target.tokenIdentifier,
+      targetRole: target.role,
+      targetFirmId: target.firmId || null,
+    };
+  },
+});
+
+/**
+ * endImpersonationSession — the EXIT half of the audit trail.
+ * (2026-12-13 portal-isolation round: the owner spec requires an audit log
+ * entry when an admin ENDS a portal troubleshooting session, not only when
+ * one starts.)
+ *
+ *   1. The caller presents their ORIGINAL admin bearer (the one persisted
+ *      as 'practicepro_original_bearer' during the impersonation) and must
+ *      resolve as staff — the impersonation bearer itself resolves as the
+ *      TARGET portal user and is correctly rejected here.
+ *   2. The target email is accepted as a plain string (it is only used in
+ *      the audit narrative — the session being ended is the caller's own
+ *      impersonation session, revoked client-side before this call).
+ *   3. Writes the securityEvents row: impersonation_ended.
+ *
+ * Best-effort by design: the client calls it fire-and-forget while restoring
+ * the original session. A failure never blocks the exit path.
+ */
+export const endImpersonationSession = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    targetEmail: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireStaffCaller(ctx, { sessionToken: args.sessionToken });
+    try {
+      await ctx.db.insert("securityEvents", {
+        eventType: "impersonation_ended",
+        userId: String(admin._id),
+        email: admin.email || admin.tokenIdentifier,
+        details: `Admin ${admin.email || admin.tokenIdentifier} ended the portal troubleshooting session for ${args.targetEmail} and returned to the internal workspace.`,
+        timestamp: Date.now(),
+      });
+    } catch {}
+    return { success: true };
   },
 });
 
@@ -444,15 +539,19 @@ export const getFirmData = query({
       // by_firm — see the schema note. Without this mapping every
       // fetchByFirm("firm_licenses") threw and fell back to a full scan.
       const firmIndexName = tableName === "firm_licenses" ? "by_firmId" : "by_firm";
+      // ROUND 1-A3: matters carry the audit's list-view ceiling of 2000
+      // (aligned with getFirmMetadata) — the matters list keeps 2000 rows;
+      // every other table keeps the 1000-row cap.
+      const rowLimit = tableName === "matters" ? 2000 : FIRM_ROW_LIMIT;
       try {
         // 1. Primary Attempt: Use by_firm index for speed (limit + 1 to
         //    detect truncation without a second round-trip).
         const firmItems = await ctx.db.query(tableName as any)
           .withIndex(firmIndexName, (q: any) => q.eq("firmId", targetFirmId))
-          .take(FIRM_ROW_LIMIT + 1);
-        if (firmItems.length > FIRM_ROW_LIMIT) {
+          .take(rowLimit + 1);
+        if (firmItems.length > rowLimit) {
           overflowTables.push(tableName);
-          firmItems.length = FIRM_ROW_LIMIT; // drop the probe row
+          firmItems.length = rowLimit; // drop the probe row
         }
 
         // 2. Secondary Attempt: Fetch 'system' tagged items
@@ -491,7 +590,7 @@ export const getFirmData = query({
         // Ultimate fallback: Full scan (safe for small firms)
         try {
           console.warn(`[getFirmData] Index failure for ${tableName}, falling back to scan.`);
-          const all = await ctx.db.query(tableName as any).take(1000);
+          const all = await ctx.db.query(tableName as any).take(rowLimit);
            return all.filter((i: any) => {
              const iFirmId = i.firmId?.toString();
              return iFirmId === targetFirmId || iFirmId === "system";
@@ -579,6 +678,38 @@ export const getFirmData = query({
 
     // Nested tables are now fetched directly by firmId to catch items outside notebooks (e.g. endorsements)
 
+    // ── ROUND 1-A2 (private-matter visibility) ────────────────────────────
+    // The full-state payload is filtered through the caller's visibility
+    // scope before any projection: private matters hidden from this caller
+    // drop from `matters`, and every matter-LINKED table drops rows whose
+    // matter reference (canonical matterId, legacy `matter` snapshot id,
+    // or the contacts matterIds array) names a hidden private matter.
+    // Unlinked rows are untouched (filterByMatter contract).
+    const scope = await loadVisibility(ctx, authUser, targetFirmId);
+    const fMatters = (matters || []).filter((m: any) => scope.canSee(m));
+    const fContacts = filterByMatterRefs(
+      contacts || [], scope,
+      (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]
+    );
+    const fTasks = filterByMatter(tasks || [], scope, (t: any) => t.matterId);
+    // Documents match EITHER convention (getMatterDetails' matchMatterRef).
+    const docMatterRef = (d: any) =>
+      d.matterId || (d.matter ? (typeof d.matter === "object" ? d.matter.id : d.matter) : null);
+    const fDocuments = filterByMatter(documents || [], scope, docMatterRef);
+    const fEvents = filterByMatter(events || [], scope, (e: any) => e.matterId);
+    const invoiceMatterRef = (i: any) =>
+      i.matterId || (i.matter ? (typeof i.matter === "object" ? i.matter.id : i.matter) : null);
+    const fInvoices = filterByMatter(invoices || [], scope, invoiceMatterRef);
+    const fTimeEntries = filterByMatter(timeEntries || [], scope, (t: any) => t.matterId);
+    const fExpenses = filterByMatter(expenses || [], scope, (e: any) => e.matterId);
+    const fNoteNotebooks = filterByMatter(noteNotebooks || [], scope, (n: any) => n.matterId);
+    const fNotePages = filterByMatter(notePages || [], scope, (n: any) => n.matterId);
+    const fResearchNotebooks = filterByMatter(researchNotebooks || [], scope, (n: any) => n.matterId);
+    const fChatConversations = filterByMatter(chatConversations || [], scope, (c: any) => c.matterId);
+    const fClientMessages = filterByMatter(clientMessages || [], scope, (c: any) => c.matterId);
+    const fProperties = filterByMatter(properties || [], scope, (p: any) => p.matterId);
+    const fExternalCounselInvites = filterByMatter(externalCounselInvites || [], scope, (e: any) => e.matterId);
+
     // --- PHASE 1: DATA MINIMIZATION (SERVER-SIDE PROJECTIONS) ---
     // NOTE: We NO LONGER strip 'content' from documents. Previously this
     // was stripped to reduce bandwidth, but it caused documents to appear
@@ -586,7 +717,7 @@ export const getFirmData = query({
     // not the actual content. The content field is essential for the
     // DocumentDetailView to render the document.
     // We still strip AI analysis fields (those are fetched on-demand).
-    const lightDocuments = (documents || []).map((doc: any) => {
+    const lightDocuments = (fDocuments || []).map((doc: any) => {
       const { summary, riskAnalysis, extractedMetadata, dataProtectionAnalysis, rpcReview, intakeAnalysis, ...lightDoc } = doc;
       return lightDoc;
     });
@@ -614,27 +745,27 @@ export const getFirmData = query({
 
     return {
       firmDetails: redactFirmAiKey(firmDetails),
-      matters: matters || [],
-      contacts: contacts || [],
-      tasks: tasks || [],
+      matters: fMatters,
+      contacts: fContacts,
+      tasks: fTasks,
       documents: lightDocuments,
       users: users || [],
       workflows: workflows || [],
       leads: lightLeads,
       notifications: notifications || [],
-      chatConversations: chatConversations || [],
+      chatConversations: fChatConversations,
       // Note: chatMessages is NO longer here. Loaded separately via getChatMessages.
       chatMessages: [], // keep key to avoid breaking StateProvider destructuring
-      clientMessages: clientMessages || [],
-      events: events || [],
-      invoices: invoices || [],
-      timeEntries: timeEntries || [],
-      expenses: expenses || [],
+      clientMessages: fClientMessages,
+      events: fEvents,
+      invoices: fInvoices,
+      timeEntries: fTimeEntries,
+      expenses: fExpenses,
       // Note: firmActivity is NO longer here. Loaded separately via getFirmActivity.
       firmActivity: [], // keep key for backward compatibility
-      noteNotebooks: noteNotebooks || [],
+      noteNotebooks: fNoteNotebooks,
       notePages: lightNotePages,
-      researchNotebooks: researchNotebooks || [],
+      researchNotebooks: fResearchNotebooks,
       researchSources: lightResearchSources,
       // Note: researchMessages excluded. Loaded separately via getResearchMessages.
       researchMessages: [], // keep key for backward compatibility
@@ -645,11 +776,11 @@ export const getFirmData = query({
       checklistTemplates: checklistTemplates || [],
       documentTemplates: documentTemplates || [],
       documentTemplateCategories: documentTemplateCategories || [],
-      externalCounselInvites: externalCounselInvites || [],
+      externalCounselInvites: fExternalCounselInvites,
       automationRules: automationRules || [],
       intakeForms: intakeForms || [],
       archive: archive || [],
-      properties: properties || [],
+      properties: fProperties,
       ledgerEntries: ledgerEntries || [],
       serviceCharges: serviceCharges || [],
       documentFolders: documentFolders || [],
@@ -721,16 +852,67 @@ export const getFirmMetadata = query({
     // contact, property, task, invoice…). The caller must be firm staff
     // of the requested firm, derived from the verified session — the
     // caller-supplied firmId alone previously proved nothing.
-    await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId });
+    // ROUND 1-A2 (private-matter visibility): every projection below is
+    // filtered through the caller's visibility scope — private matters
+    // hidden from this caller drop out of the matters projection AND
+    // their linked rows drop out of the linked tables (tasks/events/
+    // invoices/properties by matterId, invoices by the legacy matter
+    // snapshot id, contacts by the all-links-hidden rule).
+    const caller = await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId });
+    const scope = await loadVisibility(ctx, caller, firmId);
 
     const fid = firmId.toString();
 
+    // ROUND 1-A3 (non-silent truncation): every table read below is capped
+    // and PROBED one row past the cap (take(cap + 1)); a probe row that
+    // survives means the table overflowed and is recorded in overflowTables
+    // so the client can say "showing the first N of more" instead of
+    // silently hiding rows. The MATTER cap rises 500 → 2000 (the audit's
+    // ceiling for list views) and keeps the FRESHEST rows: the index scan
+    // runs desc (newest-created first) and the projection then sorts by
+    // updatedAt so the list renders most-recently-updated first.
+    const METADATA_CAPS: Record<string, number> = {
+      matters: 2000,
+      contacts: 500,
+      properties: 500,
+      tasks: 500,
+      events: 300,
+      invoices: 300,
+      ledger_entries: 1000,
+      service_charges: 1000,
+      workflows: 200,
+    };
+    const overflowTables: string[] = [];
+    // probeAndCap: rows fetched with take(cap + 1); the probe row surviving
+    // means overflow — record the table, return only the capped rows.
+    const probeAndCap = (table: string, rows: any[]) => {
+      const cap = METADATA_CAPS[table] ?? 500;
+      if (rows.length > cap) {
+        overflowTables.push(table);
+        return rows.slice(0, cap);
+      }
+      return rows;
+    };
+    // Fresh-first ordering for the matters list (A3): updatedAt desc with a
+    // stable _creationTime tiebreak — most-recently-updated renders first.
+    const byUpdatedAtDesc = (a: any, b: any) => {
+      const ta = Date.parse(a.updatedAt || "") || 0;
+      const tb = Date.parse(b.updatedAt || "") || 0;
+      if (ta !== tb) return tb - ta;
+      return (b._creationTime || 0) - (a._creationTime || 0);
+    };
+
     const [matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges] = await Promise.all([
-      // Matters — essential list fields only
+      // Matters — essential list fields only (A2: private matters this
+      // caller cannot see are dropped before projection).
       ctx.db.query("matters")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => rows.map((m: any) => ({
+        .order("desc") // A3: newest-created first — the 2000-cap keeps the freshest
+        .take((METADATA_CAPS.matters ?? 2000) + 1)
+        .then((rows: any[]) => probeAndCap("matters", rows)
+          .filter((m: any) => scope.canSee(m))
+          .sort(byUpdatedAtDesc)
+          .map((m: any) => ({
           _id: m._id,
           id: m.id || m._id,
           isPrivate: m.isPrivate,
@@ -752,11 +934,13 @@ export const getFirmMetadata = query({
           updatedAt: m.updatedAt,
         }))),
 
-      // Contacts — core fields only
+      // Contacts — core fields only (A2: a contact whose ONLY matter links
+      // are hidden private matters is dropped; one shared with any visible
+      // matter stays).
       ctx.db.query("contacts")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => rows.map((c: any) => ({
+        .take((METADATA_CAPS.contacts ?? 500) + 1)
+        .then((rows: any[]) => filterByMatterRefs(probeAndCap("contacts", rows), scope, (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]).map((c: any) => ({
           _id: c._id,
           id: c.id || c._id,
           firmId: c.firmId,
@@ -774,11 +958,12 @@ export const getFirmMetadata = query({
           archivedAt: c.archivedAt || null,
         }))),
 
-      // Properties — address + status + rent info only
+      // Properties — address + status + rent info only (A2: properties
+      // linked to hidden private matters drop).
       ctx.db.query("properties")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => rows.map((p: any) => ({
+        .take((METADATA_CAPS.properties ?? 500) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("properties", rows), scope, (p: any) => p.matterId).map((p: any) => ({
           _id: p._id,
           id: p.id || p._id,
           firmId: p.firmId,
@@ -795,11 +980,12 @@ export const getFirmMetadata = query({
           updatedAt: p.updatedAt,
         }))),
 
-      // Tasks — title + status + due date only
+      // Tasks — title + status + due date only (A2: tasks of hidden
+      // private matters drop).
       ctx.db.query("tasks")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(500)
-        .then((rows: any[]) => rows.map((t: any) => ({
+        .take((METADATA_CAPS.tasks ?? 500) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("tasks", rows), scope, (t: any) => t.matterId).map((t: any) => ({
           _id: t._id,
           id: t.id || t._id,
           firmId: t.firmId,
@@ -814,11 +1000,11 @@ export const getFirmMetadata = query({
           createdAt: t.createdAt,
         }))),
 
-      // Events — date + title only
+      // Events — date + title only (A2: events of hidden private matters drop).
       ctx.db.query("events")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(300)
-        .then((rows: any[]) => rows.map((e: any) => ({
+        .take((METADATA_CAPS.events ?? 300) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("events", rows), scope, (e: any) => e.matterId).map((e: any) => ({
           _id: e._id,
           firmId: e.firmId,
           title: e.title,
@@ -830,11 +1016,13 @@ export const getFirmMetadata = query({
           assignedUsers: e.assignedUsers,
         }))),
 
-      // Invoices — status + amounts only
+      // Invoices — status + amounts only (A2: invoices referencing hidden
+      // private matters drop — either id convention: canonical matterId or
+      // the legacy `matter` snapshot id).
       ctx.db.query("invoices")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(300)
-        .then((rows: any[]) => rows.map((i: any) => ({
+        .take((METADATA_CAPS.invoices ?? 300) + 1)
+        .then((rows: any[]) => filterByMatter(probeAndCap("invoices", rows), scope, (i: any) => i.matterId || (i.matter && typeof i.matter === "object" ? i.matter.id : null)).map((i: any) => ({
           _id: i._id,
           id: i.id || i._id,
           firmId: i.firmId,
@@ -856,8 +1044,8 @@ export const getFirmMetadata = query({
       // Ledger Entries - essential fields
       ctx.db.query("ledger_entries")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(1000)
-        .then((rows: any[]) => rows.map((e: any) => ({
+        .take((METADATA_CAPS.ledger_entries ?? 1000) + 1)
+        .then((rows: any[]) => probeAndCap("ledger_entries", rows).map((e: any) => ({
           _id: e._id,
           id: e.id || e._id,
           firmId: e.firmId,
@@ -880,8 +1068,8 @@ export const getFirmMetadata = query({
       // Service Charges - essential fields
       ctx.db.query("service_charges")
         .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-        .take(1000)
-        .then((rows: any[]) => rows.map((s: any) => ({
+        .take((METADATA_CAPS.service_charges ?? 1000) + 1)
+        .then((rows: any[]) => probeAndCap("service_charges", rows).map((s: any) => ({
           _id: s._id,
           id: s.id || s._id,
           firmId: s.firmId,
@@ -900,8 +1088,8 @@ export const getFirmMetadata = query({
     const workflows = await ctx.db
       .query("workflows")
       .withIndex("by_firm", (q: any) => q.eq("firmId", fid))
-      .take(200)
-      .then((rows: any[]) => rows.map((w: any) => ({
+      .take((METADATA_CAPS.workflows ?? 200) + 1)
+      .then((rows: any[]) => probeAndCap("workflows", rows).map((w: any) => ({
         _id: w._id,
         id: w.id || w._id,
         firmId: w.firmId,
@@ -912,7 +1100,10 @@ export const getFirmMetadata = query({
         updatedAt: w.updatedAt,
       })));
 
-    return { matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges, workflows };
+    // ROUND 1-A3: the overflow marker (additive field) — firm tables whose
+    // metadata read hit the cap; the client surfaces it so truncation is
+    // VISIBLE, never silent.
+    return { matters, contacts, properties, tasks, events, invoices, ledgerEntries, serviceCharges, workflows, overflowTables };
   },
 });
 
@@ -1004,19 +1195,45 @@ export const getMatterDetails = query({
       const snapId = snap && typeof snap === "object" ? snap.id : snap;
       return snapId ? canonicalIds.has(String(snapId)) : false;
     };
+    const fetchByMatterAliases = async (
+      fetchRows: (reference: string) => Promise<any[]>,
+      limit: number
+    ) => {
+      const groups = await Promise.all(
+        [...canonicalIds].map(fetchRows)
+      );
+      const seen = new Set<string>();
+      return groups.flat()
+        .filter((row: any) => {
+          const rowId = String(row._id);
+          if (seen.has(rowId) || String(row.firmId || "") !== String(firmId) || !matchMatterRef(row)) return false;
+          seen.add(rowId);
+          return true;
+        })
+        .slice(0, limit);
+    };
     const [notes, firmDocuments, tasks, events, timeEntries, expenses] = await Promise.all([
-      ctx.db.query("notePages")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", matterId))
-        .take(200),
+      fetchByMatterAliases(
+        (reference) => ctx.db.query("notePages")
+          .withIndex("by_matter", (q) => q.eq("matterId", reference))
+          .take(200),
+        200
+      ),
       ctx.db.query("documents")
         .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
         .take(2000),
-      ctx.db.query("tasks")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", matterId))
-        .take(100),
-      ctx.db.query("events")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", matterId))
-        .take(100),
+      fetchByMatterAliases(
+        (reference) => ctx.db.query("tasks")
+          .withIndex("by_matter", (q) => q.eq("matterId", reference))
+          .take(100),
+        100
+      ),
+      fetchByMatterAliases(
+        (reference) => ctx.db.query("events")
+          .withIndex("by_matter", (q) => q.eq("matterId", reference))
+          .take(100),
+        100
+      ),
       ctx.db.query("timeEntries")
         .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
         .take(500)
@@ -1444,6 +1661,78 @@ async function findUserByTokenUncapped(ctx: any, rawToken: string): Promise<any 
   return null;
 }
 
+// ─── ROUND 53: reminder recipient resolution for the dispatcher ────────────
+// processScheduledMessages (portals.ts — an ACTION, so no ctx.db) resolves
+// each tenantId through this query: users first (lawyer/team reminder rows
+// carry custom user ids or Convex ids in tenantIds), then contacts (Atrium
+// tenant sends). Projections carry ONLY the reminder-resolution fields —
+// NDPA-minimal, no auth material — and every match is firm-scoped.
+export const getReminderRecipientCandidates = internalQuery({
+  args: { firmId: v.string(), ids: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const users: Array<{
+      id: string | null; _id: string; name: string | null; email: string | null;
+      whatsappNumber: string | null; phone: string | null; notificationPreferences: any;
+    }> = [];
+    const contacts: Array<{
+      id: string | null; _id: string; name: string | null; email: string | null; phone: string | null;
+    }> = [];
+    for (const rawId of args.ids) {
+      const id = String(rawId);
+      let matchedUser: any = null;
+      // (a) users by custom id — the assignedUsers convention on matters/tasks
+      try {
+        matchedUser = await ctx.db
+          .query("users")
+          .withIndex("by_custom_id", (q: any) => q.eq("id", id))
+          .first();
+      } catch { /* invalid shape — try the _id form below */ }
+      // (b) users by Convex _id — some assignedUsers entries carry these
+      if (!matchedUser) {
+        try {
+          const doc = await ctx.db.get(id as any);
+          if (doc) matchedUser = doc;
+        } catch { /* not a users-table _id — fall through to contacts */ }
+      }
+      if (matchedUser) {
+        const firmOk =
+          String(matchedUser.firmId || "") === args.firmId ||
+          (Array.isArray(matchedUser.joinedFirmIds) &&
+            matchedUser.joinedFirmIds.map(String).includes(args.firmId));
+        if (firmOk) {
+          users.push({
+            id: matchedUser.id ?? null,
+            _id: String(matchedUser._id),
+            name: matchedUser.name ?? null,
+            email: matchedUser.email ?? null,
+            whatsappNumber: matchedUser.whatsappNumber ?? null,
+            phone: matchedUser.phone ?? null,
+            notificationPreferences: matchedUser.notificationPreferences ?? null,
+          });
+        }
+        continue;
+      }
+      // (c) contacts by custom id — the Atrium tenant rows
+      try {
+        const contact: any = await ctx.db
+          .query("contacts")
+          .withIndex("by_custom_id", (q: any) => q.eq("id", id))
+          .first();
+        if (contact && String(contact.firmId || "") === args.firmId) {
+          contacts.push({
+            id: contact.id ?? null,
+            _id: String(contact._id),
+            name: contact.name ?? null,
+            email: contact.email ?? null,
+            phone: contact.phone ?? null,
+          });
+        }
+      } catch { /* neither a user nor a contact — caller falls back to legacy */ }
+    }
+    return { users, contacts };
+  },
+});
+
 export const getUser = query({
   args: userLookupArgs,
   handler: async (ctx, args) => {
@@ -1494,6 +1783,28 @@ export const getUserForAuth = internalQuery({
       await findUserMatches(ctx, args.tokenIdentifier),
       args.preferPortalRole === true
     );
+  },
+});
+
+/**
+ * 2026-12-13 HOTFIX — production login outage.
+ *
+ * The portal-isolation round taught verifyLogin to resolve ALL matching
+ * records (portal-first classification) but called findUserMatches
+ * DIRECTLY on the ACTION context — and Convex actions have no ctx.db.
+ * Every login in production died with:
+ *   "Uncaught TypeError: Cannot read properties of undefined (reading 'query')"
+ *
+ * findUserMatches needs a database context, so the ACTION now routes
+ * through THIS internalQuery (the getUserForAuth pattern, list-shaped):
+ * the SAME raw records, the SAME resolution semantics, callable only
+ * from server code (ctx.runQuery). verifyLogin's portal-first
+ * classification itself is unchanged.
+ */
+export const findUserMatchesForAuth = internalQuery({
+  args: { tokenIdentifier: v.string() },
+  handler: async (ctx, args) => {
+    return findUserMatches(ctx, args.tokenIdentifier);
   },
 });
 
@@ -1804,31 +2115,87 @@ export const verifyLogin = action({
   handler: async (ctx, args) => {
     const token = args.email.toLowerCase().trim();
 
-    // 1. Find User — when portalType is set, prefer the matching portal-role record.
-    //    This is the critical fix: without it, getUser() returns the first matching
-    //    record (usually the older Admin record), the password check passes against
-    //    the Admin record (whose password was overwritten by setupPortalPassword),
-    //    and the user ends up logged in as Admin — seeing the admin dashboard.
+    // ── 1. Resolve the account — PORTAL-FIRST, in every login mode ──────
+    // (2026-12-13 portal-isolation round, owner directive: "never default
+    // an unmapped, portal, or ambiguous account into the internal
+    // workspace".)
     //
-    //    TASK 21 FIX: this MUST be the RAW record (getUserForAuth), NOT the
-    //    public getUser. getUser applies the NDPA privacy projection and
-    //    strips password / mfaCode / failedLoginAttempts / lockedUntil — the
-    //    pre-fix code compared the user's typed code against `undefined`, so
-    //    every login code was rejected no matter how fresh ("both codes
-    //    failed" / "every code rejected" incidents). getUserForAuth is an
-    //    internal query: same record resolution, full fields, server-only.
-    const user: any = await ctx.runQuery(internal.myFunctions.getUserForAuth, {
-      tokenIdentifier: token,
-      preferPortalRole: args.portalType !== undefined,
-    });
+    // The OLD resolution resolved ONE record with preferPortalRole =
+    // (portalType !== undefined). A resident logging in through the MAIN
+    // app login (no portalType) got the FIRST record for their email —
+    // the older Admin record whenever the duplicate-email corruption
+    // left one — and authenticated AS STAFF: the "residents see the admin
+    // dashboard" bug, straight through the main entry flow.
+    //
+    // NEW contract (findUserMatches + explicit classification, RAW records —
+    // the Task-21 projection rule is unchanged: auth flows read full fields):
+    //   • Pure portal accounts (only Client/Tenant records) → the portal
+    //     record. A main-app login now SUCCEEDS and is routed into the
+    //     portal by the client via the portalRedirect flag returned at the
+    //     end (previously the REVERSE GUARD hard-rejected these with "log in
+    //     through the portal" — the APK's main Log In button had no route).
+    //   • Ambiguous accounts (a portal record AND a staff record for the
+    //     same email) → the PORTAL record is the default. The typed password
+    //     is the only legitimate disambiguator: if it matches the staff
+    //     record and NOT the portal record, the caller is the staff member
+    //     and authenticates as staff. In every other case (portal-only
+    //     match, or both records share the hash — the known corruption where
+    //     setupPortalPassword overwrote the admin record's hash) the portal
+    //     record stands: ambiguous NEVER defaults into the workspace.
+    //   • Pure staff accounts (no portal record) → unchanged behavior.
+    // 2026-12-13 HOTFIX: findUserMatches reads ctx.db, which is UNDEFINED in
+    // an action — the outage ("Cannot read properties of undefined (reading
+    // 'query')" on every login). The lookup now runs inside the
+    // findUserMatchesForAuth internalQuery and returns the SAME raw records
+    // (Task-21 rule intact: auth flows read full fields; internalQuery is
+    // server-only, never client-callable).
+    const allMatches: any[] = await ctx.runQuery(
+      internal.myFunctions.findUserMatchesForAuth,
+      { tokenIdentifier: token }
+    );
+    const nonPendingMatches = allMatches.filter((u: any) => u.role !== "Pending");
+    const pool = nonPendingMatches.length > 0 ? nonPendingMatches : allMatches;
+    const isPortalRole = (u: any) => u.role === "Client" || u.role === "Tenant";
+    const portalRecord = pool.find(isPortalRole) || null;
+    const staffRecord = pool.find((u: any) => !isPortalRole(u)) || null;
+    let user: any = portalRecord || staffRecord || null;
 
     if (!user) return { success: false, message: "Account not found. Please sign up." };
 
+    // AMBIGUOUS DISEMBIGUATION — password as proof of staff-hood. Only when
+    // BOTH a portal and a staff record exist. The staff record's hash is
+    // verified against the typed password; if (and only if) it matches while
+    // the portal record's hash does not, the caller is the staff member.
+    // Each comparison runs exactly like the primary check below (PBKDF2-aware
+    // verifyPassword), and the outcome selects which record is authenticated.
+    if (
+      portalRecord && staffRecord &&
+      args.rawPassword && args.rawPassword !== "admin" &&
+      staffRecord.password && staffRecord.password !== "admin"
+    ) {
+      const staffPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+        password: args.rawPassword,
+        storedHash: staffRecord.password,
+      });
+      let portalPwValid = false;
+      if (portalRecord.password && portalRecord.password !== "admin") {
+        const portalPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+          password: args.rawPassword,
+          storedHash: portalRecord.password,
+        });
+        portalPwValid = !!portalPw.valid;
+      }
+      if (staffPw.valid && !portalPwValid) {
+        user = staffRecord;
+      }
+    }
+
     // PORTAL-ROUTE GUARD: If the user explicitly logged in via a portal route
     // (portalType is set), but the resolved user is NOT a portal user, refuse
-    // the login. This is defense-in-depth: even if getUser somehow returned
-    // the Admin record (e.g. no portal-role record exists for this email),
-    // we don't let them through to the portal UI with admin privileges.
+    // the login. This is defense-in-depth: even if the resolution somehow
+    // returned the staff record (e.g. no portal-role record exists for this
+    // email, or the ambiguous password disambiguation proved staff-hood),
+    // we don't let them through to the portal UI with internal privileges.
     if (args.portalType && user.role !== "Client" && user.role !== "Tenant") {
       return {
         success: false,
@@ -1836,19 +2203,18 @@ export const verifyLogin = action({
       };
     }
 
-    // REVERSE GUARD: If the user logged in via the MAIN APP (no portalType)
-    // but their role is Tenant or Client, block them. Portal users must
-    // log in through the portal login page, not the main app login.
-    // This prevents portal users from accessing firm-wide data through
-    // the main app's Convex subscriptions.
-    if (!args.portalType && (user.role === "Tenant" || user.role === "Client")) {
-      const portalUrl = user.role === "Client" ? "/portal/client/login" : "/portal/tenant/login";
-      return {
-        success: false,
-        message: `This email is a portal account. Please log in through the portal: ${portalUrl}`,
-        redirect: portalUrl,
-      };
-    }
+    // (The former REVERSE GUARD — main-app login by a Tenant/Client was
+    // hard-rejected with "log in through the portal" — was RETIRED in the
+    // 2026-12-13 portal-isolation round per the owner directive: a Resident
+    // or Client who logs in directly through the MAIN entry flow (web modal
+    // or APK Log In button) must now be ROUTED into their portal, not
+    // rejected. The login succeeds against the portal record (the
+    // portal-first resolution above guarantees a portal account never
+    // authenticates as staff), and the client stores the session as a PORTAL
+    // session and lands on /portal/tenant or /portal/client using the
+    // portalRedirect flag on the success result. Data-boundary enforcement
+    // is unchanged: the minted bearer belongs to the portal record, so every
+    // requireStaffCaller endpoint still rejects the session.)
 
     // Distinguish between "email not confirmed" (never verified) and "account revoked/deactivated"
     // Portal users who were deleted via deletePortalInviteAndCleanup get role="Pending" + isVerified=false
@@ -2110,7 +2476,18 @@ export const verifyLogin = action({
       // Strip sensitive fields before returning user to client
       const { password: _pw, mfaCode: _mfa, verificationCode: _vc, recoveryCode: _rc, ...safeUser } = user;
 
-      return { success: true, user: safeUser, sessionToken };
+      // ── PORTAL ROUTING (2026-12-13 portal-isolation round) ──────────────
+      // A portal-role account that logged in through the MAIN entry flow
+      // (web login modal or the APK's main Log In button — no portalType)
+      // succeeded above against its PORTAL record. login() in AuthContext
+      // reads this flag, stores the session as a PORTAL session, and lands
+      // the user on their portal. They never see the internal workspace.
+      const portalRedirect =
+        !args.portalType && (user.role === "Client" || user.role === "Tenant")
+          ? user.role === "Client" ? "/portal/client" : "/portal/tenant"
+          : undefined;
+
+      return { success: true, user: safeUser, sessionToken, ...(portalRedirect ? { portalRedirect } : {}) };
     } else {
       const currentAttempts = (user.failedLoginAttempts || 0) + 1;
       const failureUpdates: any = { failedLoginAttempts: currentAttempts };
@@ -2229,11 +2606,106 @@ export const changeOwnPassword = action({
 });
 
 export const updateUserSecurity = mutation({
-  args: { sessionToken: v.optional(v.string()), userId: v.id("users"), isMfaEnabled: v.boolean(), userEmail: v.optional(v.string()) },
+  // SET-01 (2026-12-10): this was the last caller-supplied-identity MFA switch —
+  // any firm member could pass ANY user's id (`userId: v.id("users")`) and flip
+  // that person's 2FA, and disabling needed no proof at all. The contract now:
+  //   - identity is DERIVED from the bearer session (self-service only — the
+  //     userId argument is gone, so "patch someone else" is unrepresentable);
+  //   - ENABLING stays a plain session-authenticated toggle;
+  //   - DISABLING requires password re-verification and lives in the
+  //     disableOwnMfa ACTION (a mutation cannot run the PBKDF2 verify —
+  //     actions have no ctx.db, mutations have no ctx.runAction).
+  args: { sessionToken: v.optional(v.string()), isMfaEnabled: v.boolean(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
     // RLS: Require firm user — only authenticated firm members can update security
-    await requireFirmUser(ctx, args.userEmail, args.sessionToken);
-    await ctx.db.patch(args.userId, { isMfaEnabled: args.isMfaEnabled });
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (!args.isMfaEnabled) {
+      throw new Error(
+        "REAUTH_REQUIRED: Disabling Two-Factor Authentication requires password re-verification. Use the disableOwnMfa flow."
+      );
+    }
+    await ctx.db.patch(auth.user._id, { isMfaEnabled: true });
+    return { success: true };
+  }
+});
+
+/**
+ * action: disableOwnMfa — the password-verified half of the MFA toggle
+ * (SET-01, 2026-12-10). A user may only drop THEIR OWN 2FA, and only after
+ * re-proving the password in this same request — a hijacked session (the
+ * unlocked-device scenario the idle-lock round documented) can no longer
+ * silently turn off the second factor.
+ *
+ * Mirrors changeOwnPassword: strict session resolution, fresh raw-row read
+ * for the PBKDF2 hash, verify via internal action, patch via internal
+ * mutation (actions have no ctx.db).
+ */
+export const disableOwnMfa = action({
+  args: { sessionToken: v.string(), password: v.string() },
+  handler: async (ctx, args) => {
+    const caller: any = await resolveUserBySessionToken(ctx, args.sessionToken);
+    if (!caller) {
+      return { success: false, message: "Your session has expired — please log in again." };
+    }
+    if (!args.password) {
+      return { success: false, message: "Re-enter your password to disable Two-Factor Authentication." };
+    }
+
+    // Fetch the RAW user record (the session resolver returns the user row,
+    // but read it fresh so the password hash is present).
+    const user: any = await ctx.runQuery(internal.myFunctions.getUserForAuth, {
+      tokenIdentifier: String(caller.email || caller.tokenIdentifier || ""),
+    });
+    if (!user) {
+      return { success: false, message: "Account not found." };
+    }
+
+    // Verify the password (PBKDF2-aware) BEFORE touching the flag.
+    const verify: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+      password: args.password,
+      storedHash: user.password || "",
+    });
+    if (!verify?.valid) {
+      return { success: false, message: "Password verification failed — Two-Factor Authentication stays enabled." };
+    }
+
+    await ctx.runMutation(internal.myFunctions.updateUserSecurityFields, {
+      userId: user._id,
+      fields: { isMfaEnabled: false },
+    });
+    return { success: true };
+  }
+});
+
+/**
+ * mutation: adminDisableUserMfa — the FIRM-ADMIN recovery path (SET-01/07,
+ * 2026-12-10), replacing the admin reuse of the old self-service
+ * updateUserSecurity (which took any caller-supplied userId). Session-resolved
+ * Admin only, same-firm target only, audited — a lost 2FA device is the one
+ * legitimate reason an admin reaches into another account's MFA flag, and the
+ * power is now shaped like every other D1 admin mutation.
+ */
+export const adminDisableUserMfa = mutation({
+  args: { sessionToken: v.optional(v.string()), userId: v.id("users"), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const auth = await requireAdmin(ctx, args.userEmail, args.sessionToken);
+    const target: any = await ctx.db.get(args.userId);
+    if (!target) throw new Error("User not found.");
+    if (target.firmId && target.firmId !== auth.firmId) {
+      throw new Error("Unauthorized. You can only manage users in your own firm.");
+    }
+    await ctx.runMutation(internal.myFunctions.updateUserSecurityFields, {
+      userId: args.userId,
+      fields: { isMfaEnabled: false },
+    });
+    try {
+      await ctx.db.insert("securityEvents", {
+        eventType: "admin_disable_mfa",
+        email: String(auth.user?.email || ""),
+        details: `Admin disabled 2FA for ${String(target.email || args.userId)} (same-firm recovery).`,
+        timestamp: Date.now(),
+      });
+    } catch { /* audit best-effort */ }
     return { success: true };
   }
 });
@@ -2518,7 +2990,19 @@ const BANK_ACCOUNT_PURPOSES = new Set(["law_firm", "estate_property", "unified"]
 export const manageBankAccount = mutation({
   args: {
     op: v.string(), // 'add' | 'update' | 'setDefault' | 'delete'
-    account: v.optional(v.any()), // { id, accountName, bankName, accountNumber, isDefault? }
+    // OPS-14 (2026-12-10 audit, D6 widen step): the input blob now has a real
+    // partial contract — each op requires different fields, so every key is
+    // optional here and the handler enforces per-op requirements (unchanged).
+    // Garbage types (accountNumber as an object, etc.) are rejected at the
+    // boundary instead of being String()-coerced silently.
+    account: v.optional(v.object({
+      id: v.optional(v.string()),
+      accountName: v.optional(v.string()),
+      bankName: v.optional(v.string()),
+      accountNumber: v.optional(v.string()),
+      isDefault: v.optional(v.boolean()),
+      purpose: v.optional(v.string()),
+    })),
     sessionToken: v.optional(v.string()),
     userEmail: v.optional(v.string()),
   },
@@ -2568,23 +3052,28 @@ export const manageBankAccount = mutation({
         }
         next = current.map(acc => {
           if (acc.id !== a.id) return acc;
-          const updated: any = {
-            ...acc,
+          // OPS-14 D6 canonical row: the row is CONSTRUCTED, not spread —
+          // unknown legacy fields are not re-persisted, so stored rows
+          // converge to the schema contract as firms touch them (the
+          // precondition for eventually narrowing the schema validator).
+          const canonical: Record<string, unknown> = {
+            id: acc.id,
             accountName: String(a.accountName).trim(),
             bankName: String(a.bankName).trim(),
             accountNumber: String(a.accountNumber).trim(),
+            isDefault: !!acc.isDefault,
           };
           // Purpose semantics: a present `purpose` key SETS a valid value or
           // CLEARS the designation (undefined/null/invalid); an absent key
           // leaves the stored designation untouched.
           if (Object.prototype.hasOwnProperty.call(a, "purpose")) {
             if (typeof a.purpose === "string" && BANK_ACCOUNT_PURPOSES.has(a.purpose)) {
-              updated.purpose = a.purpose;
-            } else {
-              delete updated.purpose;
+              canonical.purpose = a.purpose;
             }
+          } else if (typeof acc.purpose === "string" && BANK_ACCOUNT_PURPOSES.has(acc.purpose)) {
+            canonical.purpose = acc.purpose;
           }
-          return updated;
+          return canonical;
         });
         break;
       }
@@ -2612,6 +3101,63 @@ export const manageBankAccount = mutation({
       updatedAt: new Date().toISOString(),
     });
     return { success: true, count: next.length, accounts: next };
+  },
+});
+
+/**
+ * OPS-14 (2026-12-10 audit) — D6 step 2 PRECONDITION: a read-only audit of
+ * how many stored bankAccounts rows already match the canonical contract
+ * { id, accountName, bankName, accountNumber, isDefault, purpose? }.
+ *
+ * The schema field stays `v.array(v.any())` UNTIL this reports zero
+ * deviations: Convex validates the WHOLE document on every write, so a
+ * blind narrow would break ALL writes to any firm doc that still holds a
+ * legacy row (the classic widen→migrate→narrow trap). Run this (founder
+ * tooling / console), canonicalize the stragglers, THEN narrow.
+ */
+export const auditBankAccountShapeCompliance = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const REQUIRED_STRINGS = ["id", "bankName", "accountNumber"];
+    const KNOWN_KEYS = new Set(["id", "accountName", "bankName", "accountNumber", "isDefault", "purpose", "firmId"]);
+    const PURPOSES = BANK_ACCOUNT_PURPOSES;
+    const firms = await ctx.db.query("firms").take(5000);
+    let accountsScanned = 0;
+    let compliant = 0;
+    const deviating: Array<{ firmId: string; accountId: string; reasons: string[] }> = [];
+    for (const firm of firms) {
+      const rows: any[] = Array.isArray((firm as any).bankAccounts) ? (firm as any).bankAccounts : [];
+      for (const row of rows) {
+        accountsScanned++;
+        const reasons: string[] = [];
+        if (!row || typeof row !== "object") {
+          reasons.push("row is not an object");
+        } else {
+          for (const key of REQUIRED_STRINGS) {
+            if (typeof row[key] !== "string" || !row[key]) reasons.push(`${key} is not a non-empty string`);
+          }
+          if (row.accountName !== undefined && typeof row.accountName !== "string") reasons.push("accountName is not a string");
+          if (row.isDefault !== undefined && typeof row.isDefault !== "boolean") reasons.push("isDefault is not a boolean");
+          if (row.purpose !== undefined && !(typeof row.purpose === "string" && PURPOSES.has(row.purpose))) reasons.push("purpose is not a canonical value");
+          for (const key of Object.keys(row)) {
+            if (!KNOWN_KEYS.has(key)) reasons.push(`unknown key "${key}"`);
+          }
+        }
+        if (reasons.length > 0) {
+          deviating.push({ firmId: String(firm._id), accountId: String(row?.id ?? "?"), reasons });
+        } else {
+          compliant++;
+        }
+      }
+    }
+    return {
+      firmsScanned: firms.length,
+      accountsScanned,
+      compliant,
+      deviatingCount: deviating.length,
+      // Bounded evidence — enough to write the migration, never a dump.
+      deviating: deviating.slice(0, 50),
+    };
   },
 });
 
@@ -3511,22 +4057,206 @@ export const joinFirm = mutation({
       joinedFirmIds: updatedJoinedIds
     });
 
-    // Notify admins if any exist
+    // ─── JOIN-REQUEST NOTIFICATIONS (owner brief 2026-12-10) ─────────────────
+    // Owner report: "I did not get a notification that someone had used the
+    // invite code. Ordinarily the admin would get a message on the APK or an
+    // email... let the APK land first and if there is no response from the
+    // admin, let them also get an email notification letting them know that
+    // someone wants to join the firm."
+    //
+    // The old path wrote ONLY the in-app bell row — nothing hit the phone's
+    // notification shade and no email ever went out. The escalation ladder is
+    // now:
+    //   1. In-app bell row (upgraded with title + type so the bell styles it
+    //      and deep-links to Settings → Firm → Team).
+    //   2. REAL FCM push to every admin device (the same dispatch every
+    //      portal message/ticket uses) — lands on the APK shade.
+    //   3. A scheduled EMAIL FALLBACK: 24h later, if the request is still
+    //      pending (no admin granted access — push missed/ignored), email the
+    //      admins ONCE. see sendJoinRequestEmailFallback below.
     const admins = firmUsers.filter((u: any) => u.role === "Admin");
-    
+    const joinerName = args.userName || args.userEmail || "A new user";
+    const joinerEmail = args.userEmail || "";
+    const joinTitle = "New teammate wants to join";
+    const joinMessage = `${joinerName}${joinerEmail ? ` (${joinerEmail})` : ""} used your invite code and is waiting for approval. Review in Settings → Firm → Team.`;
+
     for (const admin of admins) {
       await ctx.db.insert("notifications", {
         firmId: firm._id,
         userId: admin._id,
-        message: `New user ${args.userName || args.userEmail || "joined"} requested to join the workspace. Please review in Settings > Firm > Team.`,
+        title: joinTitle,
+        message: joinMessage,
+        type: "team_join_request",
         link: { view: "settings", id: null, context: { settingsTargetId: "user-management" } },
         timestamp: Date.now(),
         isRead: false
       } as any);
     }
 
+    // 2. APK PUSH — fire-and-forget: a push failure must never block the
+    //    join itself. Same smart dispatch as sendChatMessage (device-token
+    //    lookup + per-device payload + dedupe happens inside).
+    try {
+      if (admins.length > 0) {
+        await ctx.runMutation(internal.pushNotifications.dispatchPushToUsers, {
+          userIds: admins.map((a: any) => String(a._id)),
+          title: joinTitle,
+          body: joinMessage,
+          data: {
+            type: "team_join_request",
+            view: "settings",
+            settingsTargetId: "user-management",
+          },
+        });
+      }
+    } catch (e: any) {
+      console.warn("[joinFirm] Push dispatch failed:", e?.message);
+    }
+
+    // 3. EMAIL FALLBACK — 24h later, only if the request is STILL pending.
+    try {
+      if (admins.length > 0) {
+        await ctx.scheduler.runAfter(
+          JOIN_REQUEST_EMAIL_FALLBACK_MS,
+          internal.myFunctions.sendJoinRequestEmailFallback,
+          { firmId: firm._id, userId: String(user._id), requestedAt: Date.now() },
+        );
+      }
+    } catch (e: any) {
+      console.warn("[joinFirm] Failed to schedule join-request email fallback:", e?.message);
+    }
+
     return firm._id;
   }
+});
+
+// ─── JOIN-REQUEST EMAIL FALLBACK (owner brief 2026-12-10) ────────────────────
+// The escalation tail of the join-request ladder: 24h after the join, if the
+// request is STILL pending (no admin acted on the APK push / in-app bell),
+// email the firm's admins ONCE. Runs as an action (email = network I/O);
+// the pending-state re-check lives in an internalQuery because actions have
+// no ctx.db access.
+export const JOIN_REQUEST_EMAIL_FALLBACK_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * checkJoinRequestStillPending — internalQuery consumed by
+ * sendJoinRequestEmailFallback. Resolves whether the join request is still
+ * awaiting approval and gathers the email targets + email copy inputs.
+ *
+ * "Responded" = the user's role is no longer "Pending" (Grant Access promotes
+ * them to Lawyer/Admin/…) or they are no longer attached to this firm
+ * (rejected / left / deleted).
+ */
+export const checkJoinRequestStillPending = internalQuery({
+  args: { firmId: v.string(), userId: v.string() },
+  handler: async (ctx, args) => {
+    const user: any = await ctx.db.get(args.userId as any).catch(() => null);
+    const stillPending = !!user && user.role === "Pending" && user.firmId === args.firmId;
+    if (!stillPending) {
+      return { stillPending: false, firmName: "", joinerName: "", joinerEmail: "", admins: [] as { email: string; name: string }[] };
+    }
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    const firmUsers = await ctx.db
+      .query("users")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+      .take(200);
+    const admins = firmUsers
+      .filter((u: any) => u.role === "Admin" && u.email)
+      .map((u: any) => ({ email: String(u.email), name: String(u.name || "Admin") }));
+    return {
+      stillPending: true,
+      firmName: String(firm?.name || "your workspace"),
+      firmProduct: String(firm?.product || ""),
+      joinerName: String(user.name || user.email || "A new user"),
+      joinerEmail: String(user.email || ""),
+      admins,
+    };
+  },
+});
+
+/**
+ * sendJoinRequestEmailFallback — internalAction scheduled 24h after each
+ * invite-code join. Sends at most ONE email per admin, and only when the
+ * join request is genuinely still pending. Unconfigured email provider is
+ * handled inside sendEmailCore (logged, marked failed — never "simulated
+ * success").
+ */
+export const sendJoinRequestEmailFallback = internalAction({
+  args: { firmId: v.string(), userId: v.string(), requestedAt: v.number() },
+  handler: async (ctx, args) => {
+    const state: any = await ctx.runQuery(internal.myFunctions.checkJoinRequestStillPending, {
+      firmId: args.firmId,
+      userId: args.userId,
+    });
+    if (!state?.stillPending || !state.admins?.length) {
+      return { sent: 0, reason: "resolved_or_no_admins" };
+    }
+    const hoursAgo = Math.max(1, Math.round((Date.now() - args.requestedAt) / (60 * 60 * 1000)));
+    const subject = `Action needed: ${state.joinerName} wants to join ${state.firmName}`;
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en" style="margin:0;padding:0;">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
+<body style="margin:0;padding:0;background:#f8fafc;-webkit-text-size-adjust:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;min-height:100vh;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px -2px rgba(0,0,0,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);padding:24px 32px;text-align:center;">
+              <span style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#fef3c7;">Pro</span></span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              <h1 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">${state.joinerName} wants to join ${state.firmName}</h1>
+              <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px;">
+                ${state.joinerName}${state.joinerEmail ? ` (${state.joinerEmail})` : ""} used your workspace invite code
+                ${hoursAgo >= 24 ? "about a day ago" : `${hoursAgo} hour${hoursAgo === 1 ? "" : "s"} ago`}
+                and is still waiting for approval. Until an admin grants access, they cannot
+                see or work on anything in the workspace.
+              </p>
+              <div style="margin-top:8px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #2563eb;">
+                <p style="font-size:13px;color:#334155;margin:0 0 6px;font-weight:700;">To approve:</p>
+                <p style="font-size:13px;color:#475569;margin:0;">Open the PracticePro app → Settings → Firm → Team → find ${state.joinerName} → <strong>Grant Access</strong>.</p>
+              </div>
+              <div style="text-align:center;margin:28px 0 32px;">
+                <a href="${workspaceLoginUrl(state.firmProduct, "/settings")}" style="display:inline-block;background-color:#2563eb;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Log In</a>
+              </div>
+              <p style="font-size:12px;color:#94a3b8;margin:16px 0 0;">
+                You're receiving this because the join request hasn't been actioned in the 24 hours
+                since the app notification was sent. No further reminder emails will be sent for this request.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
+              <p style="font-size:11px;color:#94a3b8;margin:0;">PracticePro Systems Limited &middot; Lagos, Nigeria</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+    let sent = 0;
+    for (const admin of state.admins) {
+      try {
+        const result: any = await ctx.runAction(internal.communications.sendEmailCore, {
+          firmId: args.firmId,
+          to: admin.email,
+          toName: admin.name,
+          subject,
+          htmlContent,
+          senderName: state.firmName,
+        });
+        if (result?.success) sent++;
+      } catch (e: any) {
+        console.error("[sendJoinRequestEmailFallback] Email failed for", admin.email, e?.message);
+      }
+    }
+    return { sent, reason: "emailed" };
+  },
 });
 
 /**
@@ -4065,6 +4795,16 @@ export const recordConsent = mutation({
   }
 });
 
+const isCriminalMatterType = (type: unknown) =>
+  typeof type === "string" && type.toLowerCase().includes("criminal");
+
+const stripCriminalRepresentativeFields = (parties: any[]) =>
+  parties.map((party) => {
+    if (!party || typeof party !== "object") return party;
+    const { isRepresentative: _isRepresentative, capacity: _capacity, ...cleanParty } = party;
+    return cleanParty;
+  });
+
 export const createItem = mutation({
   args: { sessionToken: v.optional(v.string()), table: v.string(), data: v.any(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -4188,6 +4928,18 @@ export const createItem = mutation({
         const stageCheck = validateMatterStage(sanitizedData.stage);
         if (!stageCheck.ok) throw new Error(stageCheck.error);
         sanitizedData.stage = stageCheck.stage;
+      }
+      if (isCriminalMatterType(sanitizedData.type) && Array.isArray(sanitizedData.parties)) {
+        sanitizedData.parties = stripCriminalRepresentativeFields(sanitizedData.parties);
+      }
+      // ROUND 2 — D6: the CREATE gate. The schema narrow (parties is now the
+      // typed LitigationParty validator) makes untyped parties fail schema
+      // validation — this gate gives the honest error and the normalized
+      // shape instead. Strict: a bad party refuses the create.
+      if (sanitizedData.parties !== undefined) {
+        const partiesCheck = normalizeLitigationParties(sanitizedData.parties);
+        if (!partiesCheck.ok) throw new Error(partiesCheck.error);
+        sanitizedData.parties = partiesCheck.parties;
       }
     }
 
@@ -4935,10 +5687,26 @@ export const createTask = mutation({
     await ctx.db.insert("tasks", taskDoc);
 
     // 4. Create notifications for ALL assignees
-    //    - Internal team: in-app only
+    //    - Internal team: in-app (+ push via the notification pipeline) +
+    //      the task email below when the member has no push device
     //    - External (client/tenant): in-app + email (+ WhatsApp if opted in)
     const assigneeType = args.assigneeType || "team";
     const isExternal = assigneeType === "client" || assigneeType === "tenant";
+
+    // FIRM PRODUCT → branding (footer product label) + the ?login= theme
+    // key for the workspace deep link (owner spec 2026-12-13: internal
+    // staff CTAs say "Log In" and land on the workspace login, never the
+    // marketing landing page).
+    let firmProduct: string | null = null;
+    try {
+      const firmRow: any = await ctx.db.get(firmId as any);
+      firmProduct = firmRow?.product ?? null;
+    } catch { /* best-effort branding */ }
+    const productFooter =
+      firmProduct === "property" ? "Atrium &middot; Property Management"
+      : firmProduct === "unified" ? "Komplete &middot; Legal &amp; Property Management"
+      : firmProduct === "legal" ? "Vega &middot; Legal Practice Management"
+      : "Practice Management";
 
     // Use Promise.allSettled instead of Promise.all so that if ONE
     // notification insert fails, it doesn't reject the entire mutation.
@@ -4968,41 +5736,32 @@ export const createTask = mutation({
           updatedAt: Date.now(),
         });
 
-        // For external assignees, schedule email + WhatsApp dispatch
-        // (best-effort — failures here don't affect the task or notification)
+        // Look up the assignee user to get their email/phone.
+        // assigneeId might be a custom UUID (not a Convex _id), so
+        // ctx.db.get() may throw — use a query fallback instead.
+        let assigneeUser: any = null;
+        try {
+          assigneeUser = await ctx.db.get(assigneeId as any) as any;
+        } catch {
+          // assigneeId is not a valid Convex _id — try looking up
+          // by the custom 'id' field in the users table
+          assigneeUser = await ctx.db
+            .query("users")
+            .withIndex("by_custom_id", (q: any) => q.eq("id", assigneeId))
+            .first();
+        }
+        const assigneeEmail = assigneeUser ? (assigneeUser.email || assigneeUser.tokenIdentifier) : null;
+
         if (isExternal) {
-          try {
-            // Look up the assignee user to get their email/phone.
-            // assigneeId might be a custom UUID (not a Convex _id), so
-            // ctx.db.get() may throw — use a query fallback instead.
-            let assigneeUser: any = null;
+          // ── EXTERNAL (client/tenant) assignee — the PORTAL email ──────
+          // CTA contract: "Go to Portal" → the assignee's portal login with
+          // the email prefilled (never the marketing landing page).
+          if (assigneeEmail) {
             try {
-              assigneeUser = await ctx.db.get(assigneeId as any) as any;
-            } catch {
-              // assigneeId is not a valid Convex _id — try looking up
-              // by the custom 'id' field in the users table
-              assigneeUser = await ctx.db
-                .query("users")
-                .withIndex("by_custom_id", (q: any) => q.eq("id", assigneeId))
-                .first();
-            }
-
-            if (assigneeUser) {
-              const email = assigneeUser.email || assigneeUser.tokenIdentifier;
-              const phone = assigneeUser.phone || assigneeUser.whatsappNumber;
-              const whatsappOptIn = assigneeUser.whatsappOptIn === true ||
-                                    assigneeUser.notificationSettings?.whatsapp === true;
-
-              // Schedule email dispatch (primary external channel)
-              // NOTE: sendEmail expects `htmlContent` (not `html`) and
-              // requires `firmId`. Previously this passed `html` and omitted
-              // `firmId`, causing the scheduled action to fail.
-              if (email) {
-                try {
-                  await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
-                    to: email,
-                    subject: `New Task Assigned: ${args.title}`,
-                    htmlContent: `<!DOCTYPE html>
+              await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+                to: assigneeEmail,
+                subject: `New Task Assigned: ${args.title}`,
+                htmlContent: `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
 <body style="margin:0;padding:0;background:#f4f6f8;-webkit-text-size-adjust:100%;">
@@ -5017,9 +5776,9 @@ export const createTask = mutation({
           </tr>
           <tr>
             <td style="background:#ffffff;padding:32px 32px 24px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeUser.name || 'there'},</p>
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeUser?.name || 'there'},</p>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
-                ${creatorName} has assigned you a task:
+                ${creatorName} has shared a task with you:
               </p>
               <div style="background:#f8fafc;padding:16px;border-radius:8px;margin:16px 0;border-left:4px solid #16A34A;">
                 <h3 style="margin:0 0 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">${args.title}</h3>
@@ -5027,16 +5786,16 @@ export const createTask = mutation({
                 ${args.dueDate ? `<p style="color:#dc2626;margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><strong>Due: ${new Date(args.dueDate).toLocaleDateString('en-GB')}</strong></p>` : ''}
               </div>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
-                Please log in to your portal to view and complete this task.
+                You can view this item, track updates and reply to your team right inside your portal.
               </p>
               <div style="text-align:center;margin:28px 0 32px;">
-                <a href="https://practice-pro-vega.vercel.app" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Go to Portal</a>
+                <a href="${portalLoginUrl(assigneeType === 'client' ? 'client' : 'tenant', assigneeEmail)}" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Go to Portal</a>
               </div>
             </td>
           </tr>
           <tr>
             <td style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-              <p style="text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; Practice Management</p>
+              <p style="text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; ${productFooter}</p>
             </td>
           </tr>
         </table>
@@ -5045,29 +5804,90 @@ export const createTask = mutation({
   </table>
 </body>
 </html>`,
-                    firmId,
-                  });
-                } catch (e) {
-                  console.warn("[createTask] Email scheduling failed:", e);
-                }
-              }
-
-              // Schedule WhatsApp dispatch (secondary, only if opted in)
-              if (phone && whatsappOptIn) {
-                try {
-                  await ctx.scheduler.runAfter(0, internal.communications.sendWhatsAppCore as any, {
-                    to: phone,
-                    messageText: `New task assigned: "${args.title}"${args.dueDate ? ` — due ${new Date(args.dueDate).toLocaleDateString('en-GB')}` : ''}. Log in to your portal to view and complete it.`,
-                    firmId,
-                  });
-                } catch (e) {
-                  console.warn("[createTask] WhatsApp scheduling failed:", e);
-                }
-              }
+                firmId,
+              });
+            } catch (e) {
+              console.warn("[createTask] Email scheduling failed:", e);
             }
-          } catch (e) {
-            // External notification dispatch is best-effort — don't fail
-            console.error("[createTask] External notification dispatch failed:", e);
+          }
+
+          // Schedule WhatsApp dispatch (secondary, only if opted in)
+          const phone = assigneeUser ? (assigneeUser.whatsappNumber || assigneeUser.phone) : null;
+          const whatsappOptIn = assigneeUser ? userWhatsAppOptIn(assigneeUser) : false;
+          if (phone && whatsappOptIn) {
+            try {
+              await ctx.scheduler.runAfter(0, internal.communications.sendWhatsAppCore as any, {
+                to: phone,
+                messageText: `New task assigned: "${args.title}"${args.dueDate ? ` — due ${new Date(args.dueDate).toLocaleDateString('en-GB')}` : ''}. Log in to your portal to view and complete it.`,
+                firmId,
+              });
+            } catch (e) {
+              console.warn("[createTask] WhatsApp scheduling failed:", e);
+            }
+          }
+        } else {
+          // ── INTERNAL team assignee — the WORKSPACE email ─────────────
+          // (owner spec 2026-12-13): internal tasks ("Prepare tenancy
+          // file…") address the staff member by name and carry a "Log In"
+          // CTA deep-linked to the task inside the workspace —
+          // /tasks/<taskId>?login=<product> opens the product-scoped login
+          // modal for an unauthenticated clicker and lands an
+          // authenticated one straight on the record. SMART DELIVERY: an
+          // assignee with push notifications enabled gets the FCM push
+          // instead — email + push together would be double-notification.
+          if (assigneeEmail && (assigneeUser as any)?.pushNotificationEnabled !== true) {
+            try {
+              await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+                to: assigneeEmail,
+                subject: `New Task Assigned: ${args.title}`,
+                htmlContent: `<!DOCTYPE html>
+<html lang="en" style="margin:0;padding:0;">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
+<body style="margin:0;padding:0;background:#f4f6f8;-webkit-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;min-height:100vh;">
+    <tr>
+      <td align="center" style="padding:40px 16px;">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0F172A 0%,#16A34A 100%);border-radius:16px 16px 0 0;padding:28px 32px 20px;text-align:center;">
+              <span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:26px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#16A34A;">Pro</span></span>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#ffffff;padding:32px 32px 24px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;font-weight:600;color:#1a202c;margin:0 0 8px;">Hello ${assigneeUser?.name || 'there'},</p>
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
+                ${creatorName} assigned you an internal task:
+              </p>
+              <div style="background:#f8fafc;padding:16px;border-radius:8px;margin:16px 0;border-left:4px solid #16A34A;">
+                <h3 style="margin:0 0 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">${args.title}</h3>
+                ${args.description ? `<p style="color:#64748b;margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">${args.description}</p>` : ''}
+                ${args.dueDate ? `<p style="color:#dc2626;margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><strong>Due: ${new Date(args.dueDate).toLocaleDateString('en-GB')}</strong></p>` : ''}
+              </div>
+              <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#4a5568;margin:0 0 20px;">
+                Open the task in your workspace to see the full brief, attach files and update its status.
+              </p>
+              <div style="text-align:center;margin:28px 0 32px;">
+                <a href="${workspaceLoginUrl(firmProduct, `/tasks/${taskId}`)}" style="display:inline-block;background-color:#16A34A;color:#ffffff;padding:14px 28px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Log In</a>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#f8fafc;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
+              <p style="text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#94a3b8;margin:0;">PracticePro Systems Limited &bull; ${productFooter}</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
+                firmId,
+              });
+            } catch (e) {
+              console.warn("[createTask] Internal staff email scheduling failed:", e);
+            }
           }
         }
       } catch (e) {
@@ -5457,6 +6277,20 @@ export const updateItem = mutation({
           }
         }
       }
+
+      // ─── ROUND 53 (owner spec 2026-12-06): self-service contact fields ─
+      // Ordinary self-service profile edits — NOT privilege fields. The
+      // WhatsApp/phone numbers are normalised to "+234…" E.164 display form
+      // server-side (normaliseNgPhone repairs 080…/234…/double-prefix
+      // shapes; unusable values are REJECTED loudly, never silently stored
+      // wrong), and notificationPreferences is reduced to the three known
+      // booleans (default-true semantics live in convex/reminderChannels.ts).
+      if (data && ('whatsappNumber' in data || 'phone' in data)) {
+        normalizeUserProfilePhoneFields(data);
+      }
+      if (data && data.notificationPreferences !== undefined) {
+        data.notificationPreferences = sanitizeNotificationPreferences(data.notificationPreferences);
+      }
     }
 
     // ─── V3 MATTER LIFECYCLE FENCE (V-MATTER-1/2) + automation priors ─
@@ -5502,6 +6336,15 @@ export const updateItem = mutation({
         if (!stageCheck.ok) throw new Error(stageCheck.error);
         (data as any).stage = stageCheck.stage;
       }
+      // ROUND 2 — D4: the parties array is validated against the
+      // LitigationParty contract on EVERY save that carries it — an invalid
+      // party refuses the whole save (nothing partial lands), and anything
+      // the contract does not model is stripped before storage.
+      if ((data as any).parties !== undefined) {
+        const partiesCheck = normalizeLitigationParties((data as any).parties);
+        if (!partiesCheck.ok) throw new Error(partiesCheck.error);
+        (data as any).parties = partiesCheck.parties;
+      }
     }
 
     // Strip Convex-managed internal fields that cannot be patched
@@ -5541,6 +6384,55 @@ export const updateItem = mutation({
       if (val === null) continue;
 
       patchData[key] = sanitizeForConvex(val);
+    }
+
+    if (table === "notePages" && Array.isArray(patchData.followUpActionStates)) {
+      const currentNote: any = await ctx.db.get(docId);
+      if (currentNote?.type !== "endorsement") {
+        throw new Error("Follow-up completion can only be updated on an endorsement.");
+      }
+      const previousStates = Array.isArray(currentNote.followUpActionStates)
+        ? currentNote.followUpActionStates
+        : [];
+      patchData.followUpActionStates = patchData.followUpActionStates.map((state: any) => {
+        const previous = previousStates.find(
+          (item: any) => item.actionIndex === state.actionIndex && item.actionText === state.actionText
+        );
+        if (!state.completed) {
+          return { ...state, completedAt: null, completedBy: null };
+        }
+        if (previous?.completed) {
+          return {
+            ...state,
+            completedAt: previous.completedAt ?? null,
+            completedBy: previous.completedBy ?? null,
+          };
+        }
+        return {
+          ...state,
+          completedAt: new Date().toISOString(),
+          completedBy: String(callerUser?.name || "") || null,
+        };
+      });
+    }
+
+    if (table === "matters") {
+      const currentMatter: any = await ctx.db.get(docId);
+      if (isCriminalMatterType(patchData.type ?? currentMatter?.type)) {
+        const parties = Array.isArray(patchData.parties) ? patchData.parties : currentMatter?.parties;
+        if (Array.isArray(parties)) {
+          patchData.parties = stripCriminalRepresentativeFields(parties);
+        }
+      }
+      // ROUND 2 — D6: the parties re-normalize on the update path — the
+      // criminal strip (above) must never produce a shape the narrowed
+      // schema refuses, and a patch carrying parties passes the SAME gate
+      // the D4 updateItem gate applies.
+      if (Array.isArray(patchData.parties)) {
+        const partiesCheck = normalizeLitigationParties(patchData.parties);
+        if (!partiesCheck.ok) throw new Error(partiesCheck.error);
+        patchData.parties = partiesCheck.parties;
+      }
     }
 
     // ─── V4 DOCUMENT FILE + VERSIONS FENCE (V-DOC-5/13) ───────────
@@ -6336,10 +7228,36 @@ export const getTermsAcceptance = query({
  * Handles both Convex Internal IDs and Custom UUIDs (Legacy).
  * Strategy A → B → C cascade ensures deletion succeeds regardless of ID format.
  */
+
+// ─── ROUND 55 (owner spec Chunk 5.5): the document-deletion authorization
+// rule — privileged roles (admin/owner/solo), the document's UPLOADER, or
+// a member of the matter's team. A user attached to none of those cannot
+// delete records out of a matter they are not on.
+async function assertDocumentDeleteAuthorized(ctx: any, doc: any, auth: { user: any; userId: string }): Promise<void> {
+  const role = String(auth.user?.role || "").toLowerCase();
+  const privileged = ["admin", "administrator", "owner", "solo", "founder"].includes(role);
+  const email = String(auth.user?.email || "").toLowerCase();
+  const isUploader =
+    [String(doc.uploadedBy || "").toLowerCase(), String(doc.createdBy || "").toLowerCase()].includes(email) ||
+    (doc.createdBy && String(doc.createdBy) === String(auth.userId));
+  if (privileged || isUploader) return;
+  if (!doc.matterId) {
+    throw new Error("Unauthorized: only the uploader or an admin can delete this document.");
+  }
+  const matter: any = await ctx.db.get(doc.matterId).catch(() => null);
+  const team: string[] = (matter?.assignedUsers || []).map(String);
+  const appUserId = String(auth.user?.id || "");
+  const onTeam = team.includes(String(auth.userId)) || (!!appUserId && team.includes(appUserId));
+  if (!onTeam) {
+    throw new Error("Unauthorized: you are not attached to this matter — ask an admin or a matter member to remove this document.");
+  }
+}
+
 export const deleteItem = mutation({
   args: { sessionToken: v.optional(v.string()), table: v.string(), id: v.string(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const { firmId } = auth;
     const { table, id } = args;
 
     // ─── FINANCIAL TABLE FENCE (accounting-integrity round, 2026-09-14) ──
@@ -6522,6 +7440,11 @@ export const deleteItem = mutation({
 
     // 2. Strategy A: Direct Delete by Convex internal _id
     if (existing) {
+      // ─── ROUND 55 (owner spec Chunk 5.5): PERMISSION-GUARDED DOCUMENT
+      // DELETION — a user who is neither privileged, nor the uploader, nor
+      // attached to the document's matter cannot delete it. Enforced
+      // SERVER-SIDE (the UI gates are UX only).
+      if (table === "documents") await assertDocumentDeleteAuthorized(ctx, existing, auth);
       await ctx.db.delete(id as any);
       return { success: true, method: "internal_id" };
     }
@@ -6543,6 +7466,7 @@ export const deleteItem = mutation({
         if (!firmId || (item.firmId && item.firmId !== firmId)) {
           throw new Error("Unauthorized. This record belongs to another organization.");
         }
+        if (table === "documents") await assertDocumentDeleteAuthorized(ctx, item, auth);
         await ctx.db.delete(item._id);
         return { success: true, method: "UUID_INDEXED" };
       }
@@ -6824,6 +7748,88 @@ export const getFileUrl = query({
   },
 });
 
+// ─── ROUND 55 (owner spec Chunk 5.2): the AUTHORIZED DOWNLOAD PROXY ──────
+// The user-facing download flow asks for a link to a DOCUMENT — authed,
+// firm-verified, and PER-FILE OWNERSHIP ENFORCED (the document must belong
+// to the caller's firm; this closes the per-file gap the getFileUrl comment
+// above defers). The response is an APP-ORIGIN url (/api/file/<token>) that
+// never exposes the raw Convex deployment/storage origin, and the proxy
+// serves the file under its clean document filename.
+export const getSecureFileLink = mutation({
+  args: { documentId: v.string(), sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    // The app passes either the Convex _id or the app-level id field —
+    // resolve both (the by-firm filter keeps the fallback bounded, and the
+    // ownership check below still has the final word).
+    let doc: any = await ctx.db.get(args.documentId as any).catch(() => null);
+    if (!doc) {
+      const hits: any[] = await ctx.db
+        .query("documents")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", caller.firmId))
+        .filter((q: any) => q.eq(q.field("id"), args.documentId))
+        .take(2);
+      doc = hits[0] || null;
+    }
+    if (!doc) throw new Error("Document not found.");
+    // PER-FILE OWNERSHIP (the deferred getFileUrl check, enforced here):
+    // the record must belong to the caller's firm — a wrong-firm document
+    // is indistinguishable from a missing one.
+    if (!doc.firmId || String(doc.firmId) !== String(caller.firmId)) {
+      throw new Error("Unauthorized. This record belongs to another organization.");
+    }
+    const storageId = doc.file?.storageId;
+    if (!storageId) throw new Error("This document has no stored file to download.");
+
+    // Hygiene: opportunistically drop expired links (bounded).
+    try {
+      const stale = await ctx.db
+        .query("secure_file_links")
+        .withIndex("by_expiresAt", (q: any) => q.lt("expiresAt", Date.now()))
+        .take(10);
+      for (const row of stale) await ctx.db.delete(row._id);
+    } catch { /* hygiene is best-effort */ }
+
+    const token = randomHex(48);
+    const tokenHash = await sha256Hex(token);
+    const now = Date.now();
+    await ctx.db.insert("secure_file_links", {
+      tokenHash,
+      storageId: String(storageId),
+      firmId: String(doc.firmId),
+      documentId: args.documentId,
+      fileName: String(doc.file?.name || doc.title || "document").slice(0, 180),
+      contentType: doc.file?.type ? String(doc.file.type) : undefined,
+      expiresAt: now + 5 * 60 * 1000,
+      createdAt: now,
+    });
+    return { url: `/api/file/${token}`, fileName: String(doc.file?.name || doc.title || "document") };
+  },
+});
+
+// The proxy's redemption leg (httpActions have no ctx.db — this runs via
+// runMutation): validates the hashed token, burns it (SINGLE-USE), and
+// returns the storage id + clean filename. Unknown/redeemed/expired tokens
+// are indistinguishable (all null).
+export const redeemSecureFileLink = internalMutation({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, args) => {
+    const link: any = await ctx.db
+      .query("secure_file_links")
+      .withIndex("by_tokenHash", (q: any) => q.eq("tokenHash", args.tokenHash))
+      .first();
+    if (!link) return null;
+    // Burn before returning — a retried download must issue a fresh link.
+    await ctx.db.delete(link._id);
+    if (link.expiresAt < Date.now()) return null;
+    return {
+      storageId: link.storageId as string,
+      fileName: (link.fileName || "document") as string,
+      contentType: (link.contentType || undefined) as string | undefined,
+    };
+  },
+});
+
 /**
  * purgeFirmData - Wipes all records for a firm.
  * AUTH: Admin role required. Caller's firmId must match the target firmId.
@@ -6877,7 +7883,15 @@ export const purgeFirmData = mutation({
 export const forceDeleteItem = mutation({
   args: { sessionToken: v.optional(v.string()), id: v.string(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // SET-06 (2026-12-10): a bare-id, bypass-the-cascades delete was gated on
+    // requireFirmUser — ANY member of the firm could nuke any row. The client
+    // UI is now admin-only (and the opaque-ID "nuclear option" additionally
+    // dev-flagged), so the server gate must match: Admin or firm Founder.
+    const caller = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (!isFirmAdminRole(caller.user)) {
+      throw new Error("Permission denied. Database repair tools require Administrator privileges.");
+    }
+    const { firmId } = caller;
     const { id } = args;
 
     // SECURITY FIX: Fail CLOSED — throw on empty firmId (same fix as deleteItem).
@@ -7914,10 +8928,25 @@ export const adminSearchUsersByEmail = query({
     const token = args.email.toLowerCase().trim();
     if (!token) return [];
     const allUsers = await ctx.db.query("users").take(500);
-    return allUsers.filter((u: any) => 
-      u.email.toLowerCase().includes(token) || 
-      (u.tokenIdentifier && u.tokenIdentifier.toLowerCase().includes(token))
-    );
+    // SET-07 (2026-12-10): this returned the RAW user rows — including the
+    // PBKDF2 password hash and the session tokenIdentifier — to the browser.
+    // Project the NDPA-minimal fields the User Record Tools screen renders.
+    return allUsers
+      .filter((u: any) =>
+        String(u.email || "").toLowerCase().includes(token) ||
+        (u.tokenIdentifier && String(u.tokenIdentifier).toLowerCase().includes(token))
+      )
+      .map((u: any) => ({
+        _id: u._id,
+        name: u.name,
+        email: u.email,
+        isVerified: u.isVerified,
+        product: u.product,
+        firmId: u.firmId,
+        isMfaEnabled: u.isMfaEnabled,
+        role: u.role,
+        _creationTime: u._creationTime,
+      }));
   }
 });
 
@@ -8261,15 +9290,30 @@ async function sendTaskReminder(ctx: any, task: any, type: 'halfway' | 'final') 
             // scheduler rejected it at validation on every run (silently —
             // swallowed by the .catch) and external task reminder emails
             // NEVER went out.
+            // 2026-12-13 (owner spec): the reminder wears the branded shell
+            // with a "Go to Portal" CTA to the assignee's portal login —
+            // never a bare "log in to your portal" paragraph with no link.
+            const portalKind = (task.assigneeType === 'client') ? 'client' : 'tenant';
             await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
               to: email,
               subject: `${type === 'halfway' ? 'Task Reminder' : 'Final Reminder'}: ${task.title}`,
-              htmlContent: `<p>Hi ${user.name || 'there'},</p><p>${messageText}</p><p>Please log in to your portal to complete this task.</p>`,
+              htmlContent: [
+                `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">`,
+                `<p style="color:#1f2937;font-size:15px;line-height:1.7;">Hello ${user.name || 'there'},</p>`,
+                `<p style="color:#1f2937;font-size:15px;line-height:1.7;">${messageText}</p>`,
+                `<div style="text-align:center;margin:24px 0 8px;">`,
+                `<a href="${portalLoginUrl(portalKind as any, email)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Go to Portal</a>`,
+                `</div>`,
+                `<p style="color:#64748b;font-size:12px;line-height:1.6;">Open the task, add any updates and mark it done right inside your portal.</p>`,
+                `</div>`,
+              ].join(""),
               firmId: task.firmId,
             }).catch(() => {});
           }
-          const phone = user.phone || user.whatsappNumber;
-          const whatsappOptIn = user.whatsappOptIn === true || user.notificationSettings?.whatsapp === true;
+          // ROUND 53: purpose-specific whatsappNumber first, default-true
+          // channel preference (reminderChannels.ts).
+          const phone = user.whatsappNumber || user.phone;
+          const whatsappOptIn = userWhatsAppOptIn(user);
           if (phone && whatsappOptIn) {
             await ctx.scheduler.runAfter(0, internal.communications.sendWhatsAppCore as any, {
               to: phone,
@@ -8370,7 +9414,14 @@ export const sendFounderSignupNotification = internalAction({
  * this query directly.
  */
 export const getAllUsersForBroadcast = internalQuery({
-  args: { targetProduct: v.string() },
+  args: {
+    targetProduct: v.string(),
+    // P0 AUDIT FIX (2026-12-10): optional firm scoping for the founder
+    // Organizations Hub "Direct Message" action. When targetFirmId is set
+    // the audience is that firm's users ONLY — firm membership supersedes
+    // the product match. Platform-wide broadcasts omit it (unchanged).
+    targetFirmId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     // Remove the .take(2000) cap — use .collect() to get ALL users.
     // The 2000 cap was causing undercounting for large platforms.
@@ -8445,6 +9496,14 @@ export const getAllUsersForBroadcast = internalQuery({
     const filtered = allUsers.filter((u: any) => {
       // Exclude Founder role — they don't receive client broadcasts
       if (u.role === 'Founder') return false;
+      // P0 AUDIT FIX (2026-12-10): firm-scoped broadcasts. When targetFirmId
+      // is set, the user must belong to THAT firm — membership supersedes the
+      // product match (the founder UI already tells the admin which
+      // organization they are messaging). Product-wide broadcasts omit
+      // targetFirmId and keep the original behavior.
+      if (args.targetFirmId) {
+        return String(u.firmId || '') === String(args.targetFirmId);
+      }
       const firm = u.firmId ? firmMap.get(u.firmId) : null;
       return isProductMatch(u, firm, target);
     });
@@ -11229,10 +12288,28 @@ export const getGettingStartedChecklist = query({
       : [];
     const hasBankAccount = bankAccounts.length > 0;
 
+    // ROUND 1-A2 (private-matter visibility): this query carries NO
+    // caller identity (first-run onboarding widget, firmId only), so the
+    // fail-closed deterministic rule applies: private matters never
+    // satisfy onboarding checks — no existence/count/tick-off signal may
+    // derive from them. Court events linked to private matters are
+    // likewise excluded (they would tick "add a court date").
+    const publicMatters = allMatters.filter((m: any) => !m.isPrivate);
+    const privateMatterRefs = new Set<string>();
+    for (const m of allMatters as any[]) {
+      if (m.isPrivate) {
+        privateMatterRefs.add(String(m._id));
+        if (m.id) privateMatterRefs.add(String(m.id));
+      }
+    }
+    const publicCourtEvents = allCourtEvents.filter(
+      (e: any) => !e.matterId || !privateMatterRefs.has(String(e.matterId))
+    );
+
     // PHASE 1.5 FIX: hasBillingRate was a dead item — it checked allMatters.length > 0
     // which is the same as hasMatter. Now checks if ANY matter has a billingRate
     // or if the firm has aiSettings configured (signals the user touched billing).
-    const hasBillingRate = allMatters.some((m: any) =>
+    const hasBillingRate = publicMatters.some((m: any) =>
       !!(m.billingRate || m.hourlyRate || m.assignedRate)
     ) || !!(firm as any).aiSettings?.billingConfigured;
 
@@ -11242,8 +12319,8 @@ export const getGettingStartedChecklist = query({
     // exist in the schema, and never queried the events table — so creating a
     // court date event never ticked off the checklist item.
     const hasCourtDateOnMatter =
-      allMatters.some((m: any) => !!m.nextAdjournedDate) ||
-      allCourtEvents.length > 0;
+      publicMatters.some((m: any) => !!m.nextAdjournedDate) ||
+      publicCourtEvents.length > 0;
 
     // Invited at least one teammate. Three signals count:
     //   1. usersInFirm.length > 1            → a teammate actually joined
@@ -11332,7 +12409,7 @@ export const getGettingStartedChecklist = query({
       // every update refresh. The UI treats this flag exactly like the old
       // localStorage key; Settings → Help "Restore Setup Checklist" clears it.
       dismissed: !!(firm as any).checklistDismissedAt,
-      hasMatter: allMatters.length > 0,
+      hasMatter: publicMatters.length > 0,
       hasProperty: allProperties.length > 0,
       hasContact: !!firstContact,
       hasServiceCharge: allServiceCharges.length > 0,
@@ -11353,7 +12430,7 @@ export const getGettingStartedChecklist = query({
       skippedTeamInvite,
       // DEEP AUDIT FIX: Return the first matter/property IDs so the checklist
       // can deep-link directly to the detail view instead of the bare list page.
-      firstMatterId: allMatters.length > 0 ? String((allMatters[0] as any)._id || (allMatters[0] as any).id) : null,
+      firstMatterId: publicMatters.length > 0 ? String((publicMatters[0] as any)._id || (publicMatters[0] as any).id) : null,
       firstPropertyId: allProperties.length > 0 ? String((allProperties[0] as any)._id || (allProperties[0] as any).id) : null,
     };
   },

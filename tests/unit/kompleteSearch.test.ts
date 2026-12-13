@@ -77,7 +77,9 @@ describe('6. Property search results — server-side, product-scoped', () => {
         // The properties key is ALWAYS present (empty array for legal-only
         // firms) so clients can rely on the shape.
         expect(backend).toContain('properties: [] }');
-        expect(backend).toMatch(/properties: properties\.map/);
+        // Round 1-A2: properties linked to hidden private matters drop —
+        // the projection runs on the filtered array, not the raw fetch.
+        expect(backend).toMatch(/properties: filterByMatter\(properties, scope, \(p: any\) => p\.matterId\)\.map/);
     });
 
     it('the property capability check covers every accepted product spelling', () => {

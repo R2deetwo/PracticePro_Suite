@@ -33,7 +33,17 @@ import { Capacitor } from '@capacitor/core';
 import {
   webNotificationPermission, requestWebNotificationPermission,
 } from '../../utils/reminderEngine';
-import { registerForNotifications } from '../../utils/notifications';
+import {
+  registerForNotifications,
+  ensureNotificationChannels,
+} from '../../utils/notifications';
+// NOTIFICATION SOUNDS (owner request 2026-12-11): per-category Android
+// channel deep-links + sound previews (Settings → Notification Sounds).
+import {
+  openChannelSettings,
+  postSoundPreview,
+  isAndroidNative,
+} from '../../plugins/notificationChannels';
 // Banner preview cycler (owner brief 2026-11-25) — admin-only internal
 // preview control + the pure pub/sub module it drives.
 import {
@@ -218,6 +228,28 @@ export const NotificationSettings: React.FC = () => {
           and web Notification API opt-in. Kept compact — one card, no
           clutter on core screens. */}
       <RemindersAndDeviceCard />
+
+      {/* ── Notification Sounds (Android) ──
+          OWNER REQUEST 2026-12-11: per-category alert sounds. Android 8+
+          owns sounds NATIVELY through notification channels — so this card
+          (Android builds only) lists the four user-facing categories and
+          deep-links each one straight into its system channel settings
+          (Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS), plus a Preview
+          that posts a real notification on that channel so the chosen
+          sound can be heard without leaving Settings. Notifications route
+          to their category's channel everywhere (server __channel + the
+          native service + local scheduler), so a sound picked here plays
+          for that category app-wide. */}
+      {isAndroidNative() && <AndroidSoundChannelsCard />}
+
+      {/* ── Reminder Delivery Channels ──
+          ROUND 53 (owner spec 2026-12-06): per-user channel preferences —
+          in-app / email / WhatsApp — that ALL DEFAULT TO TRUE when unset.
+          These gate court-date and calendar-event reminders TO YOU (the
+          dispatcher honours them at delivery time). The WhatsApp leg needs
+          a WhatsApp number on your profile; the Send Test button proves
+          the real gateway path end-to-end. */}
+      <ReminderChannelsCard />
 
       {/* ── My In-App Notifications ──
           Per-user in-app notification preferences (moved from Profile Settings).
@@ -591,6 +623,172 @@ const RemindersAndDeviceCard: React.FC = () => {
   );
 };
 
+// ─── Reminder Delivery Channels card (ROUND 53, owner spec 2026-12-06) ──────
+// The per-user twin of convex/reminderChannels.ts: three channel toggles
+// (in-app / email / WhatsApp) that ALL read as ON when the key or the whole
+// notificationPreferences bag is absent (opt-out model — an unset
+// preference must never silently disable a court-date reminder). The
+// WhatsApp row also shows the saved destination and carries the
+// "Send Test WhatsApp" button, which fires a REAL gateway send to your
+// own number (free-form inside the 24h window, the firm's delivery_test
+// template outside it).
+const ReminderChannelsCard: React.FC = () => {
+  const { currentUser, bearerToken } = useAuth();
+  const { handleUpdateUser } = useDataActions();
+  const { addToast } = useUI();
+
+  if (!currentUser) return null;
+
+  const prefs = currentUser.notificationPreferences || {};
+  const setChannel = (channel: 'inApp' | 'email' | 'whatsapp', next: boolean) => {
+    handleUpdateUser(currentUser.id, { notificationPreferences: { ...prefs, [channel]: next } });
+    addToast(
+      next
+        ? `${channel === 'inApp' ? 'In-app' : channel === 'email' ? 'Email' : 'WhatsApp'} reminders switched back on.`
+        : `${channel === 'inApp' ? 'In-app' : channel === 'email' ? 'Email' : 'WhatsApp'} reminders paused — existing queued reminders will respect this at delivery time.`,
+      { type: next ? 'success' : 'info', duration: 5000 }
+    );
+  };
+
+  const rows: { key: 'inApp' | 'email' | 'whatsapp'; label: string; desc: string }[] = [
+    { key: 'inApp', label: 'In-app notifications', desc: 'Court and calendar reminders land in your Notification Center inside PracticePro.' },
+    { key: 'email', label: 'Email reminders', desc: `Reminder emails to ${currentUser.email}.` },
+    { key: 'whatsapp', label: 'WhatsApp reminders', desc: 'Reminder messages to your WhatsApp number — never shared outside your reminders.' },
+  ];
+
+  const savedNumber = currentUser.whatsappNumber || currentUser.phone || '';
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-9 h-9 rounded-lg bg-green-50 dark:bg-green-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-green-600 dark:text-green-400" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2m0 1.67c2.2 0 4.27.86 5.82 2.41a8.19 8.19 0 012.41 5.83c0 4.54-3.7 8.23-8.23 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.37c0-4.54 3.7-8.24 8.24-8.24M8.79 6.63c-.17 0-.44.06-.67.31-.24.26-.9.88-.9 2.14 0 1.26.92 2.47 1.05 2.64.13.17 1.8 2.88 4.44 3.91 2.2.86 2.64.69 3.12.64.48-.04 1.55-.63 1.77-1.25.22-.61.22-1.14.15-1.25-.06-.11-.24-.17-.5-.3-.26-.13-1.55-.76-1.79-.85-.24-.09-.42-.13-.6.13-.17.26-.67.84-.82 1.01-.15.17-.3.2-.56.07-.26-.13-1.11-.41-2.11-1.3-.78-.7-1.3-1.55-1.45-1.81-.15-.26-.02-.41.11-.54.12-.12.26-.3.39-.46.13-.15.17-.26.26-.43.09-.17.04-.32-.03-.45-.09-.13-.6-1.42-.82-1.95-.19-.46-.39-.42-.55-.43z" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Reminder Delivery Channels</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">How court-date and calendar reminders reach you — all default on</p>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {rows.map(({ key, label, desc }) => {
+          const isChecked = prefs[key] !== false;
+          return (
+            <div key={key} className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{label}</p>
+                <p className="text-xs text-slate-400 dark:text-zinc-500">{desc}</p>
+              </div>
+              <PrefSwitch
+                checked={isChecked}
+                label={label}
+                tone={key === 'whatsapp' ? 'emerald' : 'primary'}
+                onToggle={() => setChannel(key, !isChecked)}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* WhatsApp destination + live delivery test */}
+      <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-700/60">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Your WhatsApp number</p>
+            {savedNumber ? (
+              <p className="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">
+                <span className="font-bold text-green-600 dark:text-green-400">{savedNumber}</span>
+                {!currentUser.whatsappNumber && currentUser.phone ? ' (from your phone field)' : ''} — change it in My Profile → Profile.
+              </p>
+            ) : (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                No WhatsApp number saved yet — add one in My Profile → Profile to receive reminders on WhatsApp.
+              </p>
+            )}
+          </div>
+          <TestWhatsAppButton />
+        </div>
+        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2">
+          The test sends a real message to your own number through the firm's WhatsApp line — inside the 24-hour
+          reply window it goes free-form; outside it, your firm's approved delivery-test template is used.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+// ─── Send Test WhatsApp button (component for hook isolation) ──────────────
+// Round 53: the live end-to-end delivery test. Calls the sendTestWhatsApp
+// action (caller-verified, 30/min rate limit) which sends to YOUR saved
+// number — free-form first, template fallback outside the reply window.
+const TestWhatsAppButton: React.FC = () => {
+  const { addToast } = useUI();
+  const { currentUser, bearerToken } = useAuth();
+  const testWhatsApp = useAction(api.communications.sendTestWhatsApp);
+  const [isSending, setIsSending] = useState(false);
+
+  const handleTestWhatsApp = async () => {
+    if (!currentUser?.email) return;
+    setIsSending(true);
+    try {
+      const result: any = await testWhatsApp({ userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined) });
+      if (result?.success && result.messageId) {
+        addToast(
+          `Test WhatsApp delivered to ${currentUser.whatsappNumber || currentUser.phone || 'your number'}. Check the chat on that phone.`,
+          { type: 'success', duration: 8000 }
+        );
+      } else if (result?.simulated) {
+        addToast(
+          `Gateway not configured — the test was simulated, nothing was sent. ${result?.error || ''}`.trim(),
+          { type: 'info', duration: 9000 }
+        );
+      } else if (result?.errorClass === 'rate_limited') {
+        addToast(result.error || 'Rate limit exceeded — try again in a minute.', { type: 'info', duration: 6000 });
+      } else if (result?.error) {
+        addToast(result.error, { type: 'error', duration: 9000 });
+      } else {
+        addToast('Test send returned without a delivery confirmation — check Messages → Sent for the attempt.', { type: 'info', duration: 8000 });
+      }
+    } catch (e: any) {
+      const msg = String(e?.message || '');
+      const isAuth = /unauthenticated|session token|sign in|session has expired|verified session/i.test(msg);
+      addToast(
+        isAuth
+          ? 'Your session has expired — please sign out and sign back in, then try again.'
+          : (msg || 'Failed to send test WhatsApp.'),
+        { type: 'error', duration: isAuth ? 9000 : 6000 }
+      );
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <Button
+      variant="bare"
+      onClick={handleTestWhatsApp}
+      disabled={isSending}
+      className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 flex-shrink-0"
+    >
+      {isSending ? (
+        <>
+          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          Sending…
+        </>
+      ) : (
+        <>
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2m0 1.67c2.2 0 4.27.86 5.82 2.41a8.19 8.19 0 012.41 5.83c0 4.54-3.7 8.23-8.23 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.37c0-4.54 3.7-8.24 8.24-8.24" />
+          </svg>
+          Send Test WhatsApp
+        </>
+      )}
+    </Button>
+  );
+};
+
 // ─── Banner Preview Cycler (admin-only internal tool) ──────────────────────
 // Owner brief 2026-11-25: a clean internal preview control that cycles and
 // triggers TEST banner notifications (Founder Announcement, System/Platform
@@ -715,6 +913,115 @@ const TestPushButton: React.FC = () => {
         </>
       )}
     </button>
+  );
+};
+
+/**
+ * AndroidSoundChannelsCard — Settings → Notification Sounds (Android only,
+ * rendered by the parent under isAndroidNative()).
+ *
+ * One row per user-facing category, matching the channels created by
+ * ensureNotificationChannels() (kept in parity by
+ * tests/unit/notificationChannelsParity.test.ts):
+ *   practicepro-messages  → Messages
+ *   practicepro-reminders → Court & Diary Reminders
+ *   practicepro-tasks     → Tasks & Obligations
+ *   practicepro-general   → General Alerts
+ *
+ * Per row: "Preview" posts a real notification on that channel (heard
+ * immediately); "Choose sound" deep-links into that channel's Android
+ * settings screen where ANY sound on the device can be picked. Channel
+ * creation is idempotent and re-run on mount so the reminders channel
+ * exists even on installs that predate it.
+ */
+const ANDROID_SOUND_CATEGORIES: { id: string; label: string; desc: string }[] = [
+  { id: 'practicepro-messages', label: 'Messages', desc: 'Team chat, portal messages and support threads.' },
+  { id: 'practicepro-reminders', label: 'Court & Diary Reminders', desc: 'Court dates, hearings and calendar/diary event reminders.' },
+  { id: 'practicepro-tasks', label: 'Tasks & Obligations', desc: 'Task assignments, deadlines and overdue alerts.' },
+  { id: 'practicepro-general', label: 'General Alerts', desc: 'Everything else — updates, receipts and announcements.' },
+];
+
+const AndroidSoundChannelsCard: React.FC = () => {
+  const { addToast } = useUI();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Channel creation is a no-op for existing channels (their sound/importance
+  // are frozen — the user's choices win) but ensures installs from before
+  // the reminders channel existed get it before a preview targets it.
+  useEffect(() => {
+    ensureNotificationChannels();
+  }, []);
+
+  const handlePreview = async (cat: { id: string; label: string }) => {
+    setBusyId(cat.id);
+    try {
+      const ok = await postSoundPreview(
+        cat.id,
+        `${cat.label} — sound preview`,
+        'This is exactly how this category will look and sound.'
+      );
+      addToast(
+        ok
+          ? `Preview posted on ${cat.label} — check your notification shade.`
+          : 'Preview could not be posted — allow notifications for the app first.',
+        { type: ok ? 'success' : 'warning', duration: 5000 }
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleChooseSound = async (cat: { id: string; label: string }) => {
+    const res = await openChannelSettings(cat.id);
+    if (!res) {
+      addToast('Could not open the system sound settings.', { type: 'warning', duration: 5000 });
+    }
+    // Success needs no toast — the system screen is the feedback.
+  };
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-1">
+        <div className="w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-violet-600 dark:text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 9l10.5-3m0 6.323l-9.75 2.977M21 12V6.75a1 1 0 00-.69-.962L9 2.94V18m0 0a3 3 0 11-6 0 3 3 0 016 0zm10.5-1.5a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Notification Sounds</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">Give each PracticePro category its own alert sound (Android)</p>
+        </div>
+      </div>
+      <p className="text-xs text-slate-400 dark:text-zinc-500 mb-2">
+        "Choose sound" opens Android's own settings for that category — pick any sound on your phone and it plays for every notification in that category. "Preview" posts a sample so you can hear it.
+      </p>
+
+      {ANDROID_SOUND_CATEGORIES.map((cat) => (
+        <div key={cat.id} className="flex items-center justify-between gap-3 py-2.5 border-b border-slate-100 dark:border-zinc-700/60 last:border-b-0">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{cat.label}</p>
+            <p className="text-xs text-slate-400 dark:text-zinc-500">{cat.desc}</p>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <Button
+              variant="bare"
+              onClick={() => handlePreview(cat)}
+              disabled={busyId === cat.id}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg transition-colors"
+            >
+              {busyId === cat.id ? 'Posting…' : 'Preview'}
+            </Button>
+            <Button
+              variant="bare"
+              onClick={() => handleChooseSound(cat)}
+              className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg transition-colors"
+            >
+              Choose sound
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 };
 

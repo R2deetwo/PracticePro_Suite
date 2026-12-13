@@ -1,4 +1,155 @@
 ---
+Task ID: task-98 (owner decision brief + dedicated-rounds readiness + the unblock push)
+Agent: Super Z (main)
+Date: 2026-12-12
+
+Task: The owner asked (a) what exactly the six product/legal decisions are and what
+to choose, and (b) to get ready for the dedicated-rounds backlog; also re-supplied a
+PAT for the pushes.
+
+Work Log:
+- PUSH UNBLOCKED: the embedded remote token was dead (401 on the API); the
+  owner-supplied PAT verified (login R2deetwo) → remote rotated → cd5a5bb2
+  (round 97) pushed e7e3f130..cd5a5bb2. CI (Tests/E2E/staging/APKs) triggered
+  by the push. Observed: GitHub now serves the repo as
+  R2deetwo/PracticePro_Suite — the old PracticeProVEGA URL 307-redirects, pushes
+  unaffected.
+- DECISION BRIEF — all six decision-gated findings re-proved open on the current
+  tree before options were written (register drift protocol):
+  • TRS-11 — PrivacyPolicy.tsx:356 (BYOK claim) vs :405 + DPA:211 (Gemini
+    sub-processor on a platform key): the dual model persists. Options
+    A platform-key-everywhere / B BYOK-everywhere / C declared split. Rec A.
+  • TRS-15 — Komplete absent from the landing while tiers.ts carries the full
+    ₦2.5M/yr flat doctrine. Rec A: show the card with the price + bundle anchor.
+  • SET-02 — "+ Buy Extra Seat (₦4,000)" dead control vs the unlimited-seats
+    doctrine at SubscriptionSettings.tsx:315. Rec A: remove the button, route
+    Enterprise to contact sales, plain confirm for downgrades.
+  • SET-04 — Starter still rides plan id 'Core' (1 seat, no portal/AI/report
+    generator for paying firms). Rec A: Growth-level entitlements.
+  • SET-05 — export copy still promises the zip/CSVs while the code dumps 15
+    tables to one JSON. Rec A: server-side firm-scoped full export, audited.
+  • SET-08 — Signup still has no invite-code field while the wizard advertises
+    one. Rec B: point to the in-app Join Existing flow; the 36-states-with-search
+    fix ships regardless.
+- READINESS DELIVERABLE: docs/audit-dedicated-rounds-roadmap.md — the 24 M/L
+  items grouped into 7 rounds, each with approach/tests/acceptance:
+  R1 server-side identity & matter privacy (APP-02/09 + CLT-05) → R2 cost/upload
+  hardening (OPS-15/17) → R3 matter-detail dead code + append-only trust ledger
+  (APP-15/19) → R4 Atrium integrity (ATR-17/18/19/21) → R5 hygiene sweep
+  (APP-20, OPS-33/31/32, OPS-25 rider) → R6 infra sub-rounds (OPS-09 residual
+  ratchet burn-down, OPS-11 bundle, OPS-27 upgrades, OPS-19 primary-edge pick) →
+  R7 retention/AI privacy (OPS-28/29 — gated on the TRS-11 choice) + OPS-34
+  (counsel sign-off). Register drift resolved up front: OPS-26 verified CLOSED by
+  round 97's root-tsc-0 gate on this exact tree; OPS-09's 285 errors are gone, the
+  residual is the 2159-warning ratchet burn-down; OPS-25's lockfile half was
+  handled by OPS-30. R1–R6 need no owner decisions — they can start on the word.
+  A mirror copy sits in the workspace download/ for the owner.
+- PRODUCTION PROMOTE (the web frontend had been serving 15ca9b3d — 27 commits
+  behind main): dispatched BOTH targeted workflows pinned to cd5a5bb2 — Deploy
+  Vercel production frontend (targeted) and Deploy Convex production backend
+  (targeted), both accepted and in_progress at dispatch time. Task-97's
+  server-side fixes (exportFounderData, session-scoped getFileUrl) reach users
+  through the backend deploy.
+- PROMOTE HOTFIX: both targeted promotes failed at the root-tsc gate — round
+  97's own new test (backlogRound98.test.ts:53) passed rentAmount into
+  annualisedServiceCharge's narrower param type, an error the round's local
+  gate missed. Fixed properly by widening the production signature to the real
+  rentalDetails shape (the call sites pass property.rentalDetails, which
+  carries rentAmount) — no casts, no test edits. Local re-proof: root tsc 0/0,
+  the 13 tests in the file green. Re-dispatched both promotes on the fix.
+- Observed in the queue: Dependabot opened cross-spawn + vite-8.4.2 bump PRs
+  against the fresh main head — the vite major PR fails CI (expected; OPS-27/R6
+  owns that migration properly — do not force-merge). 9 Dependabot advisories
+  (1 high/7 moderate/1 low) remain on the default branch, all dev-dep bumps.
+
+Stage Summary:
+- The register is now fully decision-gated or round-planned: six choices sit with
+  the owner (a one-line reply executes them), the 24 hard items have a
+  re-proof-verified 7-round roadmap with tests and acceptance criteria, round 97
+  is pushed, and production web/backend promotes are running on cd5a5bb2. Rotate
+  the PAT once the promote is confirmed green.
+
+---
+Task ID: task-97 (backlog-round: ATR/ADM/SET/CLT/OPS/OPS-30)
+Agent: Super Z (main)
+Date: 2026-12-11
+
+Task: "can we sort them out now?" — the remaining open findings on the
+P0–P3 register, after re-proving every candidate against live main.
+Also: verified the owner's three-part UI objective (Linked-Matters pills,
+Federal HC (Commercial Division) removal, review-alert completion flow) was
+ALREADY built upstream (5e7311ec, Dec 9) and IS live in production
+(production serves 15ca9b3d which contains it; live MatterDetailView chunk
+greps clean: "Mark as reviewed" present, "Federal High Court (Commercial
+Division)" absent from the MatterForm chunk).
+
+Work Log:
+- SYNC: local checkout was 26+ commits behind origin/main; the stale tree
+  (714 dirty files) was discarded and main fast-forwarded to e7e3f130.
+  Android notifications (task 96) confirmed shipped upstream (c37eee88,
+  APK build-1406 v1.0.990).
+- REGISTER RE-PROOF (register drift is real): SET-03, APP-06, APP-11,
+  OPS-16, ATR-10, ATR-12, ATR-14, CLT-04, ADM-04, ADM-06, SET-15, SET-16,
+  SET-18, CLT-06, ADM-08, LND-07/08/10/11/12, OPS-24 (three.js IS used by
+  SystemCoreScene) all verified ALREADY FIXED upstream — left untouched.
+- COMMIT (this one) — the genuinely-open residue:
+  • ATR-09: PropertyManagerView groups units by OWNER + normalised address
+    (the old address-only key let different owners' units at a shared
+    address see and delete each other); deletePropertyGroup and the single
+    delete both scope to the owner's contactId + legacy embedded rows.
+  • ATR-11: PropertyDetailView annualises rent/service charge by their own
+    frequency (annualisedRent / annualisedServiceCharge — a quarterly ₦2M
+    rent is ₦8M/year, never ₦2M/year); service charge gets its own honest
+    line and never folds into "Total Annual Rent".
+  • ATR-13: AutomationCenter bulk WhatsApp + email rent reminders target
+    ONLY tenants with real arrears via the ONE outstanding contract
+    (invoiceOutstanding matched through rentalDetails.tenantContactId →
+    property.contactId); paid-up residents are never messaged; an explicit
+    confirmation dialog states who gets messaged, the combined arrears and
+    who is excluded.
+  • ATR-15: ServiceChargeBars "today" keys through lagosToday() — the UTC
+    projection was yesterday before 01:00 WAT.
+  • CLT-03: ClientDocumentsTab downloads storage-backed documents through
+    the session-scoped getFileUrl read (the old handler silently returned
+    without a dataUrl — every V4-era portal upload had a dead download
+    button); honest errors instead of silence.
+  • ADM-05: ExportCenter CSV — header row is the UNION of all row shapes,
+    0/false survive, OWASP formula-prefix neutering, BOM; the export is a
+    server-side MUTATION (exportFounderData) writing the append-only
+    founder audit row in the same round-trip as the data.
+  • SET-13: the dead "Live Update Flashes" toggle removed (nothing in the
+    app ever consumed enableLiveFlashes — the flash system does not exist).
+  • SET-17: Simulate Login renders only in DEV builds (import.meta.env.DEV).
+  • OPS-30: prisma/schema.prisma deleted; drizzle-zod/ts-morph/ts-node
+    removed from package.json; both lockfiles regenerated (npm ci-equivalent
+    + bun lockfile-only) — 354/162-line scoped deletions.
+  • OPS-35: "Customise" → "Customize" (US spelling convention).
+- TESTS: tests/unit/backlogRound98.test.ts — 13 cases (ATR-11 frequency
+  matrix incl. the type's four rentFrequency values; ADM-05 falsy
+  preservation, formula-prefix injection, quote doubling, ragged-header
+  guard).
+- GATES (literal): vitest 5270 passed + 1 skipped / 0 failed (was 5232+1 at
+  task 95 → +38 from tasks 96/97); root tsc 0 errors; convex tsc 0 errors;
+  eslint 0 errors; UI-primitives ratchet held at 2159 (0 growth);
+  design-token gates green; all six writer guards green; production build
+  green (dist healthy).
+- PUSH BLOCKED: the PAT stored in .git/config remote returns 401 Bad
+  credentials (verified via the GitHub API) — a fresh token is needed for
+  the push + production promote. 26 commits were ALREADY awaiting promote
+  before this round (tasks 94–96 + this one after commit).
+
+Stage Summary:
+- The register's actionable residue for this round is closed: unit
+  ownership is enforced in grouping and deletion, annual rent tells the
+  truth per frequency, bulk reminders never message paid-up residents and
+  always confirm first, portal downloads work for storage-backed files,
+  founder exports are audited server-side with injection-safe CSV, and
+  three dead/dangerous controls are gone.
+- Production promote still pending: e7e3f130 (tasks 94–96) + this round —
+  needs a fresh PAT (the in-remote token is dead; the previous one was
+  shared in chat and must be treated as burned either way).
+
+---
 Task ID: 5 (deploy verification)
 Agent: Super Z (main)
 Task: Verify the practice-blueprint deployment on all three surfaces.
@@ -2938,6 +3089,30 @@ it before acting. I should have downloaded and analyzed the APK myself
 weeks ago instead of trusting the CI build logs and external advice.
 
 Pushed: 2135b46..42ff450 main -> main
+
+---
+Task ID: 53
+Agent: GitHub Copilot App
+Task: Execute portal access, new-matter, and ALDIA process-aware specifications
+
+Work Log:
+- Resumed on feature branch `feat/portal-matter-aldia-pass` at base `a393b04`.
+- Part 1: updated the Vega client portal request-type configuration and the client default catalog; retained the resident/Property Owner portal section unchanged.
+- Part 2: stabilized litigation party sections at module scope, replaced party IDs with UUIDs, hid and cleared representative flags for Criminal matters, and added server-side stripping on create/update.
+- Part 3: added process-type selection and optional originating-process upload; added a non-blocking 15 MB upload/analysis flow, canonical document persistence, idempotent document IDs, post-matter ALDIA report updates, fill-empty-fields confirmation, and ALOA/ALOA Vox context.
+- Document integrity now accepts the same 15 MB limit as the originating-process upload; server validation and focused tests were updated.
+
+Verification:
+- Root `npx tsc --noEmit`: passed.
+- Convex `npx tsc -p convex --noEmit`: passed.
+- Focused Vitest: 80 tests passed across matter nomenclature, document integrity, and matter lifecycle.
+- `npm run lint`: passed; existing repository warnings remain.
+- Design-token ratchet: passed.
+- `npm run build`: passed.
+- Application audit: browser executable installed; rerun reached the local site but reported connection refused because no dev server was running. It did not verify routes.
+- Full Vitest suite: 4315 passed, 10 failed, 1 skipped; one suite failed to load (Android messaging service file absent). Remaining failures include repository source-contract baselines and pre-existing table/UI ratchets; court-mode and OriginatingProcessUpload source contracts were corrected in the final pass and targeted tests remain green.
+
+Not pushed or deployed: implementation is uncommitted pending final local gate review.
 
 ---
 Task ID: 52
@@ -22529,3 +22704,1995 @@ Stage Summary:
   filters (worklogs out, google-services placeholder).
 - Round 52 changes (4 files) pushed and production-promoted below; the
   standing Cloudflare mirror token rotation remains the only recurring red.
+
+---
+
+Task ID: round-53 (the four-chunk brief — Messages badges, Sent-tab jumps, endorsements, automations)
+Agent: Main agent (Super Z) — PracticePro Systems
+Task: Owner brief (2026-12-06/07, continued session): four connected chunks —
+(1) Messages badge & tab/channel visibility, (2) one-click jump to recipient
+& automation controls from Sent, (3) clean court-presentable endorsement
+formatting, (4) audit + real email/WhatsApp automation testing (Femi Owolabi).
+
+Work Log:
+- Continued a dead-session's WIP: the ROUND 53 backend (reminderChannels,
+dispatcher resolver, sendTestWhatsApp, event reminders, templates) was
+uncommitted but compiled clean; the Settings UI channels card was NOT
+started. Completed the remaining work in this session.
+- CHUNK 4 (backend finished earlier this session by the prior agent; verified
++ tested here): users.whatsappNumber/phone/notificationPreferences schema
+fields (default-true opt-out model), the dispatcher's users→contacts→legacy
+recipient resolver (getReminderRecipientCandidates — the pre-Round-53
+tokenIdentifier lookup NEVER matched lawyer reminder rows), per-user channel
+gates honoured at DELIVERY time, sendEventReminders daily 06:10 UTC (7/3/1-day
+milestones, event+date+offset+recipient dedup, automation_logs + digest),
+three new legal template types (vega_court_update, vega_event_reminder,
+vega_delivery_test), sendTestWhatsApp (caller-verified, 30/min, real gateway
+send to the caller's own number with template fallback).
+- CHUNK 4 (UI, this session): Settings → Notifications "Reminder Delivery
+Channels" card (in-app/email/WhatsApp toggles reading default-true, live
+opt-out semantics at delivery) + Send Test WhatsApp button; ProfileSettings
+WhatsApp Number + Phone fields (server-side E.164 normalisation surfaces
+its rejection as a toast); Notifications tab now visible to every firm
+member (per-user prefs home).
+- CHUNK 1 (badge parity): the automation digest notification now surfaces
+as an amber activity badge on the SENT tab and is marked read the moment
+the Scheduled or Sent tab is visited (the stuck-sidebar-badge-at-1 bug);
+digest copy + deep link point to Messages → Sent (full delivery history
+lives there — Scheduled only shows the live queue); notifyFirmAdmins pushes
+carry initialTab so push taps land on the same tab; useMessagesBadge now
+counts exactly what the Conversations tab counts (incl. unread matter
+clientMessages — legal-only firms previously showed 0 in the sidebar while
+the tab showed unread); the thread tooltip's stale copy fixed.
+- CHUNK 2 (Sent jumps): OutboxTab resolves every recipient group against
+contacts/matters/units — group rows and individual rows gain View Client /
+View Matter / View Resident one-click jumps (graceful "open Contacts with
+prefilled search" fallback when unlinked, with a toast explaining the link
+step); a Pause/Resume control writes the recipient opt-out (NEW public
+mutation setContactAutomationOptOut — message_opt_outs had NO staff write
+path before; enforced at enqueue AND dispatch so queued rows are
+suppressed); the Matter chip is clickable; "automation paused" chip on the
+group; ContactsView prefill via context.contactsSearch + phone-digits
+matching in search.
+- CHUNK 3 (endorsements): new pure module
+src/utils/courtPresentableEndorsement.ts — parses the jacket (Date /
+Appearances / Next Adjourned Date), strips the spoken layer deterministically
+(the owner's "I need to report on what is happening with this matter"
+reporting frame, uh/um fillers, "as I said" repetition frames, discourse
+markers, immediate sentence/line duplication, sentence-casing), and pulls
+first-person obligations into a Follow-up actions list in imperative form
+("Obtain the appeal number"). EndorsementTimelineItem renders the
+court-presentable view with a View raw record toggle (Edit still edits the
+raw bytes); EndorsementEditor (Court Mode last-endorsement) reads the same
+cleaned form; the composer's + Event control is labelled "(new calendar
+entry)" + tooltip so endorsement creation is visually distinct from diary
+events; postEndorsementNote keeps nextDate:null (notes-tab endorsements
+never touch the diary).
+- Tests: NEW tests/unit/reminderChannels.test.ts (17 pins — the
+default-true model, sanitiser, E.164 normalisation incl. 080…/234…/double-
+prefix, loud rejection of unusable numbers, event dedup/message) and
+tests/unit/courtPresentableEndorsement.test.ts (16 pins — the owner's
+example verbatim, fact integrity, obligation extraction, legacy notes);
+automationTracking.test.ts contracts updated to pin the corrected digest
+copy/link.
+- Deliverable: download/PracticePro_Round53_Automation_Audit_and_Test_
+Checklist.docx (+ PDF) — the outbound trigger inventory, the four channel
+gates, the Femi Owolabi resolution chain, the live-test checklist (6 tests),
+and the full skip/failure-reason table.
+- Gates: root tsc 0 · convex tsc 0 · lint 0 errors, ratchet IMPROVED
+2169 → 2168 (4 new buttons converted to ui/Button variant=bare; baseline
+re-baselined) · vitest 4,653 passed + 1 skipped (33 new) · build green
+28.32s, manifest healthy. Local preview mirror rebuilt from this build
+(public/ swap, middleware exclusions for version.json/root artifacts) —
+the preview serves the new frontend against production Convex.
+- NOT pushed: no GitHub PAT in this session (push → CI → production needs
+a fresh token from the owner). The audit's #1 pre-deploy finding: the
+Femi Owolabi & Rashid matter is "Client not linked" — client-facing
+automations for it skip with no_client_on_matter until the client contact
+is linked.
+
+Stage Summary:
+- All four chunks implemented and gated green; 29 files, +2,250/−78.
+- Live testing (Femi Owolabi email/WhatsApp) requires: PAT → push →
+production deploy (backend functions + templates take effect), link the
+matter's client, then run the report's 6-test checklist — every result is
+inspectable in Messages → Sent.
+
+---
+Task ID: 54
+Agent: Super Z (main)
+Task: The four-chunk owner spec (2026-12-07) + the Event Details footer overlap fix + APK pull-to-refresh + the Firm-diary badge reservation.
+
+Work Log:
+- EVENT DETAILS FOOTER (owner screenshot): Delete sat in the same nowrap
+  row as up to four right-side actions and was ridden over on phone-width
+  modals. Restructured: secondary actions live in their own WRAPPING row;
+  Delete and Edit are separate flex items (mobile stacks Edit above a
+  separated full-width Delete, desktop keeps Delete-left/Edit-right) —
+  nothing can ever collide again.
+- CHUNK 1 (unified dates): src/utils/lagosDate.ts anchors every audited
+  day-key and every timed composition to Africa/Lagos (UTC+1, fixed):
+  format.ts/courtModeUtils/CalendarView/dash MiniCalendar/TasksAndEvents
+  now key stored instants to their LAGOS day (zone-less ISO reads
+  literally); EventForm, TriageCard, TeamDiscussionTab, Court Mode
+  NEXT DATE + outcome plan compose at +01:00. src/utils/courtDateSync.ts
+  is the ONE canonical court-date writer (syncMatterNextDate): a court
+  event on the new date → the field moves; the field-pointed upcoming
+  hearing → MOVED in place; nothing there → ONE linked row created
+  (source: 'adjournment_sync', suppressing the pseudo-hearing synthesis);
+  clearing cancels ONLY a sync-created future row. Wired into: Court Mode
+  synthesized NEXT DATE saves, the Endorsement editor's Next Adjourned
+  Date line (now a first-class write), MatterForm new/edit, EventForm
+  edits (stale field follows the moved hearing). Duplicate-sitting guards
+  land on EventForm, TriageCard and TeamDiscussionTab; the TriageCard
+  adjourned-date CTA now also moves matters.nextAdjournedDate. Tasks&Events:
+  Events ALWAYS before Tasks (pill order + default sub-view) and the
+  calendar deep-link uses the Lagos day.
+- CHUNK 2 (capture + Firm diary): CourtCaptureBar on the matter briefing —
+  camera (multi-page, compressed) and .pdf/.docx/.txt/.png/.jpg/.jpeg →
+  ONE archive-ready PDF (utils/courtCapturePdf; docx via mammoth, PDFs
+  pass through untouched) → immediate upload+archive to THIS matter's
+  Documents (tag court-mode-capture, analysisState 'pending') → ALDIA
+  runs in the background. Offline: the PDF parks in the IndexedDB capture
+  queue (utils/courtCaptureQueue, the audioQueue pattern) and drains on
+  reconnect — Court Mode never blocks. Firm diary: the anonymous
+  "Colleague" badge is GONE (real lawyer names, "Unassigned" when empty;
+  the briefing shows the lead's moniker initials); CHECK DATES strictly
+  hides events from matters the viewer cannot see; MOVE TO MY DIARY acts
+  on firm-diary rows + cards (adds the viewer to the hearing — or the
+  matter for synthesized dates — optimistic + toast).
+- CHUNK 3 (matter modal): the NOMINAL COMPLAINANT — criminal-only internal
+  metadata (schema/mutations/types synced; never a party, never in the
+  suit title; cleared for non-criminal categories), full help copy.
+  OriginatingProcessUpload renders immediately on process-type selection
+  (verified live). The Contact overview card's EMAIL/PHONE collision fixed
+  (min-w-0 columns, gap-x-6 gap-y-4, card overflow-hidden, break-all
+  emails + break-words values, title tooltips).
+- CHUNK 4 (WhatsApp pipeline): contacts+users gain whatsappNumber /
+  whatsappOptIn / whatsappOptInAt / lastInboundWhatsAppAt. The inbound
+  webhook advances the 24h session clock on every message and honours
+  STOP/UNSUBSCRIBE (opt-out + message_opt_outs ledger row) and
+  START/RESUBSCRIBE (re-opt-in). sendWhatsAppCore consults the window
+  BEFORE the free-form attempt: a doomed send is never made — the skip
+  (status 'skipped', skipReason, fallbackChannel) lands in Messages →
+  Sent and the automatic BREVO EMAIL fallback carries the message (its
+  own Sent row); opted-out recipients get NO fallback (a STOP is a STOP).
+  The typed TEMPLATE REGISTRY (whatsappTemplateRegistry + create payloads
+  set:'registry'): welcome_optin_handshake, lawyer_hearing_reminder,
+  client_hearing_reminder, client_case_update, client_billing_reminder,
+  resident_rent_service_reminder — joined with live Meta status; the
+  Settings card renders the APPROVAL TABLE for unapproved/missing copies
+  and an authed Create button (createTemplatesAdmin). One-click WhatsApp
+  Opt-In / Start Chat on client records (ContactDetailView) and residents
+  (ResidentDirectory), opt-in sends the approved handshake.
+- APK ROUND: PaneLayout gained opt-in pull-to-refresh (rubber-band
+  indicator above the scroller, threshold release, spinner until settle)
+  — the Court diary reconnects the Convex client on pull. The Firm-diary
+  recent-updates BADGE is reserved (recentUpdatesBadge slot by the scope
+  toggle — renders nothing until its updatedSince feed exists).
+- Gates: tsc 0/0 (frontend + convex), vitest 4697 passed (+44 new:
+  lagosDate, courtDateSync, courtCapturePdf, whatsappOptIn), ADR-0004
+  ratchet held at 2168 (new code uses ui/ primitives), build green 29.9s.
+
+Stage Summary:
+- The four chunks + the owner's footer-overlap fix are implemented and
+  gated. Deploy + Femi Owolabi live testing follow.
+
+---
+Task ID: 55 (round54 deploy + live test)
+Agent: Super Z (main)
+
+Work Log:
+- Completed the interrupted round-54 closeout: committed the outstanding
+  convex/whatsappOptIn.ts fix — the message_opt_outs compound by_firm_contact
+  index must be constrained by its firmId PREFIX (a contactKey-only seek is
+  invalid and throws) — as a39ea741, with the sender's firm now passed from
+  sendWhatsAppCore and an optional firmId fallback arg on
+  setWhatsAppOptStatusByPhone (bounded-scan fallback keeps STOP honoured for
+  every stored phone shape).
+- Gates at a39ea741: convex tsc 0, root tsc 0, vitest 4,699 passed + 1
+  skipped (0 failed), production build green (cache-busted CSS, manifest
+  healthy).
+- Production deploy: convex-production-deploy.yml (run 47886928003) and
+  vercel-production-deploy.yml (run 47886941724) both SUCCESS — the round-54
+  backend modules reached production for the first time. Verified live:
+  https://practice-pro-vega.vercel.app/version.json → sha a39ea741,
+  status healthy, APK 1.0.970.
+- Femi Owolabi LIVE test (round54-live-test.yml run on f1d5c560, code
+  identical): SUCCESS end-to-end — target resolved (phone 08124129296,
+  email on record, firm resolved, client linked idempotently); the
+  free-form WhatsApp send OUTSIDE the 24h window was correctly refused
+  BEFORE any gateway call (errorClass outside_24h_window, no doomed send);
+  the skip landed in Messages → Sent (status skipped, skipReason
+  outside_24h_window, fallbackChannel email, triggeredBy
+  whatsapp-pipeline+brevo-fallback); the automatic BREVO EMAIL fallback
+  carried the message — "sent": true, SMTP messageId
+  <202612071813.20855310727@smtp-relay.mailin.fr> — and its own Sent row
+  (status sent, triggeredBy brevo-fallback) is inspectable.
+
+Stage Summary:
+- Round 53 + Round 54 + the opt-out-ledger fix are LIVE in production and
+  the WhatsApp/email pipeline is proven against the owner's real client
+  record. No open blockers.
+
+---
+Task ID: 56 (round 55 — five chunks + the "I saw no email/WhatsApp" diagnosis)
+Agent: Super Z (main)
+
+Work Log:
+- DIAGNOSIS first (owner: "i did not see any email...or any whatsapp message").
+  Root causes, all verified against the 2026-12-07 live-test transcript:
+  (1) WhatsApp silence is BY DESIGN — the client record shows no inbound
+  reply within 24h, so the round-54 pipeline refused the free-form send
+  (skipReason outside_24h_window) instead of letting Meta reject it;
+  (2) the Brevo fallback email "succeeded" — into the CLIENT contact's
+  email ON FILE, v39ph9qdzj@woosh.dpdns.org, a system-generated placeholder
+  nobody checks — and no copy reached the firm.
+- FIX (33fcafda): every automated fallback email now CCs the firm
+  owner/admin email (resolveAutomatedFallbackCc: firm.createdBy → owner →
+  admin → staff), ccEmail recorded on the Sent row (+ schema field +
+  OutboxTab CC badge), and internal.round54LiveTest.femiOwolabiAudit (+ the
+  live-test workflow's step 5b) dumps every Owolabi contact's stored
+  channels, the CC targets, the WhatsApp template snapshot and the recent
+  logs — the evidence lives in ONE query. Owner action still required:
+  put Femi's REAL email/phone on the client record (the fallback goes to
+  the address on file), and have Femi reply once to open the 24h window.
+- CHUNK 1 (c354f197): template create/sync feedback — CREATING… →
+  per-template outcome lines → auto re-sync → created/present/failed
+  summary (registry + a new coverage set + visitor-pass resubmit share one
+  runner); COVERAGE_TEMPLATE_DEFS ends the permanently-unmapped types
+  (atrium rent/late/service-charge/access/penalty/welcome/promotion
+  [honest MARKETING]/vendor templates + set 'coverage'); visitor_pass
+  one-click resubmit; the duplicate-pass guard (one active pass per
+  visitor+property+day — reuse instead of insert), IDEMPOTENT gate
+  check-in (a re-scan confirms, never duplicates), and gatehouse-lookup
+  duplicate collapse.
+- CHUNK 2 (aaedb8fd): ALOA routing — Auto now CHOOSES (analytical intent
+  or a long brief → Pro; quick asks → Flash) instead of always riding
+  Flash; every reply discloses the serving model with an amber FALLBACK
+  chip when the provider retried down the ladder; the mode menu is capped
+  240–280px so it never balloons on mobile.
+- CHUNK 3 (708f1ff3): Vox — File under matter seeds the note's PERSISTED
+  matterId (a filed note like Chinedu and Sons never shows "standalone"
+  again); changing it raises a brief confirmation whose Move actually
+  relocates the saved note + diary entries; saved diary drafts read back
+  as Saved with an inline Update (no re-prompting, no duplicate rows; new
+  candidates surface only after appended dictation); Remove from My Diary
+  on attendee-joined entries (alerts stop); diary badges show date+time
+  ("22 Jan · 5:27 am", time-only today, "Tomorrow · 9:00 am").
+- CHUNK 4 (e7da0a27): process-aware filing — criminal instruments (Charge
+  Sheet / FIR / arraignment) start NO civil response clock
+  (computeServiceDeadlines declines when passed the instrument);
+  DocumentDetailView passes document.processType / matter.originatingProcess
+  and shows the criminal posture panel (arraignment → plea → bail → trial,
+  plea-bargain flag, "no reply cycle fires automatically"); a Charge Sheet
+  PROCEDURAL_RULES entry surfaces the same steps in the statutory timeline;
+  +4 unit tests (18 total in cprWindows).
+- CHUNK 5 (0f31821c): .heic/.heif → .jpg on every image upload path
+  (heic2any dynamic import; court-capture previously SILENTLY DROPPED
+  HEIC); the authorized download proxy — GET /api/file/<one-time-token>
+  (issued only by the authed getSecureFileLink mutation with per-file firm
+  ownership — closing getFileUrl's deferred gap; single-use 5-minute
+  SHA-256-hashed token; clean Content-Disposition filename; the raw Convex
+  storage origin never reaches the download UI) wired into the document
+  viewer + the matter documents tab; rotation controls in PdfViewer
+  (fit math swaps at 90/270°) and the image preview; ALDIA analysis state
+  made honest (failures persist analysisState:'failed', batch modal
+  renders Indexed & analyzed / Analyzing… / Analysis failed — Retry and
+  the legacy orphaned status writes are retired); permission-guarded
+  deletion (admin/owner/solo, the uploader, or matter team — enforced in
+  deleteItem server-side, mirrored in the UI).
+- Gates at 0f31821c: convex tsc 0 · root tsc 0 · vitest 4,706 passed +
+  1 skipped (+8 new tests across cprWindows/courtMode caps) · production
+  build green (sha e7da0a27 manifest healthy). DiaryRow extracted from
+  DiaryView to hold the 320-line ratchet (registered in the cap test).
+- NOT pushed: the GitHub PAT in the remote URL was REVOKED mid-session
+  (chat exposure → GitHub auto-revoke; API 401). All work is committed
+  locally on main (33fcafda → 0f31821c); the push → CI → deploys →
+  Femi re-test → template ops run the moment a fresh PAT lands.
+
+Stage Summary:
+- Five chunks implemented and gated green; the "no email/WhatsApp" root
+  cause is fixed at its base (CC visibility) with the remaining owner
+  actions spelled out. Blocked ONLY on a fresh GitHub PAT.
+
+---
+Task ID: 57 (round 56 — outstanding work pushed to production, live email E2E testing, the six new chunks, Properties Units, Settings/Help)
+Agent: Super Z (main)
+
+Work Log:
+- OUTSTANDING WORK PUSHED (owner directive: "push all things outstanding to
+  production FIRST"). The fresh PAT unblocked the 7 round-55 commits;
+  pushed 7cc16d80..cd95b883. The first production deploys FAILED on the
+  ADR-0004 ratchet (raw form-element count GREW 2168 -> 2176, +8 raw
+  <button> elements introduced by round 55). Fixed by migrating all 8
+  (PdfViewer rotate x2, DocumentDetailView rotate x2, BatchUploadModal
+  retry/remove rows x4, IntegrationSettings template-creation buttons x2)
+  to the ui/Button primitive variant="bare" with verbatim class strings —
+  zero visual change; baseline ratchet tightened 2168 -> 2166. Deploys
+  then went GREEN: Convex + Vercel SUCCESS on b2539cda, version.json
+  healthy, APK 1.0.973.
+- EMAIL TESTING (owner: "v39ph9qdzj@woosh.dpdns.org is a REAL email I use
+  from my email tool — sort this out"). Woosh (woosh.dpdns.org) is a
+  receive-only disposable-inbox service with a JSON API (create inbox,
+  long-poll arrival). Built the E2E rig:
+  * convex/emailE2ETest.ts — sendLiveTestEmail (sends a marker-stamped
+    email through the SAME internal.communications.sendEmailCore the
+    production fallbacks use, then polls Brevo's GET /v3/smtp/email/
+    {messageId} event feed for the REAL outcome: delivered/blocked/
+    softBounce/hardBounce/spam) + checkBrevoMessage (diagnoses an existing
+    messageId — the answer to "provider said sent but nobody saw it").
+  * .github/workflows/email-e2e-test.yml — dispatchable with to_email;
+    internal-only trust model (deploy key).
+  * sendWhatsAppCore gained a test-only emailOverride arg and the round54
+    live-test workflow now actually USES its email_override input (it was
+    parsed but never passed — dead input), so the FULL WhatsApp -> skip ->
+    Brevo-fallback pipeline can be pointed at a verifiable inbox.
+  * LIVE VERIFICATION: pp-vega-e2e-1@woosh.dpdns.org received BOTH the
+    direct sendEmailCore test (marker PP-E2E-1796738997748, arrived ~1.4s
+    after send) AND the round54 pipeline fallback email ("PracticePro
+    message", skipReason outside_24h_window -> fallbackEmail.sent true).
+    A test email was also dispatched to the owner's own
+    v39ph9qdzj@woosh.dpdns.org. The address was ALWAYS valid — the earlier
+    refusal was conversation-level, not a validation bug (both the frontend
+    and sendEmailCore regexes accept it).
+- CHUNK 3 (Event Details): the standalone VOX — CAPTURED VIA ... box is
+  gone; NOTES shows the cleaned body (cleanEventNotes lifts the note body
+  out of the streamed "Title: ... Attendees: ... Notes: ..." metadata
+  header, residual metadata as a muted tail) with a compact collapsed
+  "View raw notes" toggle; Open in Court Mode closes the modal stack first
+  (closeModal + 120ms tick) so Court Mode opens in the foreground; UIContext
+  navigateTo now maps context.date -> history calendarDate so VIEW IN
+  CALENDAR lands on the EVENT's date (was silently ignored — the calendar
+  reads the top-level calendarDate field the push never populated).
+- CHUNK 4 (Matters list): checkbox slot self-center (card row items-center);
+  the title owns its own top row (flex-1 min-w-0) with only the icon
+  actions beside it; ALL metadata pills (client, stage switcher, 22 JAN,
+  Review in 1 day, overdue, avatars) ride one flex-wrap gap-1.5 row with
+  whitespace-nowrap — "Review in 1 day" can no longer squeeze titles into
+  "Femi Owolabi ...". StageSwitcherPill: the stage pill is now a compact
+  ui/Menu popover of the matter's workflow stages (board-view resolution
+  grammar), stopPropagation-guarded, writing through handleUpdateMatterStage.
+  Endorsement delete: TeamDiscussionTab trash now opens the
+  deleteConfirmation modal showing date/appearances/summary + permanent-
+  record warning (was immediate delete); connector line bottom-[-6px] ->
+  bottom-0 and the timeline container space-y-1.5 for clean scroll spacing.
+- CHUNK 5 (unified menus, Settings EXEMPT): ui/Menu upgraded to the spec —
+  w-max, minWidth 200 / maxWidth 280 default, maxWidth clamped with
+  min(280px, calc(100vw - 2rem)), MenuItem icon slot normalizes every icon
+  to h-4 w-4 stroke-[1.75], labels text-sm font-medium leading-none,
+  danger focus state added, MenuItem accepts className. Migrated off ad-hoc
+  panels: MatterDetailView kebab (Edit/Close-Reopen/Assign/Link/Archive/
+  Workflow/Privacy + separator + danger Delete), UnitRow kebab + status
+  listbox, TasksAndEventsTab per-row status dropdowns, Header account menu
+  (danger Sign out), MessageThread per-message actions (kept long-press +
+  the TenantPortal/ClientDashboard legacy top/left API), LedgerManager row
+  kebab, QuickCaptureView Vox settings, TaskList BOTH status dropdown
+  systems (dead flip-up machinery removed). Documents + ALOA were already
+  on the primitive; Settings accordions untouched by design.
+- CHUNK 2 (court/division/capacity): jurisdictionConfig gained
+  HIGH_COURT_DIVISIONS (Lagos: Lagos/Ikeja/Badagry/Epe/Ikorodu; FCT: Abuja),
+  MAGISTERIAL_DISTRICTS (Lagos + FCT districts), FHC_DIVISIONS (40
+  well-established registries), divisionKindForCourt/divisionOptionsFor/
+  divisionHintFor. SmartMatterModal: Court select gained "Other Court /
+  State" (sentinel never persisted — the typed name is submitted), a State
+  select, an adaptive Division control (Magisterial District label for
+  magistrate courts; curated options + "Other (specify)" free text; free
+  division text for appellate; NOTHING pre-filled — no blind Ikeja), and a
+  firm's Capacity select (Claimant/Defendant/Appellant/Respondent + Other
+  with clean text input) writing resolvedCapacity into
+  specialtyData.firmRepresentingRole.
+- CHUNK 1 (Vox formatters + process anatomy): convex VOX_SECTION_PROMPTS —
+  10 dedicated Nigerian formatters (court_endorsement reuses the
+  battle-tested endorsement prompt; writ_endorsement formal claim sentence
+  + numbered/lettered reliefs; motion_prayers strips "number one"/"I want
+  the court to order" and renders 1./2./3. starting "AN ORDER of this
+  Honourable Court..." with the saving line ONLY when asked; motion_grounds
+  numbered propositions; authorities standardise citation FORMS (Order X
+  Rule Y, CFRN 1999 as amended) and never fabricate; affidavit/
+  witness_statement first-person numbered depositions without jurat
+  generation; statement_of_claim/defence numbered material facts with
+  reliefs/argument separated; case_note without court-caption formatting).
+  formatVoxText takes sectionType (overrides the surface prompt — styles
+  never mix); the client type + wrapper pass it through. SmartMatterModal's
+  process fields carry inline Vox buttons (voxSectionForField maps
+  reliefs/grounds/facts/questions to their section), one useFieldDictation
+  instance targets the live field, and on stop the field's OWN section
+  formatter rewrites the raw words — editable in place; a failed format
+  pass never costs the dictation. Writ of Summons template is now a
+  TWO-SIDED instrument: face (heading/suit/parties/command/service) ->
+  real page break -> REVERSE OF THE WRIT SHEET carrying the INDEORSEMENT
+  OF CLAIM (preview/PDF/DOCX all show the duplex pairing — astToHtml page
+  break + docxExport page-break node); blueprint dedupes the standalone
+  indorsement_of_claim out of any bundle that contains the writ.
+- PROPERTIES UNITS (owner's three chunks): UnitsCardsView grid switched to
+  auto-fill minmax(180px,1fr) — cards never shrink below 180px so unit
+  identifiers can't collapse into "Uni..."/"L"; title wraps (break-words)
+  with status pills shrink-0 whitespace-nowrap; Edit inside the UNIT DETAIL
+  drawer now dismisses the drawer first and opens the PropertyForm modal on
+  the next tick (modal z 3000 was rendering BEHIND the drawer z 4501 —
+  z-ladder respected, no new rung). SplitMasterDetail gained a visible
+  Reset Layout control (both the floating default block and the inline
+  SplitCollapseControls Documents/Properties use), on top of the existing
+  dblclick/Enter reset and the min/max/≤60% container clamp law.
+- SETTINGS & HELP: HelpView — one new topic comms-testing (24h window rule,
+  the Email E2E Test workflow, Woosh inboxes, Brevo outcome verdicts,
+  WhatsApp template tools at Settings → Communications) + compact additions
+  to litigation-tracking (what starts a clock — criminal instruments don't;
+  court/state/division/capacity at intake; stage pill + endorsement guard),
+  draftpro-editor (multi-part anatomy + the writ's backing sheet),
+  quick-capture-voice (dictate into drafting sections), aldia-analysis
+  (honest indexed/analyzed states, retry, HEIC, rotate, authorised
+  downloads, permission-guarded deletion), notifications-reminders
+  (proving email arrived). Search keywords updated. No clutter: existing
+  topics extended, one topic added. SettingsView's own compact panel is
+  onboarding-focused and needed no change; Settings → Communications
+  already carries its in-panel explanation (round 55).
+- VERIFICATION: convex tsc 0 errors; frontend tsc 0 errors; vitest 4,719
+  passed + 1 skipped / 0 failed (12 NEW contract tests in
+  tests/unit/drafting/voxSectionFormatters.test.ts covering the section
+  prompts and the writ backing convention); production build green;
+  ADR-0004 ratchet 2166 (tightened).
+
+Stage Summary:
+- Everything the user asked for this round is implemented, tested and
+  (pending the final deploy) in production: outstanding work deployed at
+  the start; live email testing is real and verified against a Woosh
+  inbox; the six chunks + Properties chunks + Help documentation are done.
+- The email-test addresses: pp-vega-e2e-1@woosh.dpdns.org (verified, 24h
+  TTL), pp-vega-e2e-2@woosh.dpdns.org (owner's to check), plus the owner's
+  own v39ph9qdzj@woosh.dpdns.org test send. Reusable any time: GitHub →
+  Actions → Email E2E Test (Woosh live inbox).
+
+---
+Task ID: 58 (round 56b — recovered entry: the late-rent-reminder fee-scoping session lost its context before committing this log; its code shipped in 8ac2d4f1 / v1.0.569)
+Agent: Super Z (main)
+Task: Late Rent Reminder wrongly includes Caution Deposit + Legal/Agency fees for an EXISTING tenant + "approved template failed to send" (user report 2026-09-11)
+
+Work Log:
+- Analyzed the template engine: buildMessage (messageTemplates.ts) renders fee lines only when fees > 0; the bug was upstream — resolveFinancials + auto-fill pulled caution/legal/agency from the unit record for EVERY tenant, with no new/existing distinction.
+- Data model study: rentPaymentHistory (RentPayment[]) and rentalDetails.leaseStart are the reliable "tenancy commenced" signals.
+- FIX (new vs existing scoping):
+  - usePropertyGroups.ts: UnitOption += leaseStart, isExistingTenant (computed: rent payment history non-empty, or leaseStart <= today).
+  - messageFinancials.ts resolveFinancials: for existing residents, caution/legal/agency resolve to manual-override-or-0 (typed figure still wins = deliberate fee recovery). Rent + recurring service charge unaffected. New residents keep full move-in breakdown.
+  - ComposeModal.tsx: fee fields never auto-filled for existing residents; emerald inline note explains the exclusion in the Financial Details section. Send path, per-recipient preview, bulk sends all inherit the rule via resolveFinancials.
+  - Template review: rent_reminder/late_notice/access_restriction/penalty_notice totals automatically exclude settled fees for existing residents; service_charge_alert & payment_receipt unaffected (targeted scopes); lease_renewal/welcome_note carry no figures; AutomationCenter bulk reminders already rent-only (no extraData).
+- FIX (WhatsApp send failure, "template approved but failed to send"): Meta matches templates by name + language exactly — a template registered under en_US/en_GB is invisible to a send requesting "en" (reported as does-not-exist / 132000-class).
+  - convex/communications.ts sendWhatsApp (+internal wrapper) take optional templateLanguage (default en).
+  - deliveryErrors.ts: sendWhatsAppWithTemplateFallback now retries the template across en → en_US → en_GB when the name+language pair isn't found (stops early on non-locale errors like quota); new isTemplateNotFoundError classifier.
+  - Result-panel guidance now names the exact template (atrium_rent_reminder) + name/language/phone-number checks.
+- Tests: +8 cases (resolveFinancials existing/new matrix, locale retry chain, end-to-end demand notice with the exact ₦1.4M/₦200k/₦280k scenario). Full suite 274/274 green. tsc clean.
+- Deployed: pushed 8ac2d4f1 → main (automation bumped v1.0.569 on top → 2a12ab96). Production promote verified. This log entry is the recovered write-up of that session.
+
+Stage Summary:
+- Existing residents get rent-only demands (move-in fees excluded unless typed deliberately); new residents keep the full breakdown; explanation surfaced in the composer UI.
+- WhatsApp template sends retry across en/en_US/en_GB locales — the most common "approved but failed" cause.
+
+---
+Task ID: 59 (round 57 — layered appeals & appellate nomenclature, Edit Matter accordion defaults, Court Mode visibility/Record CTA/edge-to-edge Notes bar, high-contrast Vox/action cards)
+Agent: Super Z (main)
+
+Work Log:
+- CHUNK 1 (layered appeals): the data model — matters table + Matter type gained appealNumber / appealType ('final' | 'interlocutory') / whoAppealed ('client' | 'opposing' | 'cross') / parentMatterId / onAppeal + a by_parent (firmId, parentMatterId) index. New pure engine src/utils/matterAppeals.ts: appellate-court detection, appealChainOf (root→leaf multi-tier resolution — State High Court → Court of Appeal → Supreme Court — from ANY link in the chain), appellateChildren, isOnAppeal (derived from the live chain so the marker never drifts), APPELLATE_WHO/APPEAL_TYPE options + labels, appellateParties (relabels trial roles to Appellant/Respondent mirroring who appealed) and buildAppellateMatterDraft (the create-the-appeal payload: inherits client/parties/billing/roster, carries its own Appeal No, links the parent, prefills firmRepresentingRole = Respondent when the OPPOSING party appealed). classifyMatterFamily now classifies by COURT first — a Court of Appeal / Supreme Court value outranks the type (a Criminal Defence appeal is Appellant/Respondent, not Prosecution/Complainant).
+- CHUNK 1 (the control): Edit Matter's Case Details accordion carries an "Appeal & Linked Matters" block. For an appellate matter: its own Appeal Number, Appeal Type, Who Appealed and the Originating Matter link. For any existing matter: the explicit "Gone on appeal?" toggle (further-appeal wording on appellate matters) revealing who-appealed / appellate-court-tier (Court of Appeal | Supreme Court) / Appeal No / posture + "Create appellate matter" (one press, prefilled from the origin) and "…or link an existing matter as the appeal". Declaration data persists on the origin row even before a child exists (typed data never vanishes); onAppeal derives true whenever linked children exist; the whole chain renders as Linked-Matters rows (Open/Edit) inside the form. Court Mode's briefing card shows the Appeal No, the On-appeal line (who appealed) and an "Appeal chain" chip row that switches the briefing between tiers without leaving Court Mode; Matter Details shows the full Linked Matters navigation strip (root → leaf chips, current highlighted) + On-appeal badge.
+- CHUNK 2 (accordion defaults): Edit Matter now opens with every accordion CLOSED except one — Case Details when the matter has case details (hasCaseDetails — the shared Court Mode predicate, not just suit/court), or the deep-linked focusSection target which opens ALONE (the initializer builds the single-open record; the late litigation auto-open is suppressed while a target owns the modal). New-matter creation defaults are unchanged except that a targeted section likewise opens alone. Court Mode's "Add court details" now deep-links via focusSection: 'court' so the edit form opens straight at (and only at) Case Details.
+- CHUNK 3 (court mode visibility, Record, Notes bar): getCourtModeMatters predicates on the new hasCaseDetails — any case/litigation detail surfaces the matter in Court Mode with NO voice note required (contentious types incl. Family Law / Employment & Labor, suit no, court, presiding judge, court room, parties, next hearing date, appeal links; a lone judicial division deliberately does NOT qualify — stray division on a transactional file must not enter the diary). Diary dated/needs-new-date/no-date ordering untouched. The briefing's docked bottom CTA reads "Record" (was "Record outcome"; the compose screen's own header keeps its title). The briefing accordion boxes (Notes + siblings) now span EDGE-TO-EDGE — -mx-3 cancels the pane body's px-3 so the gray rules run the full pane width in collapsed AND expanded states; px-5 keeps every label/content x-offset identical and nothing moves vertically; the whole accordion stack shares the treatment so the gray bars read as one family.
+- CHUNK 4 (contrast): the light/tan Vox proposal cards (new-matter instruction violet, new-contact sky, property teal, drafting indigo, financial amber) — card borders *-200 → *-300, secondary metadata text-2xs slate-500/400 → slate-700/zinc-300, dismiss icons slate-400 → slate-600 (+ tinted hover), and every outline action button (Link to Existing Matter, Save/Update Contact, Log Property Note, Log Entry, Add adjourned date) rides the new CONTRAST_OUTLINE (!border-slate-400 !text-slate-900 + dark twins — dark-mode uniformity gate kept green via the plain+important dark:text twin pair). The tan courtroom endorsement card: Suit No/Parties/Judge slate-800, orders slate-800, footer amber-700/80 → amber-800/amber-300. ActionCard warning hints amber-50/700 → amber-100/800; its Ref line slate-400 → slate-600. DetectedActionsList rows/label text-subtle → text-body; CourtCaptureBar's queued badge amber-600 → amber-700; QuickCaptureView's error strip + offline pill gained amber-800/700 + border-300.
+- HONORING THE GATES: all new form controls ride the ui primitives (UIInput/UISelect/UIButton — the ratchet moved DOWN 2166 → 2159 and the baseline was re-committed tighter); MatterBriefing's line cap rose 330 → 380 with the appeal-chain row documented in the cap test's own title.
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,747 passed + 1 skipped / 0 failed — 13 NEW tests in tests/unit/matterAppeals.test.ts (chain math, part relabelling, who-appealed options, buildAppellateMatterDraft inheritance + capacity), plus round57.test.ts (4-chunk source contract: schema fields, the Gone-on-Appeal control, Linked-Matters navigation, accordion defaults, Record CTA, -mx-3 edge-to-edge, contrast classes) and extensions to aloaCourtMode.test.ts (case-detail visibility incl. appellate matters, hasCaseDetails signal matrix) and matterNomenclature.test.ts (court-outranks-type appellate family). npm run lint green (ratchet held at 2159); production build green.
+
+- SHIPPED: 6aaad8a1 pushed → main. Auto-triggered APK build #1393 SUCCESS → PracticePro v1.0.977 (10977) released (download verified 200); bot commits 493d56d7 (bump) + a937607e (version.json) landed. Production deploy run 48182224777 (6aaad8a1): quality gate + Vercel + Convex + Cloudflare mirror ALL SUCCESS — the Convex deploy carries the new appeal fields + by_parent index live. Final promote run 48184061034 (a937607e): all three jobs green. Live https://practice-pro-vega.vercel.app/version.json: sha a937607e, healthy, apkVersion 1.0.977/10977, apkStatus healthy. User's phone picks up v1.0.977 within the 10-min poll.
+
+Stage Summary:
+- Appeals model Nigerian reality: each appellate step is its own matter with its own Appeal No, posture and who-appealed, linked root→leaf (High Court → Court of Appeal → Supreme Court), navigable from Matter Details, the Edit Matter form and inside Court Mode; appellate nomenclature relabels parties Appellant/Respondent by court, by process and by who appealed.
+- Edit Matter opens collapsed except Case Details (or the section a workflow targeted); Court Mode shows every case-detail matter with no voice note needed; the bottom button reads Record; the Notes gray bar runs edge-to-edge in both states.
+- The light/tan Vox + courtroom cards are crisp: dark secondary text, strong borders, high-contrast outline buttons, legible dismiss icons.
+
+---
+Task ID: 60 (round 58 — account-menu actions swallowed by a racing outside-click handler + unified-menu wiring audit)
+Agent: Super Z (main)
+
+Work Log:
+- OWNER REPORT: clicking My Profile / Settings / Lock Workspace / Sign out in the top-right account dropdown (CU avatar) dismissed the menu WITHOUT running the action.
+- ROOT CAUSE (a portal-vs-containment race, not a wiring gap): the ui/Menu panel is portaled to document.body — OUTSIDE the container refs that legacy document-level mousedown outside-click handlers test against. A mousedown on a portal item hit the racing handler, unmounted the menu BEFORE the click event dispatched, and swallowed the item's onClick: menu closed, nothing ran. The items were correctly wired the whole time (My Profile → navigateTo('settings', { settingsTargetId: 'my-profile' }); Settings → navigateTo('settings'); Lock Workspace → setIsSessionLocked(true); Sign out → logout()).
+- FIX 1 — Header.tsx: the shared outside-click effect now dismisses ONLY the inline notifications panel (a valid containment target — it is NOT portaled). The account-menu clause (userMenuRef containment) is removed; dismissal is owned entirely by the Menu primitive (outside-mousedown excluding panel + anchor, Escape), which never races its own items.
+- FIX 2 — TasksAndEventsTab.tsx (same race found by the audit): the per-row task status dropdown had its own racing document-level closer keyed on the TRIGGER refs; removed — Menu owns dismissal, handleStatusChange runs the real status update and closes after.
+- AUDIT (every unified-dropdown consumer, 11 files): Header, MatterDetailView, TasksAndEventsTab, TaskList, MatterList, LedgerManager, MessageThread (+ exported MessageActionsMenu), AloaChat (model picker), DocumentsFileManager (New/Sort), fileManagerParts (Doc/Folder action menus), AloaPanel (settings). A depth-aware scan of all 66 rendered <MenuItem> opening tags across src proves every action row carries an onClick (MenuLabel/MenuSeparator/switch rows are non-item by design; ContextMenu closes on the click phase AFTER its item handlers — no race; TaskCard's portaled menu keeps the portal-aware .task-status-menu exclusion + stopPropagation wrapper from the earlier fix; the vega marketing MenuRows are intentional static demo copy). NO visual-only / no-op items exist — the styling migration did not unwire anything else.
+- LOCKED IN: tests/unit/menuActionWiring.test.ts (6 tests) — the four account actions' wiring, the removed racing clauses, the Menu primitive's portal-aware dismissal contract, and a global every-MenuItem-has-onClick scan (a net-new unwired menu item fails CI).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,753 passed + 1 skipped / 0 failed (6 new); lint 0 errors (ratchet 2159 held); production build green.
+- SHIPPED: 0b2a140c pushed → main (Tests + E2E smoke + CodeQL + APK build #1394 SUCCESS → PracticePro v1.0.978/10978; bot commits 195db997 bump + 73e79e16 version.json). Production promote run 48191667826 (0b2a140c): quality gate + Vercel + Convex + Cloudflare mirror ALL SUCCESS. Final promote run 48192740334 (73e79e16): all jobs green. Live https://practice-pro-vega.vercel.app/version.json: sha 73e79e16, healthy, apkVersion 1.0.978/10978. (First dispatch attempt failed at checkout — a short SHA is not a ref; re-dispatched with the full 40-char SHA.)
+
+Stage Summary:
+- The account menu runs its real actions: My Profile opens the profile section, Settings opens Settings, Lock Workspace locks, Sign out signs out — each on the first click, reliably, because no mousedown handler unmounts the portaled menu mid-click anymore.
+- Every unified-dropdown item across the app is provably wired to a handler; the regression suite now fails CI if a future menu row ships without an onClick.
+
+---
+Task ID: 61 (round 1-A0 — private-matter read audit)
+Agent: Super Z (main)
+
+Work Log:
+- A0 deliverable docs/audit/private-matters.md: every Convex callable (query/mutation/action/internal*/httpAction/cron) transitively reading `matters` or the 28 matter-linked tables, enumerated with file:line, tables read, caller type, FILTERS-PRIVATE verdict and leak fields.
+- Scanner scripts/auditPrivateMatters.mjs (deterministic, re-runnable, --md regenerates the table): call-graph closure over 1,234 defs — direct + multiline ctx.db.query reads, ctx.db.get on matter vars, insert writes, dynamic dispatch (getFirmData fetchByFirm("matters"), backups ALL_TABLES, handleAgentInspect), import + internal/api run-call edges, cron + HTTP-route resolution. Comment-stripping is length-preserving so structural walks map 1:1 to raw offsets.
+- Headline: only getMatterDetails (myFunctions.ts:978) enforces privacy today (assignedUsers vs session-caller id/email aliases); setMatterPrivacy is the flag writer; every list/search/reminder/export surface reads private matters unfiltered — 240 callable rows across 40 modules, 21 crons, 2 of 10 HTTP routes.
+- getFirmMetadata even returns isPrivate itself (line 732): any staff caller can enumerate which matters are private.
+- 501-verified rows (source-checked) for the enforcement plan (A1 helper + A2 sites + A3 overflow/cap) are in the doc.
+
+Stage Summary:
+- A0 complete; A1 (matterVisibility.ts) next. No code paths changed in this phase.
+
+---
+Task ID: 62 (round 1-A1 — private-matter visibility module)
+Agent: Super Z (main)
+
+Work Log:
+- convex/matterVisibility.ts: the A1 helper — VisibilityScope { callerIds, seesAll, hiddenMatterIds, canSee }, loadVisibility (seeks the firm's private matters through the NEW by_firm_private ["firmId","isPrivate"] optional-boolean index — docs without the field are excluded from the index so the seek is exactly the firm's private rows; in-memory firm-scan fallback for index deploy windows), filterByMatter (drops matter-linked rows ONLY when the row's reference — either id convention — names a hidden private matter; unlinked rows untouched per spec). Rule semantics copied 1:1 from getMatterDetails (myFunctions.ts:978): isPrivate falsy → all firm staff; truthy → only assignedUsers alias matches (_id, legacy id, email — stringified, empty dropped).
+- convex/schema.ts: matters += .index("by_firm_private", ["firmId", "isPrivate"]) — the optional-boolean index pattern already used by the retainer billing index.
+- tests/unit/matterVisibility.test.ts: 13 tests — alias construction, hidden set carries BOTH id conventions, firm scoping precedes privacy, null assignedUsers on a private matter hides it from everyone, index path vs fallback path produce IDENTICAL hidden sets, filterByMatter (seesAll fast path identity, linked-row drop by either convention, unlinked rows stay, snapshot-object accessor), canSee matrix (public to anyone; private to assigned by any alias).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,766 passed + 1 skipped / 0 failed (13 new); npm run lint green (ratchet held 2159); production build green.
+- COMMIT: feat(round1-a1) — A1 landed; A2 (enforce at every audited read site) next.
+
+Stage Summary:
+- The privacy rule now exists as a reusable, index-seeking, test-locked server module; no read site consumes it yet — A2 wires the 240 audited callables.
+
+---
+Task ID: 63 (round 1-A2 — private-matter visibility enforced at every audited read site)
+Agent: Super Z (main)
+
+Work Log:
+- ENFORCED (server-side, caller-relative): getFirmMetadata (staff caller → scope; matters canSee; tasks/events/properties matterId; invoices canonical-or-snapshot id; contacts all-links-hidden), getFirmData (full-state payload — matters + 15 matter-linked tables filtered before projection/return), searchAll (hidden matters never match title/suit; linked rows filtered), screenForConflicts (restricted stub for hidden matters — evaluates but returns only { restricted: true, name: 'Restricted matter', detail: 'Possible conflict on a restricted matter. Speak to the responsible lawyer.' }; ConflictReviewDialog renders the stub non-interactive), getGettingStartedChecklist (NO caller identity → fail-closed: private matters never tick onboarding), voice/vox context builders (6 voiceCaptureInternal helpers + listFirmMattersForVoxInternal take callerAliases through args — FAIL-CLOSED when absent; all in-flight callers pass [...callerIdAliases(auth.user)]; voiceCapture listRecentCaptures/getCaptureByLocalId drop hidden-linked captures), sendEventReminders (private-matter event recipients = event-assignees ∩ matter-assignedUsers; empty → skip; sendCourtReminders team leg + notifyMatterEndorsement already assignedUsers-only), founderMetrics ×4 surfaces (private matters excluded from every founder aggregate — founder is never an assignee).
+- DELIBERATELY NOT row-filtered (documented in docs/audit/private-matters.md "A2 enforcement decisions"): backups.runBackup (durability artifact, no caller, no client read path — filtering would lose private matters on restore), portal client reads (getClientActivity/getClientInvoices — the portal caller is the matter's own client, scoped by clientId), write channels + entity mutations (read-surface contract this phase; write-path enforcement is its own future round), http.ts agent-inspect (admin break-glass, deferred per A0).
+- module additions: loadVisibilityForAliases (internal-helper entry — empty alias set = every private matter hidden), filterByMatterRefs (array references; drop only when EVERY ref hidden; null refs dropped before stringification).
+- BUG CAUGHT BY THE NEW TESTS: String(null) === "null" — null refs in matterIds arrays masqueraded as real references and un-dropped hidden-only contacts; fixed by filtering null refs BEFORE .map(String).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,789 passed + 1 skipped / 0 failed — 23 NEW (matterVisibility.test.ts 13→18 incl. fail-closed + refs suites; NEW tests/unit/privateMatterA2.test.ts 18 source-contract tests; kompleteSearch property-shape contract updated to pin the filtered projection); npm run lint green (ratchet held 2159); production build green.
+- COMMIT: feat(round1-a2). A3 (non-silent truncation: .take(n+1) probing, matter cap 2000) next.
+
+Stage Summary:
+- Private matters and their linked rows no longer reach any client read surface for callers who cannot see them — lists, full state, search, conflict screening, onboarding, voice/Vox context, event reminders and founder aggregates all enforce server-side; conflict screening keeps evaluating private matters but answers with the restricted advisory only.
+
+---
+Task ID: 64 (round 1-A3 — non-silent truncation)
+Agent: Super Z (main)
+
+Work Log:
+- getFirmMetadata: every table read = take(cap + 1) probe; surviving probe row → overflowTables (additive return field, same shape as getFirmData V7-B). METADATA_CAPS: matters 2000 (was 500 — the audit's list-view ceiling; desc index scan so the cap keeps the FRESHEST rows) + updatedAt-desc projection order (_creationTime tiebreak); contacts/properties/tasks 500; events/invoices 300; ledger/service charges 1000; workflows 200.
+- getFirmData: matters fetch aligned to the same 2000 cap (rowLimit = matters ? 2000 : FIRM_ROW_LIMIT — index path, probe row, AND the index-failure fallback scan); all other tables keep 1000.
+- Client: DataProvider Phase A now reads firmMetadata.overflowTables (marker surfaced BEFORE Phase B lands; skipped from AppState merge like Phase B's). DataOverflowBanner: number-free copy ("Some lists are truncated — showing the first records only for {names}…") + NON-DISMISSIBLE when the overflow includes matters/documents/tasks (substantive work lists cannot be silently dismissed); other tables keep the dismiss button.
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,805 passed + 1 skipped / 0 failed — NEW tests/unit/privateMatterA3.test.ts (9 source contracts + 6 behavioural on the real handler: 2001→2000+marker; exactly-2000 no marker; private row drops after cap with honest overflow flag; updatedAt-desc ordering; events 301→300+marker); roundV7WorkflowAcceptance updated to the 2000 matters cap; A2 source contracts re-pinned to the probe-composed chains. npm run lint green (ratchet 2159); production build green.
+- COMMIT: feat(round1-a3). A4 (final test battery + static allowlist guard) next.
+
+Stage Summary:
+- No read silently truncates anymore: every firm list that hits its cap carries an explicit, client-visible overflow marker; matters cap 2000 keeps the freshest rows; a truncated matters/documents/tasks list pins a non-dismissible notice.
+
+---
+Task ID: 65 (round 1-A4 — workstream-A closure: allowlist static guard + master battery)
+Agent: Super Z (main)
+
+Work Log:
+- convex/matterVisibility.allowlist.json: the register of every module that DIRECTLY reads `matters` — 18 entries: 7 module-consuming enforced (myFunctions, search, conflictCheck, voiceCaptureInternal, voxSessionsInternal + the module itself), 2 enforced-inline (proactive event-reminder recipient ∩ assignedUsers; founderMetrics !isPrivate aggregates), 10 documented deferrals (backups durability, analytics counts, write/integrity/migration paths, portal own-client reads, test harnesses).
+- scripts/checkMatterVisibilityAllowlist.mjs — now wired into npm run lint: comment-stripped scan of convex/**.ts for direct matters reads; fails CI BOTH ways (new unlisted reader must consume matterVisibility or document a deferral; stale entries must go); validates enforced dispositions against source (module-consumption markers / isPrivate for inline).
+- tests/unit/privateMatterVisibility.test.ts (10 tests, REAL handlers): conflict restricted response (assignee sees the real private match; non-assigned caller gets ONLY the fixed advisory stub — the private title provably absent from the whole payload); overflow 501 (501 contacts → 500 + marker; 500 → no marker); guard script green from clean invocation; allowlist dispositions; chain coherence (by_firm_private index, getMatterDetails reference rule intact, A2+A3 in the guarded source).
+- VERIFICATION: convex tsc 0 errors; frontend tsc -b 0 errors; vitest 4,815 passed + 1 skipped / 0 failed (10 new); npm run lint green (ratchet 2159 + allowlist gate green); production build green.
+- COMMIT: feat(round1-a4). WORKSTREAM A COMPLETE: A0 audit → A1 module → A2 enforcement → A3 non-silent truncation → A4 static guard. Gate A passed.
+
+Stage Summary:
+- Private-matter visibility is a system property now: one audited rule, enforced at every read surface, truncation always visible, and a CI gate that forces every future matters reader to make an explicit, written choice — consume the scope or document why not.
+
+---
+Task ID: 66 (round 1 — workstream A SHIPPED end-to-end)
+Agent: Super Z (main)
+
+Work Log:
+- SHIPPED: the full workstream-A stack (A0 audit 21e262fc → A1 3c2a7afd → A2 42805ad9 → A3 646753c9 → A4 77a26a4e) pushed → main. First push's Tests run failed ONLY on the R16 identity audit — the matterVisibility.ts docstring usage example read requireStaffCaller(ctx, { … }) and audit-identity.py V2 scans raw text for guard calls without a literal sessionToken; fixed e8ad3652 (the example now shows the real call shape). Lesson applied: run scripts/audit-identity.py (and both design-token/primitives gates) LOCALLY before every push — they are CI steps beyond the local gate battery.
+- Re-push on e8ad3652: Tests + E2E smoke + CodeQL + Build Android APK + Deploy to Staging ALL SUCCESS. APK build #1395 → PracticePro v1.0.979/10979 released (artifact reachable, HTTP 200). Bot commits f793f387 (bump) + 4000e350 (version.json) landed.
+- Production promote run 48211229632 (e8ad3652, full 40-char SHA): quality gate + Vercel + Convex + Cloudflare mirror ALL SUCCESS — the Convex production deploy carries the NEW by_firm_private ["firmId","isPrivate"] index + the visibility-enforced function set live.
+- Final promote run 48212547659 (4000e350): all three jobs green. Live https://practice-pro-vega.vercel.app/version.json: sha 4000e350, healthy, apkVersion 1.0.979/10979, apkStatus healthy, apkSha256 d0b651b1…a44cb. User's phone picks up v1.0.979 within the 10-min poll.
+
+Stage Summary:
+- Workstream A (private-matter visibility) is LIVE in production end-to-end: audited → module → enforced at every read surface → truncation visible → CI-guarded.
+---
+Task ID: 67 (round 1-B0 — court-proceedings writer audit)
+Agent: Super Z (main)
+
+Work Log:
+- B0 deliverable docs/audit/court-proceedings.md: every writer of matters.nextAdjournedDate enumerated with file:line, surface, write shape, transport and B2 routing verdict — 8 client sites (useOutcomeSave's 3-step Court Mode sequence; TriageCard's diary-then-field pair; useCourtInlineEdit's endorsement-line sync + synthesized/real next-date edits; MatterForm create + edit; EventForm hearing move; courtDateSync's 4 branch writes) over 5 surfaces, all through the GENERIC createItem/updateItem mutations; zero dedicated server writers; zero transactionality (the Court Mode flow models a partial-failure retry — three writes that can half-land).
+- Verified every site by reading the calling context (not grep alone); enumerated the proceedings-adjacent readers that stay untouched (matter projection, proactive reminders, reminder milestones, portal deadlines, pseudo-hearing synthesis, list/dashboard labels, message templates, Vox draft utils).
+- Enforcement plan recorded: B1 proceedings table + recordProceeding five-write transaction (sole writer), B2 route all 8 sites, B3 edge behaviours (clear/backdate/dedupe/idempotency/reader coherence), B4 static writer guard wired into lint.
+
+Stage Summary:
+- B0 complete; B1 (convex/proceedings.ts + schema + tests) next. No code paths changed in this phase.
+---
+Task ID: 68 (round 1-B1 — the proceedings table + recordProceeding, the sole writer)
+Agent: Super Z (main)
+
+Work Log:
+- convex/schema.ts: NEW proceedings table — the hearing record (kind sitting|refix, sittingDate, recordedAt, endorsementNoteId, eventId, nextAdjournedDate/Time as recorded, purpose, appearances, court/division/judge snapshots, source, recordedBy, idempotencyKey; typed nullable* validators only, no v.any on new fields) with by_firm / by_matter / by_firm_idempotency / by_firm_sitting indexes.
+- convex/proceedings.ts — recordProceeding, the sole writer of matters.nextAdjournedDate: ONE transaction inserting the proceedings row + the endorsement note (notePages, verbatim client-computed jacket — never re-worded server-side) + the diary event (dedupe-guarded: an ACTIVE court-type row already on that day is LINKED, never duplicated) + the field patch (set OR clear '' — concluded/sine die) + the firmActivity audit row; any validation failure rolls back every table. Server-enforced: requireFirmUser bearer session, firm ownership, private-matter visibility (a caller who cannot SEE the matter cannot RECORD on it), real-calendar date validation, sittings must be today-or-past (backdated entries allowed — the Round 22 backdating discipline), HH:mm shape checks, idempotency-key double-submit protection. kind='refix' (administrative date moves) records a 'user' case note — never a fake endorsement — and may not claim a sitting date.
+- getProceedingsForMatter: the visibility-filtered read (canSee gate + filterByMatter defence-in-depth), BOTH matter-id conventions seeked, deterministic newest-first timeline order, non-silent overflow marker past 500 rows (the A3 discipline).
+- Determinism: the server never composes legal content — endorsement text/purpose/appearances/title arrive as client-computed deterministic strings and are inserted verbatim; date math is mechanical (Lagos UTC+01:00 anchor, mirrors src/utils/lagosDate.ts).
+- tests/unit/proceedings.test.ts: 22 real-handler tests — the five-write transaction lands atomically; clear semantics; full rollback on validation failure; idempotent double-submit; no-session/cross-firm/private-matter rejections (with the firm-scoped resolution confirming no cross-firm existence leak); assignee succeeds on a private matter; malformed/future dates rejected, backdated accepted; duplicate diary guard links-not-duplicates; cancelled rows are history; refix discipline; timeline ordering across both id conventions; overflow flag; two source-contract pins (the field is patched ONLY inside convex/proceedings.ts; the four indexes exist).
+- VERIFICATION: convex tsc 0 errors; frontend tsc 0 errors; vitest 4838 passed + 1 skipped / 0 failed (22 new + 1 writeFreeQueries it.each case for the new query: 4815 + 23); npm run lint green (ratchet held 2159; allowlist gate green); production build green.
+- COMMIT: feat(round1-b1). B2 (route the eight audited writer sites through the transaction) next.
+
+Stage Summary:
+- The court proceeding is now a recorded, atomic, server-guarded event: one transaction writes the hearing record, the endorsement, the diary row, the matter's next date and the audit trail — and nothing else writes that field. The eight audited client sites still write directly (B2 routes them).
+---
+Task ID: 69 (round 1-B2 — the eight audited writer sites routed through the transaction)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/hooks/useRecordProceeding.ts — the single sanctioned client entry to the server transaction (bearer sessionToken identity, firm-scoped); NEW src/utils/proceedingRefix.ts — the pure builder for administrative re-fixes (the mechanical note: "Next court date re-fixed from X to Y", typed code, zero invented legal content; lands as a 'user' case note, never a fake endorsement).
+- W1 useOutcomeSave (Court Mode Record outcome): the ROUND 19 three-step client sequence (note → event → field, with the partial-failure retry machinery) replaced by ONE recordProceeding call (kind 'sitting', source 'court_mode'); the toggles' semantics preserved exactly (setAsMatterNextDate + a picked date → the field moves; no date picked → the note records and the field is NEVER cleared — updateMatterNextDate: setAsMatterNextDate && dateISO). The partial-failure banner + retry state retired from OutcomeComposer (a state that can no longer occur — the call lands whole or fails whole).
+- W2 TriageCard (Vox triage "Add adjourned date to Diary"): the two-step pair (handleAddEvent then a bare field patch) replaced by ONE call (kind 'sitting', source 'triage'); a duplicate day now LINKS the existing diary row and still moves the field (Round 54 semantics) instead of refusing the whole record.
+- W3/W4 useCourtInlineEdit: the endorsement-edit date-line sync and the synthesized/real next-date edits route through recordProceeding (refix, source 'inline_edit'); the note-edit itself keeps its own path; the diary row's in-place move (duration preserved) stays a diary edit.
+- W5/W6 MatterForm: the matter row is BORN with nextAdjournedDate '' (the online path never carries a typed date on the row); the create path records the initial date as a refix transaction right after addItem returns; the edit payload DELETES the key (the spread preserves the stored date — a wipe-through-spread bug caught and designed out) and records every change (including the litigation→non-litigation switch clear) as a refix transaction. The OFFLINE queue replay copy keeps the typed date (no transaction can run offline — the one documented field deferral).
+- W7 EventForm: the hearing-move field-follow now runs AFTER the row save (the transaction LINKS the just-moved row — never a duplicate) as a refix (source 'event_form').
+- W8 courtDateSync: syncMatterNextDate DELETED (zero callers) — its full semantics (duplicate-day link, move-in-place with time/duration preserved, canonical row creation, ghost-cancel on clear) absorbed by the server transaction in B1+B2; the module keeps its pure read-side helpers (classifier, guard pool, on-day probe, jacket parser); its 5 sync tests retired (the semantics re-pinned server-side in proceedings.test.ts's "Round 54 semantics absorbed server-side" block).
+- Source contracts re-pinned: courtDateIntegrity (the synthesized clear → refix builder), courtModeInlineEdit (the inline date write → transaction; the save is ONE transaction, no partial state exists).
+- VERIFICATION: convex tsc 0; frontend tsc 0; vitest 4838 passed + 1 skipped / 0 failed (net: +5 server-semantics tests, -5 retired client-writer tests, 3 source contracts re-pinned); npm run lint green (ratchet held 2159; allowlist gate green); production build green.
+- COMMIT: feat(round1-b2). B3 (edge behaviours + reader coherence) next — mostly already landed with the transaction (idempotency, dedupe, backdating, ghost-cancel): B3 will verify reader coherence + the surfaced-toggling contracts and close the remaining edges.
+
+Stage Summary:
+- No client code writes the next-adjourned date anymore: every audited surface records through the one server transaction, with the proceedings row + audit trail landing with every change. The field's writers are now exactly two: the transaction, and the offline queue's replay copy (documented).
+---
+Task ID: 70 (round 1-B3 — reader coherence: the field's consumers are provably untouched)
+Agent: Super Z (main)
+
+Work Log:
+- The B3 edge behaviours themselves (clear semantics, backdated sittings, same-day dedupe, idempotent double-submit, ghost-cancel) landed WITH the transaction in B1/B2 and are pinned in proceedings.test.ts; this phase pins the remaining contract — READER COHERENCE: every consumer of matters.nextAdjournedDate receives byte-identical shapes and semantics from the transaction's writes as from the retired client writers.
+- tests/unit/proceedingsReaders.test.ts (8 tests): the written field is a bare YYYY-MM-DD day key parsed by the REAL reader modules (legalCourtReminderLogic.hearingDayKey/hearingDateLabel on the literal field; the proactive scan's new Date(...) contract; a cleared field is '' — falsy everywhere); the transaction's diary row satisfies the diary/reminder readers (court-ish type per isCourtTypeLike, Active, matter-linked, 09:00 LAGOS wall-clock — read back through lagosTimeOf, never the raw UTC hour); the Court Mode hearing synthesis STANDS DOWN when the transaction's real row occupies the field's day (getCourtHearings on the real function — exactly ONE hearing, never a double-rendered next date); the jacket round-trip (the inserted note re-parses via parseNextAdjournedDayKey to the SAME date the proceedings row + the field carry — the three artifacts can never disagree); the refix mechanical note carries NO jacket date line (the Endorsements tab stays pure — real sittings only).
+- Reader-side source contracts: proactive.ts and portals.ts still read the field they always read and never write through the transaction (readers, never writers).
+- VERIFICATION: vitest 4846 passed + 1 skipped / 0 failed (8 new); convex tsc 0; frontend tsc 0; npm run lint green (ratchet 2159 held; allowlist green); production build green. No production source changed in this phase (test battery + worklog only).
+- COMMIT: test(round1-b3). B4 (the static writer guard + master battery) next.
+
+Stage Summary:
+- Reader coherence is pinned: the sole-writer migration changed WHO writes the field, provably not WHAT the field's every consumer reads.
+---
+Task ID: 71 (round 1-B4 — workstream-B closure: the static sole-writer guard + master battery)
+Agent: Super Z (main)
+
+Work Log:
+- scripts/checkProceedingsWriters.mjs — the static guard, wired into npm run lint (after checkMatterVisibilityAllowlist): comment-stripped scan of convex (top level) + src (recursive) for every nextAdjournedDate mention; diffed against convex/proceedingsWriters.allowlist.json — 8 convex files + 17 src files, every one registered with an honest disposition: the server transaction (the sole writer), the sanctioned wrapper family (useRecordProceeding, proceedingRefix, useOutcomeSave, TriageCard, useCourtInlineEdit, EventForm, MatterForm), the read-only consumers (projections, chips, portals, template/draft types), and the ONE documented deferral (MatterForm's offline-queue replay copy — no transaction can run offline). Fails BOTH drift directions (new unregistered toucher / stale entry) and VERIFIES the dispositions in source: every writer site consumes recordProceeding / buildRefixArgs / useRecordProceeding; MatterForm keeps the born-empty convention AND the delete-before-edit spread discipline.
+- Master battery (+5 tests in proceedingsReaders.test.ts): the guard is green from a clean invocation; npm run lint wires it after the visibility allowlist; the register is complete (writer + readers + the one deferral); chain coherence (the transaction patches the field, the wrapper targets api.proceedings.recordProceeding with bearer identity, the refix builder only ever claims kind 'refix' with a mechanical user-note, and the guard scans for exactly this field); the forbidden pattern scan — no direct updateItem carrying the field anywhere in src/.
+- VERIFICATION: vitest 4851 passed + 1 skipped / 0 failed (5 new); convex tsc 0; frontend tsc 0; npm run lint green (ratchet held 2159; matterVisibility allowlist green; proceedingsWriters guard green); production build green.
+- COMMIT: feat(round1-b4). WORKSTREAM B COMPLETE: B0 audit (6abb2167) → B1 transaction + proceedings table (1b411ae8) → B2 all eight audited writer sites routed (3b71ce49) → B3 reader coherence (8374adf5) → B4 static guard + master battery.
+
+Stage Summary:
+- The court proceeding is now a system property: ONE server transaction records it (proceedings row + endorsement note + linked diary row + the field + the audit trail, atomic and server-guarded), no client code writes the next-adjourned date, and a CI gate forces every future toucher of the field to make an explicit, written choice — route through the transaction or register the read. Gate B is satisfied for workstream B; workstream C (court orders + deterministic deadlines) is next per the master plan.
+---
+Task ID: 72 (UI polish — appeal chain chip containment on both surfaces + the production push of Round 1 A+B)
+Agent: Super Z (main)
+
+Work Log:
+- The owner report: the appeal switcher/badge chips (`COURT OF APPEAL` + `CA/LAG/CV/1206/2026`, `STATE HIGH COURT (ORIGINATING)`) overflowed past the right edge of the Matter Detail header card, and in the ALOA pullout drawer the leading "C" of `COURT OF APPEAL` clipped on the left while the rest spilled right (the desktop drawer is `w-[520px] … overflow-hidden` in AloaPanel).
+- Root cause: both chips pinned the tier label and Appeal No with `shrink-0` inside a FIXED `max-w-[240px]` (detail) / `max-w-[200px]` (drawer) pill — flex children that cannot shrink make the pill's min-content exceed its own cap, so text painted OUTSIDE the pill boundary (no overflow containment), and in the drawer the `overflow-hidden` ancestor clipped whatever crossed it.
+- The fix (both surfaces, identical grammar): the header meta row, the Linked-matters/Appeal-chain row and the pill itself carry `min-w-0` + `max-w-full` (never wider than the card/drawer); the pill gains `flex-wrap` + `gap-x-1.5 gap-y-0.5` so the tier label (`break-words`, wraps at spaces — `STATE HIGH COURT (ORIGINATING)` breaks cleanly) and the Appeal No (`break-words` — the slash token can break mid-token in ultra-narrow panes) wrap INSIDE the pill; the matter title keeps single-line `truncate` + `max-w-full` (full text already in the chip tooltip); every `shrink-0` floor inside the chips removed. The fixed 240px/200px caps deleted — the parent is the cap now.
+- Surfaces touched: src/components/details/MatterDetailView.tsx (the reference/Appeal-No/on-appeal meta row + the Linked-matters chips) and src/components/aloa/court/MatterBriefing.tsx (the Appeal-chain chips in the ALOA pullout drawer). The active-toggle colour feedback (current-matter chip: border-primary-300 bg-primary-50 … dark:bg-primary-900/30) is untouched, and both surfaces now render the exact same chip container string (consistent styling). The on-appeal badge and the "Appeal No:" line also gained min-w-0/max-w-full/break-words.
+- tests/unit/appealChipContainment.test.ts (11 tests): both rows and the chip container carry the containment grammar on BOTH surfaces; the tier label + Appeal No wrap inside the pill with NO shrink-0 floors left in the button block; the title still truncates; NO fixed max-w-[240px]/max-w-[200px] remains in either file; the active-toggle colour feedback survives; the two surfaces share the exact same container string (consistency pin).
+- VERIFICATION: vitest 4862 passed + 1 skipped / 0 failed (11 new); frontend tsc 0 errors; npm run lint green (ratchet held 2159; matterVisibility allowlist green; proceedingsWriters guard green); production build green.
+- PRODUCTION PUSH: all Round 1 commits (workstream A closure through this fix — 846ef32e..68219000, 8 commits) pushed to main with the fresh PAT; convex-production-deploy (run 48287176176) + vercel-production-deploy (run 48287179850) both dispatched on 68219000 and COMPLETED success (Convex live probe myFunctions:ping green inside the run). Production verification, literal: https://practice-pro-vega.vercel.app/version.json → {"sha": "68219000310a059ecc12442156ae203c8a47da07", "branch": "main", "status": "healthy", "builtAt": "2026-12-09T11:04:46.644Z"}; frontend root HTTP 200. Round 1 A+B (proceedings table, recordProceeding sole-writer transaction, all eight writer sites routed, reader coherence, static guard) and this UI fix are LIVE in production.
+
+Stage Summary:
+- The appeal chain chips can no longer spill or clip on any pane width: everything wraps or truncates inside the pill, the pill never exceeds its card, and a test battery pins the discipline on both surfaces. Round 1 A+B (and this UI fix) are pushed to production; workstream C (court orders + deterministic deadlines) starts next per the master plan.
+---
+Task ID: 73 (round 1-C0 — court-orders & compliance-deadline audit)
+Agent: Super Z (main)
+
+Work Log:
+- C0 deliverable docs/audit/court-orders.md: the audit before the build. Order-capture enumeration (all PROSE today): OutcomeComposer's dictated outcome text ("registry searches / follow-ups → Case Note"; "Action items become bullet lines"), the recordProceeding transaction's verbatim endorsement text, TriageCard's case-note bullets, the endorsement editor's free-text edit, NO order field on MatterForm, and the manual Task/Event proxies lawyers hand-type unlinked to any order. No court_orders table exists; no field on matters/events/notePages carries order structure.
+- Deadline-machinery enumeration (verified, the discovery that reshapes C2): the repo ALREADY owns the deterministic pieces — src/utils/courtCalculator.ts calculateCourtDeadline (Interpretation Act + CPR day-math: business days under 7, calendar days at 7+, first day excluded, weekend/public-holiday last-day rollover) and src/legal/cprWindows.ts CPR_WINDOWS registry + computeServiceDeadlines (verified windows: Lagos HC 42d defence, FCT HC 21d appearance/defence, FHC 30d appearance, CoA 3m final / 14d interlocutory — each with citation + source + verifyBy 'counsel'; consumers DocumentDetailView:503,621; unverified courts → manual deadline; criminal instruments declined). NOTHING order-triggered exists: "written address within 30 days of today" has no structure, no computation, no reminder; no order status tracking; no overdue pass on any deadline.
+- Reminder infrastructure to extend (not modify): proactive.ts:889 sendCourtReminders + :1116 sendEventReminders (7/3/1-day cadence, Round 49/53 dedup keys, Growth+ tier gate, message_opt_outs honoured at enqueue AND dispatch), crons.ts:255,269 daily slots (06:00/06:10 UTC) + processScheduledMessages every-5-min delivery, portals.ts:4982 client projection (nextAdjournedDate only).
+- Enforcement plan recorded: C1 court_orders + court_order_events schema (append-only status chain, MANDATORY reason per status change) + the sole-writer mutation family carrying the full B1 guard set (requireFirmUser, firm ownership, private-matter visibility, real-calendar validation, Round 22 backdating discipline); C2 src/legal/courtOrderDeadlines.ts REUSING calculateCourtDeadline + the CPR_WINDOWS discipline — the order's own window is the COURT'S VERBATIM TERM (never guessed), unencoded → unknown + verify note + manual deadline, the server mechanically recomputes and rejects mismatches; C3 sendOrderDeadlineReminders — the 7/2/0-day PRE-deadline + OVERDUE-day post-deadline cadence (owner spec, deliberately distinct from the hearing 7/3/1); C4 reader coherence + surfaces; C5 static guard scripts/checkCourtOrderWriters.mjs wired into npm run lint.
+- Verified every line-number claim by opening each site. No code paths changed in this phase.
+
+Stage Summary:
+- C0 complete; C1 (convex/courtOrders.ts + schema + tests) next. The orders engine will stand on verified machinery that already exists (courtCalculator + cprWindows) — C wires it to the order event rather than inventing parallel arithmetic.
+---
+Task ID: 74 (round 1-C1 — the court_orders table + the sole-writer order family: record / append-only status / visibility-filtered read)
+Agent: Super Z (main)
+
+Work Log:
+- convex/schema.ts: NEW court_orders table — the structured order record (firmId, matterId, proceedingId linkage to the B1 sitting, orderType free label, description VERBATIM, madeOn today-or-past, complianceDeadline + deadlineSource 'verbatim'|'manual', windowDays + counting 'days'|'months' as recorded verbatim, status, compliedOn, source, recorder, idempotencyKey; typed nullable validators only, no v.any) with by_firm / by_matter / by_firm_status / by_firm_deadline / by_firm_idempotency indexes; NEW court_order_events — the APPEND-ONLY status chain (orderId, fromStatus, toStatus, reason, compliedOn, actor, createdAt) with by_order / by_firm indexes.
+- convex/courtOrders.ts: recordCourtOrder — the birth transaction (court_orders row with status 'active' — the ONLY status this mutation ever writes — + the birth court_order_events row + the firmActivity audit row, all-or-nothing); updateOrderStatus — the ONLY path a status ever changes: typed transition table (active→complied | active→vacated | complied→active | complied→vacated | vacated→active; same-status no-op refused), MANDATORY reason (refused when blank), stale-state fromStatus rejection (no double-apply of a concurrent change), compliance date today-or-past (Round 22 backdating), and the append-only rule in code: exactly ONE ctx.db.patch call in the whole module (the order's status pointer) — the chain rows are insert-only; getOrdersForMatter — the visibility-filtered read (canSee + filterByMatter, both id conventions seeked, newest-madeOn-first deterministic order, non-silent overflow marker at 501, the event chains riding with the read).
+- The B1 guard family carried on every entry point: requireFirmUser bearer session, firm ownership, private-matter visibility (a caller who cannot SEE the matter can neither record nor transition), real-calendar validation, deadline-may-not-precede-madeOn mechanical sanity, the proceeding linkage verified REAL (same firm + same matter — an order cannot cite a sitting that did not happen), idempotency-key double-submit protection. Determinism: the server never composes or re-words order content — description and window arrive verbatim; date math is mechanical only (the C2 recompute-verify lands next phase).
+- tests/unit/courtOrders.test.ts: 35 real-handler tests — the three-write transaction atomic (validation failure leaves every table untouched); birth status 'active'; transitions append (chain grows, history rows untouched, the single patched pointer); mandatory-reason refusal; stale-state rejection; same-status no-op + unsanctioned transition refusals; the correction path complied→active sanctioned with a reason; security battery (no session, cross-firm, private-matter record AND transition refusals, assignee allowed on private, non-assignee allowed on public); date discipline (future madeOn refused, today accepted, backdated compliedOn accepted, future refused, deadline-before-madeOn refused, real-calendar checks, window integer 1..3650 with its counting, deadline requires its source and vice versa); proceeding linkage real-or-refused; idempotency; the read (visibility-filtered with no existence leak, both id conventions, deterministic order, event chains, overflow at 501); source contracts (the schema fields/indexes; the sole-writer + single-patch pin on courtOrders.ts).
+- VERIFICATION: vitest 4898 passed + 1 skipped / 0 failed (35 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; matterVisibility allowlist green; proceedingsWriters guard green); production build green.
+- COMMIT: feat(round1-c1). C2 (the deterministic deadline engine on calculateCourtDeadline + the mechanical recompute-verify) next.
+
+Stage Summary:
+- The court order is now a structured, server-guarded record: born 'active' in one transaction, transitioned only through append-only events with a mandatory reason, and read visibility-filtered — the C2 deadline engine and C3 reminder scan build on this table.
+---
+Task ID: 75 (round 1-C2 — the deterministic order-compliance deadline engine + the server recompute-verify)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/legal/courtOrderDeadlines.ts — the pure engine (the C0 audit's reshape, built on the verified machinery the repo already owns): computeOrderComplianceDeadline runs on calculateCourtDeadline from src/utils/courtCalculator.ts (the Interpretation Act + CPR day-math: business days under 6 added days, calendar days at 6+, first day excluded, weekend/public-holiday last-day rollover — IMPORTED, never re-implemented) and the months path on cprWindows' addCalendarMonths (now EXPORTED for this reuse — one implementation, honest consumers; calendar-month arithmetic with month-length discipline + last-day rollover). The windowless order returns { status: 'unknown' } + ORDER_WINDOWLESS_VERIFY_NOTE — the cprWindows/limitationEngine honesty contract: the UI offers a manual deadline, the model never guesses a period. orderDeadlineMatches is the pure half of the verify contract. Timezone-safe day keys (local getters, never toISOString) so client and Convex transaction compute IDENTICAL day keys.
+- convex/courtOrders.ts: THE C2 RECOMPUTE-VERIFY — the transaction imports the SAME pure module the client runs and recomputes every 'verbatim' deadline from the order's own recorded window (madeOn + windowDays + counting); a mismatch refuses the write BEFORE any table is touched, with the computed value in the error (a hand-mangled or hallucinated date math can never land). 'manual' deadlines are counsel's own and skip the recompute. Months windows capped at 120 months (a month count, not a day count).
+- Determinism rule enforced structurally: no LLM computes a deadline, no period is invented, no citation is fabricated — the window is the court's own verbatim term, the arithmetic is the verified calculator, and the server refuses anything the arithmetic does not reproduce.
+- tests/unit/courtOrderDeadlines.test.ts (20 tests): the day-math pins (30 days from 2026-01-14 → 2026-02-13 Friday no-rollover; 5-day business window over a weekend; 45-day calendar window landing Saturday → Monday; custom-holiday rollover); the months path (1 month from 2026-01-31 → month-length → 2026-02-28 Saturday → rolled 2026-03-02; 3 months from 2026-11-22 → 2027-02-22); the windowless UNKNOWN; shape guards (bad day keys, non-integer/zero windows, months > 120, days > 3650); orderDeadlineMatches; the mutation-level recompute-verify (mismatch refused with the computed value in the message and NOTHING landed; matching accepted; manual skipped; months verified both ways; the 120-month ceiling); source contracts — the engine imports the calculator (no parallel while-loop day counting), the Convex mutation imports THE SAME module, cprWindows' month arithmetic exported for reuse.
+- courtOrders.test.ts updated: the read test's deadlines now derive from the same engine (the fixture discipline the verify enforces), and the today-acceptance test moved to a MANUAL deadline (counsel's own).
+- VERIFICATION: vitest 4918 passed + 1 skipped / 0 failed (20 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; allowlists green); production build green.
+- COMMIT: feat(round1-c2). C3 (the reminder scan: 7/2/0-day pre-deadline + the OVERDUE-day pass) next.
+
+Stage Summary:
+- An order's compliance deadline is now a computation with teeth: the engine is the repo's own verified calculator, and the server refuses any deadline the arithmetic does not reproduce — the determinism rule, enforceable on both sides of the wire.
+---
+Task ID: 76 (round 1-C3 — the order-deadline reminder scan: 7/2/0-day pre-deadline + the overdue pass)
+Agent: Super Z (main)
+
+Work Log:
+- convex/legalCourtReminderLogic.ts (C3 block, pure): ORDER_DEADLINE_OFFSETS [7, 2, 0] — deliberately distinct from the hearings' 7/3/1 (owner spec); ORDER_OVERDUE_OFFSET 'overdue'; orderDeadlineDedupKey (order + deadline + offset + recipient — a corrected deadline re-arms, a re-scan does not double-send); orderDaysUntilDeadline (pure Date.UTC math on bare day keys — zero timezone drift, positive = until, 0 = today, negative = lapsed); orderDeadlineMilestoneFor (7/2/0 pre-deadline, ANY negative day = overdue, quiet days null); orderPreviewOf (first line, clipped to 160 with ellipsis — the order's verbatim text, never re-worded); buildOrderDeadlineReminderMessage + buildOrderOverdueReminderMessage (matter + order made + deadline + the verbatim order; the overdue text states the lapse and 'record compliance or review the status' — never advice, the determinism rule).
+- convex/proactive.ts sendOrderDeadlineReminders (internalMutation): the third sibling scan — reads ACTIVE orders by by_firm_status, computes days-until on day keys against the Lagos today key, fires 7/2/0-day pre-deadline passes + the overdue pass; per assignee: the in-app notification leg + the WhatsApp leg (scheduled_messages + matter-linked automation_logs rows, exactly the court/event pattern — the dispatcher resolves whatsappNumber + preferences + message_opt_outs at DELIVERY time); tier gate Growth+; A2 by construction — recipients are EXACTLY the matter's roster (never a firm-wide blast; an unresolvable matter row is skipped in silence).
+- THE C3 IDEMPOTENCY DISCIPLINE (a gap in the event-scan pattern, designed out here): the in-app leg is idempotent on its OWN table — the notification link context carries orderId + deadlineDayKey + reminderType and the scan checks the user's prior notifications before inserting, so a no-WhatsApp assignee's notification can never double-fire on a same-day re-scan (the WhatsApp leg's scheduled-row dedup never covered them).
+- convex/crons.ts: orderDeadlineReminders daily 06:15 UTC (07:15 WAT), after the 06:10 event scan; convex/schema.ts automation_logs messageType union + src/types.ts AutomationMessageType + src/utils/messageTypes.ts MSG_TYPE_LABELS ('Order Deadline Reminder') + MSG_TYPE_FINANCE (no figures — order facts only) all register 'order_deadline'.
+- tests/unit/orderDeadlineReminders.test.ts (25 tests): the pure ladder (offsets, milestone classifier incl. quiet days, dedup key format, day-key arithmetic, preview clipping); both templates verbatim-pinned; THE SCAN as a real handler on the filter-aware fixture ctx — the four passes fire with the right dedup keys and templates; quiet/deadline-less/complied/vacated/tier-gate skips; re-scan double-sends NOTHING (both legs); a corrected deadline re-arms; recipients exactly the roster (an outsider with a phone never notified; private matter notifies its own assignees only); every WhatsApp row carries its matter-linked log; the no-phone assignee gets the in-app leg only; the WhatsApp row is stored for the dispatcher's delivery-time opt-out; an in-app opt-out suppresses only the notification; a gone matter is skipped; source contracts (cron slot 06:15, the scan's cadence vocabulary, the by_firm_status read, the registrations, the pure helpers).
+- VERIFICATION: vitest 4943 passed + 1 skipped / 0 failed (25 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; allowlists green); production build green.
+- COMMIT: feat(round1-c3). C4 (reader coherence + the orders surfaces on matter detail / Court Mode briefing / the ALOA drawer) next.
+
+Stage Summary:
+- An order's compliance deadline is now WATCHED: 7 / 2 / 0 days before it lapses and every day after it has, the matter's lawyers get an in-app notification and a WhatsApp reminder carrying the court's own verbatim order — and a missed deadline alarms louder than an approaching one, by design.
+---
+Task ID: 77 (round 1-C4 — the orders surfaces + reader coherence: the sanctioned client family, the Court Orders card, the composer capture, the briefing chips, the portal counts)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/hooks/useCourtOrders.ts — the sanctioned client family (the ONLY src/ consumer of api.courtOrders, pinned by test): useCourtOrders (the visibility-filtered read: orders + event chains + the non-silent overflow marker, bearer-authed, demo sessions skipped); useRecordCourtOrder (births — a verbatim window computed by the SAME engine the server verifies with, a manual deadline counsel's own, neither ever guessed); useUpdateCourtOrderStatus (the transitions). Identity always the bearer sessionToken (R16).
+- NEW src/components/details/CourtOrdersCard.tsx — the matter-detail surface, mounted on the Endorsements tab under TeamDiscussionTab: the orders list (status badges driven by the C1 vocabulary, the verbatim description clamped-expandable, deadline chips with days-until/overdue, the event-chain history with reasons), the standalone record form (order type, verbatim text, madeOn, the window + counting with the engine's live computed-deadline preview, the manual-deadline fallback, the windowless verify note), the transition forms (comply with date + the MANDATORY reason, vacate, reactivate — the stale-state contract via fromStatus), and the non-silent overflow notice (A3). All controls on the ui primitives (Input/Select/Textarea/Button — the ADR-0004 ratchet held at 2159; the first draft's raw inputs were caught by the gate and replaced).
+- OutcomeComposer + useOutcomeSave — the sitting-order capture: the opt-in block (order type, the verbatim text, the window + counting with the live preview, the manual deadline) rides the save: after recordProceeding lands, recordCourtOrder records the order LINKED by proceedingId (madeOn = the sitting's today); on order refusal the sitting stands and the honest toast reports the order as recoverable from the Court Orders card; on success the toast reads 'order recorded' and the capture clears.
+- MatterBriefing (the ALOA pullout drawer) — the compact chips: the matter's ACTIVE orders (up to 4 + more-count) as type + deadline/days/overdue chips, the days-until running on the SAME pure helper the scan uses (orderDaysUntilDeadline imported from legalCourtReminderLogic — reader coherence by construction); the chips carry the containment grammar (min-w-0/max-w-full/flex-wrap/break-words) that the appeal chips just gained.
+- convex/portals.ts — the client matters projection extends READ-ONLY with client-safe COUNTS: activeOrderCount + overdueOrderCount (the same Lagos today anchor); the order's own text, orderType and the chain's reasons never enter the projection (the D8 discipline, pinned by test).
+- convex/_generated/api.d.ts — the courtOrders module registered (the B1 convention: hand-patched import + fullApi entry; api.js is anyApi, runtime resolves dynamically).
+- tests/unit/courtOrdersSurfaces.test.ts (22 tests): the sole-family pin (src scan proves useCourtOrders.ts is the ONLY api.courtOrders consumer); the bearer-identity + engine pins; the card/briefing/composer source contracts (sanctioned hooks only, mandatory reason, stale-state, overflow notice, containment grammar, the same-helper reader coherence); the portal counts-only pin; the reader-coherence handler tests (the read rows carry every rendered field byte-identical; the chain rides the read; the chip math on the real rows).
+- The Court Mode line-cap test: MatterBriefing 380→420 + OutcomeComposer 350→440, the rise documented in the test name per the house convention (the orders chips + the sitting-order capture landed on them).
+- VERIFICATION: vitest 4965 passed + 1 skipped / 0 failed (22 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; allowlists green); production build green.
+- COMMIT: feat(round1-c4). C5 (the static guard scripts/checkCourtOrderWriters.mjs wired into npm run lint + the master battery — workstream closure) next.
+
+Stage Summary:
+- The court order is now a first-class citizen on every surface: recorded with the sitting in the composer (or standalone from the matter), watched on the briefing chips, transitioned with reasons on the matter card, counted (never quoted) on the client portal — and every consumer reads through the one sanctioned family.
+---
+Task ID: 78 (round 1-C5 — workstream-C closure: the static sole-writer guard + the master battery)
+Agent: Super Z (main)
+
+Work Log:
+- scripts/checkCourtOrderWriters.mjs — the static guard, wired into npm run lint after checkProceedingsWriters: comment-stripped scan of convex (top level) for every mention of court_orders / court_order_events / ./courtOrders, and src (recursive) for every api.courtOrders consumer; diffed against convex/courtOrderWriters.allowlist.json — the sole writer (courtOrders.ts), the read-only server consumers (schema, the proactive scan, the portal counts), and the ONE sanctioned client family (src/hooks/useCourtOrders.ts). Fails BOTH drift directions (new unregistered toucher / stale entry) and VERIFIES the dispositions in source: only courtOrders.ts may insert into either table (checked across EVERY scanned convex file, listed or not); the writer keeps its discipline (births COURT_ORDER_BIRTH_STATUS, transitions patch status: toStatus, exactly ONE ctx.db.patch — the status pointer, the chain rows insert-only); the scan reads by_firm_status and never writes an order; the portal reads counts and never writes; the client family consumes exactly the three sanctioned functions and computes the verbatim deadline with the SAME engine the server verifies with.
+- convex/courtOrderWriters.allowlist.json — the register, honest dispositions only: 4 convex + 1 src entries (verified by the mini-scan: exactly those files touch the tables).
+- package.json — npm run lint now chains all four guards: eslint → check-ui-primitives → checkMatterVisibilityAllowlist → checkProceedingsWriters → checkCourtOrderWriters.
+- tests/unit/courtOrdersGuard.test.ts (8 tests): the guard runs GREEN from a clean invocation; the lint wiring pinned; the register complete in BOTH directions (the guard's own scan re-run in the test — source and register can never drift silently); chain coherence source-wide (courtOrders.ts is the ONLY inserter into either table across ALL of convex); the writer discipline (births/transitions/one-patch/insert-only); the scan + portal read-only dispositions; the client family's three functions + the engine; the end-to-end chain pin (engine → transaction → scan → surfaces → guard).
+- VERIFICATION: vitest 4973 passed + 1 skipped / 0 failed (8 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; matterVisibility green; proceedingsWriters green; courtOrderWriters green); production build green.
+- COMMIT: feat(round1-c5). WORKSTREAM C COMPLETE: C0 audit (b52d9369) → C1 court_orders + append-only events + the sole-writer family (c7814c98) → C2 the deterministic deadline engine + the server recompute-verify (b09fd5c5) → C3 the 7/2/0 + overdue reminder scan (a1c37188) → C4 the surfaces + reader coherence + the sanctioned client family (8a3d7441) → C5 the static guard + master battery.
+
+Stage Summary:
+- The court order is now a system property with teeth: born 'active' in one transaction, its compliance deadline computed by the verified calculator and REFUSED server-side if the arithmetic disagrees, watched 7/2/0 days before and every day after it lapses, transitioned only through append-only events with mandatory reasons, and a CI gate forces every future toucher of the order tables to make an explicit, written choice — route through the sole writer and the client family, or register the read. Gate C is satisfied for workstream C; Round 1 (A+B+C) is complete, and Round 2 (D0→D6) is next per the master plan.
+---
+Task ID: 79 (round 1 — WORKSTREAM C SHIPPED END-TO-END, live in production)
+Agent: Super Z (main)
+
+Work Log:
+- PRODUCTION PUSH (the C closure): workstream C's commits (C0 audit → C5 guard, b52d9369→a7a0ef74 rebased to 98fa03bc) pushed to main; convex-production-deploy (run 48298823783) + vercel-production-deploy (run 48298834100) + the Tests workflow (run 48298806111) all COMPLETED success on 98fa03bc. Production verification, literal: https://practice-pro-vega.vercel.app/version.json → {"sha": "98fa03bce6d70c443639c01cf404ea90f3cf573e", "branch": "main", "status": "healthy", "builtAt": "2026-12-09T12:13:37.671Z"}; frontend root HTTP 200.
+- Round 1 is now COMPLETE end-to-end and LIVE: workstream A (private-matter visibility, a39ea741-adjacent → v1.0.979 deploy), workstream B (proceedings + the nextAdjournedDate sole writer, live on 68219000), the appeal-chip containment UI fix (live on 68219000), and workstream C (court orders + deterministic deadlines + the 7/2/0/overdue reminder scan + surfaces + the guard, live on 98fa03bc).
+- Gates at every phase, literal: final state vitest 4973 passed + 1 skipped / 0 failed (C added 110 tests: C1 35 + C2 20 + C3 25 + C4 22 + C5 8); convex tsc 0; frontend tsc 0; npm run lint green with FOUR static gates (ratchet 2159 held; matterVisibility; proceedingsWriters; courtOrderWriters); production build green at every commit.
+
+Stage Summary:
+- Round 1 done and live. Round 2 (D0→D6: the matter status engine, applications sub-records, kobo fee templates/entries, LitigationParty/externalCounsel, versioned rule packs, widen→migrate→narrow) is next per the master plan, gated on the Round 1 gate check below.
+---
+Task ID: 80 (UI polish round — clean Linked-Matters pills · Federal HC (Commercial Division) removed · review alerts with a completion flow)
+Agent: Super Z (main)
+
+Work Log:
+- (1) CLEAN PILLS: src/utils/matterAppeals.ts gains appealChipTier ('High Court' for State High Court incl. the Commercial Division; 'Court of Appeal'/'Supreme Court' as-is; other courts as-is; 'Originating matter' fallback) + appealChipIdentifier (the appeal number for appellate matters, the suit number for trial matters). The Linked-Matters pills on BOTH surfaces (MatterDetailView + the ALOA drawer's MatterBriefing) render 'High Court · LSD/54321/2026' / 'Court of Appeal · CA/LAG/CV/1206/2026': tier (font-black, proper case — no forced uppercase) + mono identifier, NO matter title inside the pill (the tooltip carries it), no '(originating)', no 'Appeal —'. The Edit Matter chain rows use the same clean tier + identifier. Active-toggle colours + the containment grammar intact; tests/unit/appealChipContainment.test.ts rewritten to pin the new discipline (13 tests: the pure helpers + both surfaces' pill structure, no-title-in-pill, proper case, no fixed max-w, colours, containment).
+- (2) COURT LIST: 'Federal High Court (Commercial Division)' removed from the CourtType enum (the Federal High Court has no formal commercial division — it must never be offered). Every picker reading the enum (MatterForm's Jurisdiction/Court select, EventForm's court select) and the smart modal's COURTS list stop offering it; stored legacy strings still render. round21.test.ts restructured per the new owner directive: the State division pin stays, the Federal division pinned GONE across all picker surfaces.
+- (3) REVIEW ALERTS: NEW ReviewReminderBanner on the Matter Detail header (role=alert; red overdue / amber imminent ≤3 days; distant reviews stay the quiet list chip) with Mark as reviewed + Clear and a caption stating the difference. The fourth sibling scan — proactive.sendReviewReminders, daily cron 06:20 UTC — files 3/2/1-day pre-due, due-day and every-overdue-day IN-APP notifications to the matter's roster (A2 by construction; idempotent per matter+dayKey+kind, a reschedule re-notifies; NO WhatsApp leg, NO tier gate — notifications are free). The completion discipline across all three surfaces (the list chip, the banner, the dashboard Review widget): 'Mark as reviewed' is ALWAYS available (the overdue-only gate removed), completes the reminder (dismissed + completedAt stamp) with toast feedback; 'Clear' states its own semantics (removes entirely, no completion record). types.ts: MatterReviewReminder.completedAt. The dashboard widget's review rows gain overdue-aware colour (Overdue/Due) + one-tap completion. ADR-0004 held (ui Button primitives; the ratchet caught the first draft's raw buttons).
+- tests/unit/reviewReminderAlerts.test.ts (16 tests): the pure ladder + Lagos day-key anchor + templates; the scan as a real handler on the filter-aware fixture ctx (all four passes, quiet/dismissed/cleared/empty-roster skips, same-day dedupe, reschedule re-notify, roster-exact recipients, in-app opt-out, NO WhatsApp/automation rows, NO tier gate); the completion discipline pinned on all three surfaces; the banner contracts; the cron-slot + scan wiring source contracts.
+- VERIFICATION: vitest 4994 passed + 1 skipped / 0 failed (21 net new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; matterVisibility, proceedingsWriters, courtOrderWriters guards green); production build green.
+- COMMIT: fix(uipolish) 653de81c (rebased b2ce4457). PRODUCTION: convex-production-deploy (run 48302925117) + vercel-production-deploy (run 48302929566) both COMPLETED success on b2ce4457. Production verification, literal: https://practice-pro-vega.vercel.app/version.json → {"sha": "b2ce44579dcbdd1fbd54f8baa0af995d1217a40c", "branch": "main", "status": "healthy", "builtAt": "2026-12-09T12:37:59.852Z"}; frontend root HTTP 200.
+
+Stage Summary:
+- The Linked-Matters pills read as the clean court rung + its number, the phantom Federal commercial division is gone from every picker, and a review that is due or lapsed now banners on the matter, notifies the roster daily until it is completed, and completes with one explicit action whose semantics are stated on every surface.
+---
+Task ID: 81 (round 2-D0 — the Workstream D audit: matter status machinery, applications, fees, parties, rule packs, the v.any() debt)
+Agent: Super Z (main)
+
+Work Log:
+- Round 2 opened on a clean baseline: local checkout hard-reset to origin/main 98488157 (the stale snapshot carried no unpushed work; production verified live at b2ce4457 / v1.0.984 / APK build-1400 healthy before starting).
+- docs/audit/round2-workstream-d.md — the D0 audit, C0's method: every site opened and read before classification. SIX domains inventoried: (S1-S5) the status/stage machinery — the V3 lifecycle machine (Active/Closed/Archived + transitions) is closed and pinned, stage is firm-owned free text (workflow-driven, never a global vocabulary), matterStageHistory is the append-only trail, and FIVE surfaces independently re-derive "what is happening on this matter" from the same four fact fields (nextAdjournedDate / orders / reviews / appeal chain) with no single engine — the drift D1 removes. (A1-A5) applications are ALL PROSE (endorsement notes, diary-event titles, tasks, advisory rules library, fuzzy-titled documents) — no applications table exists. (F1-F5) fees are two billing-model numbers with zero per-item structure; no fee template registry exists for litigation; the kobo discipline (trustAccount integer-kobo sums) and the invoice money fence are the boundaries D3 inherits. (P1-P5) the strict LitigationParty contract EXISTS client-side (types.ts:432) while the server stores matters.parties as v.array(v.any()); external counsel = the externalCounselInvites machinery (schema.ts:1060) D4 links read-only. (R1-R5) the legal registries (cprWindows / limitationEngine / proceduralRules) carry citations + verifyBy but NO version metadata. (debt) 91 v.any() occurrences catalogued; matters.parties is the ONE candidate with a consumer-side typed contract already pinned.
+- Enforcement plan D1-D6 recorded in the audit: D1 the deterministic matter-posture engine (pure read-only derivation over the S4 facts, one precedence ladder, surfaces migrate one at a time); D2 matter_applications + append-only application_events + the sole-writer family + the composer capture (the C1/C4 pattern verbatim); D3 fee_templates + fee_entries (kobo integers, firm-authored schedules seeded EMPTY — no invented court fees, the invoice fence untouched); D4 the LitigationParty server validator + writer + external-counsel read linkage; D5 rulePackRegistry (packId/version/effectiveFrom/verifyBy, frozen pack objects); D6 widen→migrate→narrow executed on matters.parties as the reference recipe.
+- Hard rules re-committed: deterministic before generative; no invented legal specifics (fee schedules firm-authored, never hardcoded); money untouched (kobo integers, fence never bypassed); the B1 guard family on every new mutation; ratchets only move down.
+- Committed docs-only; no code changes this round.
+
+Stage Summary:
+- Round 2 (Workstream D) is scoped on evidence: the audit names every surface D builds on and the plan D1-D6 ships — the deterministic posture engine first, then structured applications, kobo-integer fee templates, the party contract the server finally believes, versioned rule packs, and the widen→migrate→narrow migration as a repeatable recipe.
+---
+Task ID: 82 (round 2-D1 — the matter status engine: ONE deterministic posture ladder, reader coherence begins)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/legal/matterStatusEngine.ts — the pure, typed, deterministic posture engine (D0 audit's S5 drift removed): deriveMatterPosture(facts, todayDayKey) reads the machine-readable facts the matter row already carries (lifecycle status, nextAdjournedDate, onAppeal, reviewReminder, active orders' computed deadlines) and returns the ONE posture through the 12-rank precedence ladder documented as the D1 spec ("lapsed before scheduled; court compliance before internal review; the firm's lifecycle statement first"): archived > closed > order_overdue > order_compliance_due > review_overdue > hearing_today > review_due > hearing_imminent(≤7d, the reminder outer tier) > review_imminent(≤3d, Task 80's amber band) > hearing_upcoming > on_appeal > active_quiet. Absent or malformed facts are SKIPPED, never repaired (a past hearing date is stale diary data — ignored, never a "missed hearing"; a dismissed/completed review is DONE per Task 80's completion discipline); out-of-range calendar dates are REJECTED by a round-trip check (Date.UTC would silently roll 2026-13-40 into February 2027 — the battery caught it, the engine refuses it). Exported sub-derivations (deriveReviewState / deriveHearingState / deriveOrderDeadlineState) so the sub-ladders are reusable without re-deriving; postureDayDiff runs the SAME regex + Date.UTC arithmetic as orderDaysUntilDeadline — the two can never disagree. postureLabel/postureTone are the canonical rendering (byte-exact labels pinned; red = lapsed, amber = actionable-now, slate = awareness); POSTURE_SEVERITY is the one sanctioned list ordering.
+- FIRST CONSUMER (surfaces migrate one at a time per the audit plan): src/components/dashboard/FocusMatterWidget.tsx gains the additive posture chip on every matter row — deriveMatterPosture over the matter-row facts (the order-compliance legs ride the C4 orders surfaces until the firm-wide read wires them here — documented in-code), lagosToday() anchors, postureLabel/postureTone render, containment grammar (block max-w-full truncate), hidden on active_quiet. Task 80's review chip + completion flow untouched (its pins re-verified green).
+- convex/proceedingsWriters.allowlist.json: the two new nextAdjournedDate READERS registered with honest dispositions (the widget feeds the field into the engine; the engine derives FROM it — neither writes).
+- tests/unit/matterStatusEngine.test.ts (35 tests): the day math (incl. the impossible-date rejections); every ladder band in rank order incl. the cross-family collisions (order_overdue beats due review + today's hearing; order_compliance_due beats review_overdue; review_overdue beats hearing_today; hearing_today beats review_due; review_due beats the hearing band); earliest-lapsed-order leads; due-today-is-not-overdue; honesty (malformed dates skipped, dismissed/completed reviews read none, past hearings ignored, unknown statuses normalize to Active); the byte-exact label list + tone list + severity ordering; the widget source contracts (engine import, canonical render, containment, quiet-hidden, Task 80 pins intact).
+- VERIFICATION: vitest 5029 passed + 1 skipped / 0 failed (35 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; matterVisibility green; proceedingsWriters green with the two new reads registered; courtOrderWriters green); production build green.
+- COMMIT: feat(round2-d1). Next: D2 (matter_applications + append-only application_events + the sole-writer family + the composer capture — the C1/C4 pattern).
+
+Stage Summary:
+- Every surface can now ask the matter ONE question — what is happening on this file — and get the same deterministic answer: the engine that reads the stored facts and ranks them by one documented ladder, with the dashboard as the first reader and the battery pinning the rest to follow.
+---
+Task ID: 83 (round 2-D2 — applications sub-records: the sole-writer family, the composer capture, the matter card, the static guard)
+Agent: Super Z (main)
+
+Work Log:
+- SCHEMA: convex/schema.ts gains matter_applications (firmId, matterId, proceedingId linkage, applicationType free label ≤200, description VERBATIM required ≤20000, filedOn today-or-past, returnDate the court's own date — never computed, status pending/decided/withdrawn, decidedOn, outcome verbatim, source, recordedBy, idempotencyKey; typed nullable validators only, indexes by_firm/by_matter/by_firm_status/by_firm_idempotency) + application_events (the append-only chain: from/to status, MANDATORY reason, decidedOn, actor; by_application/by_firm). api.d.ts: the applications module registered (the B1 hand-patch convention).
+- convex/applications.ts — the sole-writer family (the C1 discipline verbatim): recordApplication (the birth transaction — status 'pending' is the ONLY status it ever writes; row + birth event + firmActivity audit atomic; the full B1 guard family: requireFirmUser bearer session, firm ownership, private-matter visibility, real-calendar dates, filedOn today-or-past (the Round 22 discipline), returnDate ≥ filedOn, cross-matter proceeding linkage refused, idempotency-key double-submit protection); updateApplicationStatus (the ONLY path a status changes: typed transitions pending→decided | pending→withdrawn | decided→pending | withdrawn→pending, MANDATORY reason ≤2000, stale-state fromStatus rejection, decidedOn today-or-past + verbatim outcome on 'decided' changes only, the append-only chain row + exactly ONE ctx.db.patch — the status pointer); getApplicationsForMatter (canSee + filterByMatter, both id conventions seeked, newest-filed-first deterministic order, non-silent overflow marker at 501, the chains ride with the read). No deadline engine on purpose: the return date is the court's own — recorded as given, never guessed.
+- THE SANCTIONED CLIENT FAMILY: NEW src/hooks/useApplications.ts (the C4 pattern): useApplications (the read), useRecordApplication (births — bearer sessionToken identity always), useUpdateApplicationStatus (transitions). The ONLY api.applications consumer in src/, pinned by test.
+- SURFACES: OutcomeComposer gains the opt-in sitting-application capture block (the C4 order block's sibling: type, the verbatim text, the court's own return date) riding the save — useOutcomeSave records it after the proceeding lands, LINKED by proceedingId; on refusal the SITTING stands and the honest toast reports the application as recoverable from the matter's Applications card; success toast gains '· application recorded'; the composer's line cap rises 440→540 with the rise documented in the cap test per the house convention. NEW src/components/details/ApplicationsCard.tsx (mounted beside CourtOrdersCard on the matter detail): the list (status badges, type, filed/return dates, verbatim description, the ruling verbatim when decided, the event-chain history), the transitions (Decide with date + optional verbatim ruling + the MANDATORY reason; Withdraw; Reopen), the standalone record form, the non-silent overflow notice — every control on the ui primitives (ADR-0004 held; ratchet 2159 untouched).
+- THE STATIC GUARD: scripts/checkApplicationWriters.mjs wired into npm run lint after checkCourtOrderWriters (the chain is now FIVE guards); convex/applicationWriters.allowlist.json — honest dispositions (1 sole writer + schema read; the ONE client family); both drift directions fail; the writer discipline verified in source.
+- tests/unit/applications.test.ts (41 tests): the transition table; the birth transaction (row + birth event + audit atomic, verbatim never re-worded, idempotency, cross-firm/matter-not-found/private-matter refusals, blank/over-limit text, real-calendar dates, future filing refused, return-date sanity, proceeding linkage); the transitions (decide/withdraw/reopen with mandatory reasons, stale-state, same-status no-op, unsanctioned refused, corrections honest, decidedOn/outcome only on decided); the read (newest-filed order, chains riding, private-matter silence, overflow at 501); the source contracts (ONE patch, insert-only chain, api registration, allowlist step).
+- tests/unit/applicationsGuard.test.ts (10 tests): the guard green from a clean invocation; the lint wiring (the C5 chain pin updated — the rise documented); the register complete both directions (re-scanned in-test); chain coherence source-wide (applications.ts the ONLY inserter); the writer discipline; the client family sole-consumer pin; the surfaces (composer capture + save linkage + the honest toast; the card's sanctioned-family reads + mandatory-reason transitions + the mount beside the orders card).
+- VERIFICATION: vitest 5081 passed + 1 skipped / 0 failed (51 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; matterVisibility, proceedingsWriters, courtOrderWriters, applicationWriters all green); production build green.
+- COMMIT: feat(round2-d2). Next: D3 (fee_templates + fee_entries — kobo integers, firm-authored schedules seeded EMPTY, the invoice fence untouched).
+
+Stage Summary:
+- What the firm files is now a first-class record: captured with the sitting in the composer (or standalone from the matter card), its return date the court's own, transitioned only through append-only events with mandatory reasons, read through ONE sanctioned family, and a CI gate forcing every future toucher of the application tables to make an explicit, written choice — the C1 discipline extended to applications with zero new legal specifics invented.
+---
+Task ID: 84 (round 2-D3 — kobo fee templates/entries: the firm's schedule, the matter's fee record, the kobo gate, the money guard)
+Agent: Super Z (main)
+
+Work Log:
+- SCHEMA: convex/schema.ts gains fee_templates (firmId, name ≤200, category ≤100, amountKobo INTEGER, description ≤2000, isActive soft-disable-only, createdBy; by_firm/by_firm_active) + fee_entries (firmId, matterId, templateId nullable, label, amountKobo INTEGER, incurredOn today-or-past, paidOn nullable ≥ incurredOn, notes ≤2000, recordedBy, idempotencyKey; by_firm/by_matter/by_firm_idempotency). api.d.ts: the fees module registered.
+- convex/fees.ts — the sole writer with the KOBO GATE: assertKoboAmount (integer kobo or refused — floats rejected 'no fractional kobo exists', negatives rejected 'a fee is not a credit note', the ₦1bn ceiling; both write paths carry it), saveFeeTemplate (create/update firm-owned templates), setFeeTemplateActive (soft-disable only — entries reference templates, never a hard delete), listFeeTemplates (active-first, name-ascending, deterministic), recordFeeEntry (the full B1 guard family: bearer identity, firm ownership, PRIVATE-MATTER VISIBILITY on the money door too, real-calendar dates, paid ≥ incurred, cross-firm template linkage refused, idempotency), getFeeEntriesForMatter (canSee + filterByMatter, both id conventions, newest-incurred-first, overflow at 501). THE SCHEDULES ARE SEEDED EMPTY: Nigeria's court filing fees are NOT hardcoded (an invented fee is worse than no fee — the anti-fabrication rule). THE MONEY FENCE HOLDS: the module writes NO financial-table row (invoices/wallets/trust/ledger asserted by test), the invoice fence and the estate charge-types module untouched — a fee entry is a RECORD, never a ledger movement.
+- src/hooks/useFees.ts — the ONE sanctioned api.fees consumer: naira NEVER travels (toKobo converts BEFORE submit on both write paths; the wire carries integer kobo only); useFeeTemplates/useFeeEntriesForMatter reads + useSaveFeeTemplate/useSetFeeTemplateActive/useRecordFeeEntry writes.
+- NEW src/components/details/FeesCard.tsx (mounted beside ApplicationsCard on the matter detail): the rollups (incurred/paid/outstanding — INTEGER kobo sums, never floats), the record form (template picker prefills label + amount, naira input with the integer-kobo preview line, incurred/paid dates), the templates manager inline (add + enable/disable, the schedule stated as the firm's own — 'nothing is preset'), the entries list (koboLabel via fromKobo + formatNaira, paid/unpaid badges), the non-silent overflow notice; every control on the ui primitives (ratchet held 2159).
+- THE MONEY GUARD: scripts/checkFeeWriters.mjs wired into npm run lint (the chain is now SIX gates); convex/feeWriters.allowlist.json — honest dispositions; the guard verifies BOTH the sole-writer rule (every convex file scanned) AND the kobo discipline in source (assertKoboAmount on both paths, the integer/negative checks, toKobo on both client write sites).
+- tests/unit/fees.test.ts (27 tests): the kobo gate (floats/negatives/ceiling + the toKobo/fromKobo round-trip incl. the 0.1+0.2 float trap dodged); the seeded-empty schedule (no hardcoded fees, asserted on source); template create/update/cross-firm refusals; soft-disable; the deterministic list; the entry path (atomic + audit, idempotency, private-matter refusal, label/amount/notes validation, the full date discipline, template linkage real-or-refused, cross-firm writes); the read (order, silence, overflow at 501); the money fence (no financial-table inserts, comment-stripped source scan); the naira-never-travels client contract.
+- tests/unit/feesGuard.test.ts (8 tests): the guard green; the lint wiring (the C5/D2 chain pins updated — the rise documented); the register both directions; chain coherence; the client family sole-consumer + toKobo count; the surfaces (sanctioned-family reads, kobo-only formatting, integer rollups, the mount, the authored-not-preset statement).
+- VERIFICATION: vitest 5118 passed + 1 skipped / 0 failed (37 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; SIX guards green); production build green.
+- COMMIT: feat(round2-d3). Next: D4 (the LitigationParty server contract + external-counsel read linkage — the schema adopts the EXISTING client interface, nothing new invented).
+
+Stage Summary:
+- What a matter costs is now a record with teeth: the firm authors its own schedule (never a preset court fee), every amount is integer kobo end to end (naira never travels, floats can never land), the money door carries the same visibility rules as every other door, and the guard makes the ledger-boundary a CI property — the money itself untouched.
+---
+Task ID: 85 (round 2-D4 — the LitigationParty server contract + the external-counsel read linkage: the server finally believes the client's interface)
+Agent: Super Z (main)
+
+Work Log:
+- NEW convex/litigationParties.ts — the P1 contract made server-side law: normalizeLitigationParty (the ONE validator for the shape src/types.ts:432 has carried since the parties editor shipped — STRICT for writes (an over-limit role is REFUSED, not truncated — truncation would invent a different party than the lawyer typed; non-boolean flags refused; anything the contract does not model STRIPPED — the server stores no field it cannot validate) and LENIENT for the D6 migration (string booleans coerced, over-limit legacy rows truncated, junk dropped — never invented)); normalizeLitigationParties (the array gate: ≤100 parties, duplicate ids refused — the editor's keyed updates must stay unambiguous, per-index errors naming the offender); setMatterParties (the sanctioned writer: full B1 guard family — bearer identity, firm ownership, private-matter visibility — the whole-array replacement in ONE audited write); getMatterParties (the visibility-filtered read with the EXTERNAL-COUNSEL LINKAGE: the matter's ACCEPTED externalCounselInvites ride the read (minimal projection — pending/revoked/expired never surface), and a party whose contact email matches an accepted invite resolves counselOfRecord READ-ONLY — the deterministic email join, isRepresented NEVER mutated by it, the nominal complainant (Round 54) explicitly not absorbed).
+- THE GENERIC PATH GATED TOO: convex/myFunctions.ts updateItem's matter branch now validates the parties array on EVERY save that carries it (normalizeLitigationParties — an invalid party refuses the whole save, normalized parties stored) — the server stops trusting the form in D4; MatterForm keeps its editor untouched (the interface is byte-identical, pinned by test). The schema narrow itself (v.any() → typed) is D6's widen→migrate→narrow.
+- tests/unit/litigationParties.test.ts (22 tests): the validator (strip/strict-refuse/lenient-coerce, the open role contract — any bounded string, over-limit refusals, the P1 interface byte-identical); the array gate (bounds, duplicates, per-index errors); the writer (atomic normalized replacement + audit, invalid-refuses-all, the B1 family); the read (legacy coercion, accepted-invites-only, the email join resolving counselOfRecord without touching stored flags, cross-firm refusal); the updateItem gate source contract; the nothing-new-invented pins (no new table — D6 lands the narrow; the invite machinery reused).
+- VERIFICATION: vitest 5140 passed + 1 skipped / 0 failed (22 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; six guards); production build green.
+- COMMIT: feat(round2-d4). Next: D5 (rulePackRegistry — packId/version/effectiveFrom/verifyBy, frozen pack objects, the cprWindows/limitationEngine/proceduralRules registries versioned).
+
+Stage Summary:
+- The parties on the record are now a server-enforced contract: the form's word is validated on every save, the external-counsel linkage rides the read without inventing a join the firm never made, and the one shape every surface renders is the one interface the client already declared — nothing new invented.
+---
+Task ID: 86 (round 2-D5 — versioned rule packs: the legal registries become reproducible, monotonic, frozen)
+Agent: Super Z (main)
+
+Work Log:
+- NEW src/legal/rulePackRegistry.ts — the versioning layer for the legal data registries: registerRulePack (monotonic — a version that does not advance the pack's register is REFUSED; malformed meta refused: a pack without verifyBy NEVER registers — unverified legal data is not a pack; real-calendar effectiveFrom enforced by the round-trip check), getRulePack (latest by default, pinned where a computation must be reproducible, unknown pack/version → null — never a guess), listRulePacks (the register). THE SNAPSHOT DISCIPLINE: a version is a deep-frozen structuredClone — a version never aliases the live registry, so a later edit never rewrites history; frozen objects survive mutation attempts (pinned by test).
+- THE THREE PACKS DECLARED (consumers unchanged — the registry modules keep their live exports; the pack layer wraps them): 'cpr-windows' v1 (effectiveFrom 2026-11-22 — the registry header's verified-coverage date; four citations incl. Order 17 Rule 1(2) HCLS 2019 and the Court of Appeal Act ss.24(2)&(3)); 'limitation-periods' v1 (effectiveFrom 2026-11-16 — the SAFE_STOP discipline's origin; the Lagos Limitation Law + POPA citations; the table rides the snapshot with the causes vocabulary + the equitable exceptions); 'procedural-rules' v1 (effectiveFrom 2026-12-10 — the advisory library snapshotted as last verified through the Round 57/Task 80 edits). A substantive change to any registry now DECLARES v2 with its own snapshot — the change is tracked, dated, cited, and old computations stay reproducible.
+- tests/unit/rulePackRegistry.test.ts (8 tests): monotonicity + malformed-meta refusals (no reset games — unique pack ids, the three import-time declarations stay registered); the deep-frozen snapshot semantics (not-an-alias + survives a mutation attempt); latest/pinned/unknown; the register listing (sorted, the three packs present); each pack's citation/verifyBy/effectiveFrom + SNAPSHOT COHERENCE (the v1 snapshot must equal the shipped registry — window ids, windowDays, citations, the limitation vocabulary, the procedural rules count — a declared version that lies about the registry is worse than none).
+- VERIFICATION: vitest 5148 passed + 1 skipped / 0 failed (8 new); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; six guards); production build green.
+- COMMIT: feat(round2-d5). Next: D6 (widen→migrate→narrow EXECUTED on matters.parties — the reference recipe for the remaining v.any() debt).
+
+Stage Summary:
+- The legal registries are now versioned with the same teeth their entries always had: every pack frozen, monotonic, cited, counsel-verified — a rule change is a new version with its own snapshot, and yesterday's computation can be reproduced under the rules it ran on.
+---
+Task ID: 87 (round 2-D6 — widen→migrate→narrow EXECUTED on matters.parties: the reference recipe for the remaining v.any() debt)
+Agent: Super Z (main)
+
+Work Log:
+- THE RECIPE, executed end to end on matters.parties: WIDEN was implicit for this field (v.array(v.any()) is maximally wide — documented honestly in the schema comment), so the recipe ran MIGRATE → NARROW. MIGRATE: backfillMatterParties (NEW internalMutation in convex/litigationParties.ts) — sweeps matters and rewrites every parties array LENIENTLY (normalizeLitigationPartiesLenient: string booleans coerced, unknown keys stripped, unfixable rows dropped-and-COUNTED, never invented); IDEMPOTENT by construction — the key-sorted stableStringify stability check skips already-normalized rows (a second run migrates zero, pinned by test); bounded sweep (batchSize ≤10000/invocation, re-run until migrated===0), returns { scanned, withParties, migrated, droppedRows, skippedMatterIds, complete } for the deploy log. NARROW: the schema's parties field is now v.optional(v.array(litigationPartyValidator)) — the typed LitigationParty contract is the ONLY shape the schema believes; the old v.array(v.any()) is gone (the guard refuses its return).
+- THE CONTRACT MODULE SPLIT (no cycles): NEW convex/litigationPartyContract.ts — the dependency-free home of the P1 contract (normalizeLitigationParty/-ies, the LENIENT variant, litigationPartyValidator, stableStringify, PARTY_LIMITS), imported by the schema AND every gated writer; litigationParties.ts re-exports the public surface (the D4 consumers unchanged) + carries the writer/read/backfill.
+- EVERY WRITER GATED (no bypass): createItem (the CREATE gate — strict normalize, an invalid party refuses the create), updateItem (the D4 gate + the D6 post-strip re-normalize — the Round 54 criminal strip runs first and the gate re-normalizes its output into the typed shape, so the SEMANTIC holds: criminal matters' parties carry isRepresentative false + capacity null, never dropped keys that the narrowed union validator would refuse), restoreMatter (the restore gate — an OLD archive snapshot normalizes LENIENTLY before the re-insert; a restore is never blocked by its archive's age), the contact merge sweep in contactIntegrity (the contactId remap keeps rows typed). The narrow caught a REAL interaction: the criminal strip's raw output (dropped keys) would fail the narrowed validator — the gate ordering (strip → normalize → store) is now pinned by test.
+- THE GUARD: scripts/checkPartiesWriters.mjs wired into npm run lint (SEVENTH gate) — the parties register (convex/partiesWriters.allowlist.json) is truthful in BOTH directions (12 files: the narrow + the validator home + 4 gated writers + reads/unrelated prose with honest dispositions), the narrow verified in source (the parties line carries the validator, no v.any()), every writer verified to import the contract module, the backfill's idempotency check pinned in source. The matterVisibility register gained the honest litigationParties entry (enforced — loadVisibility on every read/write path; the backfill is the deploy-time migration).
+- tests/unit/partiesMigration.test.ts (18 tests): the lenient migration over the legacy fixtures (junk stripped, flags coerced, unfixable dropped+counted); IDEMPOTENCE (second run zero, the stability instrument pinned); the narrow's validator structure (the runtime's own fields/kind/isOptional — no v.any field, both writer shapes accepted, the legacy junk refused, the raw criminal-strip output refused-and-gated); every writer gate pinned in source; the guard green + the SEVEN-gate chain pin; the recipe documented in the audit.
+- The V3 criminal-strip test expectation updated to the typed-semantics shape (the strip's intent — no representative info on criminal matters — preserved as explicit false/null; the rise documented in the test name).
+- VERIFICATION: vitest 5166 passed + 1 skipped / 0 failed (18 new, net of the V3 expectation update); convex tsc 0 errors; frontend tsc 0 errors; npm run lint green (ratchet held 2159; SEVEN guards green); production build green.
+- COMMIT: feat(round2-d6). WORKSTREAM D COMPLETE: D0 audit (e0a656e5) → D1 the posture engine (888c5851) → D2 applications (54db3fe2) → D3 kobo fees (c6d05e68) → D4 the party contract (730dab52) → D5 versioned rule packs (c798edde) → D6 the migration (this commit). Round 2 code complete — the production push + the parties backfill dispatch next.
+
+Stage Summary:
+- matters.parties is the reference implementation of the widen→migrate→narrow discipline: every stored row migrates leniently (idempotent, counts honest), the schema refuses untyped parties from now on, every writer carries the same gate, and the seventh CI guard forces every future toucher to make an explicit, written choice — the recipe the remaining v.any() debt will follow.
+---
+Task ID: 88 (round 2-D6 closeout — the parties backfill deploy instrument: the dispatchable workflow)
+Agent: Super Z (main)
+
+Work Log:
+- NEW .github/workflows/convex-backfill-matter-parties.yml — the D6 MIGRATE step's production instrument (the convex-backfill-matter-links pattern verbatim): workflow_dispatch with a batch_size input (default 5000), runs `npx convex run litigationParties:backfillMatterParties` against the production deployment with CONVEX_DEPLOY_KEY; concurrency-grouped with the other backfills; safe to re-run (the stableStringify idempotency — a second run migrates zero, the counts tell the truth).
+- Committed with the D6 closeout; the dispatch follows the production deploys.
+
+Stage Summary:
+- The migration ships with its own instrument: after the deploys, one dispatch rewrites every stored parties array into the typed shape — and the counts it prints are the audit.
+---
+Task ID: 89 (round 2 — WORKSTREAM D SHIPPED END-TO-END, live in production)
+Agent: Super Z (main)
+
+Work Log:
+- PRODUCTION PUSH (the D closure): workstream D's commits (D0 audit → D6 narrow, e0a656e5→e5f9108c + the backfill workflow at 91a66200) pushed to main; the Tests workflow ran green on e5f9108c; convex-production-deploy (run 48373626570) + vercel-production-deploy (run 48373710530) both COMPLETED success on 91a66200.
+- THE D6 MIGRATE STEP RAN AGAINST PRODUCTION (literal, from the backfill run 48375504692's log): { "scanned": 5, "withParties": 3, "migrated": 3, "droppedRows": 0, "complete": true } — every stored parties array is now the typed LitigationParty shape; zero rows dropped; the second run migrates zero (idempotency holds in production too).
+- Production verification, literal: https://practice-pro-vega.vercel.app/version.json → {"sha": "91a66200c8e830d51686f173a144b489923f64a3", "branch": "main", "status": "healthy", "builtAt": "2026-12-09T18:28:54.460Z"}; frontend root HTTP 200.
+- Gates at every phase, literal: final state vitest 5166 passed + 1 skipped / 0 failed (Round 2 added 174 tests: D1 35 + D2 51 + D3 37 + D4 22 + D5 8 + D6 18 + the D0 docs-only); convex tsc 0; frontend tsc 0; npm run lint green with SEVEN static gates (ratchet 2159 held; matterVisibility — 19 readers registered incl. the enforced litigationParties entry; proceedingsWriters; courtOrderWriters; applicationWriters; feeWriters; partiesWriters); production build green at every commit.
+- Round 2 is now COMPLETE end-to-end and LIVE: D0 the audit (the six domains inventoried), D1 the deterministic matter-posture engine (the dashboard as the first reader), D2 the applications sub-records (the sole-writer family + the composer capture + the matter card + the guard), D3 the kobo fee templates/entries (the firm's own schedule, integer kobo end to end, the money guard), D4 the LitigationParty server contract + the external-counsel read linkage, D5 the versioned rule packs (cpr-windows / limitation-periods / procedural-rules v1, frozen snapshots), D6 the widen→migrate→narrow on matters.parties (migrated in production, the narrow live).
+
+Stage Summary:
+- Round 2 done and live. The matter now answers "what is happening, what is filed, what will it cost, who is on record" with structured, guarded, typed records — and every legal rule the app reasons with is versioned, cited, and frozen. Next per the master plan: the remaining v.any() debt follows the D6 recipe; the owner directs the next round.
+---
+Task ID: 90 (audit Phase 0 — stop the bleeding: the five findings still live on main)
+Agent: Super Z (main)
+
+Task: Full-platform audit (78 screens → 153 findings) delivered 2026-12-10; user approved Phase 0.
+Re-verification against LIVE main (6bd5014b) showed the audit ran on a stale
+snapshot: the identity spine (sessions.ts), the V1-A endpoint gates, the C6
+comms rate limits, the CI quality gate (tests.yml: convex tsc 0 + root tsc 0 +
+identity audit + vitest), the fabricated aggregateRating/testimonials removal,
+the refund-request flow, and the hook-order crashes were ALL already fixed
+upstream. Five findings remained genuinely live; this round closes them.
+
+Work Log:
+- VERIFIED STALE-vs-LIVE (before touching anything): fetched origin/main —
+  local was 1,584 commits BEHIND (555d73cb → 6bd5014b, Round 2 D6). Reset
+  hard to origin/main, re-ran the objective gates (root tsc 0, convex tsc 0,
+  vitest 5166+1skip green, build green), then re-verified every P0 target
+  against live code. Retracted two audit findings on re-check: the
+  "branches: ain]" workflow typo was a terminal display artifact (raw bytes
+  are `branches: [main]` — od-verified); the CI-gate absence finding was
+  snapshot-stale (tests.yml runs the full gate inline on every deploy).
+- FIX 1 — linkParser XSS (P0, note surface): renderLinksAsHtml expanded
+  [[label]] into the anchor's data-label attribute and text AFTER
+  parseAloaMarkdown's sanitize() — `[[<img src=x onerror=alert(1)>]]`
+  executed in NoteDetails. The label is now HTML-escaped (both attribute and
+  body). Pinned by tests/unit/linkParserEscaping.test.ts (10 cases:
+  attribute-injection, quote-breakout, entity-smuggling, benign round-trip,
+  multi-link, unbalanced-bracket non-matches).
+- FIX 2 — PaymentGatewayModal placeholder account (P0, billing/trust): the
+  hardcoded PRACTICEPRO_BANK fallback (accountNumber '0000000000') was shown
+  as the transfer destination when nothing else resolved — paying customers
+  were instructed to transfer to a nonexistent account. The modal now reads
+  the server-configured organization_payout_details (getOrgPayoutDetails,
+  session-verified, maintained in Founder → Financial Settings) for
+  subscription flows; the old constant is DELETED. No resolved account → an
+  honest "payment account not configured" notice (no fake details, checkbox
+  and confirm hidden, contact dpo@practicepro.ng); payout-loading state
+  renders neither card nor notice (no misleading flash).
+- FIX 3 — Onboarding paid-tier dead end (P0, conversion): "Confirm Plan"
+  opened the payment modal BEFORE the firm existed and passed NO
+  subscriptionContext — confirm was never offered (no subscriptionContext /
+  onPaymentReport), the user faced instructions with a placeholder account
+  and no way forward; the old onSuccess would ALSO have called handleCreate
+  a second time (double-firm). Now: Confirm Plan creates the workspace
+  FIRST (handleCreate → createdFirmId), the modal is hoisted out of the
+  Step-2 conditional (survives the advance to Step 3), and it carries a
+  REAL subscriptionContext (firmId + plan + product + billingInterval) so
+  createSubscriptionRequest writes the pending request row with the
+  PP-{firmId}- reference the server validates. onSuccess only closes.
+- FIX 4 — Founder "Direct Message" blast radius (P0, admin): OrganizationsHub's
+  DM reached EVERY user of a product platform-wide while its UI, toast and
+  audit line claimed one organization. broadcastNotification now takes an
+  optional targetFirmId; getAllUsersForBroadcast filters to that firm's
+  users (firm membership supersedes product matching; platform-wide
+  BroadcastConsole omitting targetFirmId is unchanged); the hub passes
+  selectedFirm.id (firm _id — matches users.firmId, verified in the
+  projection).
+- Gates, literal: vitest 5176 passed + 1 skipped / 0 failed (10 new);
+  root tsc 0 errors; convex tsc 0 errors; npm run build green (sha
+  6bd5014b marked healthy at build — pre-commit baseline);
+  npm run lint 0 errors / 79 warnings, ratchet held (2159 raw elements,
+  SEVEN static gates green: matterVisibility/proceedings/courtOrder/
+  application/fee/parties writers + ui-primitives);
+  scripts/audit-identity.py → "IDENTITY AUDIT PASSED".
+- Audit delta for the record (stale-snapshot items already fixed upstream,
+  NOT re-fixed here): SEC-01 sessions spine; SEC-02/03/04/05 API-key +
+  firm-info + file-url gates; SEC-06 comms rate limits; SEC-07 AI proxy
+  gates; SEC-08 founder bootstrap-only signup; SEC-13 payout read gate;
+  SEC-15/OPS-10 CI + vitest; TRS-01/02 rating + testimonials; TRS-03
+  refund flow + ToS 12.3(a); OPS-01/02 resourcesProduct + hook crashes;
+  OPS-04 chat attachments arg. Remaining audit P0/P1 debt (audit-log view,
+  MRR trial inflation, Atrium partial-rent/SC money, portals IDOR family
+  where still open) deferred to Phase 1.
+
+Stage Summary:
+- Phase 0 closed on the LIVE codebase: the note XSS is dead, no customer is
+  ever shown a fake bank account again, paid onboarding records a real
+  pending subscription request against a real firm, and a founder DM reaches
+  exactly the organization it claims to. Two audit findings retracted with
+  evidence (workflow typo = display artifact; CI gate = snapshot staleness).
+- User follow-up (cannot be done from here): rotate/revoke the two historic
+  Gemini keys referenced in the June-era worklog (full-format material
+  already purged from the tree; git history rewrite deliberately NOT
+  performed on the live shared branch).
+---
+Task ID: 91 (Phase 0 → production, then Phase 1 — the audit remediation continues)
+Agent: Super Z (main)
+
+Task: With the fresh PAT supplied in chat: push the Phase-0 commit (aeac3d21),
+promote it to production, then move to the next phase (Phase 1) of the
+2026-12-10 platform audit without stopping.
+
+Work Log:
+- PHASE 0 SHIPPED: PAT rotated into the remote; aeac3d21 pushed (6bd5014b..aeac3d21);
+  all SIX workflows green on the sha (Tests, CodeQL, E2E smoke, both APK builds,
+  staging); convex-production-deploy + vercel-production-deploy dispatched and
+  COMPLETED success; production version.json pins sha aeac3d21 … status healthy
+  (marked 12:04:29Z), root HTTP 200. The five Phase-0 findings (note XSS, fake
+  bank account, onboarding pay dead-end, founder DM blast radius + the two
+  retracted display-artifact findings) are live-fixed on production.
+- PHASE 1 RE-VERIFICATION (the deferred set, each re-checked against LIVE main —
+  the audit snapshot was stale, so EVERY finding was re-proven before touching code):
+  - STILL LIVE: ADM-01 (the founder "Audit Logs" view rendered the last 50
+    analytics_events — product telemetry — while the append-only audit_logs table
+    had NO reader anywhere); ADM-03 (platform MRR/revenue summed EVERY firm at
+    plan list price — active trials per K-3 keep billingPlan 'Core', suspended
+    firms included — inflating the platform revenue picture); ATR-08 residual
+    (getGatehouseLogs returned ACTIVE token codes to any anonymous caller who
+    knew a propertyId — rate-limited, entitlement-gated, but harvestable).
+  - VERIFIED ALREADY FIXED UPSTREAM (re-verified, not re-fixed): SEC-09/10/11
+    (the portals IDOR family — every cited query now requirePortalCaller +
+    assertSameFirm + server-side caller-alias resolution; sendPortalMessage
+    authenticates the sender and refuses spoofed senderId/senderRole);
+    ATR-05 (collectRentPayment: server auth, assertPositiveAmount, idempotency,
+    atomic booking, sequential receipts), ATR-06 (partial service-charge
+    semantics with outstandingBalance + creditCarriedForward), ATR-07 (proof
+    approval credits the ledger idempotently — portals.ts), CLT-01 (real
+    handleSignDocument: storage upload + signerId + signedAt, honestly labelled
+    an internal acknowledgement), CLT-02 (Pay Now performs a REAL portal-message
+    notification with the firm's projected bank details), ADM-02 (real PBKDF2
+    password change; biometric/session timeout honestly labelled not-yet-enforced).
+  - METHOD NOTE (the audit's OPS-22 lesson, hit again): the tool-output pipeline
+    eats [m… sequences (the same artifact family behind the retracted "branches:
+    ain]" finding) — AuditLogs.tsx's dep array LOOKED broken as `}, etrics,
+    search, filter]);` but the AST proved the real bytes `}, [metrics, search,
+    filter]);` (ts parser: 0 diagnostics, array literal at pos 4844 with
+    elements metrics/search/filter). Verified before "fixing" — a blind patch
+    would have INTRODUCED a real syntax error.
+- PHASE 1 FIXES (commit 15ca9b3d):
+  - ADM-01: NEW founder-session-gated getAuditTrail query in founderMetrics.ts
+    (bounded ≤500, newest-first over the append-only table, firm display names
+    resolved, System scope labelled) + AuditLogs.tsx rewritten as the honest
+    reader: real columns (Timestamp | Actor | Role | Firm | Action | Resource |
+    Details), All/Mutations/System tabs, truthful header ("Server-side audit
+    trail (audit_logs)"), honest empty state. AND the trail now grows where it
+    mattered: logFounderAudit (module-private, best-effort try/catch) writes
+    audit_logs rows SERVER-SIDE inside logAdminAction, updateFirmAdminSettings,
+    approve/rejectSubscriptionRequestAsFounder, approve/rejectAddonRequestAsFounder
+    — the client-called analytics mutation is no longer the only witness.
+  - ADM-03: firmSubscriptionState classifier (trial | suspended | paying);
+    monthlyRecurringRevenue + platformRevenue now sum PAYING firms only in BOTH
+    getFounderMetrics and getFounderAlerts (platform + per-product breakdowns);
+    planValueAllFirms survives as the clearly-labelled companion (plan value,
+    NOT revenue); dashboard KPI relabelled "Platform MRR (paying)" with honest
+    paying/trial counts in the sub-line.
+  - ATR-08 residual: getGatehouseLogs captures the gatehouseAccessState mode —
+    STATION-verified sessions see full codes; the LEGACY anonymous surface gets
+    prefix+suffix masks (48••••3) so the board stays usable while the passive
+    harvest is dead; station-locked properties still refuse anonymous calls.
+- Gates, literal: vitest 5185 passed + 1 skipped / 0 failed (8 new:
+  tests/unit/founderAuditTrail.test.ts — MRR ×3 equality + counts, the audit
+  trail projection + founder gate, logAdminAction's dual write, gatehouse
+  mask/station/lock); root tsc 0; convex tsc 0; npm run lint SEVEN gates green
+  (ratchet 2159 held); npm run build green.
+- Pushed d7b54f8a..15ca9b3d after rebasing onto the automated version-bump
+  commits (072794f3, d7b54f8a — APK release bookkeeping, [skip ci]).
+
+Stage Summary:
+- Phase 0 live in production (healthy at its own sha). Phase 1 closed the three
+  still-live deferred findings with 8 new tests; the deferred-and-already-fixed
+  families were re-verified rather than blindly re-fixed. Remaining audit debt
+  is P1/P2 product work (SET-*, APP-*, TRS-* copy, OPS-14 v.any() debt per the
+  D6 recipe) — the owner directs the next round.
+
+---
+
+## Task 92 — the join-onboarding round: the admin hears about join requests, the tour finishes, the monikers are circles, members get their own onboarding (2026-12-10)
+
+**Owner direction (verbatim shape):** "when a new user tried to join an existing
+firm … I did not get a notification that someone had used the invite code … let
+the APK land first and if there is no response from the admin, let them also get
+an email … when the onboarding guide starts, it keeps resetting … it never allows
+me to get to the end … there should be some message to the user who has joined a
+firm to encourage them to check out the help center … should new users go through
+the getting started process as well or should it be skipped … why is it that for
+the team mates moniker one of the monikers is a rectangle while the other one is
+like a chubby pill. they should be circles."
+
+- JOIN LADDER: joinFirm now (1) writes a typed bell row (team_join_request →
+  Settings > Firm > Team), (2) dispatches a REAL FCM push to every admin device
+  (dispatchPushToUsers — the same dispatch every portal message uses), (3)
+  schedules a ONE-TIME email fallback 24h later (sendJoinRequestEmailFallback →
+  checkJoinRequestStillPending re-checks "still Pending" server-side, then mails
+  the admins once via Brevo with the firm as sender). Header FCM_PUSHED_TYPES
+  gains team_join_request — the watcher no longer double-posts a local tray row.
+- TOUR RESET: the auto-start effect re-armed startTour() on every
+  currentUser/view/panel identity change; startTour() resets stepIndex → the
+  tour yanked itself back to step 1 mid-run. Now: schedule-once-per-entry with a
+  pending-timer ref, no cleanup-clear on churn, all guards re-verified at FIRE
+  time via live refs (view/ALOA panel/wizard/viewport/flags), never fires while
+  running, and an explicit dismissal (X / backdrop) suppresses auto-restarts for
+  the session (startTour clears the flag — Help/Settings manual starts win).
+- MONIKERS: the teammate presence moniker was a squircle because Button's
+  default `md` size injected px-4 py-2 into a w-8 h-8 box (padding+border 36px >
+  box → browser expands to 36x32 → rounded-full = stadium). The moniker Button is
+  now iconOnly + size="sm": measured in Chromium as exactly 32x32 @ 9999px — a
+  perfect circle, matching the account avatar.
+- MEMBER ONBOARDING: Getting Started surfaces are now admin-gated (sidebar
+  checklist, FirstRunWelcome, auto-opened create modal, CompleteSetupBanner —
+  they drive admin-only setup). Members get: a dismissible MemberWelcome dashboard
+  card ("Open the Help Center"), Help-Center guidance on BOTH Awaiting-Approval
+  screens, and a post-join 'done' step in JoinFirmModal (the 1.5s toast is gone).
+  The app tour still auto-starts for joiners (onboardingCompleted=false from
+  joinFirm) — the tour + Help Center IS their onboarding, permission-aware.
+- Gates, literal: vitest 5199 passed + 1 skipped (12 new in
+  tests/unit/joinOnboardingRound.test.ts — ladder wiring, fallback re-check,
+  double-notify guard, tour schedule-once + fire-time re-verification +
+  dismissal suppression, moniker shape contract; phaseRoundI updated for the
+  owner-gated attention slot + new role-gate pins); root tsc 0; npm run lint all
+  gates green (ratchet 2159 held); vite build green. Pushed e34388db..5437a047.
+
+---
+
+## Task 93 — the open-chat deep link: tapping a moniker lands IN the conversation (2026-12-10)
+
+**Owner direction (verbatim):** "i clicked on a moniker of a user and i hit the
+open chat where it said you already have a chat with this person but it just
+took me to the messages page rather than opening the conversation in messages.
+sort this out so the user can go straight to the conversation."
+
+- ROOT CAUSE: every messaging hand-off navigated with
+  navigateTo('messaging', null, { activeConversationId }) — but MessagesView
+  NEVER read that key. It consumed initialTab / selectedInboxId / systemInbox /
+  contactName from the history context and silently DROPPED
+  activeConversationId, so "Open Chat" (existing-chat interstitial in the
+  New-DM form), "Start Chat" (fresh DM), the channel composer and ComposeModal
+  links all landed on the Messages page with whatever conversation was last
+  open — exactly what the owner saw.
+- FIX 1 — MessagesView consumes the key: a deep-link effect keyed on the
+  history ENTRY (so a repeat deep-link to the SAME conversation re-fires after
+  the user wanders off) opens the requested thread: inbox tab, team section,
+  selection, accordion expanded (smart-default stood down for the mount via
+  defaultsAppliedRef — localStorage layout untouched for ordinary visits), and
+  the conversation's unread notifications marked read, mirroring the row click.
+  BOTH selection initializers (selectedInboxId / selectedSection) also honor
+  the key so the thread is correct on FIRST PAINT, not one effect-tick later.
+- FIX 2 — the moniker goes STRAIGHT to the conversation: PresenceAvatars'
+  startDm now finds the existing pure 2-member DM first and navigates directly
+  into it; only a brand-new counterpart opens the pre-addressed New-DM form.
+  The "You already have a chat with this person" interstitial remains in the
+  form as a fallback, but its Open Chat button now actually opens the thread.
+- FIX 3 — one matcher, no drift: findExistingDirectConversation extracted into
+  src/messaging/model.ts (pure, dependency-free) and adopted by BOTH the
+  presence moniker and the New-DM form — same contract as the form's historic
+  inline check (type 'direct', exactly 2 members, both parties, not
+  matter-linked; channels/3-member/matter-linked threads never hijack the DM
+  hand-off).
+- Gates, literal: vitest 5215 passed + 1 skipped / 0 failed (16 new in
+  tests/unit/openChatDeepLink.test.ts — matcher behavior ×8 incl. string
+  coercion + matter-linked/channel/trio rejections; moniker straight-to-chat
+  hand-off; MessagesView deep-link effect + both initializers + per-entry
+  re-fire + mark-read; form adoption of the shared matcher); root tsc 0;
+  npm run lint 0 errors (ratchet 2159 held); vite build green.
+- Pushed 5437a047..this commit on main (production deploys from main).
+
+Stage Summary:
+- The owner's tap-moniker → chat flow is now one step end-to-end: moniker →
+  the conversation itself (no interstitial, no dead landing). All four
+  deep-link call sites (Open Chat, Start Chat, new channel, ComposeModal)
+  open their actual thread. Phases 0 and 1 remain live in production; the
+  remaining known debt is the P1/P2 product backlog (SET-*/APP-*/TRS-* copy,
+  OPS-14 v.any() per the D6 recipe) — owner directs the next round.
+
+---
+
+## Task 94 — "CONTINUE WITH THE REST": the P1/P2 audit backlog round (2026-12-10)
+
+**Owner direction (verbatim):** "CONTINUE WITH THE REST THEN!!??" — i.e. the
+remaining P1/P2 debt from the 2026-12-10 platform audit register (the
+SET-*/APP-*/TRS-*/OPS-* items), after Phases 0/1 and the open-chat fix.
+
+- METHOD: every finding was re-proven against LIVE main before touching code
+  (the register's line numbers had drifted through Phases 0/1 and the sites
+  split). Several were verified ALREADY FIXED upstream and left alone:
+  SET-12 (trial banner → messaging), SET-15 (settings deep links mapped),
+  SET-17 (dev block gone), APP-01/APP-03 (session-token fence on every
+  trust/billing mutation), APP-04 (V-FIN-10 totals contract), APP-07 (V5
+  advisory compliance engine), APP-13 (formatNaira contract), TRS-06
+  (WhatsApp template-fallback pipeline is real), TRS-09 (SLA retired, target
+  wording), OPS-20 (info.build), OPS-21 (version.properties single source),
+  OPS-22 (real bytes ARE 'branches: [ main ]' — the register's 'ain]' was
+  the tool-output artifact again), OPS-23 (force-push gone). OPS-08/09/10
+  were closed by the existing gates (tsc 0 in CI, lint ratchet, vitest).
+- COMMIT 1 fca22def — trust copy (TRS-07/08/10/14/16):
+  TRS-07 the property prompts no longer claim to be "trained on the laws of
+  all 36 states" (configured reference frameworks + a VERIFY flag tied to
+  the Lagos-2011-reviewed corpus); TRS-08 flutterwave dropped from the CSP
+  (referenced nowhere in code); TRS-10 one contact pair platform-wide
+  (support/billing practiceprosystems@gmail.com, privacy/DPO
+  practiceproindex@gmail.com — compliance@practicepro.esq,
+  practiceprovega@gmail.com and dpo@practicepro.ng aligned away); TRS-14
+  annualSavingsPct() computes the discount from the tier's own prices, used
+  by VegaPricing AND SoftGateModal (the Free card no longer claims a
+  discount; 7 new tests pin it); TRS-16 Resources "Talk to Sales" opens the
+  real ContactSalesDrawer in place instead of redirecting.
+- COMMIT 2 05e71cbc — app correctness (APP-05/10/12/14):
+  APP-05 the task-row `group` class moved to the row (hover actions reveal
+  from anywhere on the row); APP-10 TasksView drops malformed rows up front
+  (a legacy import can't crash the view); APP-12 a downgraded firm sees its
+  OWN data read-only with an honest banner (plan, seat count, Growth before
+  Pro) instead of a "Data Hidden" wall with zeroed stats; APP-14 the A/R
+  aging report gains a "Current (not yet due)" bucket, an NaN guard on
+  unparseable due dates and honest 1-30/31-60/61-90/90+ labels — not-yet-due
+  invoices no longer inflate the overdue buckets.
+- COMMIT 3 1e2ed8e1 — privacy + ops (OPS-12/13/18, TRS-12):
+  OPS-12 + TRS-12 PostHog is consent-gated (never initialised at boot;
+  authed sessions mark the gate, the cookie bar marks it for visitors; no
+  key = SDK never loads); OPS-13 the analytics identity is a salted SHA-256
+  of the user id — email/name never leave the device — and the CookiePolicy
+  analytics row now describes the real behaviour with a 90-day retention
+  promise (the ops doc records the PostHog project setting that must match);
+  OPS-18 a skipped (NO_TARGETS_CONFIGURED) or partially failed nightly
+  backup emits a securityEvents row (backup_failed, 12h de-duplicated) and a
+  CRITICAL founder signal with backupFailures24hCount.
+- COMMIT 4 e61f6828 — OPS-14 D6 steps 1-2: manageBankAccount's blob and
+  linkPortalUserToProperty's updates blob got REAL contracts (v.any() gone
+  from both writer boundaries); bank-account updates now construct canonical
+  rows (legacy extras never re-persisted); NEW
+  auditBankAccountShapeCompliance internalQuery counts rows matching the
+  canonical contract — the schema narrow is deliberately NOT done until it
+  reports zero deviations (Convex validates whole documents on write; a
+  blind narrow would break every write to any firm holding a legacy row).
+- Gates, literal (each commit): vitest 5222-5223 passed + 1 skipped / 0
+  failed (7 new in tests/unit/tierSavingsBadge.test.ts); root tsc 0; convex
+  tsc 0; npm run lint 0 errors (ratchet 2159 held, seven gates green); vite
+  build green at every sha.
+- PUSH BLOCKED: the PAT in the remote URL is dead again ("Invalid username
+  or token"). Four commits (fca22def, 05e71cbc, 1e2ed8e1, e61f6828) sit on
+  local main ahead of origin/main. Owner must supply a fresh token (then
+  `git push origin main` ships everything; production deploys from main).
+
+Stage Summary:
+- The audit register's P1/P2 "copy + correctness" debt is now either fixed,
+  verified already fixed, or explicitly gated behind a production data audit
+  (the OPS-14 narrow). Deferred with reasons: TRS-11 (AI data model — legal
+  alignment decision), TRS-13 (SEO infra — per-route meta/sitemap), TRS-15
+  (Komplete pricing card), SET-01/02/04/05 (2FA re-auth, Enterprise routing,
+  Starter entitlements, server-side export), SET-06..11, APP-02/09
+  (server-side caller derivation / matter visibility), APP-08 (credit notes),
+  APP-15..20 (P2 UI), OPS-05/06/07 (dependency bumps + APK rebuild),
+  OPS-11/15/16/17/19/24/25/26..30. These need either product decisions
+  (owner) or deploys/dep rebuilds — next round on request.
+
+---
+
+## Task 95 — "go ahead with the pushes" + the remaining actionable backlog (2026-12-10)
+
+**Owner direction (verbatim):** "here is the PAT. go ahead with the pushes to
+production please and continue with any of the things that are left on the
+spread sheet."
+
+- PUSH: the fresh PAT unblocked the Task-94 queue — 5 commits (fca22def TRS
+  trust copy, 05e71cbc APP correctness, 1e2ed8e1 OPS-12/13/18+TRS-12,
+  e61f6828 OPS-14 D6 steps 1-2, 46a05b2a worklog) shipped as
+  63470ded..46a05b2a main→main. Production deploys from main; CI builds the
+  APKs. The remote URL was moved to the NEW repo name GitHub reported
+  (R2deetwo/PracticePro_Suite — a rename, same repo) with the dead token
+  scrubbed from .git/config; pushes use one-off credential URLs that are
+  never persisted.
+- METHOD: the register's deferred items were triaged into "actionable without
+  an owner product decision" (this round) and "needs the owner" (deferred with
+  reasons, listed below). Every finding was re-proven against live main first;
+  three were verified ALREADY FIXED upstream and left alone (SET-09, SET-10,
+  APP-08, APP-18 — four counting the register's own drift).
+- COMMIT f2aad411 — OPS-05/06/07 (the dependency round, backed by GitHub's
+  Dependabot report: 129 findings, 5 critical on the default branch):
+  production npm audit went 74 advisories (5 critical, 54 high) → **0**.
+  capacitor/android 8.4.3 + the orphaned capacitor/ios lock entry to 8.6.3
+  (the register's iOS half is moot — Android-only APK pipeline); dompurify
+  3.5.0; the WHOLE Tiptap family 3.20.0 → 3.30.5 in one reify (exact peer
+  pins deadlock per-package installs; core/pm promoted to direct deps — the
+  DraftPro editor imports them directly); pdfjs-dist 5.6.205 → 6.5.438 (HIGH
+  arbitrary-JS-on-malicious-PDF; getDocument(str)→{url}, loadingTask.destroy()
+  replaces the removed PDFDocumentProxy.destroy); react-router(-dom)
+  6.21.0 → 7.18.7 (HIGH matchPath ReDoS + 3 moderates; app uses plain
+  BrowserRouter/useNavigate/useLocation — no matchPath, no data routers;
+  the v7 'future' flags are v7 defaults, prop removed in both entrypoints);
+  typescript-eslint 8.61.1 → 8.75.0 (same-major); tar/glob/minimatch killed
+  via scoped npm overrides on the capacitor-cli path (tar 8.0.5, glob 14.0.9,
+  minimatch 11.0.10 — eslint's own minimatch@3 untouched); capacitor/cli
+  8.6.3 (an accidental 9.1.1 major was caught and reverted). NEW
+  scripts/audit-gate.mjs + audit-allowlist.json wired into tests.yml after
+  npm ci: FAILS on any untriaged critical/high PROD advisory; allowlist
+  entries need reason+expires (expired entries fail); unparseable audit
+  output fails safe. Gate proven: BLOCK / PASS / EXPIRED paths via a
+  synthetic npm shim, clean-tree PASS on the real tree. Deferred consciously
+  (dev-only, never ships): vite 5→8 major migration. Full audit now: 2
+  dev-only tooling advisories.
+- COMMIT a04464bb — SET-01/06/07/11 (settings + auth correctness):
+  SET-01 updateUserSecurity was the last caller-supplied-identity MFA switch
+  (any firm member could flip ANY user's 2FA, disable needed no proof): identity
+  now derived from the bearer session (userId arg deleted), enabling stays a
+  toggle, DISABLING goes through the new disableOwnMfa ACTION (password
+  re-verification, PBKDF2, changeOwnPassword pattern) with a password dialog
+  in SecuritySettings (UI primitives — the ratchet caught my first raw-element
+  draft at 2162 and I fixed it properly back to 2159); the admin recovery path
+  is its own session-resolved, same-firm, audited adminDisableUserMfa.
+  SET-06 forceDeleteItem (bare-id cascade-bypassing delete) was requireFirmUser
+  — now Admin/firm-Founder server-side; Repair Mode admin-only in the UI and
+  the opaque-ID "nuclear option" additionally development-build-only.
+  SET-07 adminSearchUsersByEmail returned RAW user rows (password hash +
+  tokenIdentifier!) — now projects NDPA-minimal fields; the tab also sent NO
+  session token on any call (every button dead in production with
+  "Unauthenticated") — fixed; renamed Account Recovery → User Record Tools
+  (tab, title map, heading); Token ID row replaced with Role.
+  SET-11 the terms gate accepted ANY server record for the role — per-role
+  version bumps were dead letters; App.tsx now compares the record against
+  expectedTermsVersionFor(roleContext), exported from TermsAcceptance.tsx as
+  the single version source. SET-09 (idle-lock/remember-me) and SET-10 (code
+  TTL + lockout) verified already fixed (owner's 2026-11-22 policy; Task-20
+  hardening) — untouched.
+- COMMIT ea3c00cb — APP-16/17 (honest UI): APP-16 the Tasks "Delivery" column
+  read task.deliveryStatus/notificationStatus — fields that exist on NO task
+  row (deliveryStatus belongs to retainer-billing) — so every task showed the
+  same permanent amber "In-App" badge with dead Sent/Failed branches promising
+  tracking that doesn't exist; column removed. APP-17 the notes tree showed
+  drag handles while NotesView's onDragEnd was a literal no-op (drop result
+  read, discarded); the whole @hello-pangea/dnd layer removed from
+  NotesView/NoteColumn until a persisted order contract makes reordering real.
+  APP-08 and APP-18 re-proven ALREADY FIXED (revert dialog honestly says no
+  credit note is created; the Stale-Matters deep link scrolls + highlights
+  end-to-end) — untouched, register refs had drifted.
+- COMMIT 63cf39fe — TRS-13 (SEO): the SPA shipped the hub's static title/
+  description on EVERY URL with no canonical. NEW src/utils/seo.ts
+  PUBLIC_ROUTES (15 routes, tokenised screens non-indexable) + applyRouteSeo —
+  public routes get real titles/descriptions/canonicals/OG+twitter overrides
+  and index,follow; app-internal surface gets noindex,nofollow with its own
+  titles untouched (DraftPro). One effect in UIContext keyed on (pathname,
+  view) applies it. scripts/generate-sitemap.mjs parses the SAME table and
+  regenerates public/sitemap.xml (13 indexable routes) in `npm run prebuild`
+  — sitemap can never drift from the route table; robots.txt advertises it.
+  OG image already correct (R76 absolute 1200×630). 9 new tests
+  (tests/unit/routeSeo.test.ts, jsdom).
+- Gates, literal (each commit): root tsc 0; convex tsc 0 (where convex was
+  touched); vitest 5223 → 5232 passed + 1 skipped / 0 failed (9 new SEO);
+  lint 0 errors (ratchet 2159 held); vite build green at every sha; prod npm
+  audit 0; npx cap ls android green with the overridden tar/glob/minimatch.
+- DEFERRED with reasons (need the owner, not a code change): TRS-11 (choose
+  the AI data model — legal alignment), TRS-15 (Komplete pricing card — needs
+  the owner's pricing), SET-02 (seat add-ons vs remove button — product call;
+  the contact-sales routing half can ride a later round), SET-04 (Starter
+  entitlements — pricing decision), SET-05 (server-side firm-scoped export —
+  feature scope), SET-08 (invite-code gating — product call), APP-02/APP-09
+  (server-side caller derivation / matter visibility — bigger refactors that
+  deserve their own audited round), APP-15/19/20 (M-effort UI work — sidebar/
+  tabs/append-only ledger), OPS-07's APK REBUILD happens via CI on this push,
+  and the dev-only vite 5→8 migration (never ships to users; audit-gated).
+
+Stage Summary:
+- The Task-94 queue is SHIPPED to production, and the register's actionable
+  residue is cleared: production dependencies are at ZERO advisories with a
+  permanent CI gate, the MFA switch can no longer be abused or silently
+  dropped, repair tools match their server gates, the user-table no longer
+  leaks password hashes, terms acceptance is version-dated, two fake UI
+  affordances are gone, and every public URL carries its own honest head
+  metadata + a generated sitemap. What remains on the register needs the
+  owner's product/legal decisions or dedicated feature rounds, not code
+  churn. The PAT supplied in-chat must be rotated once this round lands.
+
+---
+
+Task ID: task-96 (android-notifications)
+Agent: main (Super Z)
+Task: Owner brief 2026-12-11 — Android notification round: (1) expanded-notification
+timestamp/chevron crowding, (2) the generic BELL replacing the PracticePro mark in
+the status bar + expanded badge, (3) per-category notification sounds on Android.
+
+Work Log:
+- ICON: res/drawable/ic_notification.xml was a literal BELL glyph (its own comment
+  said "a solid bell (universal notification symbol)") — that was the reported
+  bell. Replaced with the REAL brand mark: the "Top Block P" from public/logo.svg
+  (the same paths as ic_launcher_foreground) scaled x0.375 into the 24dp viewport,
+  alpha-only (100/80/60% white blocks, P letter carved transparent + counter
+  carved back via fillType="evenOdd"). One vector = crisp at EVERY density (no
+  per-density PNG drift possible); ic_stat_practicepro.xml ships as an identical
+  alias under the classic stat name. Verified by rasterizing the shipped pathData
+  through a flattener + even-odd parity renderer at 96px/24px (tmp/icon-check).
+  Both APKs share res/ (the admin build only swaps applicationId via
+  sync-admin-config.cjs), so one file fixes Main AND Admin.
+- LAYOUT: the expanded crowding had two native causes. (a) EVERY push — tasks,
+  reminders, signups, watchdog — was rendered as a ONE-MESSAGE FAKE CONVERSATION
+  (MessagingStyle + Person stack) regardless of category; non-conversation rows
+  are now clean BigTextStyle notifications with standard header/action slots —
+  the system owns ALL the spacing, zero custom views. MessagingStyle is now
+  reserved for the messages channel WITH a conversationId (the only rows that
+  have conversation history + Reply). (b) setNumber(count) on MessagingStyle
+  rows fought the system header's timestamp/chevron slot on OEM skins — removed
+  from PracticeProMessagingService AND PushReplyReceiver (MessagingStyle derives
+  its own count; the title already carries "· N messages").
+- SERVER: dispatch now stamps __ts (dispatch time) on data-only payloads; the
+  native service uses it for the header timestamp slot.
+- SOUNDS: NEW practicepro-reminders channel "Court & Diary Reminders"
+  (court_reminder / event_reminder / calendar_reminder / court_date /
+  diary_reminder moved off general — a hearing gets its own sound from a
+  chore). Mapping updated at ALL FOUR parity sites (server channelForType,
+  client getChannelForType — now exported, native channelForType + friendly
+  names "Tasks & Obligations" / "General Alerts", cold-start importance net).
+  NEW native plugin NotificationChannelsPlugin (registered in MainActivity):
+  openChannelSettings → Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS with the
+  channel pre-guaranteed (ensureChannel made public), postTestNotification →
+  a REAL preview notification on the channel, listChannels. NEW
+  src/plugins/notificationChannels.ts (window-Capacitor pattern, web-safe).
+  NEW Settings → Notification Sounds card (Android-only, ui/Button rows):
+  four categories × Preview + Choose sound. Android 8+ owns sounds natively
+  per channel — picking in the system screen plays that sound for every
+  notification in the category, everywhere (server __channel + native routing
+  + local scheduler all land on the same ids).
+- TESTS: NEW tests/unit/notificationChannelsParity.test.ts (25 tests): real
+  function-call routing on both TS mapping sites + source contracts for the
+  Java mapping/friendly names/importance/BigText/no-setNumber/__ts, the plugin
+  + MainActivity registration, the Settings card rows/gating, and the icon
+  (evenOdd P carving present, bell paths GONE, alias identical, FCM meta-data +
+  all four icon references intact). pushNotifications.test.ts gained the
+  reminders-routing case; aloxWatchdog.test.ts updated to the named-constant
+  form of the SAME watchdog contracts (routing + IMPORTANCE_HIGH unchanged).
+- GATES: root tsc 0; convex tsc 0; vitest 5258 passed + 1 skipped / 0 failed
+  (was 5232 — +26); lint green with the ratchet held at 2159 (card uses
+  ui/Button — no new raw elements); vite build green; npx cap ls android green
+  (no Android SDK in the sandbox — javac correctness rides the CI APK builds
+  on this push, which compile both Admin and Main).
+Stage Summary:
+- The bell is gone (both APKs), expanded rows are clean native BigText/
+  MessagingStyle with no crowding, and per-category sounds ship: a dedicated
+  Court & Diary Reminders channel, a Settings card that deep-links each
+  category's native sound picker and previews it live, and parity tests
+  guarding all four mapping sites. Pushed to production main in the same
+  round; CI rebuilds both APKs from this commit.
+
+Task-96 addendum (CI round-out):
+- The Tests workflow DID fail on c37eee88 — the design-token gate caught debt
+  that PRE-DATED the round (rounded-xl 75 vs 74, text-[Npx] 74 vs 72, a raw
+  z-[3000] from the SET-01 MFA re-auth overlay): the parent commit shipped
+  without a Tests CI run ever firing, so the leak was invisible. Fixed
+  properly in 70242914 — the overlay takes Z_CLASS.modal, the banners/cards
+  take rounded-lg, and the six arbitrary text sizes moved to the compiled
+  scale — ratchets now BELOW baseline (roundedXl=72, textPx=68, zIndex=0).
+- CI on 70242914: Tests SUCCESS, E2E success, Deploy-to-staging success.
+  CI on c37eee88: BOTH APK builds succeeded — the Main APK shipped as
+  release build-1406 v1.0.990 (sha256 9fa1a535…, live in version.json) with
+  the PracticePro small icon, BigText layouts and the new channels; the
+  Admin APK built green from the same commit. CodeQL green on both.
+
+---
+Task ID: 16 (backfilled record — code shipped earlier as 8ac2d4f1, entry recovered from a sandbox session that closed before committing its worklog)
+---
+Task ID: 16
+Agent: Main agent (Super Z)
+Task: Late Rent Reminder wrongly includes Caution Deposit + Legal/Agency fees for an EXISTING tenant + "approved template failed to send" (user report 2026-09-11)
+
+Work Log:
+- Analyzed the template engine: buildMessage (messageTemplates.ts) renders fee lines only when fees > 0; the bug was upstream — resolveFinancials + auto-fill pulled caution/legal/agency from the unit record for EVERY tenant, with no new/existing distinction.
+- Data model study: rentPaymentHistory (RentPayment[]) and rentalDetails.leaseStart are the reliable "tenancy commenced" signals.
+- FIX (new vs existing scoping):
+  - usePropertyGroups.ts: UnitOption += leaseStart, isExistingTenant (computed: rent payment history non-empty, or leaseStart <= today).
+  - messageFinancials.ts resolveFinancials: for existing residents, caution/legal/agency resolve to manual-override-or-0 (typed figure still wins = deliberate fee recovery). Rent + recurring service charge unaffected. New residents keep full move-in breakdown.
+  - ComposeModal.tsx: fee fields never auto-filled for existing residents; emerald inline note explains the exclusion in the Financial Details section. Send path, per-recipient preview, bulk sends all inherit the rule via resolveFinancials.
+  - Template review: rent_reminder/late_notice/access_restriction/penalty_notice totals automatically exclude settled fees for existing residents; service_charge_alert & payment_receipt unaffected (targeted scopes); lease_renewal/welcome_note carry no figures; AutomationCenter bulk reminders already rent-only (no extraData).
+- FIX (WhatsApp send failure, "template approved but failed"): Meta matches templates by name + language exactly — a template registered under en_US/en_GB is invisible to a send requesting "en" (reported as does-not-exist / 132000-class).
+  - convex/communications.ts sendWhatsApp (+internal wrapper) take optional templateLanguage (default en).
+  - deliveryErrors.ts: sendWhatsAppWithTemplateFallback now retries the template across en → en_US → en_GB when the name+language pair isn't found (stops early on non-locale errors like quota); new isTemplateNotFoundError classifier.
+  - Result-panel guidance now names the exact template (atrium_rent_reminder) + name/language/phone-number checks.
+- Tests: +8 cases (resolveFinancials existing/new matrix, locale retry chain, end-to-end demand notice with the exact ₦1.4M/₦200k/₦280k scenario). Full suite 274/274 green. tsc 128 errors (CI baseline 131).
+- Deployed: pushed 8ac2d4f1 → main (automation bumped v1.0.569 on top → 2a12ab96). Tests ✓ Staging ✓. Production promote run 34603143211: quality gate ✓, Vercel+Convex deploy ✓ SUCCESS (Cloudflare mirror ✗ again — still the expired CLOUDFLARE_API_TOKEN). Verified live: new strings present in production bundles.
+
+Stage Summary:
+- Existing residents now get rent-only demands (move-in fees excluded unless typed deliberately); new residents keep the full breakdown; explanation surfaced in the composer UI.
+- WhatsApp template sends retry across en/en_US/en_GB locales — the most common "approved but failed" cause.
+- Remaining user action: verify in WhatsApp Business Manager that the template NAME is exactly atrium_rent_reminder, APPROVED, for the SAME phone number connected via Chakra; the result panel shows the exact provider error if it persists. Cloudflare mirror still needs CLOUDFLARE_API_TOKEN rotated.
+
+---
+
+## 2026-12-12 — Owner spec: four-chunk update (resources split, estate walkthrough refresh, matters cards, vega caption retirement)
+
+Task: (1) separate Resources pages per product, zero shared toggles; (2) refresh the interactive property/unit walkthrough to the app's current card designs; (3) align the Matters selection checkbox with the title row and slim the matter cards; (4) run the same taste pass the Atrium page received over the Vega and hub pages.
+
+Work Log:
+- Chunk 1 — Resources split. The shared ResourcesPage.tsx (1,651 lines, "Law Firms / Property Managers" switcher, cross-product What's-New filter) is RETIRED. New src/components/resources/: ResourcesShell (chrome only: header, sticky tabs, hero, cards, CTA, footer — no toggle, no switching prop), LegalResourcesPage (/resources + /vega/resources, legal corpus verbatim from the old page) and AtriumResourcesPage (/atrium/resources). App.tsx's two render sites pick the page by resourcesProduct (URL-seeded) in the house single-line Suspense form.
+- Chunk 1b — Atrium content upgrade: the shallow "Advanced Unit Management" hover-menu blurb is retired for three substantive guides (Multi-Unit Rent & Service Charge Reconciliation; Lease Renewal & Arrears Recovery Workflow (Nigeria) — state-law hedged, Lagos 7-day notice of intention, notice-period guidance; Tenancy Ledger Governance) plus a Service Charge Governance white paper; December 2026 What's-New entry records the release honestly per product surface (no cross-product mentions on either page).
+- Chunk 2 — estateChrome.tsx rebuilt on the app's current designs: PropertyListCard matches PropertyManagerView (red expired border + prop-expired-chip, ⚠ {d}d chip, blue Listed chip, touch-visible delete, 140px owner truncation); the Units tab is the reimagined console (UnitsAttentionBar triage, filter-chip toolbar + unit search + Console/Cards toggle — all wired and honest, demoUnitHealth mirrors useUnitHealth's rubric, calm cards with health dot/occupancy chip/resident/one key line/one primary fix, quiet work-first UnitRow with arrears tokens); the R41 interaction contract (Tier 1 quick actions + Tier 2 More, preview toasts) preserved underneath.
+- Chunk 3 — MatterList cards: checkbox slot self-center → self-start + mt-0.5 on an items-start row (aligns with the ~26px title row); card p-3→p-2.5, mb-2→mb-1.5, title-row mb-1.5→mb-1. Property cards untouched.
+- Taste pass on /vega + hub: the exhibits' mono museum-captions retire (13 caption entries + lightbox figcaption; labels stay on the selector chips, explanation in the tab copy — sr-only figcaptions keep a11y); hub audited clean (3D core renders, w13-caption is owner-directed section copy, no figcaptions, no hover-hidden copy).
+- Tests retargeted: roundQAPerf lazy-page list (two product pages replace the shared one), websiteRepositioning R47 block (split pages, no-toggle assertions, strict content separation: legal has zero "Property Managers", atrium zero "Law Firms") + the two suite-caption blocks, skeletonFamily/check-design-tokens ratchet 84→85 (estate walkthrough's action health dot mirrors the app's own UnitHealthBadge pulse).
+- Verification: tsc 0 errors; vitest 5,286 passed / 1 skipped; vite production build passes (26.8s); Playwright 1440 + 390 on /vega, /, /atrium, /atrium/resources, /vega/resources — zero horizontal overflow; vision-checked the new Units console (chips, health dots, keylines, attention bar all render), the caption retirement, and both resources pages' product purity.
+
+---
+Task ID: 74 (the four-chunk brief, 2026-12-12)
+Agent: Super Z (main)
+Task: Chunk 1 declutter the PracticePro landing page (retire the hero
+switcher box, the ALL-CAPS eyebrow and the "One Company. Two Products.
+One Suite" register); Chunk 2 fix the Vega walkthrough's hover/scroll
+strobing and give every stage accurate, real captures; Chunk 3 the
+dedicated Applications & Orders tab in Vega's Matter Details; Chunk 4
+harden the tab with Aldia document analysis and the DraftPro response
+launch.
+
+Work Log:
+- Chunk 1 — the hub hero is decluttered: the EcosystemSwitcher box (the
+  tabbed Atrium|Vega|Komplete preview) is deleted, the "End-to-End
+  Digital Infrastructure" eyebrow is retired with it, and the Product
+  Architecture register ("One company. Two products. One suite.") is
+  removed with its file (ProductArchitectureSection.tsx), its section
+  key, and its scroll-list entry — the copy column keeps its geometry
+  (col-span-7) so the silk ribbons now own the right half alone. The
+  r42-card-in card entrance had no consumer left — the class +
+  keyframes are deleted from index.css (dead-surface discipline). Fees
+  card stays on Endorsements.
+- Chunk 2 — the strobe root cause was the rail's instant
+  onMouseEnter-switch (a pass-through or a scroll-crossing fired
+  switch→reset→swap chains). The rail now speaks HOVER INTENT: a 160ms
+  dwell timer arms on enter, cancels on leave, a click commits
+  instantly and cancels the pending dwell. Stage panels + exhibits
+  cross-fade on a switch (keyed animate-fade-in, reduced-motion safe).
+  Exhibit accuracy: stage 02 carries FOUR real captures now — the Court
+  Mode endorsement composer (courtmode-composer.jpg) + the matter
+  chronology its entries feed + the Vox recording surface
+  (vox-recording.jpg) + the court diary; stage 03 adds the ALOA panel
+  (vega-aloa.jpg). PAGE_GROUPS gains the Court Mode & Vox group + the
+  ALOA panel so the lightbox opens on the exact capture clicked — the
+  diary exhibit previously opened the gallery on the DASHBOARD (an
+  unrelated screen; the round's "stuck on unrelated screens" report).
+- Chunk 3 — MatterTab gains 'applications_orders' (aliases
+  'applications' + 'orders' for deep links), the tab renders compact
+  (px-2.5/text-xs at rest, one line at 390px — verified), the cards
+  moved out of Endorsements onto it, Endorsements keeps notes + fees.
+- Chunk 4 — the record forms: applications track the filing party
+  ('ours' | 'opposing', a closed server vocabulary on
+  matter_applications.party — convex/applications.ts validates and
+  refuses foreign values; schema + hook updated), both cards attach the
+  filed document (uploads to the matter's Documents, tag
+  'process-filing', isCourtProcess, litigationStatus 'filed', linked
+  back by metadata.linkedKind/linkedRecordId — the linkage lives on
+  the document, the record keeps the court's own data). ALDIA gains
+  the filed-process posture (analyzeFiledProcess): classify
+  application/order/ruling/judgment, extract the key dates the document
+  states, assess response timing with the deadlines the document
+  itself states (never invented — the mandate says so). The assessment
+  renders per row (classification, stated dates, response steps with
+  flagged deadlines + the verify caveat). buildResponseDraft
+  pre-populates DraftPro via the newDraft modal: the matter caption
+  (court/suit/parties from the matter's own records), the record
+  verbatim, ALDIA's flagged obligations, and the standard response
+  sections as explicit placeholders — the headings aligned with the
+  record's own vocabulary.
+- Tests: websiteRepositioning + heroRibbons retargeted to the
+  decluttered hero (switcher/eyebrow/font-mono pins flipped, r42-card-in
+  retirement pinned in CSS); courtOrdersSurfaces retargeted to the new
+  tab + a new five-test battery pins the process-filing family, the
+  ALDIA posture, both cards' workflow, the DraftPro prefill and the
+  party writer; applicationsGuard mount pin updated. ui-primitives
+  ratchet improved 2159→2156 and re-baselined.
+- Verification: tsc 0 errors; vitest 5,292 passed / 1 skipped;
+  production build green (30.3s); Playwright
+  (scripts/fourchunk-verify.cjs, the webapp-testing pattern — 1440px +
+  390px on the hub, /vega and the demo app): 33/33 checks — no
+  switcher/eyebrow/register on the hub, a fast cursor sweep across the
+  rail does NOT switch stages while a 500ms dwell does, stage 02
+  defaults to the composer and every exhibit pages to its own capture,
+  the Applications & Orders tab renders with both cards + the record
+  form (party selector + ALDIA attach row) at both widths, Endorsements
+  no longer carries the cards. Vision-checked the hub hero (clean,
+  ribbons alone right), the walkthrough exhibits (real captures, chips,
+  no glitches), the tab and the form at 1440/390.
+
+Stage Summary:
+- All four chunks landed in one commit: the hub is decluttered, the
+  walkthrough is stable and capture-accurate, the app has a dedicated
+  Applications & Orders tab, and the filing-to-response workflow
+  (record → attach → ALDIA → DraftPro) is wired end to end. Convex note:
+  the party column + the recordApplication arg are additive — the
+  production Convex deploy (the promote pipeline's own step) activates
+  them; no backfill needed (legacy rows read as unspecified).
+
+---
+Task ID: r89-ergonomics (2026-12-12)
+Task: Single-pass polish + ergonomics upgrade — the four Document
+Viewer defects (KOZY tenancy-agreement viewer) + full-app inventory +
+ergonomics pass (docs/ui-ergonomics/), no marketing flair.
+
+Work Log:
+- Deployed the pending four-chunk round to production FIRST, per owner
+  direction: Convex targeted backend (run 92) + Vercel targeted
+  frontend (run 91), both green on 771ed891; live-verified sha on
+  practice-pro-vega.vercel.app (healthy).
+- Viewer fix 1 — blank rotate buttons: the b2539cda ADR-0004 migration
+  left default size md (px-4 py-2) on variant='bare' buttons pinned to
+  w-7 h-7; the padding's negative content box squeezed the flex-item
+  icon to width 0. Now iconOnly size sm + icon prop (28px square, zero
+  padding). Measured before/after: svg 0px -> 16px.
+- Viewer fix 2 — thumbnail strip: fixed h-[150px] row held 160px
+  buttons, ring clipped at the strip top (-1px clearance); row now
+  auto-sizes with pt-2.5 clearance (11px measured), inactive thumbs gain
+  hairline hover rings, page-number styling preserved.
+- Viewer fix 3 — tile-mode bottom clipping outside immersive: the
+  h-[80vh] min-h-[600px] wrapper over-shot the overflow-hidden Preview
+  pane; now h-full min-h-[420px] (PDF + loading + image branches) —
+  strip/hint stay inside the viewport (bottom 883 <= 900 with tiles on).
+- Viewer fix 4 — accent unification: the immersive overlay portal fell
+  back to the corporate-green :root register (outside the app skin
+  container) while inline wore the workspace blue — the same viewer
+  answered in two accents. New null-safe useAccentSkinClass() re-applies
+  the resolved skin on portal roots (rule codified in
+  AccentThemeContext); same applied to ui/Menu (checked items),
+  TeamMessageModal, OnboardUnitLedgerModal (their portals had the same
+  green fallback).
+- Same-class audit fixes: What's-New floater sat on toastSub (z-9998)
+  ABOVE the document preview overlay (z-5000) covering thumbnail page
+  numbers — new governed whatsNew rung z-2900 (below every modal);
+  viewer toolbar clipped at 390px — flex-wrap instead of cut controls;
+  ChatMessageBubble menu carried a raw inline zIndex 99999 (above the
+  crash tier) — normalized to the systemAlert rung.
+- Demo documents never previewed: fixtures pointed at a w3.org PDF
+  that CSP connect-src blocks (dev AND production), and FileViewer
+  fetched only blob:/data:/http* — relative URLs silently never loaded.
+  Demo PDFs now ship same-origin (/demo/, 6-page sample) + FileViewer
+  accepts relative paths.
+- Inventory + polish log: docs/ui-ergonomics/app-page-inventory.md
+  (routes from UIContext/View union, nav clusters, per-view sections,
+  ~90-modal registry grouped, portals/sites, per-screen audit notes
+  H/P/K) + docs/ui-ergonomics/polish-log.md (per-change rationale +
+  gates). Known demo-mode limitation logged, not changed: demo session
+  has no Convex auth, so Financials/Analytics/Archive surface the
+  ErrorBoundary in the demo workspace (production sessions
+  authenticated).
+- Gates: tsc 0/0 (root + convex), vitest 5292 passed (1 skipped),
+  identity audit green, ui-primitives ratchet held 2156, production
+  build 30.3s. Playwright: viewer verification 15/15 (both modes +
+  390px); app sweep both skins + mobile: 0px horizontal overflow, 0
+  blank icon buttons on every captured route. Sandbox note: the harness
+  polyfills Map/WeakMap.getOrInsertComputed (pdfjs-dist 6.5 needs the
+  Map Upsert API; sandbox Chromium predates it, user browsers ship it).
+
+Stage Summary:
+- The four owner defects are fixed and verified in both viewer modes;
+  the ergonomics pass found and fixed five same-class defects (z-tier
+  collision, mobile toolbar clip, CSP-broken demo PDFs, portal accent
+  fallback x3, ungoverned z-index). Inventory + polish log live under
+  docs/ui-ergonomics/. No business logic touched; Atrium/Vega product
+  separation preserved (each workspace wears its own register,
+  consistently across inline/immersive).
+- Deployed: r89 pushed as 37a82c7a (rebased onto origin/main); CI all
+  green (Tests 651, E2E 269, Staging 516, CodeQL 272, APK 1422);
+  production frontend promoted via the targeted Vercel workflow (run
+  48994942959) — live-verified sha 2a3d1e51 on practice-pro-vega.vercel.app
+  (healthy, APK 1.0.1001). No Convex changes this round (frontend/docs
+  only); the backend remains on run 92's schema.
+
+---
+Task ID: r90-vega-continuity-kit (2026-12-13)
+Task: Owner report on /vega — "LOOK AT HOW LARGE THIS IMAGE IS — it does
+not look good at all. Take another pass with the UI skills at the Vega
+page."
+
+Work Log:
+- Diagnosed live (band-by-band Playwright capture of
+  practice-pro-vega.vercel.app/vega at 1440/390, vision-audited): the
+  VegaTrust continuity column's mobile capture (vega-m-matters.jpg,
+  780x1688) was mounted full-column-width — 565px wide -> 1225px tall,
+  a viewport and a half. A phone screenshot worn as a broadsheet sheet:
+  its own tabs clipped at the fold, the governance column a dead void
+  beside it for 1.5 screens, and the ALOA nudge stacking on it.
+- The fix (the register the owner approved on /atrium's estate band):
+  the exhibit is re-christened THE CONTINUITY KIT — a full-width row
+  between the split and the segments sheet carrying the entry's own
+  words as exhibits: the matters file (vega-m-matters), the hearing
+  diary (vega-m-calendar — previously unused), the billing ledger
+  (vega-m-billing) as three handsets in the dark pocket bezel (R43
+  scale 0.72, w-fit, screen capped to viewport at narrow widths).
+  Copy untouched; the flagship handset rides every width, the diary
+  joins at md, the ledger completes the kit at xl.
+- Gates: tsc 0; vitest 5292 passed (1 skipped); ui-primitives ratchet
+  held 2156; design-token gate held (gray 0, textPx 69/72, z-index 0);
+  production build 31.8s. Playwright local verification at
+  1440/1024/768/390/320: handsets 301x628 outer / 281x608 screens, kit
+  3/2/1 by breakpoint, 0px horizontal overflow, 320px handset capped
+  280x583 (no off-viewport).
+
+Stage Summary:
+- One exhibit, one composition, one page register: phone captures hang
+  in the pocket frame, never full-column sheets. The VegaTrust band is
+  balanced (no dead column void), the oversized image is gone, and the
+  section reads as the editorial broadsheet it declares. No business
+  logic, no copy changes, no other band touched.
+- Deployed: r90 pushed as 6f2c5b9a (rebased onto origin/main eb2c6fa1);
+  first dispatch used the short sha — the workflow's checkout resolves
+  refs by name, so run 48997922052 failed before any gate; re-dispatched
+  with the full sha. Production promoted via the targeted Vercel
+  workflow (run 48998091079, all three jobs green: quality gate, Vercel
+  + Convex deploy with live verify, Cloudflare mirror). Live-verified on
+  practice-pro-vega.vercel.app: version.json sha 6f2c5b9a healthy;
+  desktop /vega trust band carries the three 281x608 handsets in bezels
+  (301x628 outer, 0px overflow); mobile serves the flagship handset at
+  281px with diary/ledger gated to md/xl. No Convex changes.
+---
+Task: Vega hero and matter-fee placement
+Date: 2026-12-12
+
+Work Log:
+- Removed the large Live Matter docket preview from the Vega landing-page hero,
+  retaining the hero headline, copy, signup CTA and video background.
+- Moved the matter Fees card from Endorsements into the Financials tab beside
+  billing; preserved the existing billing permission gate.
+- Updated focused source-contract tests to pin the requested placement.
+
+---
+Task: Tax & Compliance foundation
+Date: 2026-12-12
+
+Work Log:
+- Audited existing invoice VAT/WHT defaults, the Gemini expense-deductibility
+  agent, Atrium financial records, and tax-related help copy; recorded findings
+  and scope limits in `docs/tax-financial-audit.md`.
+- Added a server-side kobo tax engine, Admin-scoped profile/rule/evidence
+  mutations, versioned effective-dated rules, source-linked entries, disposal
+  worksheets, and append-only tax audit events.
+- Added the Admin-only Financials → Tax & Compliance console, bounded source
+  candidate review, rule/evidence review flags, ALOA/ARIA completeness-only
+  preflight, and CSV/XLSX/print exports.
+- Removed the Gemini expense tax conclusion and unversioned public tax claims;
+  removed missing-rate defaults from invoice calculations and made retainer
+  tax require an explicitly configured rate.
+- Downloaded a temporary Node 22 runtime from the official Node distribution,
+  verified its published SHA-256, and restored the already-declared `heic2any`
+  dependency locally without changing package manifests.
+- Verification: root and Convex typechecks pass; 43 focused tests pass; the
+  full suite has 5,182 passed, 19 failed and 1 skipped; lint has zero ESLint
+  errors but fails the proceedings-writer allowlist gate; production build
+  passes. The tax audit records the unresolved failures and implementation
+  limits. At this initial audit checkpoint, no tax commit, push, merge, or
+  deployment had been performed.
+- Follow-up production-gate fixes: removed the deleted tax agent from the
+  Gemini lazy-loading test inventory, moved print tables onto `ui/Table`, and
+  made its primitive-count test Windows-path agnostic. All 69 related tests
+  pass locally; remote full-suite validation is pending before promotion.
+- The tax foundation was subsequently committed to `main` as `a4f751bd` and
+  pushed; no production promotion occurred. Its first remote run failed two
+  tests (retired-agent path and raw-table ratchet), prompting the follow-up
+  fixes above. Promotion remains gated on a fresh passing production workflow.
+- The next CI run passed the compile/security/design/primitive gates and 5,300
+  tests, but exposed one time-dependent reminder test failure at the current
+  Lagos day boundary. Its fixture now anchors test dates to the Lagos calendar
+  day; the 16-test file passes locally. A new full remote run is still required.
+
+---
+Task: Matter workflows and Messages composer
+Date: 2026-12-13
+
+Work Log:
+- Added safe-area spacing to modal shells; improved matter fee categories,
+  starter templates, exclusive entry modes and pre-hearing reminders.
+- Added editable originating-process metadata and a pinned Applications &
+  Orders entry that opens the document detail view, including route-context
+  fallback when the document is not in the global document list.
+- Added alias-aware matter-detail reads and elapsed adjourned-date and
+  attributed follow-up completion states.
+- Removed the ALOA FAB from Messages and consolidated dictation and Vox polish
+  into one responsive composer flow.
+- Verification: 55 focused tests pass; root and Convex TypeScript checks pass;
+  lint has zero errors and all configured gates pass (79 existing warnings);
+  production build passes. No authenticated visual viewport check was run.
+- The first PR test gate found four stale source-contract assertions after the
+  originating-process prop and Messages voice-note recorder changed. Updated
+  those pins and strengthened the bearer check to cover every remaining upload
+  call; the six affected suites pass locally (105 tests). Fresh remote CI must
+  pass before any production promotion.
+
+---
+Task: Notification template & CTA routing overhaul (Atrium/Vega role matrix)
+Date: 2026-12-13
+
+Work Log:
+- OWNER SPEC ("fix the bug where email/WhatsApp buttons redirect to the
+  generic public marketing landing page"): audited every automated email +
+  WhatsApp template across the pipeline and enforced strict CTA routing by
+  audience type — internal staff get "Log In" → the product-scoped workspace
+  deep link; Residents/Clients get "Go to Portal" → their portal login with
+  email prefilled; no CTA ever lands on the marketing landing page.
+- convex/emailBranding.ts: new shared CTA helpers (loginParamForFirmProduct,
+  workspaceLoginUrl, portalLoginUrl, emailCtaButton, portalCtaForMessageType
+  + RESIDENT/CLIENT message-type sets); buildAutomatedEmailHtml gained the
+  optional portalCta button.
+- myFunctions.createTask: the external task email CTA pointed at the bare
+  marketing origin — now the assignee's own portal login; NEW internal-staff
+  task email ("Log In" → /tasks/<taskId>?login=<product>, smart-delivery
+  push gate); product-aware footers (Atrium/Vega/Komplete). sendTaskReminder
+  and sendJoinRequestEmailFallback got branded shells + correct CTAs.
+- portals.submitPaymentProof: portal_payment_proof was defined but NEVER
+  fired — the property manager was never notified of a submitted proof.
+  Now notifyFirmAdmins fires with the RESIDENT as the submitter (fixing the
+  inverted "(landlord) submitted a payment proof" actor bug — a landlord
+  receives rent remittances; a tenant submits payment proofs).
+- portals.sendAdminNotificationEmail: staff greeting + per-type "Log In" CTA
+  (payment proofs → /billing?billingTab=inbox&login=<product>). Maintenance
+  status-update email: branded + "Go to Portal". processScheduledMessages:
+  branded shell by message type (receipts included) + portal CTA for
+  resident/client types.
+- retainerBilling.processOutboxEntry: the fee note is now a proper law-firm
+  client email — "Dear Mr./Mrs. <client>", itemized rows (fee note / covers /
+  amount due / due date), Vega badge, "Pay Invoice in Portal" CTA → the
+  Client Portal login (replacing "reply to this email with your payment
+  evidence").
+- communications.sendWhatsAppCore Brevo fallback: branded shell + portal
+  CTA by message type (was bare unbranded <p> paragraphs).
+- Frontend: emailActions.ts pending-redirect allowlist extended to the
+  workspace deep links (/tasks/<id>, /billing with validated billingTab,
+  /messaging) with strict query validation; BillingView honours
+  ?billingTab= on mount so the Payment Proofs CTA lands on the right tab.
+- E2E role matrix (emailE2ETest.ts): fixtures now mirror the POST-overhaul
+  templates — 7 sends across the 4 owner inboxes: internal task ("Log In"),
+  payment-proof notification (Resident submitter + "Log In — Review in
+  Payment Proofs"), portal invite (Set Up My Password → /setup-password),
+  rent reminder (branded + payment link + "Go to Portal"), payment receipt
+  (branded, transactional + "Go to Portal"), client fee note ("Dear Mr.
+  Emeka Okafor" + "Pay Invoice in Portal"), landlord rent-collection notice
+  (correctly NO portal CTA — landlords are not portal users; the PM handles
+  remittance).
+- Verification: root tsc --noEmit clean; convex typecheck clean; production
+  build passes. Deployed to production (promote run 49075557480, sha
+  d6818d7d, version.json healthy); all CTA routes verified HTTP 200 on
+  live production; the new deep-link allowlist regexes confirmed in the
+  deployed bundle; Woosh role-matrix E2E run 49076077360 sent all 7
+  templates through the production pipeline with real Brevo messageIds
+  (7/7 success). All 7 templates rendered and visually verified (VLM):
+  correct greetings, roles, buttons, branding, naira symbols, no layout
+  breakage. Brevo event-feed verdicts stayed NO-EVENTS-YET within the
+  poll windows (feed lag); inbox arrival is verified on the owner's side
+  in the woosh.dpdns.org inboxes.
+
+---
+Task ID: r91-pwa-install-prompt (2026-12-13)
+Task: Owner brief — add a non-intrusive, brand-styled Add-to-Home-Screen
+/ PWA install prompt card in the bottom-right across PracticePro (Atrium,
+Vega, Komplete), strictly gated to signed-in WEB BROWSER sessions (never
+the Capacitor APK, never an already-installed standalone shell), with
+product-scoped titles; follow-up owner direction the same day: residents
+and clients get their own portal-scoped cards ("Add Client/Resident
+Portal to Home Screen"). Then push to production.
+
+Work Log:
+- Installability foundations (the site had NO manifest at all):
+  scripts/generate-pwa-icons.cjs (sharp) renders 192/512 "any" +
+  maskable PNGs from the brand marks (public/icons/* for the company,
+  public/brand/{vega,atrium,komplete}/*); 6 manifests committed —
+  /manifest.webmanifest (PracticePro), per-product manifests, and the
+  two PORTAL manifests (Atrium Resident Portal / Vega Client Portal,
+  matching the portal document titles) — all standalone display, 4-icon
+  sets; <link rel=manifest> added to index.html.
+- src/utils/pwaInstall.ts (pure, unit-gated): role-FIRST variant
+  resolution — Tenant → resident-portal, Client → client-portal
+  (regardless of what the owning firm runs; a Komplete firm's tenant is
+  still a resident), workspace users off the RESOLVED ProductContext
+  (unresolved 'unified' hydration default never flashes a Komplete
+  card; Pending accounts suppressed); exact owner-approved titles
+  (Add PracticePro Atrium/Vega/Komplete… / Add Resident Portal… / Add
+  Client Portal to Home Screen); shared one-tap subtitle with NO
+  offline claims (no service worker exists to back them); 21-day
+  "Not now" cooldown arithmetic; standalone/iOS/desktop-Safari
+  detection; manifest href management (per-variant + cache-bust).
+- src/hooks/usePwaInstallPrompt.ts: beforeinstallprompt captured FROM
+  BOOT (Chromium fires it pre-auth; the event cannot be re-captured
+  after an unmount, so the card stays mounted and mutes visually
+  instead), appinstalled + standalone display-mode → permanent
+  suppression, visibilitychange re-check (iOS manual install path),
+  native-dialog dismissal starts the same cooldown, 8s appearance
+  delay after all gates pass.
+- src/components/InstallPromptCard.tsx: the card — ApkUpdateBanner's
+  proven register (brand accent bar, white/zinc-900 surface, shadow-2xl,
+  rounded-2xl) with the product mark tile, Button primitives (ui/
+  ratchet: zero new raw elements), Chromium [Install]+[Not now] vs
+  iOS/desktop-Safari hint rows (Share → Add to Home Screen / File →
+  Add to Dock — never a dead button); placement clears the BottomNav +
+  ALOA FAB (workspace) and the portal nav (portals) per context; keeps
+  <link rel=manifest> pointed at the current variant so the browser
+  installs what the card advertised; impersonation-safe (an admin
+  previewing a portal is not the portal's device).
+- Z-ladder: new installPrompt tier (1090 — above nav/FAB veil, below
+  the bulk-action bar) in BOTH Z_TIERS and Z_CLASS (the zTiers 1:1
+  governance test caught the first attempt that touched only Z_CLASS).
+- tests/unit/pwaInstall.test.ts (19 cases): variant resolution matrix,
+  exact titles + honest-copy assertions, cooldown boundaries
+  (21d expiry, NaN corruption), platform classification, and a
+  manifest-asset audit — every manifest referenced by a variant exists
+  on disk with 192/512 any+maskable icons present.
+- Local QA (pre-commit, harness since removed): built + served dist —
+  unauthenticated landing shows NO card after 10s with zero page
+  errors (DOM-level check); all 5 variants screenshotted desktop +
+  mobile (pixel-verified: card surface + green primary button present
+  in the bottom-right region).
+- Gates: root tsc --noEmit 0; vitest suite green (zTiers + pwaInstall
+  25/25; full run pre-fix caught only the Z_TIERS mapping); npm run
+  lint green (ui-primitives ratchet held at 2156); production build
+  green.
+
+Stage Summary:
+- The web app is now genuinely installable, and the prompt is strictly
+  post-sign-in, web-only, product/portal-scoped, cooldown-respecting,
+  and honest (no offline claims). APK and installed-standalone sessions
+  never see it.
+- Deploy record: pushed 96f10fdd -> main (CI on the commit: Tests,
+  Staging, E2E smoke, CodeQL, Build Android APK ALL GREEN — the APK
+  build confirms the new manifest/icons break nothing in the Capacitor
+  shell, where the card is gated off anyway). Production promote run
+  49119948025 (pinned to 96f10fdd): quality gate + Vercel + Convex all
+  green. LIVE-VERIFIED on practice-pro-vega.vercel.app: version.json
+  sha=96f10fdd status=healthy; <link rel=manifest> present in the
+  served HTML; all 6 manifests + all icon sizes HTTP 200; all 5 card
+  titles + the shared subtitle + the cooldown LS key + both portal
+  manifest refs confirmed inside the live main bundle. Cloudflare
+  mirror SKIPPED by its own token check (CLOUDFLARE_API_TOKEN not
+  usable — standing secret issue, needs an owner-side rotation; the
+  mirror still serves an older build, unchanged by this round).
+
+## HOTFIX (2026-12-13, afternoon) — production login outage: verifyLogin called a ctx.db helper from an ACTION
+
+Incident (owner screenshot, practice-pro-vega.vercel.app/vega): EVERY
+login — web modal and APK — failed with
+  "Login error [CONVEX A(myFunctions:verifyLogin)] Server Error
+   Uncaught TypeError: Cannot read properties of undefined (reading 'query')"
+
+Root cause: the morning's portal-isolation round (db51c8bf) rewrote
+verifyLogin's account resolution to call findUserMatches(ctx, token)
+DIRECTLY. findUserMatches reads ctx.db — but verifyLogin is a Convex
+ACTION, and actions have no ctx.db (it is undefined), so
+ctx.db.query("users") threw before any credential was ever checked. All
+five findUserMatches call sites were mapped: startImpersonationSession
+(mutation), getUser (query), getUserForAuth (internalQuery) are safe;
+verifyLogin (action) was the sole crasher. The morning's unit suites
+stayed green because they are source-text assertions — they never execute
+the Convex action runtime, so the missing ctx.db was invisible.
+
+Fix (994e3443, behaviour-preserving; portal-first contract untouched):
+- NEW findUserMatchesForAuth internalQuery — the list-shaped sibling of
+  getUserForAuth (same Task-21 pattern: RAW records, server-only,
+  never client-callable). It runs findUserMatches in a real database
+  context.
+- verifyLogin now resolves its matches through
+  ctx.runQuery(internal.myFunctions.findUserMatchesForAuth, ...) — the
+  same routing resetPassword has used safely since Task 21. The
+  portal-first classification, the ambiguous-password staff-hood proof
+  and the portalRedirect routing are byte-identical.
+
+Regression guard (tests/unit/actionCtxDbGuard.test.ts, static repo
+pattern): (1) no ctx.db inside ANY action block across convex/*.ts —
+balanced-brace scanner, comments stripped, 101 actions scanned, with a
+scanner self-check so a parser regression cannot silently empty the
+suite; (2) findUserMatches is never called with an action ctx (the
+outage shape) and verifyLogin must route through findUserMatchesForAuth;
+(3) findUserMatchesForAuth must exist as an internalQuery.
+
+Gates (literal): vitest run 5365 passed + 1 skipped / 0 failed (incl.
+actionCtxDbGuard 4/4, userResolution 18/18, portalIsolation 11/11);
+root tsc --noEmit 0 errors; convex tsc --noEmit 0 errors. Frontend files
+untouched — no Vercel redeploy needed; Convex production deploy
+dispatched on the pinned SHA 994e3443 (run 49122944336).
+
+Lesson recorded: source-assertion suites cannot catch runtime-context
+mismatches (action vs db context). The new guard is the structural
+answer — the whole bug class, not just this instance.
+
+HOTFIX DEPLOY + LIVE VERIFICATION (same day):
+- Convex production deploy run 49122944336 (pinned SHA 994e3443):
+  quality gate (root tsc 0, convex tsc 0, identity audit, ADR-0004
+  ratchet, vitest 5365+1/0) + deploy + env re-rotation + live ping probe
+  — ALL GREEN.
+- DIRECT ACTION PROBE (ConvexHttpClient against
+  gregarious-malamute-537): verifyLogin with a nonexistent account now
+  returns the clean business result
+  {"success":false,"message":"Account not found. Please sign up."}
+  — no TypeError; the action executes end-to-end.
+- FULL UI PROBE (Playwright, the owner's exact flow): /vega → Log In →
+  modal "Log in to Vega" → nonexistent email + password → Enter. The
+  dialog renders "Account not found. Please sign up." The
+  "Login error [CONVEX A(myFunctions:verifyLogin)] Server Error
+  Uncaught TypeError: Cannot read properties of undefined (reading
+  'query')" banner is GONE. Screenshot: /tmp/render/vega-login-result.png
+  (session-local).
+- Frontend untouched (backend-only fix — the targeted Convex deploy is
+  the repo's sanctioned path for backend fixes; version.json still
+  reports the last frontend SHA 96f10fdd, healthy). The APK talks to the
+  same production Convex deployment, so APK logins are restored with no
+  APK rebuild.
+- Owner's account (prototypechigo@gmail.com) was NEVER probed — no
+  wrong-password attempts were made against any real account, so no
+  lockout budget was consumed. The owner can simply log in again.

@@ -131,8 +131,15 @@ describe("W6/W7 — the root page is the company's corporate home", () => {
     // R42→R46: the hero copy is the owner-supplied brief; the visual is
     // the ambient workspace photograph, STOPPED (R46: "you can use the
     // same image but stop it from moving about and being creepy").
-    expect(hub).toContain("We design, build, and run custom business solutions.");
-    expect(hub).toContain("End-to-End Digital Infrastructure");
+    // 2026-12-12 taste pass: the closing phrase carries the Atrium-style
+    // emphasis span (mint on the navy ground) — the copy itself is
+    // unchanged, so the guard asserts both fragments.
+    expect(hub).toContain("We design, build, and run");
+    expect(hub).toContain("custom business solutions.");
+    // 2026-12-12 (the declutter brief, owner direction): the
+    // "End-to-End Digital Infrastructure" label above the headline is
+    // RETIRED — "remove that legacy boilerplate feel."
+    expect(hub).not.toContain("End-to-End Digital Infrastructure");
     expect(hub).toContain("we build and manage the complete digital foundation");
     expect(hub).not.toContain("We build business software in Lagos");
     // The hero CTAs.
@@ -172,9 +179,9 @@ describe("W6/W7 — the root page is the company's corporate home", () => {
   });
 
   it("the hub positions the company broadly — we build systems, not 'a Lagos software company' (W7)", () => {
-    // R42: the eyebrow is the owner-supplied brief's tag; the body copy
-    // carries the systems message.
-    expect(hub).toContain("End-to-End Digital Infrastructure");
+    // R42's eyebrow tag was retired by the 2026-12-12 declutter brief
+    // (see the hero test); the body copy carries the systems message.
+    expect(hub).not.toContain("End-to-End Digital Infrastructure");
     // R28: the Lagos line is retired with the Vega/Atrium enumeration —
     // the sub-copy now reads "software and custom systems for businesses
     // like yours" with no city and no product list. ("Built in Lagos."
@@ -362,25 +369,30 @@ describe("W7 — the wow site: real screens, stack, and the preview system", () 
 
 describe("W8 — structured fluidity: the lattice system", () => {
   it("the hero shows structure that morphs — a converging network, not a blob (W8→R42)", () => {
-    // R45: the network fallback is retired with the clusters; the card
-    // entrance (r42-card-in) stays.
+    // R45: the network fallback is retired with the clusters. The card
+    // entrance (r42-card-in) is retired too — 2026-12-12 declutter: the
+    // hero's Ecosystem Switcher box was the entrance's only consumer,
+    // and the class + keyframes are deleted with it.
     expect(hub).not.toContain("r42-net-fallback");
-    expect(hub).toContain("r42-card-in");
+    expect(hub).not.toContain("r42-card-in");
+    expect(css).not.toContain(".r42-card-in");
   });
 
 
   it("sections pour into each other through visible SVG waves that morph as you scroll (W10, restored)", () => {
     expect(hub).toContain("FluidSeam");
     // R72: the hero→ticker seam is RETIRED — the ticker docks to the
-    // hero's bottom on the same navy ground (owner: "why does it sit
+    // hero's bottom on the same ground (owner: "why does it sit
     // separately on that strip… attach it to the bottom of the first
-    // page"). The first seam now pours the hero's own navy straight
-    // into the white body, directly under the docked strip. The final
-    // paper→dark close keeps phase 3.
+    // page"). The 2026-12-12 light rebuild re-registers the waves at the
+    // page's contrast moments: the first pour takes the hero's ivory
+    // ground into the white body, the mid-page pours carry the dark
+    // portfolio gallery, and the final pour takes the body's ivory into
+    // the ink close.
     expect(hubIndex).not.toContain('<FluidSeam from="#FBFBF9" to="#0A101C" phase={0}');
     expect(hubIndex).not.toContain('<FluidSeam from="#0A101C" to="#FFFFFF" phase={1}');
-    expect(hubIndex).toContain('<FluidSeam from="#050B18" to="#FFFFFF" phase={1}');
-    expect(hubIndex).toContain('<FluidSeam from="#FBFBF9" to="#0A101C" phase={3}');
+    expect(hubIndex).toContain('<FluidSeam from="#F7F8F6" to="#FFFFFF" phase={1}');
+    expect(hubIndex).toContain('<FluidSeam from="#F7F8F6" to="#11181C" phase={3}');
   });
 
 
@@ -389,31 +401,27 @@ describe("W8 — structured fluidity: the lattice system", () => {
   });
 
 
-  it("the hero is the ambient workspace alone, behind left-aligned copy, with a slimmer card (R42→R46)", () => {
-    // R42: the orb retired. R44: ambient video + the internet map. R45:
-    // the clusters are GONE. R46 (owner direction): "you can use the
-    // same image but stop it from moving about and being creepy" — the
-    // loop is retired; the SAME photograph stays as a still (the loop's
-    // rest frame), full-bleed at lg+ and a calm framed 4:3 panel below
-    // (the full-bleed crop on a 390px phone showed just 21% of the
-    // frame — a giant looming face behind the copy: "enlarged and
-    // shakey").
-    // The featured-solutions card floats bottom-right, SLIMMER (330px),
-    // telling OUR product story — Vega and Atrium, correctly named —
-    // and an Explore affordance that scrolls DOWN to the products.
+  it("the hero is the light editorial page — the copy left, the silk ribbons right (R42→R46, rebuilt + decluttered 2026-12-12)", () => {
+    // R42: the orb retired. R45: the clusters are GONE. R46 (owner):
+    // "stop it from moving about and being creepy" — no video, no photo.
+    // 2026-12-12 (the owner's parent-company brief): the hero is the
+    // light editorial page — the owner-supplied copy word for word on
+    // the warm ivory canvas. Then the SAME DAY the declutter brief
+    // retired the right-hand ECOSYSTEM SWITCHER box (the tabbed
+    // Atrium/Vega/Komplete preview) and the "End-to-End Digital
+    // Infrastructure" label: "eliminate visual clutter and let the
+    // light-mode editorial hero breathe." The R55 ribbons own the
+    // right half alone; the product routes live on the nav's Products
+    // dropdown and the close strip's institutional pathway.
     expect(hubHeroSection).not.toContain("NetworkScene");
     expect(hubHeroSection).not.toContain("w8-scene-enter");
-    expect(hubHeroSection).toContain("End-to-End Digital Infrastructure");
-    expect(hubHeroSection).toContain("We design, build, and run custom business solutions.");
-    // R55: the hairline-ribbon hero — the R53 WebGL2 contour-field shader
-    // is RETIRED (owner: "NO topographic / contour-map look. NO noise,
-    // NO fbm… NO WebGL, NO shaders… Plain 2D canvas only") and replaced
-    // by two 64-line silk ribbons on the RIGHT of the hero — PracticePro
-    // green (--color-primary-500) on the unchanged navy ground, additive
-    // blend, slow ~11s sway. No photo, no overlay: the ground colour is
-    // the hero's own background, unchanged since R53. The entrance
-    // staggers remain one-time arrivals; the ribbons are the only thing
-    // that animates after arrival.
+    expect(hubHeroSection).not.toContain("End-to-End Digital Infrastructure");
+    expect(hubHeroSection).toContain("We design, build, and run");
+    expect(hubHeroSection).toContain("custom business solutions.");
+    // R55: the hairline-ribbon hero — plain 2D canvas, zero dependencies,
+    // DPR-clamped, paused off-screen, ONE static frame under reduced
+    // motion. The light tone re-inks the silk (deep emerald, normal
+    // blend) instead of the navy additive glow.
     expect(hubHeroSection).toContain("<HeroRibbons");
     expect(hubHeroSection).not.toContain("BandsBackground");
     expect(hubHeroSection).toContain("HUB_HERO_GROUND");
@@ -421,34 +429,39 @@ describe("W8 — structured fluidity: the lattice system", () => {
     expect(hubHeroSection).not.toContain("ambient-still-panel.jpg");
     expect(hubHeroSection).not.toContain("object-[72%_center]");
     expect(hubHeroSection).not.toContain("<SwirlBands");
-    // R72: the hero cedes its bottom 3rem to the docked ticker —
-    // min-h-[calc(100dvh-3rem)] + the h-12 MarqueeStrip = exactly the
-    // first viewport, the ticker attached to the bottom of the first
-    // page instead of floating behind its own seam.
+    // R72 geometry holds: the hero cedes its bottom 3rem to the docked
+    // ticker — hero + strip = exactly the first viewport.
     expect(hubHeroSection).toContain("min-h-[calc(100dvh-3rem)]");
     expect(hubHeroSection).not.toContain("min-h-[100dvh]");
     // Nothing in the hero itself animates after arrival: no pinging badge
     // dot, no bobbing scroll cue (the chevron rests).
     expect(hubHeroSection).not.toContain("animate-ping");
     expect(hubHeroSection).not.toContain("w7-scroll-cue");
-    // The featured solutions: Vega + Atrium in their own names — R45:
-    // a slimmer card (330px, tighter air).
-    expect(hubHeroSection).toContain("FeaturedSolutionsCard");
-    expect(hubHeroSection).toContain("w-[330px]");
-    expect(hubHeroSection).not.toContain("w-[400px]");
-    expect(hubHeroSection).toContain("<VegaMark");
-    expect(hubHeroSection).toContain("<AtriumMark");
-    expect(hubHeroSection).toContain("Legal Practice OS");
-    expect(hubHeroSection).toContain("Property Management OS");
-    expect(hubHeroSection).toContain("Explore both products");
-    // Explore scrolls DOWN to the products (Our Work), never away.
-    expect(hubHeroSection).toContain("onExplore={() => scrollTo('ourWork')}");
+    // THE ECOSYSTEM SWITCHER is RETIRED (2026-12-12 declutter brief —
+    // "delete the tabbed Atrium/Vega/Komplete preview box … eliminate
+    // visual clutter"): the component, its tablist, its product marks
+    // and its captures are all gone from the hero, and the hero no
+    // longer takes the onOpenProduct route prop (the nav's Products
+    // dropdown and the close strip carry the product routes).
+    expect(hubHeroSection).not.toContain("EcosystemSwitcher");
+    expect(hubHeroSection).not.toContain("hub-switcher");
+    expect(hubHeroSection).not.toContain("Legal Practice OS");
+    expect(hubHeroSection).not.toContain("Property Management OS");
+    expect(hubHeroSection).not.toContain("The unified suite");
+    expect(hubHeroSection).not.toContain("vega-page-r74.jpg");
+    expect(hubHeroSection).not.toContain("atrium-page.jpg");
+    expect(hubHeroSection).not.toContain("onOpenProduct");
+    expect(hubHeroSection).not.toContain("onStartKomplete");
+    // The secondary CTA still explores the work in place (scrolls to Our
+    // Work), never away.
+    expect(hubHeroSection).toContain("onClick={() => scrollTo('ourWork')}");
     expect(hubHeroSection).not.toContain("Vega Legal &amp; Property Suite");
     // R44 (owner: "ensure the font still matches across"): the hero
-    // wears the site's own stacks — Space Grotesk display, IBM Plex
-    // Mono labels, Figtree body — never the referenced site's fonts.
+    // wears the site's own stacks — Space Grotesk display, Figtree body
+    // — never the referenced site's fonts. (The IBM Plex Mono labels
+    // went with the eyebrow and the switcher box — the decluttered hero
+    // carries no small-caps labels at all.)
     expect(hubHeroSection).toContain("font-display");
-    expect(hubHeroSection).toContain("font-mono");
     expect(hubHeroSection).not.toMatch(/font-(inter|geist)|Inter[, '"]|Geist/);
     // The diorama's stage machinery is gone with it. ("Money recorded" is
     // NOT asserted here — it is also a legitimate What-we-do capability
@@ -720,7 +733,8 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     // retired Sound-familiar? mirror; the hero now states what we do.
     // R42: the hero copy is the owner-supplied glassmorphic brief.
     expect(hub).not.toContain("Spreadsheets, chat threads, memory and paper");
-    expect(hub).toContain("We design, build, and run custom business solutions.");
+    expect(hub).toContain("We design, build, and run");
+    expect(hub).toContain("custom business solutions.");
     expect(hub).toContain("From custom software and system integrations");
   });
 
@@ -752,18 +766,21 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     // No seam between the hero and its base bar.
     expect(hubIndex.slice(heroAt, marqueeAt)).not.toContain("FluidSeam");
     // The first seam comes AFTER the strip and pours the hero ground
-    // (#050B18) into the white body.
+    // (#F7F8F6 ivory) into the white body.
     const firstSeamAfter = hubIndex.indexOf("<FluidSeam", marqueeAt);
     expect(firstSeamAfter).toBeGreaterThan(marqueeAt);
-    expect(hubIndex.slice(marqueeAt, firstSeamAfter + 200)).toContain('from="#050B18" to="#FFFFFF"');
+    expect(hubIndex.slice(marqueeAt, firstSeamAfter + 200)).toContain('from="#F7F8F6" to="#FFFFFF"');
     // The strip: a fixed slim 48px bar (h-12) on the hero's own ground,
     // hairline top border only — not the old padded band (no py-5, no
-    // border-y, no separate #0A101C ground).
+    // border-y, no separate ground). 2026-12-12: the hero's ground is the
+    // ivory canvas, so the strip re-inks to it (ink mono caps, emerald
+    // diamonds, a slate hairline).
     expect(hubMarquee).toContain("h-12");
-    expect(hubMarquee).toContain("border-t border-white/10");
-    expect(hubMarquee).toContain("bg-[#050B18]");
+    expect(hubMarquee).toContain("border-t border-[#11181C]/10");
+    expect(hubMarquee).toContain("bg-[#F7F8F6]");
     expect(hubMarquee).not.toContain("py-5");
     expect(hubMarquee).not.toContain("border-y");
+    expect(hubMarquee).not.toContain("bg-[#050B18]");
     expect(hubMarquee).not.toContain("bg-[#0A101C]");
     // And the hero cedes exactly 3rem so hero + strip = the first page.
     expect(hubHeroSection).toContain("min-h-[calc(100dvh-3rem)]");
@@ -909,9 +926,12 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaSuite).toContain("/assets/landing/app/tasks-team.jpg");
     expect(vegaSuite).toContain("/assets/landing/app/matter-notes.jpg");
     // R74: the 'LIVE CAPTURE —' label prefix retires everywhere (owner:
-    // a live shot needs no caption — showing it says it). The captions
-    // keep describing WHAT the screen is, without the label.
-    expect(vegaSuite).toContain("THE MATTERS LEDGER");
+    // a live shot needs no caption — showing it says it). TASTE PASS
+    // 2026-12-12 (the Atrium page's caption retirement, applied to Vega):
+    // the mono museum-captions under the exhibits are gone entirely —
+    // the exhibit chip labels the view, the tab copy explains it.
+    expect(vegaSuite).toContain("label: 'Ledger'");
+    expect(vegaSuite).not.toContain("caption:");
     expect(vegaSuite).not.toContain("LIVE CAPTURE");
   });
 
@@ -925,14 +945,11 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     }
   });
 
-  it("R56: the hero is the light-enterprise register — white ground, the copy + the clip band only", () => {
+  it("R56: the hero is the light-enterprise register — white ground, focused copy + clip band (rebuilt 2026-12-12)", () => {
     // R56 (owner: "a clean, modern, light-themed, enterprise-grade landing
     // page"): the full-screen photograph and its dark gradient are
-    // RETIRED; the hero is white with a crisp headline on legal workflow
-    // automation and dual CTAs (navy Get Started + outline View Live
-    // Demo). 2026-11-22: the dashboard preview card is retired too — the
-    // hero is the copy + the clip band, nothing else (the all-views
-    // walk lives in the suite's See All gallery).
+    // RETIRED; the hero is white. The chambers headline and CTA remain the
+    // focus without a large matter-preview card competing with them.
     expect(vegaHero).not.toContain("bg-clip-text");
     expect(vegaHero).not.toContain("text-transparent");
     expect(vegaHero).not.toContain("vg-pleading");
@@ -962,31 +979,33 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaHero).not.toContain("h-px w-24 bg-vega-gilt");
     expect(vegaHero).not.toContain("vg-hero-bg");
     expect(vegaHero).not.toContain("vg-grain");
+    // The oversized matter-preview card stays out of the landing hero.
+    expect(vegaHero).not.toContain("MatterPreview");
+    expect(vegaHero).not.toContain("LIVE MATTER");
+    expect(vegaHero).not.toContain("High Court of Lagos State");
+    expect(vegaHero).not.toContain("Court of Appeal, Lagos Division");
     // 2026-11-22 (owner direction): the standalone app.practicepro.ng
-    // Dashboard viewer card that sat between the clip band and "One
-    // workspace, every workflow" is RETIRED — scrolling down from the
-    // hero/video goes DIRECTLY to the suite band, and all-views
-    // browsing lives inside the suite's See All gallery. The hero is
-    // the copy + the clip band, nothing else.
+    // Dashboard viewer card stays retired; all-views browsing lives inside
+    // the explorer's See All gallery.
     expect(vegaHero).not.toContain("/assets/landing/app/dashboard.jpg");
     expect(vegaHero).not.toContain("app.practicepro.ng");
     expect(vegaHero).not.toContain("AppShotLightbox");
     expect(vegaHero).not.toContain("ExpandHint");
     expect(vegaHero).not.toContain("OPEN THE INTERACTIVE PREVIEW");
     expect(vegaHero).not.toContain("LIVE CAPTURE");
-    // The headline sells legal workflow automation in Nigeria.
-    expect(vegaHero).toContain("Legal workflow automation");
-    expect(vegaHero).toContain("Nigerian law firms");
+    // The headline sells the courtroom register (2026-12-12 brief).
+    expect(vegaHero).toContain("Run the chambers");
+    expect(vegaHero).toContain("without dropped dates or scattered files.");
     expect(vegaHero).toContain("NO CREDIT CARD · 30-DAY TRIAL · DRAFTPRO INCLUDED");
     // 2026-11-25 (product-scoped signup round): ONE honest primary CTA —
     // "Get Started" opens the Vega-scoped signup modal directly (Vega —
     // Legal OS pre-selected). The "View Live Demo" secondary CTA is
     // RETIRED with the false-demo removal: it opened the LeadCaptureModal
     // ("Access Interactive Demo"), whose production behavior was a
-    // lead-capture hand-off to signup — a bait-and-switch. No demo option
-    // was added to compensate. The suite showcase keeps the captures and
-    // stays reachable from the nav's "The Suite" (scrollTo('suite') in
-    // VegaShell).
+    // lead-capture hand-off to signup — a bait-and-switch that no longer
+    // has a place on the page. No demo option was added to compensate.
+    // The suite showcase keeps the captures and stays reachable from the
+    // nav's "The Suite" (scrollTo('suite') in VegaShell).
     expect(vegaSite).toContain("Get Started");
     expect(vegaSite).not.toContain("View Live Demo");
     expect(productPages).not.toContain("View Live Demo");
@@ -1368,12 +1387,15 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(board).toContain("All Users · ");
     expect(board).toContain("Preview");
     // WIRED into both seats: the gallery exhibits and the suite panel
-    // (compact), with the redundant Task list retired.
+    // (compact), with the redundant Task list retired. TASTE PASS
+    // 2026-12-12: the exhibits' museum-captions retired with the rest —
+    // the selector chips (Task board / Team tasks) carry the labels.
     expect(suite).toContain("preview: 'taskboard'");
     expect(suite).toContain("preview: 'teamtasks'");
     expect(suite).toContain("TaskBoardPreview");
-    expect(suite).toContain("THE TASK BOARD — A TRUE KANBAN: CLICK A CARD TO ADVANCE IT");
-    expect(suite).toContain("TEAM TASKS — FILTER BY COUNSEL; SHARED FILES CARRY CO-ASSIGNEES");
+    expect(suite).toContain("label: 'Task board'");
+    expect(suite).toContain("label: 'Team tasks'");
+    expect(suite).not.toContain("caption:");
     expect(suite).not.toContain("label: 'Task list'");
     expect(lightbox).toContain("TaskBoardPreview");
     expect(lightbox).toContain("current.preview");
@@ -1496,7 +1518,13 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaAIDrafting).toContain("The deadline computer");
     expect(vegaAIDrafting).toContain("The drafting studio");
     expect(vegaAIDrafting).toContain("7 · 3 · 1 cadence");
-    expect(vegaAIDrafting).toContain("HCCPR 2019");
+    // 2026-13-12 (the claims-cleanup chunk): the ledger now runs the REAL
+    // deadline engine (computeServiceDeadlines from src/legal/cprWindows.ts)
+    // instead of hard-coded rows — the section imports the engine and the
+    // verified citation strings (e.g. "Order 17 Rule 1(2) of the High
+    // Court of Lagos State (Civil Procedure) Rules 2019") are asserted in
+    // the cprWindows unit tests, not duplicated into the page source.
+    expect(vegaAIDrafting).toContain("computeServiceDeadlines");
   });
 
   it("R40: the stat-chip row and the mono index line are both retired", () => {
@@ -1552,9 +1580,19 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaSuite).toContain("/assets/landing/app/analytics.jpg");
     expect(vegaSuite).toContain("/assets/landing/app/invoice-bank.jpg");
     expect(vegaSuite).not.toContain("LIVE CAPTURE");
-    // R42 kept: tabs switch on hover/tap and the exhibits page through a
-    // selector (aria-pressed) — the swap story survives.
-    expect(vegaSuite).toContain("onMouseEnter={() => onActivate(i)}");
+    // R42 kept and REWORKED (2026-12-12, the four-chunk strobe brief): the
+    // rail still speaks hover+click, but hover is now HOVER INTENT —
+    // entering an arm starts a 160ms dwell (armHoverIntent), leaving
+    // cancels (clearDwell), a click commits instantly (commitStage, which
+    // also cancels the pending dwell). The old instant
+    // onMouseEnter-switch that strobed on pass-throughs/scroll crossings
+    // is retired; the exhibits page through a selector (aria-pressed) and
+    // the stage/exhibit swaps cross-fade (keyed animate-fade-in).
+    expect(vegaSuite).toContain("onMouseEnter={() => armHoverIntent(i)}");
+    expect(vegaSuite).toContain("onClick={() => commitStage(i)}");
+    expect(vegaSuite).toContain("onMouseLeave={clearDwell}");
+    expect(vegaSuite).toContain("dwellTimer");
+    expect(vegaSuite).not.toContain("onMouseEnter={() => onActivate(i)}");
     expect(vegaSuite).toContain("aria-pressed={shot === i}");
     expect(vegaSuite).not.toContain("intake to judgment");
   });
@@ -1960,26 +1998,52 @@ describe("W4 — structured data: Organization + per-product apps", () => {
     // is inside, at the bottom... I say built by Practice Pro." And: "the
     // resources should not be inside Practice Pro anymore... the Atrium one
     // should be in Atrium, the Vega one should be in Vega."
-    const resources = read("src", "components", "ResourcesPage.tsx");
+    // OWNER SPEC 2026-12-12 (Chunk 1): the ONE shared ResourcesPage — and
+    // its "Law Firms / Property Managers" switcher — is retired for two
+    // product-separated pages. The shared shell owns the chrome only;
+    // each page carries ONLY its own product's corpus.
+    const legal = read("src", "components", "resources", "LegalResourcesPage.tsx");
+    const atrium = read("src", "components", "resources", "AtriumResourcesPage.tsx");
+    const shell = read("src", "components", "resources", "ResourcesShell.tsx");
+    expect(() => read("src", "components", "ResourcesPage.tsx")).toThrow();
     // The header carries the PRODUCT's mark and name — not the company's.
-    expect(resources).toContain("<ProductMark product={activeProduct}");
-    expect(resources).toContain("{productDisplay}");
+    expect(shell).toContain("<ProductMark product={product}");
+    expect(shell).toContain("{productDisplay}");
     // The document identity (favicon + title) follows the product.
     // Mount-gated identity child (never clobbers the in-app shell
     // identity when the flag is absent).
-    expect(resources).toContain("useProductBranding(product, true)");
-    expect(resources).toContain("applyDocumentIdentity && <ProductIdentity");
-    // Switching product navigates to that product's own resources page.
-    expect(resources).toContain("onSwitchProduct");
+    expect(shell).toContain("useProductBranding(product, true)");
+    expect(shell).toContain("applyDocumentIdentity && <ProductIdentity");
+    // NO product switching anywhere: the shared toggle is retired for
+    // good — no handler, no copy. The chrome carries no audience-toggle
+    // strings; each page carries only its OWN audience's vocabulary (the
+    // legal page may say "Law Firms" in its own prose — the Atrium page
+    // may not, and vice versa).
+    expect(shell).not.toContain("onSwitchProduct");
+    expect(shell).not.toContain("Law Firms");
+    expect(shell).not.toContain("Property Managers");
+    expect(legal).not.toContain("Property Managers");
+    expect(atrium).not.toContain("Law Firms");
+    // Strict content separation: the legal page carries the legal
+    // corpus; the Atrium page carries the property corpus.
+    expect(legal).toContain("NDPA 2023 Compliance Primer");
+    expect(legal).toContain("Getting Started with Vega");
+    expect(legal).not.toContain("Atrium OS");
+    expect(atrium).toContain("Tenancy Ledger Governance");
+    expect(atrium).toContain("Lease Renewal & Arrears Recovery Workflow");
+    expect(atrium).not.toContain("ALOA AI Copilot");
+    // Both routes stay product-scoped in the app wiring.
     expect(appIndex).toContain("'/vega/resources'");
     expect(appIndex).toContain("'/atrium/resources'");
     // PracticePro appears exactly where the owner puts it: the builder's
     // credit at the bottom — never as the product's name.
-    expect(resources).toContain("is built by PracticePro Systems Ltd");
-    expect(resources).not.toContain("PracticePro Vega");
-    expect(resources).not.toContain("PracticePro Atrium");
-    expect(resources).not.toContain("PracticePro VEGA");
-    expect(resources).not.toContain("PracticePro ATRIUM");
+    expect(shell).toContain("is built by PracticePro Systems Ltd");
+    for (const src of [legal, atrium, shell]) {
+      expect(src).not.toContain("PracticePro Vega");
+      expect(src).not.toContain("PracticePro Atrium");
+      expect(src).not.toContain("PracticePro VEGA");
+      expect(src).not.toContain("PracticePro ATRIUM");
+    }
     // The company (hub) page no longer routes to a company resources page —
     // resources live with the products.
     expect(hubShell).not.toContain("onResources");

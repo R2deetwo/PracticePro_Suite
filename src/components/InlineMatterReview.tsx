@@ -4,6 +4,7 @@ import { Matter } from '../types';
 import { BellIcon, BellPlusIcon, TrashIcon, CheckCircleIcon } from '../constants';
 import { useCoreState } from '../contexts/CoreContext';
 import { useDataActions } from '../contexts/DataContext';
+import { useUI } from '../contexts/UIContext';
 import { Button } from './ui';
 import { Z_CLASS } from '../overlays/constants';
 
@@ -25,6 +26,7 @@ const PRESET_DAYS: Array<{ days: number; label: string }> = [
 
 const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
     const { updateItem } = useDataActions();
+    const { addToast } = useUI();
     const [isOpen, setIsOpen] = useState(false);
     const [showCustomDate, setShowCustomDate] = useState(false);
     const [customDateValue, setCustomDateValue] = useState('');
@@ -73,12 +75,24 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
     const clearReminder = (e: React.MouseEvent) => {
         e.stopPropagation();
         updateMatter({ ...matter, reviewReminder: undefined });
+        // UI polish round (owner spec): the feedback is explicit — CLEARING
+        // deletes the reminder with NO completion record (vs Mark as
+        // reviewed, which completes it). The user is never left guessing why
+        // the badge went away.
+        addToast('Review reminder cleared — no completion record kept.', { type: 'info' });
     };
 
-    const dismissReminder = (e: React.MouseEvent) => {
+    // UI polish round (owner spec): completing a review is ALWAYS available
+    // (not just once overdue), and the completion is EXPLICIT — the reminder is
+    // marked reviewed (dismissed + a completedAt stamp), never silently hidden.
+    const markReviewed = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (reminder) {
-            updateMatter({ ...matter, reviewReminder: { ...reminder, dismissed: true } });
+            updateMatter({
+                ...matter,
+                reviewReminder: { ...reminder, dismissed: true, completedAt: new Date().toISOString() }
+            });
+            addToast(`Marked as reviewed — the review badge clears for “${matter.title}”.`, { type: 'success' });
         }
     };
 
@@ -141,17 +155,15 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
                     {isDue ? 'Review overdue' : isSoon ? `Review in ${daysUntil} day${daysUntil === 1 ? '' : 's'}` : `Review ${formatDate(reminder.remindAt)}`}
                 </span>
 
-                {/* TOUCH-VISIBILITY FIX: was `opacity-100 md:opacity-0 md:group-hover:
-                    opacity-100 md:group-focus-within:opacity-100` — hover/focus-within
-                    reveal never fires on touch, so these chip actions were invisible
-                    on WebViews ≥768px. Always rendered now. */}
+                {/* UI polish round: always-visible actions with HONEST labels —
+                    "Mark as reviewed" COMPLETES the reminder (dismissed + a
+                    completedAt stamp); "Clear" deletes it entirely. The tooltip
+                    states the difference so nobody guesses why a badge stays. */}
                 <div className="flex items-center gap-1 ml-1">
-                    {isDue && (
-                        <button onClick={dismissReminder} aria-label="Mark Done" title="Mark Done" className="hover:text-green-600 bg-white/50 dark:bg-black/20 rounded p-0.5">
-                            <CheckCircleIcon className="w-3 h-3" />
-                        </button>
-                    )}
-                    <button onClick={clearReminder} aria-label="Clear Reminder" title="Clear Reminder" className="hover:text-red-500 bg-white/50 dark:bg-black/20 rounded p-0.5">
+                    <button onClick={markReviewed} aria-label="Mark as reviewed" title="Mark as reviewed — completes this reminder (the badge clears)" className="hover:text-green-600 bg-white/50 dark:bg-black/20 rounded p-0.5">
+                        <CheckCircleIcon className="w-3 h-3" />
+                    </button>
+                    <button onClick={clearReminder} aria-label="Clear Reminder" title="Clear — removes the reminder entirely (no completion record)" className="hover:text-red-500 bg-white/50 dark:bg-black/20 rounded p-0.5">
                         <TrashIcon className="w-3 h-3" />
                     </button>
                 </div>

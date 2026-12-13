@@ -318,12 +318,12 @@ const VmsAccessGate: React.FC<{
                   review of your estate.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="bg-white/10 rounded-xl p-4">
+                  <div className="bg-white/10 rounded-lg p-4">
                     <p className="text-2xs font-bold text-white/60 uppercase tracking-wider mb-1">Standard estates</p>
                     <p className="text-xl font-black">₦90,000<span className="text-sm font-normal text-white/70">/year</span></p>
                     <p className="text-2xs text-white/60 mt-1">₦7,500/mo equivalent · up to 50 units</p>
                   </div>
-                  <div className="bg-white/10 rounded-xl p-4">
+                  <div className="bg-white/10 rounded-lg p-4">
                     <p className="text-2xs font-bold text-white/60 uppercase tracking-wider mb-1">Large / multi-estate</p>
                     <p className="text-xl font-black">Custom quote</p>
                     <p className="text-2xs text-white/60 mt-1">Per estate/unit tier · arranged with the founder</p>

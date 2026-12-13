@@ -42,6 +42,9 @@ export async function formatVox(request: VoxFormatRequest): Promise<VoxFormatOut
     existingText: request.existingText || undefined,
     entityContext: request.entityContext?.length ? request.entityContext : undefined,
     formFields: request.formFields?.length ? request.formFields : undefined,
+    // CHUNK 1: the explicit Nigerian legal section formatter (motion prayers,
+    // grounds, affidavit, pleading paragraphs…) — styles never mix.
+    sectionType: request.sectionType || undefined,
     callerApiKey: getGeminiApiKey() || undefined,
     sessionToken: readSessionBearer(),
   });

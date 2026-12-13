@@ -1,17 +1,16 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
-import { Draggable, Droppable } from '@hello-pangea/dnd';
+// APP-17 (2026-12-10): @hello-pangea/dnd is GONE from the notes tree. The
+// library wrapped every list and showed a drag handle on hover, but the
+// onDragEnd handler in NotesView was a NO-OP — it read the drop result and
+// discarded it, so dragging a page visually snapped back and reordered
+// nothing. Implementing real reordering needs a persisted order contract on
+// notebooks/pages; until that lands the handle is an honest lie removed.
 import { NoteNotebook, NotePage, Matter } from '../../types';
 import { MATTERS_NOTEBOOK_ID } from '../../constants';
 import { getEventTypeBadgeClass } from '../../utils/colorUtils';
 import Tooltip from '../Tooltip';
 import { ZapIcon, CogIcon, DocumentIcon, CheckCircleIcon, UserCircleIcon } from '../../constants';
-
-// Note: @hello-pangea/dnd works natively with React 18 StrictMode.
-// The old StrictModeDroppable workaround is no longer needed.
-const StrictModeDroppable = ({ children, ...props }: any) => {
-    return <Droppable {...props}>{children}</Droppable>;
-};
 
 const BackIcon: React.FC = () => (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -29,9 +28,6 @@ const PlusIcon: React.FC<{ className?: string }> = ({ className }) => (
 );
 const TrashIcon: React.FC<{ className?: string }> = ({ className }) => (
     <svg xmlns="http://www.w3.org/2000/svg" className={className || "h-4 h-4"} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
-);
-const DragHandleIcon: React.FC<{ className?: string }> = ({ className }) => (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
 );
 
 interface NoteColumnProps {
@@ -128,13 +124,10 @@ export const NoteColumn: React.FC<NoteColumnProps> = React.memo((props) => {
         parentId: string | null = null,
         currentMatterId?: string
     ) => {
-        // Only allow dragging pages, not matters or notebooks (for now, to simplify)
-        const isDraggableList = treeType === 'page';
-        
+        // Only pages were ever drag targets — and even that was cosmetic (see
+        // the APP-17 note in the header).
         return (
-            <StrictModeDroppable droppableId={droppableId} type="page" isDropDisabled={!isDraggableList}>
-                {(provided: any) => (
-                    <ul {...provided.droppableProps} ref={provided.innerRef} className={`space-y-1 ${parentId ? 'pl-4' : 'p-2'}`}>
+            <ul className={`space-y-1 ${parentId ? 'pl-4' : 'p-2'}`}>
                         {treeItems.map((item, index) => {
                             const itemIdPrefix = treeType === 'notebook' ? 'notebook' : treeType === 'matter' ? 'matter' : 'page';
                             const itemId = `${itemIdPrefix}_${item.id}`;
@@ -164,14 +157,11 @@ export const NoteColumn: React.FC<NoteColumnProps> = React.memo((props) => {
                             const childDroppableId = `page_${item.id}`;
                             
                             return (
-                                <Draggable key={item.id} draggableId={item.id} index={index} isDragDisabled={!isDraggableList || isSystemNote}>
-                                    {(provided: any) => (
-                                        <li ref={provided.innerRef} {...provided.draggableProps} className="group/item">
+                                <li key={item.id} className="group/item">
                                             <div
                                                 onClick={() => onSelect(currentLevel, itemId)}
                                                 className={`flex items-center gap-1 p-2 rounded-md cursor-pointer transition-colors ${isPathActive ? `bg-primary-100 dark:bg-primary-900/40 ${colorClass}` : `hover:bg-slate-100 dark:hover:bg-dim-700/50`}`}
                                             >
-                                                <div {...provided.dragHandleProps} className={`cursor-grab text-dim-400 ${isDraggableList && !isSystemNote ? 'opacity-0 group-hover/item:opacity-100' : 'opacity-0 cursor-default'}`}><DragHandleIcon className="w-4 h-4"/></div>
                                                 <div className="w-5 flex-shrink-0 flex items-center justify-center">
                                                     {(childrenToRender.length > 0) && (
                                                         <button onClick={(e) => { e.stopPropagation(); handleExpandToggle(item.id); }} className="p-1 -m-1">
@@ -200,14 +190,9 @@ export const NoteColumn: React.FC<NoteColumnProps> = React.memo((props) => {
                                             </div>
                                             {isExpanded && childrenToRender.length > 0 && renderTree(childrenToRender, 'page', currentLevel, childDroppableId, item.id, currentMatterId)}
                                         </li>
-                                    )}
-                                </Draggable>
                             );
                         })}
-                        {provided.placeholder}
                     </ul>
-                )}
-            </StrictModeDroppable>
         );
     };
 

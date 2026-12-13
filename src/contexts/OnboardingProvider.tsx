@@ -30,6 +30,10 @@ export const OnboardingProvider: React.FC<{ children?: React.ReactNode }> = ({ c
     resetAllTips(true);
     setStepIndex(0);
     setIsTourRunning(true);
+    // A manual start (Help → Start tour, Settings → Restart tour) means the
+    // user is actively engaging with the tour — clear any
+    // explicit-dismissal suppression from a previous run this session.
+    try { sessionStorage.removeItem('practicepro_tour_auto_dismissed'); } catch { /* noop */ }
   }, [resetAllTips]);
 
   // PERSISTENCE: Tour completion is written to BOTH localStorage (fast
@@ -56,6 +60,16 @@ export const OnboardingProvider: React.FC<{ children?: React.ReactNode }> = ({ c
 
   const stopTour = React.useCallback((complete = true) => {
     setIsTourRunning(false);
+    if (!complete) {
+      // TOUR RESET FIX (owner report 2026-12-10, follow-up): an explicit
+      // dismissal (X button / backdrop tap) must NOT be re-ambushed by the
+      // app-shell auto-start effect 5s later. Record the dismissal for this
+      // browsing session; the tour stays available from Help → Start tour
+      // and Settings → Restart tour (both call startTour/resetTour, which
+      // clear this flag). stopTour(true) — Skip Tour / Complete — writes
+      // the completion flags instead, so it needs no suppression.
+      try { sessionStorage.setItem('practicepro_tour_auto_dismissed', '1'); } catch { /* noop */ }
+    }
     if (complete) {
       completeTour();
     }

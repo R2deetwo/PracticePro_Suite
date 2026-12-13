@@ -42,10 +42,17 @@ describe('ROUND 22 — inline edits inside Court Mode (audit-trailed)', () => {
 
   it('the upcoming matter date moves the real diary event (or the matter flag) with its audit row', () => {
     const hook = read('src/components/aloa/court/useCourtInlineEdit.ts');
+    // ROUND 1 (B2): the diary row still moves in place (its duration
+    // preserved), but the matter's next-adjourned flag is written ONLY by
+    // the server proceedings transaction now — the refix (source
+    // 'inline_edit') links the just-moved row (never a duplicate), writes
+    // the proceedings row + the audit trail with it.
     expect(hook).toContain('updateItem("events"');
-    expect(hook).toContain('updateItem("matters"');
+    expect(hook).not.toContain('updateItem("matters"');
     expect(hook).toContain('SYNTHESIZED_HEARING_ID_PREFIX');
-    expect(hook).toContain('logActivity("Updated the next court date", "Matter", matter.id, matter.title, matter.id)');
+    expect(hook).toContain('buildRefixArgs');
+    expect(hook).toContain('source: "inline_edit"');
+    expect(hook).toContain('recordProceeding');
     // The moved date keeps its duration and the matter's next-adjourned flag
     // is kept in step when it pointed at the moved hearing.
     expect(hook).toContain('patch.endDate');
@@ -118,11 +125,20 @@ describe('ROUND 22 — the structured endorsement inside the save path', () => {
     expect(utils).toContain('formatEndorsementJacket({ matter, viewerName: ctx.viewerName, bodyText: text, nowISO: ctx.nowISO, nextDate })');
   });
 
-  it('the retry state carries the RAW text (a retry can never re-wrap the jacket)', () => {
+  it('the save is ONE server transaction — a failure keeps the whole draft (no partial state exists)', () => {
     const save = read('src/components/aloa/court/useOutcomeSave.ts');
-    expect(save).toContain('text: rawText');
-    expect(save).toContain('text: partialFailure.text');
-    expect(save).not.toContain('partialFailure.note.content');
+    // ROUND 1 (B2): the three-step client sequence (note → event → field,
+    // with its partial-failure retry machinery) is superseded by ONE
+    // atomic server transaction — the retry state can no longer exist.
+    expect(save).toContain('recordProceeding');
+    expect(save).toContain('kind: "sitting"');
+    expect(save).toContain('source: "court_mode"');
+    expect(save).not.toContain('PartialFailureState');
+    expect(save).not.toContain('partialFailure');
+    expect(save).not.toContain('saveState.partialFailure');
+    // the draft text survives a failed call — the server's verbatim
+    // rejection surfaces and nothing is discarded.
+    expect(save).toContain("addToast(serverMessage(error)");
   });
 
   it('the jacket is built only from existing schema fields (no invented facts)', () => {

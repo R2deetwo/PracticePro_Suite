@@ -292,7 +292,7 @@ export const VEGA_DEMO_APP_STATE: AppState = {
     ],
 
     documents: [
-        { id: dId('d', '1'), firmId: 'demo-firm-id', title: 'Writ of Summons (Draft)', matter: { id: dId('m', '1'), title: 'Alpha Industrial v. State Authority' }, dateFiled: daysAgo(100), assignedUsers: [dId('u', '1')], categoryId: 'cat_court', file: { name: 'writ_of_summons.pdf', type: 'application/pdf', size: 1048576, filePath: 'writ_of_summons.pdf', dataUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf' } } as unknown as Document,
+        { id: dId('d', '1'), firmId: 'demo-firm-id', title: 'Writ of Summons (Draft)', matter: { id: dId('m', '1'), title: 'Alpha Industrial v. State Authority' }, dateFiled: daysAgo(100), assignedUsers: [dId('u', '1')], categoryId: 'cat_court', file: { name: 'writ_of_summons.pdf', type: 'application/pdf', size: 1048576, filePath: 'writ_of_summons.pdf', dataUrl: '/demo/kozy-tenancy-agreement.pdf' } } as unknown as Document,
         { id: dId('d', '2'), firmId: 'demo-firm-id', title: 'Coastal Plaza CAC Certificate', matter: { id: dId('m', '2'), title: 'Coastal Plaza Redesign Project — Legal Advisory' }, dateFiled: daysAgo(55), assignedUsers: [dId('u', '1')], categoryId: 'cat_corp', file: { name: 'cac_cert.jpg', type: 'image/jpeg', size: 512000, filePath: 'cac_cert.jpg', dataUrl: 'https://images.unsplash.com/photo-1589829085413-56de8ae18c73?auto=format&fit=crop&q=80&w=1200' } } as unknown as Document,
         { id: dId('d', '3'), firmId: 'demo-firm-id', title: 'Executed Deed of Assignment', matter: { id: dId('m', '3'), title: 'Riverside Projects Acquisition & Perfection' }, dateFiled: daysAgo(40), assignedUsers: [dId('u', '3')], categoryId: 'cat_clients', content: '<p>This Deed of Assignment is made between Alhaji Musa Ayinde (Vendor) and Riverside Projects Ltd (Purchaser)...</p>' } as unknown as Document,
         { id: dId('d', '4'), firmId: 'demo-firm-id', title: 'NDA — Horizon Lease Review', matter: { id: dId('m', '6'), title: 'Horizon Properties — Lease Portfolio Review' }, dateFiled: daysAgo(4), assignedUsers: [dId('u', '1')], categoryId: 'cat_clients', content: '<p>Non-Disclosure Agreement between Badejo &amp; Associates and Oduduwa Group Legal regarding the Lease Portfolio Review.</p>' } as unknown as Document,
@@ -412,7 +412,7 @@ export const ATRIUM_DEMO_APP_STATE: AppState = {
         } as any
     ],
     documents: [
-        { id: dId('sd', '1'), firmId: 'atrium-demo-firm-id', title: 'Lease Agreement (Draft)', dateFiled: daysAgo(2), assignedUsers: [dId('su', '2')], categoryId: 'cat_clients', file: { name: 'lease_agreement.pdf', type: 'application/pdf', size: 1048576, filePath: 'lease_agreement.pdf', dataUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf' } } as unknown as Document
+        { id: dId('sd', '1'), firmId: 'atrium-demo-firm-id', title: 'Lease Agreement (Draft)', dateFiled: daysAgo(2), assignedUsers: [dId('su', '2')], categoryId: 'cat_clients', file: { name: 'lease_agreement.pdf', type: 'application/pdf', size: 1048576, filePath: 'lease_agreement.pdf', dataUrl: '/demo/kozy-tenancy-agreement.pdf' } } as unknown as Document
     ],
     noteNotebooks: [
         { id: dId('snb', '1'), firmId: 'atrium-demo-firm-id', userId: dId('su', '1'), name: 'Property Management Notes', color: '#2563eb', scope: NoteScope.Firm, isCore: true } as NoteNotebook

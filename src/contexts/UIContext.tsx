@@ -12,6 +12,7 @@ import { useAuth } from './AuthContext';
 import { loadUserTheme, saveUserTheme, purgeLegacyThemeKey } from '../utils/themeStorage';
 // TASK 64 — collision-free toast ids (see utils/toastIds.ts).
 import { nextToastId } from '../utils/toastIds';
+import { applyRouteSeo } from '../utils/seo';
 
 export interface UIContextType {
     theme: Theme;
@@ -747,6 +748,16 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         return mappedView;
     }, [location.pathname]);
 
+    // TRS-13 (2026-12-10): per-route head metadata. The SPA shipped the hub's
+    // static <title>/<description> on EVERY URL with no canonical — crawlers
+    // saw identical metadata for the legal documents, product pages and
+    // tokenised setup screens. One effect, driven by the same mapping above:
+    // public routes get honest titles/canonicals/OG overrides, app-internal
+    // surface gets noindex (auth-gated) and its title left alone.
+    React.useEffect(() => {
+        applyRouteSeo({ pathname: location.pathname, view });
+    }, [location.pathname, view]);
+
     const selectedId = React.useMemo(() => {
         const pathParts = location.pathname.split('/').filter(Boolean);
         const id = pathParts[1] || null;
@@ -861,9 +872,34 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         // → previousView = 'matters'). This was declared in the type but
         // never actually set, causing back buttons to go to the wrong place.
         const currentView = history[historyIndex]?.view || 'dashboard';
+        // CHUNK 3 (owner spec 2026-12-08): "VIEW IN CALENDAR" from Event
+        // Details must land on THAT EVENT'S date, not today. Callers pass
+        // the target date in context.date (EventDetailModal →
+        // DockedModal/ModalLayer), but the calendar reads its selected date
+        // from the history entry's TOP-LEVEL calendarDate field — which this
+        // push never populated, so the param was silently ignored. Map
+        // context.date → calendarDate on calendar navigations (a caller can
+        // still pass context.calendarDate explicitly to win).
+        let calendarDate: string | undefined;
+        if (newView === 'calendar') {
+            const ctxDate = context?.calendarDate ?? context?.date;
+            if (ctxDate) {
+                const asString = String(ctxDate);
+                if (/^\d{4}-\d{2}-\d{2}/.test(asString)) {
+                    calendarDate = asString.slice(0, 10);
+                } else {
+                    const parsed = new Date(ctxDate);
+                    if (!isNaN(parsed.getTime())) {
+                        // Local yyyy-mm-dd (same shape CalendarView's
+                        // onDateSelect writes) — never a UTC-shifted date.
+                        calendarDate = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                    }
+                }
+            }
+        }
         setHistory(prev => {
             const newHistory = prev.slice(0, historyIndex + 1);
-            newHistory.push({ view: newView, selectedId: newSelectedId, context, previousView: currentView });
+            newHistory.push({ view: newView, selectedId: newSelectedId, context, previousView: currentView, ...(calendarDate ? { calendarDate } : {}) });
             return newHistory;
         });
         setHistoryIndex(prev => prev + 1);

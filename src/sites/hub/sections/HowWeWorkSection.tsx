@@ -76,10 +76,10 @@ export const HowWeWorkSection: React.FC = () => {
             {/* W8: the FluidSeam above owns the dark→light transition now. */}
             <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative">
                 <div ref={ref} className="w9-reveal text-center mb-12 md:mb-16">
-                    <p className="text-xs sm:text-xs font-bold uppercase tracking-[0.3em] mb-4" style={{ color: 'var(--color-moss)' }}>
+                    <p className="text-sm font-semibold text-primary-700 mb-4">
                         How we work
                     </p>
-                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 font-display" style={{ '--w9-d': '90ms' } as React.CSSProperties}>
+                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-[-0.02em] text-[#11181C] font-display" style={{ '--w9-d': '90ms' } as React.CSSProperties}>
                         From first conversation to a system you scale with
                     </h2>
                     <p className="text-lg text-slate-500 mt-4 max-w-2xl mx-auto" style={{ '--w9-d': '180ms' } as React.CSSProperties}>
@@ -104,18 +104,18 @@ export const HowWeWorkSection: React.FC = () => {
                             <div key={step.num} className={`relative flex items-start gap-6 sm:gap-0 ${i % 2 === 1 ? 'sm:flex-row-reverse' : ''}`}>
                                 {/* Node on the spine — W9: lights up as the walk passes. */}
                                 <div className="relative z-10 flex-shrink-0 sm:absolute sm:left-1/2 sm:-translate-x-1/2 sm:flex-shrink">
-                                    <span className={`w9-step-node flex items-center justify-center w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-md shadow-slate-900/5 font-display text-xl font-extrabold ${i <= active ? 'is-active' : ''}`}>
-                                        <span className="w9-step-num text-transparent bg-clip-text bg-gradient-to-br from-emerald-400 to-primary-600">{step.num}</span>
+                                    <span className={`w9-step-node flex items-center justify-center w-14 h-14 rounded-2xl bg-white border border-[#11181C]/[0.10] shadow-md shadow-[#11181C]/[0.06] font-display text-xl font-bold ${i <= active ? 'is-active' : ''}`}>
+                                        <span className="w9-step-num text-transparent bg-clip-text bg-gradient-to-br from-primary-500 to-primary-700">{step.num}</span>
                                     </span>
                                 </div>
                                 {/* Card — W9: the current step lifts. */}
                                 <div className={`flex-1 sm:w-[calc(50%-3.5rem)] sm:max-w-sm ${i % 2 === 1 ? 'sm:mr-auto sm:text-right' : 'sm:ml-auto'}`}>
-                                    <div className={`w9-step-card bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:shadow-md hover:border-slate-300 transition-all ${i === active ? 'is-active' : ''}`}>
+                                    <div className={`w9-step-card bg-white border border-[#11181C]/[0.10] rounded-2xl p-6 hover:border-[#11181C]/[0.20] transition-all ${i === active ? 'is-active' : ''}`}>
                                         <div className={`flex items-center gap-3 mb-3 ${i % 2 === 1 ? 'sm:flex-row-reverse' : ''}`}>
-                                            <span className="w-9 h-9 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center">
+                                            <span className="w-9 h-9 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
                                                 <step.Icon className="w-5 h-5" />
                                             </span>
-                                            <h3 className="font-display text-lg font-bold text-slate-900 tracking-tight">{step.title}</h3>
+                                            <h3 className="font-display text-lg font-bold text-[#11181C] tracking-tight">{step.title}</h3>
                                         </div>
                                         <p className="text-slate-600 text-sm leading-[1.7]">{step.body}</p>
                                     </div>

@@ -153,7 +153,8 @@ import ToastContainer from './ToastContainer';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
-import TermsAcceptance, { hasAcceptedCurrentTerms } from './TermsAcceptance';
+import InstallPromptCard from './InstallPromptCard';
+import TermsAcceptance, { hasAcceptedCurrentTerms, expectedTermsVersionFor, TERMS_VERSION } from './TermsAcceptance';
 
 import BottomNav from './BottomNav';
 import FullScreenSearch from './FullScreenSearch';
@@ -178,7 +179,17 @@ const PortalTermsOfUse = lazyWithReload(() => import('./PortalTermsOfUse').then(
 const DataProcessingAgreement = lazyWithReload(() => import('./DataProcessingAgreement'));
 const CookiePolicy = lazyWithReload(() => import('./CookiePolicy'));
 const UsagePolicy = lazyWithReload(() => import('./UsagePolicy'));
-const ResourcesPage = lazyWithReload(() => import('./ResourcesPage'));
+// OWNER SPEC 2026-12-12 (Chunk 1): Resources pages are SPLIT BY PRODUCT —
+// /atrium/resources renders the Atrium (property management) page, and
+// /resources + /vega/resources render the legal page. The shared
+// "Law Firms / Property Managers" toggle is retired with the old single
+// component. Each page carries ONLY its product's content.
+const LegalResourcesPage = lazyWithReload(() => import('./resources/LegalResourcesPage'));
+const AtriumResourcesPage = lazyWithReload(() => import('./resources/AtriumResourcesPage'));
+// TRS-16 (2026-12-10 audit): the REAL sales-inquiry drawer, mounted once at
+// App level so public Resources "Talk to Sales" submits submitSalesInquiry
+// in place instead of redirecting to the product landing page.
+const ContactSalesDrawer = lazyWithReload(() => import('../sites/shared/ContactSalesDrawer'));
 const GatekeeperInterface = lazyWithReload(() => import('./portal/GatekeeperInterface').then(m => ({ default: m.GatekeeperInterface })));
 const WhatsNew = lazyWithReload(() => import('./WhatsNew'));
 
@@ -249,7 +260,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     const { currentUser, appMode, updateCurrentUser, originalUser, revertToOriginalUser, isImpersonating, bearerToken } = useAuth();
     const ui = useUI();
     const { view, selectedId, currentHistoryEntry, isSidebarRetracted, openModal, closeModal, navigateTo, theme, goBack } = ui;
-    const { product } = useProduct();
+    // PRODUCT BOUNDARY (Atrium isolation): pure Atrium workspaces have no
+    // legal surfaces — the quickCapture (ALOA Vox) view and its boot
+    // redirect are legal-only. isProperty === pure Atrium (ARIA branding).
+    const { product, isProperty } = useProduct();
 
     useBrainAutoIndex();
 
@@ -287,7 +301,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         if (flowState !== 'app') return;
         bootRedirectDone.current = true;
         const preference = getStartupViewPreference(currentUser.id);
-        if (preference !== 'capture') return; // 'auto' | 'office' → full office first
+        // PRODUCT BOUNDARY: the capture startup preference is a legal
+        // surface — never honored in pure Atrium (even if a stale
+        // preference survived a product switch, Atrium boots the office).
+        if (preference !== 'capture' || isProperty) return; // 'auto' | 'office' → full office first
         const isPhone =
             window.innerWidth < 768 ||
             /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -362,6 +379,19 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         openModal(target.modal as ModalType);
     }, [currentUser?.firmId, isDataLoaded, view, navigateTo, openModal]);
 
+    // ── PRODUCT BOUNDARY (Atrium isolation) — legal deep-link guard ──────
+    // /quick-capture (ALOA Vox) is a legal-practice surface. A pure Atrium
+    // workspace that lands on it (typed URL, stale bookmark from a legal
+    // session, or any stray navigateTo) is redirected to the Atrium Home
+    // dashboard — never the legal capture view. Court Mode has no URL route
+    // (it opens through the panel, which guards its own initial mode), so
+    // this covers the complete legal deep-link surface.
+    useEffect(() => {
+        if (isProperty && view === 'quickCapture') {
+            navigateTo('dashboard');
+        }
+    }, [isProperty, view, navigateTo]);
+
     const renderView = () => {
         // Portal users (Client/Tenant) load data from dedicated portal queries — they
         // must NEVER be blocked by the core-data skeleton, which tracks admin-side data
@@ -387,7 +417,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         // NEVER gated on the core-data skeleton — a lawyer walking into
         // court must be able to hit record within a second of opening the
         // app. Its own lazy chunk keeps it out of the dashboard bundle.
-        if (view === 'quickCapture') {
+        // PRODUCT BOUNDARY: legal-only view — a pure Atrium workspace that
+        // lands on it (stale /quick-capture deep link) is intercepted here
+        // and falls through to the office dashboard. Vega/Komplete unchanged.
+        if (view === 'quickCapture' && !isProperty) {
             document.title = "ALOA Vox — PracticePro";
             return <React.Suspense fallback={<GenericSkeleton />}><QuickCaptureView /></React.Suspense>;
         }
@@ -830,7 +863,30 @@ export const App: React.FC = () => {
     const { executionState } = useExecutionState();
     const { documentState } = useDocumentState();
     const { coreState, coreActions, isDataLoaded } = useCoreState();
-    const { startTour } = useOnboarding();
+    // TOUR RESET FIX (owner report 2026-12-10 "onboarding keeps resetting"):
+    // the auto-start effect below schedules the tour once per app entry and
+    // re-verifies its guards at FIRE time (see the effect comment). The refs
+    // let the fire-time check read LIVE guard values (view / ALOA panel /
+    // user) instead of the stale ones captured when the timer was scheduled.
+    // tourGuardRef.current is mirrored inside the auto-start effect itself —
+    // its dependency array already contains every value the fire-time check
+    // reads, so the mirror is refreshed on exactly the changes that matter.
+    const { startTour, isTourRunning } = useOnboarding();
+    const autoTourTimerRef = React.useRef<number | null>(null);
+    const isTourRunningRef = React.useRef(isTourRunning);
+    isTourRunningRef.current = isTourRunning;
+    const tourGuardRef = React.useRef<{ view: string; isAloaPanelOpen: boolean; currentUser: any }>({ view: '', isAloaPanelOpen: false, currentUser: null });
+    // Kill a pending auto-start when the login session changes (logout /
+    // account switch) or App unmounts. Deliberately NOT cleared on ordinary
+    // dependency churn — that was the reset bug (see the effect comment).
+    React.useEffect(() => {
+        return () => {
+            if (autoTourTimerRef.current !== null) {
+                clearTimeout(autoTourTimerRef.current);
+                autoTourTimerRef.current = null;
+            }
+        };
+    }, [currentUser?.id]);
     const ui = useUI();
     const { isSessionLocked, setIsSessionLocked, goBack } = ui;
     // R52 — THE ACCENT THEME ENGINE (owner bug report: "brand accents
@@ -986,6 +1042,9 @@ export const App: React.FC = () => {
     const [resourcesProduct, setResourcesProduct] = useState<'vega' | 'atrium'>(() => {
         try { return window.location.pathname.startsWith('/atrium') ? 'atrium' : 'vega'; } catch { return 'vega'; }
     });
+    // TRS-16: Resources "Talk to Sales" opens the sales-inquiry drawer in
+    // place (submitSalesInquiry) rather than navigating to the landing page.
+    const [resourcesSalesDrawerOpen, setResourcesSalesDrawerOpen] = useState(false);
     // R32: resources moved INTO the product pages (/vega/resources,
     // /atrium/resources). The product seed follows the URL — SPA
     // navigations between the two re-seed the page's content set.
@@ -1053,25 +1112,26 @@ export const App: React.FC = () => {
     const serverTermsRecord = useQuery(api.myFunctions.getTermsAcceptance,
         currentUser?.email ? { userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined), roleContext } : "skip");
 
-    // VERSION-GATED: The user has accepted if EITHER:
+    // VERSION-GATED (SET-11, 2026-12-10): The user has accepted if EITHER:
     //   - localStorage has the current version (fast path), OR
-    //   - The server has ANY acceptance record for this user (durable path).
-    //     This handles the case where localStorage was cleared (APK reinstall
-    //     or _refresh= cache-bust) but the user already accepted in a
-    //     previous session.
+    //   - The server has a DATED record for this role — the record's version
+    //     must MATCH what we now require (global TERMS_VERSION, or the role's
+    //     per-role version). The old code accepted ANY record for the role,
+    //     which made per-role version bumps dead letters: a stale portal-v1
+    //     record permanently satisfied a portal-v2 prompt. Still loading
+    //     (undefined) → don't block.
     //
     // DECOUPLED FROM CODE DEPLOYS: Routine code updates (version bumps,
     // _refresh params, APK updates) do NOT reset ToS acceptance. Only an
-    // explicit LEGAL_TERMS_VERSION increment in TermsAcceptance.tsx
-    // triggers re-acceptance. The server record is the source of truth.
-    //
-    // LOADING STATE: While the server query is loading (undefined),
-    // assume accepted (don't block the user). Only prompt if the query
-    // resolves and returns null (no record found).
+    // explicit version increment in TermsAcceptance.tsx triggers
+    // re-acceptance. The server record is the source of truth.
     const hasAcceptedTerms =
         hasAcceptedCurrentTerms() ||
         (serverTermsRecord === undefined) || // Still loading → don't block
-        (serverTermsRecord !== null);
+        (!!serverTermsRecord && (
+            serverTermsRecord.termsVersion === TERMS_VERSION ||
+            serverTermsRecord.roleTermsVersion === expectedTermsVersionFor(roleContext)
+        ));
 
     const isEditorMode = view === 'editor';
 
@@ -1575,26 +1635,83 @@ export const App: React.FC = () => {
         }
     }, [currentUser, visualsComplete, isDataLoaded, forceEntry, modal, closeModal]);
 
+    // TOUR AUTO-START — RESET BUG FIX (owner report 2026-12-10: "when the
+    // onboarding guide starts, it keeps resetting. ordinarily the user will
+    // keep clicking got it till the end but it never allows me to get to the
+    // end. it just resets and i have to hit skip").
+    //
+    // THE OLD BUG: this effect re-ran on EVERY currentUser/view/isAloaPanelOpen
+    // identity change (currentUser changes constantly — presence, prefs, any
+    // user-record write), and each re-run scheduled a FRESH
+    // setTimeout(() => startTour(), 5000). Once the user was mid-tour, the
+    // next re-fire called startTour() again → setStepIndex(0) → the tour
+    // YANKED itself back to step 1. Clicking "Got it" could never win the
+    // race, so the guide could never be finished without skipping.
+    //
+    // THE NEW CONTRACT:
+    //   • Schedule at most ONCE per app entry (pending-timer ref guard).
+    //   • The pending timer is NEVER cancelled by dependency churn — only by
+    //     a login-session change / unmount (the keyed effect above) or by
+    //     firing.
+    //   • Every guard is RE-VERIFIED AT FIRE TIME against live refs (view,
+    //     panel, wizard, viewport, completion flags, dismissal flag), so the
+    //     stale-closure class of bugs is gone.
+    //   • While a tour is running, no new auto-start is ever scheduled.
+    //   • An explicit dismissal (X / backdrop tap → stopTour(false)) sets
+    //     practicepro_tour_auto_dismissed for the session; the auto-start
+    //     respects it. Manual starts (Help / Settings) clear the flag.
     useEffect(() => {
-        if (flowState === 'app' && currentUser) {
-            if (forceEntry && !isDataLoaded) return;
-            // Don't auto-start the tour for portal users (Client/Tenant)
-            const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
-            if (isPortal) return;
-            // 2026-09-23 DraftPro-ambush fix: NEVER auto-start the tour on the
-            // editor (DraftPro) view. ALOA opens drafts in a DEDICATED TAB —
-            // the tour used to fire there 5s into drafting and cover the
-            // editor with a "Welcome to Vega" modal, swallowing editor clicks
-            // (Close/Save buttons dead). The tour auto-starts on the next
-            // non-editor view instead; it's always available from Help.
-            if (view === 'editor') return;
-            // Same for an open ALOA/ARIA chat panel: the tour backdrop
-            // (Z_CLASS.systemAlert) would bury the live conversation.
-            if (isAloaPanelOpen) return;
-            // Don't auto-start the tour while the OnboardingWizard is showing
-            // (user has no firm yet, or the wizard-in-progress flag is set) —
-            // previously the 5s tour timer fired BEHIND the open wizard.
-            let wizardShowing = !currentUser.firmId;
+        // Mirror the live guard values for the fire-time re-verification
+        // below. Every field read at fire time is in this effect's dep array,
+        // so the mirror is refreshed on exactly the changes that matter.
+        tourGuardRef.current = { view, isAloaPanelOpen, currentUser };
+        if (flowState !== 'app' || !currentUser) return;
+        if (forceEntry && !isDataLoaded) return;
+        // Don't auto-start the tour for portal users (Client/Tenant)
+        const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
+        if (isPortal) return;
+        // PERSISTENCE: Check BOTH localStorage (fast) AND the database
+        // (durable). The database flag (user.onboardingCompleted) is
+        // the source of truth — it survives device switches and cache
+        // clears. localStorage is only for fast initial render.
+        let hasCompletedTourLocal: string | null = null;
+        try { hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed'); } catch { /* noop */ }
+        const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
+        if (hasCompletedTourLocal === 'true' || hasCompletedTourDB) return;
+        // Respect an explicit dismissal from earlier this session (X button /
+        // backdrop tap). The tour remains available from Help → Start tour.
+        try {
+            if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
+        } catch { /* noop */ }
+        // 2026-09-23 DraftPro-ambush guards (scheduling-time bounce; the
+        // authoritative checks happen at fire time below): never schedule on
+        // the editor view (ALOA opens drafts in a DEDICATED TAB — the tour
+        // must not cover the editor, Close/Save must stay clickable) or with
+        // the ALOA/ARIA chat panel open (the tour backdrop would bury the
+        // live conversation).
+        if (view === 'editor' || isAloaPanelOpen) return;
+        // Already pending? Do NOT reset the clock. Re-scheduling here was the
+        // second half of the reset bug (dependency churn kept re-arming a
+        // fresh 5s startTour() while the user stepped through the guide).
+        if (autoTourTimerRef.current !== null) return;
+        // PHASE 1 FIX (kept): defer tour start to 5000ms (was 800ms) so it
+        // doesn't collide with the auto-open create modal (which fires
+        // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
+        // modal, making both invisible/confusing.
+        autoTourTimerRef.current = window.setTimeout(() => {
+            autoTourTimerRef.current = null;
+            // ── FIRE-TIME re-verification (up to 5s have passed) ──────────
+            const g = tourGuardRef.current;
+            const u: any = g.currentUser;
+            if (!u) return;
+            if (u.role === UserRole.Client || u.role === UserRole.Tenant) return;
+            if (isTourRunningRef.current) return;
+            if (g.view === 'editor') return;
+            if (g.isAloaPanelOpen) return;
+            // Don't fire while the OnboardingWizard is showing (user has no
+            // firm yet, or the wizard-in-progress flag is set) — previously
+            // the 5s tour timer fired BEHIND the open wizard.
+            let wizardShowing = !u.firmId;
             if (!wizardShowing) {
                 try {
                     const ts = sessionStorage.getItem('practicepro_wizard_in_progress_ts');
@@ -1602,25 +1719,22 @@ export const App: React.FC = () => {
                 } catch { /* noop */ }
             }
             if (wizardShowing) return;
-            // Don't auto-start the tour on mobile portrait — it's designed for
+            // Don't auto-start on mobile portrait — it's designed for
             // desktop/landscape. Mobile users can still start it manually from
             // Settings → Help if they want.
             if (window.innerWidth < 768 && window.innerHeight > window.innerWidth) return;
-            // PERSISTENCE: Check BOTH localStorage (fast) AND the database
-            // (durable). The database flag (user.onboardingCompleted) is
-            // the source of truth — it survives device switches and cache
-            // clears. localStorage is only for fast initial render.
-            const hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed');
-            const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
-            if (hasCompletedTourLocal !== 'true' && !hasCompletedTourDB) {
-                // PHASE 1 FIX: Defer tour start to 5000ms (was 800ms) so it
-                // doesn't collide with the auto-open create modal (which fires
-                // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
-                // modal, making both invisible/confusing.
-                const timer = setTimeout(() => startTour(), 5000);
-                return () => clearTimeout(timer);
-            }
-        }
+            try {
+                if (localStorage.getItem('practicepro_tour_completed') === 'true') return;
+                if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
+            } catch { /* noop */ }
+            if (u.onboardingCompleted === true) return;
+            startTour();
+        }, 5000);
+        // NOTE: intentionally NO cleanup-clear on dependency change. The old
+        // `return () => clearTimeout(timer)` fired on EVERY dependency change
+        // — that both deferred the start indefinitely while values churned
+        // AND (the reported bug) re-armed startTour() mid-tour, resetting
+        // stepIndex to 0.
     }, [flowState, currentUser, startTour, isDataLoaded, forceEntry, view, isAloaPanelOpen]);
 
     const isPortalUserRole = currentUser?.role === UserRole.Client || currentUser?.role === UserRole.Tenant;
@@ -1839,7 +1953,7 @@ export const App: React.FC = () => {
             // your 30-day free trial of PracticePro Atrium today"). The trial
             // CTA now carries that product into the signup modal so the copy
             // and the actual signup match.
-            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
+            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'atrium' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'vega' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity />}</React.Suspense>;
             // TASK: Native app behavior — when running inside the Capacitor APK,
             // show a clean auth landing screen with permanent Log In + Sign Up buttons.
             // The user explicitly requested:
@@ -1953,6 +2067,19 @@ export const App: React.FC = () => {
                         <p className="text-sm text-slate-400 mb-6">
                             You'll be automatically redirected once access is granted. No need to do anything else — just keep the app open.
                         </p>
+                        {/* JOIN-ONBOARDING (owner brief 2026-12-10): joined members
+                            never walk the owner's Getting Started checklist — tell
+                            them where help lives instead, and set the expectation
+                            that a guided tour will greet them on first entry. */}
+                        <div className="max-w-md w-full text-left bg-white border border-slate-200 rounded-lg p-4 mb-6">
+                            <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">While you wait</p>
+                            <p className="text-sm text-slate-600 leading-relaxed">
+                                Your workspace is already set up by the firm owner — there's no setup
+                                checklist for you. Once you're approved, the <strong>Help Center</strong> is the
+                                fastest way to learn the app (short guides on every module), and a guided
+                                tour will greet you on your first visit.
+                            </p>
+                        </div>
                         <button
                             onClick={() => { logout(); }}
                             className="text-sm text-slate-500 hover:text-slate-700 underline"
@@ -2013,13 +2140,25 @@ export const App: React.FC = () => {
                             <OfficeBuildingIcon className="w-10 h-10 text-amber-600 dark:text-amber-400" />
                         </div>
                         <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-3 tracking-tight">Access Pending</h2>
-                        <p className="text-slate-500 dark:text-zinc-400 mb-10 leading-relaxed text-lg">
+                        <p className="text-slate-500 dark:text-zinc-400 mb-6 leading-relaxed text-lg">
                             Your request to join <span className="font-bold text-slate-900 dark:text-white">{coreState?.firmDetails?.name || 'this workspace'}</span> is awaiting approval from {product === 'atrium' ? 'the portfolio manager' : 'a firm administrator'}.
                         </p>
-                        
+
+                        {/* JOIN-ONBOARDING (owner brief 2026-12-10): joined members
+                            never walk the owner's Getting Started checklist — point
+                            them at the Help Center now and the guided tour later. */}
+                        <div className="w-full text-left bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700 rounded-2xl p-4 mb-8">
+                            <p className="text-xs font-bold text-slate-600 dark:text-zinc-300 uppercase tracking-wider mb-1.5">While you wait</p>
+                            <p className="text-sm text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                The workspace is already set up by the firm owner — there's no setup checklist
+                                for you. Once approved, the <strong className="text-slate-700 dark:text-zinc-200">Help Center</strong> is the
+                                fastest way to learn the app, and a guided tour will greet you on your first visit.
+                            </p>
+                        </div>
+
                         <div className="flex flex-col gap-4 w-full">
-                            <button 
-                                onClick={() => window.location.reload()} 
+                            <button
+                                onClick={() => window.location.reload()}
                                 className="w-full py-4 bg-green-600 hover:bg-green-700 text-white rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-green-600/20 active:scale-[0.98]"
                             >
                                 Check Approval Status
@@ -2047,20 +2186,7 @@ export const App: React.FC = () => {
         // own product identity (useAppProductIdentity) stays in charge of
         // the tab, so no document-identity prop is passed here.
         if (view === 'resources') {
-            return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage
-                onBack={goBack}
-                onPrivacyClick={() => navigateTo('privacyPolicy')}
-                onTermsClick={() => navigateTo('termsOfService')}
-                onCookieClick={() => navigateTo('cookiePolicy')}
-                onDPAClick={() => navigateTo('dataProcessingAgreement')}
-                onUsageClick={() => navigateTo('usagePolicy')}
-                onPortalTermsClick={() => navigateTo('portalTermsOfUse')}
-                onStartTrial={() => openModal('upgradePlan')}
-                onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')}
-                activeProduct={resourcesProduct}
-                setActiveProduct={setResourcesProduct}
-                onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')}
-            /></React.Suspense>;
+            return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} />}</React.Suspense>;
         }
 
         return (
@@ -2227,10 +2353,34 @@ export const App: React.FC = () => {
                 BULLETPROOF: Always rendered (not auth-gated) so the toast
                 shows on ALL routes including landing pages, login, and portals. */}
             <ToastRefreshNotification />
+            {/* TRS-16 (2026-12-10 audit): the Resources page "Talk to Sales"
+                CTA opens the REAL sales-inquiry drawer (submitSalesInquiry)
+                in place — the old redirect to the product landing page
+                dead-ended a high-intent visitor two clicks from the form. */}
+            {resourcesSalesDrawerOpen && (
+                <React.Suspense fallback={null}>
+                    <ContactSalesDrawer
+                        isOpen
+                        onClose={() => setResourcesSalesDrawerOpen(false)}
+                        source="Resources — Talk to Sales"
+                    />
+                </React.Suspense>
+            )}
             {/* APK update banner — native only. No-op on web. Shows update
                 prompt when a new APK build is available and verified healthy.
                 Auth-gated — only shown to logged-in users. */}
             {currentUser && <ApkUpdateBanner />}
+            {/* PWA install card (2026-12-13) — the OPPOSITE gate: web
+                browser only, never the APK. Self-gating (auth + product
+                context + installability + cooldown all live inside), but
+                it must stay MOUNTED from boot — Chromium fires
+                beforeinstallprompt before anyone signs in and the event
+                cannot be re-captured after an unmount — so `hidden` is a
+                visual mute for the splash and the Vox capture view, not
+                an unmount. Product-scoped: workspace users get "Add
+                PracticePro Atrium/Vega/Komplete…", residents and clients
+                get "Add Resident/Client Portal to Home Screen". */}
+            <InstallPromptCard hidden={isQuickCapture || flowState === 'splash'} />
             {/* V7 (B: overflow markers) — visible truncation notice. When a
                 firm table hits getFirmData's 1000-row cap the rows beyond it
                 are NOT synced; this banner says so instead of letting the
@@ -2252,10 +2402,16 @@ const TABLE_LABELS: Record<string, string> = {
     properties: 'properties', ledgerEntries: 'ledger entries', serviceCharges: 'service charges',
     archive: 'archived items', notifications: 'notifications',
 };
+// ROUND 1-A3: matters/documents/tasks are the substantive work records —
+// a truncated work list may NEVER be dismissed silently away; the notice
+// stays until the firm archives/tidies past the cap. Other tables
+// (reference/aux data) keep the dismissible form.
+const NON_DISMISSIBLE = new Set(['matters', 'documents', 'tasks']);
 const DataOverflowBanner: React.FC = () => {
     const { overflowTables } = useDataState();
     const [dismissed, setDismissed] = useState(false);
     if (!overflowTables.length || dismissed) return null;
+    const dismissible = overflowTables.every(t => !NON_DISMISSIBLE.has(t));
     const names = overflowTables
         .map(t => TABLE_LABELS[t] || t)
         .slice(0, 4)
@@ -2270,18 +2426,20 @@ const DataOverflowBanner: React.FC = () => {
             <div className="flex items-start gap-3">
                 <svg aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 <p className="flex-1">
-                    Showing the first 1,000 {names}{extra}. Records beyond that limit stay safe in
-                    your workspace but are not loaded in this view — archive or tidy old records to
-                    bring the rest into sync.
+                    Some lists are truncated — showing the first records only for {names}{extra}.
+                    Records beyond the cap stay safe in your workspace but are not loaded in this
+                    view — archive or tidy old records to bring the rest into sync.
                 </p>
-                <Button
-                    variant="bare"
-                    onClick={() => setDismissed(true)}
-                    className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-amber-100 dark:hover:bg-amber-900/60"
-                    aria-label="Dismiss data limit notice"
-                >
-                    Dismiss
-                </Button>
+                {dismissible && (
+                    <Button
+                        variant="bare"
+                        onClick={() => setDismissed(true)}
+                        className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                        aria-label="Dismiss data limit notice"
+                    >
+                        Dismiss
+                    </Button>
+                )}
             </div>
         </div>
     );

@@ -89,6 +89,9 @@ const MOBILE = {
   bottomNavVeil: 1001,
   /** Sheets above the nav. */
   bottomNavSheet: 1002,
+  /** PWA install card (2026-12-13) — above nav + FAB veil, below the
+   *  bulk-action bar: a passive nudge never outranks a working surface. */
+  installPrompt: 1090,
   /** Bulk-action bar. */
   bulkBar: 1100,
 } as const;
@@ -109,6 +112,14 @@ const DOCKED = {
 // 3000 is THE modal tier (legacy Modal.tsx + ModalShell + direct fixed
 // modals). Everything above it is a surface that opens FROM a modal:
 const MODAL = {
+  /** R89 (ergonomics pass): the persistent "What's New" announcement pill.
+   * Sits ABOVE the docked panels + bottom chrome so it is visible while
+   * browsing, but BELOW every modal — a persistent promo pill must never
+   * cover focused modal work (owner finding 2026-12-12: the floater at
+   * toastSub 9998 sat ON TOP of the document preview overlay and covered
+   * the thumbnail strip's first page numbers). Transient toasts stay at
+   * their own rungs — only the persistent pill moved. */
+  whatsNew: 2900,
   /** Terms-acceptance bar (below modals so its dimmer never covers them). */
   termsBar: 2990,
   /** THE modal tier — both render paths (registry ModalShell, legacy Modal). */
@@ -210,6 +221,11 @@ export const Z_CLASS = {
   bottomNav: 'z-[1000]',
   bottomNavVeil: 'z-[1001]',
   bottomNavSheet: 'z-[1002]',
+  // PWA install card (2026-12-13): floats above the bottom nav and the
+  // ALOA FAB veil (its offsets clear them physically), below the bulk
+  // action bar and every modal — a passive nudge must never outrank a
+  // working surface.
+  installPrompt: 'z-[1090]',
   bulkBar: 'z-[1100]',
   // DOCKED
   panelVeil: 'z-[1999]',
@@ -217,6 +233,7 @@ export const Z_CLASS = {
   dockedVeil: 'z-[2100]',
   docked: 'z-[2101]',
   // MODAL
+  whatsNew: 'z-[2900]',
   termsBar: 'z-[2990]',
   modal: 'z-[3000]',
   modalRaised: 'z-[4000]',

@@ -62,10 +62,21 @@ const ContactListContent: React.FC<{
     const containerRef = useRef<HTMLDivElement>(null);
     useHighlight(containerRef, 'contacts');
     const { coreState, isDataLoaded } = useCoreState();
-    const { openModal: openQuickLook } = useUI();
+    const { openModal: openQuickLook, currentHistoryEntry } = useUI();
     // Default to 'Contacts' if not passed (back-compat).
     const label = contactsLabel || 'Contacts';
     const [searchTerm, setSearchTerm] = useState('');
+
+    // ROUND 53 (Sent tab "Manage recipient" fallback): navigating to Contacts
+    // with { contactsSearch: "<recipient>" } prefills the search box, so an
+    // unlinked recipient from Messages → Sent lands on a filtered list —
+    // find their existing record or add a new contact to link them.
+    useEffect(() => {
+        const prefill = (currentHistoryEntry as any)?.context?.contactsSearch;
+        if (typeof prefill === 'string' && prefill.trim()) {
+            setSearchTerm(prefill.trim());
+        }
+    }, [currentHistoryEntry]);
 
     const filteredContacts = useMemo(() => {
         const safeContacts = contacts || [];
@@ -80,7 +91,9 @@ const ContactListContent: React.FC<{
             const lowerSearch = searchTerm.toLowerCase();
             list = list.filter(c =>
                 (c.name || '').toLowerCase().includes(lowerSearch) ||
-                (c.email || '').toLowerCase().includes(lowerSearch)
+                (c.email || '').toLowerCase().includes(lowerSearch) ||
+                (c.phone || '').toLowerCase().includes(lowerSearch) ||
+                (String(c.phone || '').replace(/\D/g, '').endsWith(lowerSearch.replace(/\D/g, '')) && lowerSearch.replace(/\D/g, '').length >= 7)
             );
         }
 

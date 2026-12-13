@@ -18,6 +18,7 @@
  */
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Z_CLASS } from '../../overlays/constants';
 
 export interface ChatMessageBubbleProps {
     content: string;
@@ -209,12 +210,16 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
             {/* Menu rendered via React Portal to document.body.
                 This escapes ALL parent overflow-hidden / overflow-y-auto
                 containers and ALL stacking contexts. The menu will never
-                be clipped or hidden behind other elements. */}
+                be clipped or hidden behind other elements.
+                R89: zIndex was a raw 99999 inline literal — ABOVE the crash
+                screen tier and outside the Z_TIERS governance ladder; it now
+                rides the systemAlert rung (9999) like every other context
+                menu (ux-18 z-index governance). */}
             {showMenu && menuPos && createPortal(
                 <div
                     ref={menuRef}
-                    style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 99999 }}
-                    className="py-1 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 min-w-[130px] animate-in fade-in zoom-in-95 duration-100"
+                    style={{ position: 'fixed', top: menuPos.top, left: menuPos.left }}
+                    className={`${Z_CLASS.systemAlert} py-1 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 min-w-[130px] animate-in fade-in zoom-in-95 duration-100`}
                     onClick={(e) => e.stopPropagation()}
                 >
                     <button

@@ -3,17 +3,28 @@
  * number, court line, responsible lawyers, the NEXT DATE card
  * (inline-editable — NextDateEditor), the matter-scoped mini-calendar,
  * the saved endorsement (EndorsementEditor), accordions, and the Record
- * outcome dock — a PaneLayout dock SIBLING after the scroller since the
+ * dock — a PaneLayout dock SIBLING after the scroller since the
  * 2026-11-29 APK layout round (sticky-in-scroller painted content below
  * the dock). Empty fields HIDDEN. ROUND 25: `safeDayKeyOf` +
  * `calendarFocusDayKey` (diary auto-jump for confirmed dates).
+ * ROUND 57 (owner spec 2026-12-09): the dock button reads "Record" (not
+ * "Record outcome"), and the details card carries the appeal chain —
+ * the Appeal No plus one-tap moves between the originating matter, the
+ * Court of Appeal matter and any Supreme Court matter.
  */
 import PaneLayout from "../PaneLayout";
 import React, { useMemo, useState } from "react";
 import { Badge, Button, SectionErrorBoundary } from "../../ui";
 import type { CalendarEvent, Document, Matter, NotePage } from "../../../types";
 import type { CourtMatter } from "../courtModeUtils";
-import { endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
+import { canSeeMatter, endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
+// ROUND 57 (appeals chunk): the appeal chain shown on the briefing card —
+// Appeal No, on-appeal marker and the one-tap tier chips.
+import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, isOnAppeal } from "../../../utils/matterAppeals";
+// ROUND 1 — C4: the matter's orders on the briefing card — active order
+// deadline chips (the drawer's compact read of the Court Orders card).
+import { useCourtOrders } from "../../../hooks/useCourtOrders";
+import { orderDaysUntilDeadline } from "../../../../convex/legalCourtReminderLogic";
 import { copyToClipboard } from "../../../utils/clipboard";
 import { useUI } from "../../../contexts/UIContext";
 import { formatDayKeyLong, safeDayKeyOf, timeLabelOf } from "./format";
@@ -21,6 +32,9 @@ import { NextDateEditor } from "./NextDateEditor";
 import { EndorsementEditor } from "./EndorsementEditor";
 import { BriefingAccordions } from "./BriefingAccordions";
 import { MiniCalendar } from "./MiniCalendar";
+// ROUND 54 (owner spec 2026-12-07, capture chunk): the courtroom capture —
+// camera/attach → PDF → immediate archive to this matter's documents.
+import { CourtCaptureBar } from "./CourtCaptureBar";
 
 interface MatterBriefingProps {
   matter: Matter;
@@ -47,6 +61,9 @@ interface MatterBriefingProps {
   onOpenDocument: (documentId: string) => void;
   onViewAllNotes: () => void;
   onAddCourtDetails: () => void;
+  /** ROUND 57 (appeals chunk): one-tap navigation along the appeal chain —
+   * opens another linked matter's briefing inside Court Mode. */
+  onOpenMatter?: (matterId: string) => void;
   onUseDate: (dateISO: string) => void;
   /** ROUND 25: the diary calendar jumps to this month/date and selects it
    *  (set when a dictated date is confirmed or a NEXT DATE edit commits). */
@@ -74,11 +91,17 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
   onOpenDocument,
   onViewAllNotes,
   onAddCourtDetails,
+  onOpenMatter,
   onUseDate,
   calendarFocusDayKey,
   onCalendarFocus,
 }) => {
   const { addToast } = useUI();
+  // ROUND 1 — C4: the matter's orders (the compact drawer read — status +
+  // deadline chips only; the full timeline lives on the matter detail card).
+  // `today` is the prop day key — the same wall-clock definition.
+  const { orders } = useCourtOrders(matter.id);
+  const activeOrders = orders.filter((o) => (o.status || "active") === "active");
   // ROUND 23: "No next date recorded." opens the SAME inline editor directly
   // — one press, no round-trip through Record outcome.
   const [settingNextDate, setSettingNextDate] = useState(false);
@@ -121,6 +144,14 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
     () =>
       [...(atriumEvents || []), ...events]
         .filter((event) => event.status !== "Cancelled")
+        // ROUND 54 (unified dates + privacy chunk): STRICT hiding — an event
+        // linked to a matter the viewer cannot see (private, not assigned)
+        // never dots the CHECK DATES surface, not even as an anonymous mark.
+        .filter((event) => {
+          if (!event.matterId) return true;
+          const eventMatter = matters.find((candidate) => candidate.id === event.matterId);
+          return eventMatter ? canSeeMatter(eventMatter, viewerId) : true;
+        })
         .map((event) => {
           const eventMatter = matters.find((candidate) => candidate.id === event.matterId);
           const eventAssignees = event.assignedUsers || [];
@@ -142,7 +173,7 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
             createdById: (event as { created_by?: string }).created_by,
           };
         }),
-    [atriumEvents, events, matters, typeColorByName],
+    [atriumEvents, events, matters, typeColorByName, viewerId],
   );
 
   return (
@@ -152,7 +183,7 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
       bodyClassName="space-y-4 px-3 pb-3 pt-3"
       dock={
         <Button variant="primary" size="lg" type="button" fullWidth minTouchTarget onClick={onOpenCompose}>
-          Record outcome
+          Record
         </Button>
       }
     >
@@ -179,6 +210,14 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                 {[matter.suitNumber, matter.referenceNumber ? `Ref ${matter.referenceNumber}` : ""].filter(Boolean).join(" · ")}
               </p>
             ) : null}
+            {matter.appealNumber ? (
+              <p className="mt-1 break-words text-sm font-semibold text-body">Appeal No: {matter.appealNumber}</p>
+            ) : null}
+            {isOnAppeal(matter, matters) ? (
+              <p className="mt-1 text-xs font-bold text-amber-800 dark:text-amber-300">
+                On appeal{matter.whoAppealed ? ` — ${appealWhoLabel(matter.whoAppealed).toLowerCase()}` : ""}
+              </p>
+            ) : null}
             {courtLine ? (
               <p className="mt-1 break-words text-sm text-body">{courtLine}</p>
             ) : (
@@ -187,10 +226,109 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
               </Button>
             )}
             {matter.presidingJudge ? <p className="mt-1 break-words text-sm text-body">{matter.presidingJudge}</p> : null}
+            {(() => {
+              // ROUND 57 (appeals chunk): the appeal chain on the briefing
+              // card — one-tap moves between the originating matter, the
+              // Court of Appeal matter and any Supreme Court matter.
+              // CONTAINMENT (UI polish round): the row and every chip carry
+              // min-w-0 + max-w-full and the chips wrap/truncate INSIDE the
+              // pill — a long tier label (“COURT OF APPEAL”) never clips its
+              // first letter on the drawer's left edge or spills past the
+              // card's right edge in the narrow ALOA pullout drawer.
+              const chain = appealChainOf(matter, matters);
+              if (chain.length === 0 || !onOpenMatter) return null;
+              return (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                  <span className="text-2xs font-black uppercase tracking-widest text-subtle mr-0.5">Appeal chain</span>
+                  {chain.map((chainMatter, index) => (
+                    <React.Fragment key={chainMatter.id}>
+                      {index > 0 ? <span className="text-xs text-subtle" aria-hidden="true">→</span> : null}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={chainMatter.id === matter.id}
+                        onClick={() => chainMatter.id !== matter.id && onOpenMatter(chainMatter.id)}
+                        title={chainMatter.title}
+                        className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                          chainMatter.id === matter.id
+                            ? "border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-primary-300 hover:text-primary-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-primary-300"
+                        }`}
+                      >
+                        {/* UI polish (owner spec): the clean court rung + identifier
+                            — 'High Court · LSD/54321/2026', 'Court of Appeal ·
+                            CA/LAG/CV/1206/2026'; the matter title lives on the
+                            tooltip, never repeated inside the pill. */}
+                        <span className="min-w-0 max-w-full break-words font-black opacity-80">{appealChipTier(chainMatter)}</span>
+                        {appealChipIdentifier(chainMatter) ? (
+                          <>
+                            <span className="shrink-0 opacity-40" aria-hidden="true">·</span>
+                            <span className="min-w-0 max-w-full break-words font-mono opacity-75">{appealChipIdentifier(chainMatter)}</span>
+                          </>
+                        ) : null}
+                      </Button>
+                    </React.Fragment>
+                  ))}
+                </div>
+              );
+            })()}
             {responsibleNames.length ? (
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <p className="text-sm text-body">Responsible: {responsibleNames.join(", ")}</p>
-                {!isMine ? <Badge tone="info">Colleague&apos;s matter</Badge> : null}
+                {/* ROUND 54 (owner spec 2026-12-07): the real moniker replaces
+                    the old anonymous "Colleague's matter" badge — the lead's
+                    initials (e.g. "CU" for Chigozie Ubah), full names on hover. */}
+                {!isMine ? (
+                  <Badge tone="info" title={responsibleNames.join(", ")}>
+                    {(responsibleNames[0] || "")
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase())
+                      .join("") || "—"}
+                  </Badge>
+                ) : null}
+              </div>
+            ) : null}
+            {/* ROUND 1 — C4: the matter's ACTIVE orders — the compact drawer
+                read (status + deadline chips only; the full timeline and the
+                transitions live on the matter detail's Court Orders card).
+                Containment grammar follows the appeal chips: min-w-0 +
+                max-w-full, wrapping INSIDE the card, never clipping or
+                spilling past the drawer's edges. */}
+            {activeOrders.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                <span className="text-2xs font-black uppercase tracking-widest text-subtle mr-0.5">Orders</span>
+                {activeOrders.slice(0, 4).map((order) => {
+                  const deadline = String(order.complianceDeadline || "").slice(0, 10);
+                  const days = deadline
+                    ? orderDaysUntilDeadline(deadline, today)
+                    : Number.NaN;
+                  const label = deadline
+                    ? Number.isNaN(days)
+                      ? "deadline set"
+                      : days < 0
+                        ? `overdue ${Math.abs(days) === 1 ? "1 day" : `${Math.abs(days)} days`}`
+                        : days === 0
+                          ? "due today"
+                          : `${days} days`
+                    : "no deadline";
+                  const tone = !deadline || Number.isNaN(days) ? "neutral" : days <= 0 ? "danger" : "info";
+                  return (
+                    <span
+                      key={String(order._id)}
+                      className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 rounded-full border px-2 py-0.5 text-2xs font-semibold min-w-0 max-w-full break-words"
+                      title={`${order.orderType || "Order"} made ${order.madeOn || ""} — ${(order.description || "").split("\n")[0] || "recorded order"}`}
+                    >
+                      <span className="font-bold">{order.orderType || "Order"}</span>
+                      <Badge tone={tone as "danger" | "info" | "neutral"} size="xs">{label}</Badge>
+                    </span>
+                  );
+                })}
+                {activeOrders.length > 4 ? (
+                  <span className="text-2xs text-subtle">+{activeOrders.length - 4} more</span>
+                ) : null}
               </div>
             ) : null}
             {matter.opposingCounsel ? <p className="mt-1 break-words text-sm text-body">Opposing counsel: {matter.opposingCounsel}</p> : null}
@@ -252,6 +390,12 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
             viewerId={viewerId}
             focusDayKey={calendarFocusDayKey}
           />
+        </SectionErrorBoundary>
+
+        {/* ROUND 54 (capture chunk): camera/attach → PDF → immediate archive
+            to THIS matter's documents; offline captures park and replay. */}
+        <SectionErrorBoundary sectionName="Courtroom capture">
+          <CourtCaptureBar matter={matter} />
         </SectionErrorBoundary>
 
         {lastEndorsement ? (

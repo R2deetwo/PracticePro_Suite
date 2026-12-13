@@ -14,6 +14,16 @@ import { VoxTrigger } from '../vox/VoxTrigger';
 // Details can trace them back to Vox — and court appearances are stamped
 // Court Mode-eligible.
 import { courtModeEligibility } from '../../utils/courtEventLabels';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the EventForm composes
+// its instants on the LAGOS wall clock, guards against a duplicate court
+// sitting for the same matter+day, and keeps matters.nextAdjournedDate in
+// step when an edited hearing moves.
+import { composeLagosEventDate, lagosDayKeyOf, lagosToday } from '../../utils/lagosDate';
+import { findActiveCourtEventOnDay } from '../../utils/courtDateSync';
+import { buildRefixArgs } from '../../utils/proceedingRefix';
+import { useRecordProceeding } from '../../hooks/useRecordProceeding';
+import { useDataActions } from '../../contexts/DataContext';
+import { useExecutionState } from '../../contexts/ExecutionContext';
 
 const commonInputClass = inputModern;
 
@@ -46,6 +56,12 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     const { coreState, isDataLoaded } = useCoreState();
     const { addToast } = useUI();
     const { isProperty } = useProduct();
+    // ROUND 54 (unified dates): the firm's events (duplicate guard pool) and
+    // the write action that keeps the matter's next date in step.
+    const dataActions = useDataActions();
+    const recordProceeding = useRecordProceeding();
+    const { executionState } = useExecutionState();
+    const executionStateEvents = (executionState.events as CalendarEvent[]) || [];
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
@@ -299,6 +315,53 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             : {};
         const selectedMatter = matters.find(m => m.id === matterId);
 
+        // ── ROUND 54 (unified dates) ──────────────────────────────────────
+        // (a) The typed wall clock is the LAGOS wall clock — composed at
+        //     +01:00: the same instant on every device, zero drift.
+        // (b) NO DUPLICATE SITTINGS: a court-type event for a matter on a day
+        //     an active court event already occupies is refused with that
+        //     row named (one sitting per matter per day — the same guard
+        //     Court Mode's outcome plan applies).
+        // (c) NO STALE FIELD: editing a court hearing moves
+        //     matters.nextAdjournedDate with it when the field pointed at
+        //     the OLD date.
+        const localParts = (d: Date) => ({
+            dayKey: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+            timeHHmm: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+        });
+        const startParts = localParts(date);
+        const endParts = localParts(endDate);
+        const lagosStartISO = composeLagosEventDate(startParts.dayKey, startParts.timeHHmm);
+        const lagosEndISO = composeLagosEventDate(endParts.dayKey, endParts.timeHHmm);
+        // ROUND 1 (B2): the date-follow context, captured BEFORE the row save
+        // (the event row moves to its new day below; the proceedings
+        // transaction then LINKS it and moves the matter's field).
+        let eventFormDateFollow: {
+            matter: Matter;
+            oldDayKey: string;
+            newDayKey: string;
+        } | null = null;
+
+        if (isCourtEventType && matterId) {
+            const existing = findActiveCourtEventOnDay(executionStateEvents, matterId, startParts.dayKey);
+            if (!isEditing && existing) {
+                addToast(
+                    `A court event for this matter is already on ${startParts.dayKey} ("${existing.title}") — this form would create a duplicate sitting. Edit that entry instead.`,
+                    { type: 'info', duration: 7000 },
+                );
+                return;
+            }
+            if (isEditing && eventToEdit && selectedMatter) {
+                const oldDayKey = lagosDayKeyOf(eventToEdit.date);
+                const newDayKey = lagosDayKeyOf(lagosStartISO);
+                eventFormDateFollow = {
+                    matter: selectedMatter,
+                    oldDayKey,
+                    newDayKey,
+                };
+            }
+        }
+
         let finalDescription = description;
         if (addMeetLink) {
             finalDescription = `Google Meet Link: https://meet.google.com/lookup/simulated-meet-id\n\n${description}`;
@@ -310,8 +373,8 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             description: finalDescription,
             matterTitle: selectedMatter?.title,
             type,
-            date: date.toISOString(),
-            endDate: endDate.toISOString(),
+            date: lagosStartISO,
+            endDate: lagosEndISO,
             matterId: selectedMatter?.id,
             status: 'Active',
             court: isCourtEventType ? court : undefined,
@@ -343,6 +406,31 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             } else {
                 await onSave(eventData);
                 localStorage.removeItem('draft_newEvent');
+            }
+            // ── ROUND 1 (Workstream B2): the field-follow runs AFTER the row
+            // save — the diary row is already on its new day, so the server
+            // transaction LINKS it (never a duplicate) and moves the
+            // matter's next date, writing the proceedings row + the audit
+            // trail with it. The old write (a bare field patch through the
+            // generic update) is retired.
+            if (
+                eventFormDateFollow &&
+                eventFormDateFollow.newDayKey &&
+                eventFormDateFollow.oldDayKey &&
+                eventFormDateFollow.newDayKey !== eventFormDateFollow.oldDayKey &&
+                eventFormDateFollow.matter.nextAdjournedDate &&
+                lagosDayKeyOf(eventFormDateFollow.matter.nextAdjournedDate) === eventFormDateFollow.oldDayKey
+            ) {
+                try {
+                    await recordProceeding(
+                        buildRefixArgs(
+                            { matter: eventFormDateFollow.matter, newDayKey: eventFormDateFollow.newDayKey, source: 'event_form' },
+                            lagosToday(),
+                        ),
+                    );
+                } catch {
+                    addToast('The hearing moved, but the matter\'s next date could not be updated.', { type: 'warning' });
+                }
             }
             onClose();
         } catch (e: any) {

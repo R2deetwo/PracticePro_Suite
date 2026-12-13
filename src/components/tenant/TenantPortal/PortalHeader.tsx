@@ -17,24 +17,26 @@ export const PortalHeader: React.FC<{
   onLogout: () => void;
 }> = ({ isImpersonating, displayName, onReturnToAdmin, isDark, onToggleTheme, onLogout }) => (
   <>
-      {/* Impersonation Banner — shown when admin is viewing as this tenant.
+      {/* Impersonation Banner — shown when an admin is viewing as this tenant.
           Uses isImpersonating (synchronous) rather than originalUser (async query)
-          so the banner — and the "Return to Admin" button — is always visible
+          so the banner — and the exit button — is always visible
           during impersonation, even if the admin's DB record is still loading
-          or has a missing role. */}
+          or has a missing role. Wording per the 2026-12-13 owner spec:
+          unmistakable "Viewing Portal as X (Resident)" + an
+          "Exit to Admin Workspace" button — the admin can never get stuck. */}
       {isImpersonating && (
         <div className="px-4 py-3 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800/50 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <EyeIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
             <p className="text-sm text-amber-800 dark:text-amber-300 font-medium">
-              You are previewing the portal as <strong>{displayName}</strong>
+              Viewing Portal as <strong>{displayName}</strong> (Resident) — troubleshooting session
             </p>
           </div>
           <button
             onClick={onReturnToAdmin}
             className="px-3 py-1.5 text-xs font-bold bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors flex-shrink-0"
           >
-            Return to Admin
+            Exit to Admin Workspace
           </button>
         </div>
       )}

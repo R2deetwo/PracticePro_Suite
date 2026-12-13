@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-01T00:59:01.153Z",
+  "generatedAt": "2026-12-12T14:20:15.966Z",
   "totals": {
-    "button": 1571,
-    "input": 401,
-    "select": 139,
+    "button": 1551,
+    "input": 404,
+    "select": 143,
     "textarea": 58
   },
-  "total": 2169,
+  "total": 2156,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -109,7 +109,7 @@
       "button": 4
     },
     "src/components/Header.tsx": {
-      "button": 26
+      "button": 21
     },
     "src/components/HelpView.tsx": {
       "button": 7,
@@ -131,7 +131,7 @@
       "input": 2
     },
     "src/components/MatterList.tsx": {
-      "button": 10,
+      "button": 11,
       "input": 3,
       "select": 2
     },
@@ -177,9 +177,6 @@
     "src/components/ResearchView.tsx": {
       "button": 10
     },
-    "src/components/ResourcesPage.tsx": {
-      "button": 17
-    },
     "src/components/RpcGuidanceTip.tsx": {
       "button": 4
     },
@@ -196,7 +193,7 @@
       "button": 1
     },
     "src/components/TaskList.tsx": {
-      "button": 13,
+      "button": 11,
       "input": 3
     },
     "src/components/TasksView.tsx": {
@@ -245,7 +242,7 @@
       "button": 3
     },
     "src/components/aloa/AloaChat.tsx": {
-      "button": 32,
+      "button": 31,
       "input": 1
     },
     "src/components/aloa/AloaFAB.tsx": {
@@ -289,7 +286,7 @@
       "textarea": 1
     },
     "src/components/atrium/LedgerManager.tsx": {
-      "button": 22,
+      "button": 17,
       "input": 4,
       "select": 2,
       "textarea": 1
@@ -411,7 +408,7 @@
       "button": 3
     },
     "src/components/details/TasksAndEventsTab.tsx": {
-      "button": 10
+      "button": 9
     },
     "src/components/details/TeamDiscussionTab.tsx": {
       "button": 7,
@@ -422,6 +419,9 @@
       "input": 4,
       "select": 1,
       "textarea": 1
+    },
+    "src/components/documents/DocumentsFileManager.tsx": {
+      "select": 1
     },
     "src/components/documents/HeaderDesigner.tsx": {
       "button": 8,
@@ -534,7 +534,7 @@
     },
     "src/components/forms/MatterForm.tsx": {
       "button": 19,
-      "input": 16,
+      "input": 15,
       "select": 7
     },
     "src/components/forms/NewChannelForm.tsx": {
@@ -577,8 +577,8 @@
     },
     "src/components/forms/SmartMatterModal.tsx": {
       "button": 9,
-      "input": 33,
-      "select": 11,
+      "input": 37,
+      "select": 14,
       "textarea": 2
     },
     "src/components/forms/StageChecklistForm.tsx": {
@@ -638,7 +638,7 @@
       "button": 1
     },
     "src/components/messaging/MessageThread.tsx": {
-      "button": 6
+      "button": 4
     },
     "src/components/messaging/NoticeBoardTab.tsx": {
       "button": 7,
@@ -675,7 +675,7 @@
       "button": 2
     },
     "src/components/modals/BatchUploadModal.tsx": {
-      "button": 4
+      "button": 2
     },
     "src/components/modals/BulkEditPropertyModal.tsx": {
       "button": 2,
@@ -856,6 +856,9 @@
     },
     "src/components/research/StrategyStudioPanel.tsx": {
       "button": 3
+    },
+    "src/components/resources/ResourcesShell.tsx": {
+      "button": 14
     },
     "src/components/sentry/ExpandablePropertyGroup.tsx": {
       "button": 4

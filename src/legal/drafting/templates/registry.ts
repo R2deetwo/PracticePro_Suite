@@ -567,6 +567,13 @@ const writIndorsementSlot = prose(
 
 export const TEMPLATES: Record<DocumentType, DocumentTemplate> = {
   // Originating / commencement
+  // CHUNK 1 (owner spec 2026-12-08) — AUTHENTIC NIGERIAN MULTI-PART ANATOMY:
+  // the Writ of Summons is a TWO-SIDED instrument. The FACE carries the court
+  // heading, Judicial Division, Suit No., parties, the command to enter an
+  // appearance and the Legal Practitioner's address for service; the REVERSE
+  // (the backing sheet) carries the Endorsement of Claim — rendered here
+  // immediately after a real page break so preview, PDF and DOCX all show the
+  // duplex pairing exactly as the sheet prints, not as a loose unrelated file.
   writ_of_summons: {
     documentType: "writ_of_summons",
     category: "litigation_process",
@@ -576,6 +583,7 @@ export const TEMPLATES: Record<DocumentType, DocumentTemplate> = {
       id: "writ_of_summons-0",
       documentType: "writ_of_summons",
       blocks: [
+        // ── FACE ──
         courtHeadingBlock(ctx),
         caseNumberBlock(ctx, "suit"),
         partiesBlockFromCtx(ctx, "claim"),
@@ -586,7 +594,16 @@ export const TEMPLATES: Record<DocumentType, DocumentTemplate> = {
             "LET the Defendant(s) named above cause an appearance to be entered for them within the time prescribed by the rules of this Honourable Court after service of this Writ on them, inclusive of the day of such service, failing which the Claimant may proceed with the claim and judgment may be given in the Defendant's absence."
           ),
         },
-        { t: "clause", text: lit("INDEORSEMENT OF CLAIM:") },
+        dateLineBlock(ctx),
+        frankingBlockFromCtx(ctx, "Claimant"),
+        serviceBlockFromCtx(ctx, "claim"),
+        // ── duplex turn: the ENDORSEMENT OF CLAIM sits on the REVERSE of
+        //    this Writ sheet (the backing convention) ──
+        { t: "pageBreak" },
+        courtHeadingBlock(ctx),
+        caseNumberBlock(ctx, "suit"),
+        { t: "clause", text: lit("(REVERSE OF THE WRIT SHEET)") },
+        { t: "processTitle", text: "INDEORSEMENT OF CLAIM" },
         { t: "clause", text: proseSlot(writIndorsementSlot, fills) },
         dateLineBlock(ctx),
         frankingBlockFromCtx(ctx, "Claimant"),

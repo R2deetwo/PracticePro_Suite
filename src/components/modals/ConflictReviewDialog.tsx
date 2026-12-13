@@ -29,6 +29,9 @@ export interface ConflictMatchView {
   matchType: string;
   strength: 'strong' | 'possible';
   matchedValue: string;
+  // Round 1-A2: restricted matters return an advisory stub with no
+  // identity — rendered non-interactive with the fixed message only.
+  restricted?: boolean;
 }
 
 interface ConflictReviewDialogProps {
@@ -100,16 +103,22 @@ const ConflictReviewDialog: React.FC<ConflictReviewDialogProps> = ({
 
           <div className="space-y-2">
             {matches.map((m, i) => (
-              <div key={`${m.kind}-${m.id}-${i}`} className="flex items-start justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800/50">
+              <div key={`${m.kind}-${m.id}-${i}`} className={`flex items-start justify-between gap-3 p-3 rounded-lg border ${m.restricted ? 'border-slate-300 dark:border-zinc-600 bg-slate-100 dark:bg-zinc-800/80' : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800/50'}`}>
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{m.name}</p>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">{m.detail}</p>
-                  <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5">
-                    Matched “{m.matchedOn}” ({m.matchType}) via {m.matchedValue}
-                  </p>
+                  {m.restricted ? (
+                    <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                      Restricted — only the assigned lawyers can open the underlying matter.
+                    </p>
+                  ) : (
+                    <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5">
+                      Matched “{m.matchedOn}” ({m.matchType}) via {m.matchedValue}
+                    </p>
+                  )}
                 </div>
-                <span className={`flex-shrink-0 px-2 py-0.5 text-2xs font-bold uppercase rounded ${m.strength === 'strong' ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'}`}>
-                  {m.strength}
+                <span className={`flex-shrink-0 px-2 py-0.5 text-2xs font-bold uppercase rounded ${m.restricted ? 'bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300' : m.strength === 'strong' ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300' : 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'}`}>
+                  {m.restricted ? 'restricted' : m.strength}
                 </span>
               </div>
             ))}

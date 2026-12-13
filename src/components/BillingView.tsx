@@ -48,6 +48,7 @@ import { ComposeModal, ComposeModalPrefill } from './atrium/ComposeModal';
 // MESSAGES OVERHAUL: replaced by PaymentProofsScreen — the duplicate inbox
 // and audit trail now live ONLY in Messages (Conversations / Sent).
 import { PaymentProofsScreen } from './atrium/PaymentProofsScreen';
+import { TaxComplianceConsole } from './TaxComplianceConsole';
 
 // UX-02/UX-20: the invoice status palette converges on FinancialStatusBadge
 // (semantic status tokens, theme-aware) instead of this file's private
@@ -365,12 +366,24 @@ export const BillingView: React.FC = () => {
     type ProductScope = 'legal' | 'property' | 'combined';
     const [productScope, setProductScope] = useState<ProductScope>(isUnified ? 'combined' : isProperty ? 'property' : 'legal');
 
-    type FinancialsTab = 'overview' | 'invoices' | 'revenue' | 'payments' | 'vacancies' | 'automations' | 'inbox' | 'reconcile' | 'reports' | 'monitor' | 'trust' | 'maintenance' | 'residents';
+    type FinancialsTab = 'overview' | 'invoices' | 'revenue' | 'payments' | 'vacancies' | 'automations' | 'inbox' | 'reconcile' | 'reports' | 'monitor' | 'trust' | 'maintenance' | 'residents' | 'tax';
     const [activeTab, setActiveTab] = useState<FinancialsTab>(() => {
         const t = currentHistoryEntry.context?.billingTab as FinancialsTab | undefined;
         // UX-38: a pure-property firm lands on Overview (its money dashboard),
         // not the legal-flavoured Invoices tab.
         if (t) return t;
+        // 2026-12-13 (owner spec): emailed deep links may preselect a tab —
+        // /billing?billingTab=inbox is the "Log In — Review in Payment
+        // Proofs" CTA from the payment-proof notification email. The param
+        // is honoured once on mount (the email action effect strips the URL
+        // afterward), and unknown values fall through to the product default.
+        try {
+            const urlTab = new URLSearchParams(window.location.search).get('billingTab') as FinancialsTab | null;
+            if (urlTab && [
+                'overview', 'invoices', 'revenue', 'payments', 'vacancies', 'automations',
+                'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'maintenance', 'residents', 'tax',
+            ].includes(urlTab)) return urlTab;
+        } catch { /* no query params / not a browser context */ }
         return isProperty && !isUnified ? 'overview' : 'invoices';
     });
     // Unified composer state — opened by ServiceChargeMonitor's per-charge
@@ -415,13 +428,16 @@ export const BillingView: React.FC = () => {
     if (coreState.firmDetails?.trustAccountingEnabled) {
         allTabs.push({ id: 'trust', label: 'Trust Account', productTag: 'Legal' });
     }
+    if (currentUser?.role === 'Admin') {
+        allTabs.push({ id: 'tax', label: 'Tax & Compliance' });
+    }
 
     const tabs = useMemo(() => {
         if (productScope === 'combined') return allTabs;
         if (productScope === 'legal') return allTabs.filter(t => !t.productTag || t.productTag === 'Legal');
         if (productScope === 'property') return allTabs.filter(t => !t.productTag || t.productTag === 'Property');
         return allTabs;
-    }, [productScope, isProperty, isUnified, features.canUseRetainerAutoBilling, coreState.firmDetails?.trustAccountingEnabled]);
+    }, [productScope, isProperty, isUnified, features.canUseRetainerAutoBilling, coreState.firmDetails?.trustAccountingEnabled, currentUser?.role]);
 
     useEffect(() => {
         if (tabs.length > 0 && !tabs.some(t => t.id === activeTab)) {
@@ -655,6 +671,12 @@ export const BillingView: React.FC = () => {
                         closeModal={closeModal}
                         openConfirmationModal={openModal}
                         onNewInvoice={handleNewInvoice}
+                    />
+                )}
+                {activeTab === 'tax' && currentUser?.role === 'Admin' && (
+                    <TaxComplianceConsole
+                        firmId={coreState.firmDetails?.id || currentUser?.firmId || ''}
+                        productScope={productScope}
                     />
                 )}
 

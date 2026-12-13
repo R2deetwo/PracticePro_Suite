@@ -234,6 +234,19 @@ export const NOTIFICATION_REGISTRY: NotificationEventDef[] = [
     notes: 'Only in-app notification. No email or push for chat messages.',
   },
 
+  // ─── Team / Workspace ─────────────────────────────────────────────────
+  {
+    id: 'team_join_request',
+    event: 'New user joins via invite code → admin notification ladder',
+    trigger: 'joinFirm',
+    channels: ['in_app', 'push', 'email'],
+    recipient: 'team',
+    template: 'team_join_request',
+    sourceFile: 'myFunctions.ts → joinFirm + sendJoinRequestEmailFallback',
+    working: true,
+    notes: 'Owner brief 2026-12-10: APK push lands FIRST; if the request is still pending after 24h (no admin responded), a ONE-TIME email goes to the firm admins.',
+  },
+
   // ─── Portal Password Setup ───────────────────────────────────────────
   {
     id: 'portal_password_setup_email',

@@ -86,6 +86,16 @@ export function classifyMatterFamily(
     const proc = (originatingProcess || '').toLowerCase();
     const ct = (court || '').toLowerCase();
 
+    // ROUND 57 (owner spec 2026-12-09): the COURT is the strongest appellate
+    // signal and outranks every other family check — a matter filed at the
+    // Court of Appeal or the Supreme Court is appellate (Appellant vs
+    // Respondent) even when the matter type is a trial-level name ("Civil
+    // Litigation", "Criminal Defence"…). Checked BEFORE criminal so a
+    // criminal appeal is not relabelled Prosecution/Complainant.
+    if (ct.includes('court of appeal') || ct.includes('supreme court')) {
+        return 'appellate';
+    }
+
     // 1. Criminal — matter type text, charge-sheet/information process, or a
     //    criminal-named matter type (e.g. "Criminal Defence/Litigation").
     if (

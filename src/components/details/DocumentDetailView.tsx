@@ -9,14 +9,14 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
-import { computeServiceDeadlines, courtJurisdictionProfile } from '../../legal/cprWindows';
+import { computeServiceDeadlines, courtJurisdictionProfile, isCriminalProcess, CRIMINAL_NEXT_STEPS } from '../../legal/cprWindows';
 import { v4 as uuidv4 } from 'uuid';
 import { DownloadIcon, DocumentIcon, EditIcon, ShieldCheckIcon, GavelIconLarge, LockClosedIcon, CheckCircleIcon, SparklesIcon, InfoIcon, CheckBadgeIcon, ClockIcon, ScalesIcon, ChevronRightIcon, ArrowsExpandIcon, ShareIcon } from '../../constants'; // Fixed path
 import MobileDetailHeader from '../layout/MobileDetailHeader';
 import { Breadcrumbs } from '../Breadcrumbs';
 import Tooltip from '../Tooltip';
 import { Button, Input, Select } from '../ui';
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { sanitize } from "../../utils/sanitization";
 import { buildVersionSnapshot, capVersions, chronologicalVersions } from "../../utils/documentVersions";
@@ -27,14 +27,18 @@ import HtmlPagePreview from '../documents/HtmlPagePreview';
 import DocumentPreviewModal from '../documents/DocumentPreviewModal';
 
 import { Skeleton } from '../ui/Skeleton';
-const FileViewer: React.FC<{ file: any }> = ({ file }) => {
+const FileViewer: React.FC<{ file: any; documentId?: string }> = ({ file, documentId }) => {
     // V1-A (SEC-5): forward the verified bearer — getFileUrl is
     // session-scoped server-side now.
     const { bearerToken } = useAuth();
+    const secureLink = useMutation(api.myFunctions.getSecureFileLink);
     const storageUrl = useQuery(api.myFunctions.getFileUrl, file?.storageId ? { storageId: file.storageId, sessionToken: (bearerToken ?? undefined) } : "skip");
     const lastUrlRef = React.useRef<string | null>(null);
     const blobUrlRef = React.useRef<string | null>(null);
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    // Per-session image rotation (0 | 90 | 180 | 270, clockwise steps) for
+    // the inline image preview below — nothing persisted.
+    const [imageRotation, setImageRotation] = useState(0);
 
     const activeUrl = file?.dataUrl || (storageUrl as string) || lastUrlRef.current;
 
@@ -65,7 +69,11 @@ const FileViewer: React.FC<{ file: any }> = ({ file }) => {
         if (activeUrl.startsWith('blob:')) {
             // Already a blob URL — no fetch needed
             if (!cancelled) setBlobUrl(activeUrl);
-        } else if (activeUrl.startsWith('data:') || activeUrl.startsWith('http')) {
+        } else if (activeUrl.startsWith('data:') || activeUrl.startsWith('http') || activeUrl.startsWith('/')) {
+            // Relative same-origin paths ('/demo/…') are fetched directly —
+            // previously only blob:/data:/http* URLs were handled, so a
+            // relative fileUrl silently never loaded (stuck on "Preparing
+            // document preview…").
             fetch(activeUrl, { signal: abortController.signal })
                 .then(res => res.blob())
                 .then(blob => {
@@ -102,14 +110,37 @@ const FileViewer: React.FC<{ file: any }> = ({ file }) => {
         };
     }, []);
 
-    const handleDownload = () => {
+    const handleDownload = async () => {
         if (!file) return;
-        const link = document.createElement('a');
-        link.href = blobUrl || activeUrl;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        // ROUND 55 (owner spec Chunk 5.2): the download goes through the
+        // AUTHORIZED APP PROXY (/api/file/<one-time-token>) — the raw Convex
+        // deployment/storage origin never reaches the browser's download UI,
+        // and the served filename is the clean document name. The viewer's
+        // inline preview (blob URL) is unaffected. Fallback: the direct
+        // signed URL if the proxy link cannot be issued.
+        if (documentId) {
+            try {
+                const link: any = await secureLink({
+                    documentId: String(documentId),
+                    sessionToken: (bearerToken ?? undefined),
+                });
+                const a = window.document.createElement('a');
+                a.href = link.url;
+                a.download = link.fileName || file.name;
+                window.document.body.appendChild(a);
+                a.click();
+                window.document.body.removeChild(a);
+                return;
+            } catch {
+                /* fall through to the direct URL */
+            }
+        }
+        const a = window.document.createElement('a');
+        a.href = blobUrl || activeUrl;
+        a.download = file.name;
+        window.document.body.appendChild(a);
+        a.click();
+        window.document.body.removeChild(a);
     };
 
     if (!file) return <div className="p-8 text-center text-slate-400 italic">No file attached.</div>;
@@ -121,10 +152,14 @@ const FileViewer: React.FC<{ file: any }> = ({ file }) => {
                    file.name?.toLowerCase().endsWith('.docx') ||
                    file.name?.toLowerCase().endsWith('.doc');
 
-    // Loading state for PDFs while preparation is happening
+    // Loading state for PDFs while preparation is happening.
+    // h-full: the Preview tab pane (overflow-hidden, ~viewport minus the
+    // detail header + tab bar) is SHORTER than the old 80vh box, whose
+    // bottom was cut off with no way to scroll — the same clipping the
+    // PDF branch below fixes.
     if (isPdf && !blobUrl) {
         return (
-            <div className="w-full h-[80vh] min-h-[600px] bg-white dark:bg-zinc-800 rounded-lg shadow-lg flex flex-col items-center justify-center border border-slate-200">
+            <div className="w-full h-full min-h-[420px] bg-white dark:bg-zinc-800 rounded-lg shadow-lg flex flex-col items-center justify-center border border-slate-200">
                 <div className="relative w-16 h-16 mb-4">
                     <div className="absolute inset-0 border-4 border-slate-100 dark:border-zinc-700 rounded-full"></div>
                     <div className="absolute inset-0 border-4 border-primary-600 rounded-full border-t-transparent animate-spin"></div>
@@ -135,16 +170,65 @@ const FileViewer: React.FC<{ file: any }> = ({ file }) => {
     }
 
     if (activeUrl && isImage) {
+        // At 90/270 the rendered box swaps axes, so the img constraints swap
+        // too (square cap) and the wrapper handles overflow if the pane is
+        // narrower than the rotated width. h-full + max-h-full keep the image
+        // inside the Preview pane (the old 75vh cap over-shot the
+        // overflow-hidden pane and clipped the image's bottom).
+        const rotated = imageRotation === 90 || imageRotation === 270;
         return (
-            <div className="flex justify-center bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg">
-                <img src={activeUrl} alt={file.name} className="max-w-full max-h-[75vh] object-contain rounded" />
+            <div className="flex flex-col items-center gap-3 bg-white dark:bg-zinc-800 rounded-lg p-4 border border-slate-200 shadow-lg h-full min-h-[420px]">
+                <div className="flex items-center gap-1.5" role="group" aria-label="Image rotation">
+                    <Button
+                        variant="bare"
+                        onClick={() => setImageRotation(r => (r + 270) % 360)}
+                        className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors flex items-center justify-center"
+                        title="Rotate left"
+                        aria-label="Rotate left"
+                    >
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                            <path d="M3 3v5h5" />
+                        </svg>
+                    </Button>
+                    <Button
+                        variant="bare"
+                        onClick={() => setImageRotation(r => (r + 90) % 360)}
+                        className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors flex items-center justify-center"
+                        title="Rotate right"
+                        aria-label="Rotate right"
+                    >
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                            <path d="M21 3v5h-5" />
+                        </svg>
+                    </Button>
+                </div>
+                <div className={rotated ? 'max-w-full overflow-auto flex-1 min-h-0' : 'w-full flex justify-center flex-1 min-h-0'}>
+                    <img
+                        src={activeUrl}
+                        alt={file.name}
+                        className={rotated
+                            ? 'max-w-[75vh] max-h-full object-contain rounded'
+                            : 'max-w-full max-h-full object-contain rounded'}
+                        style={{
+                            transform: `rotate(${imageRotation}deg)`,
+                            transition: 'transform 200ms ease',
+                        }}
+                    />
+                </div>
             </div>
         );
     }
 
     if (isPdf && blobUrl) {
         return (
-            <div className="flex-1 flex flex-col bg-slate-100 dark:bg-zinc-900/50 rounded-lg overflow-hidden border border-slate-200 dark:border-zinc-800 h-[80vh] min-h-[600px]">
+            // h-full fills the Preview tab pane so the viewer's bottom
+            // controls (tile/thumbnail strip, hint bar) stay INSIDE the
+            // viewport outside immersive view. The old h-[80vh] box was
+            // taller than the overflow-hidden pane, so opening tile mode
+            // clipped the strip with no scroll path to reach it.
+            <div className="flex-1 flex flex-col bg-slate-100 dark:bg-zinc-900/50 rounded-lg overflow-hidden border border-slate-200 dark:border-zinc-800 h-full min-h-[420px]">
                 <PdfViewer
                     fileUrl={blobUrl}
                     title={file.name}
@@ -288,7 +372,15 @@ const DocumentDetailViewContent: React.FC = () => {
     const { isProperty } = useProduct();
     const { confirm: confirmDialog } = useConfirm();
 
-    const document = React.useMemo(() => documentState.documents.find(d => d.id === selectedId), [documentState.documents, selectedId]);
+    const document = React.useMemo(() => {
+        const loadedDocument = documentState.documents.find(d => d.id === selectedId);
+        const routedDocument = currentHistoryEntry?.context?.document;
+        return loadedDocument || (
+            routedDocument && String(routedDocument.id) === String(selectedId)
+                ? routedDocument as Document
+                : undefined
+        );
+    }, [currentHistoryEntry?.context, documentState.documents, selectedId]);
 
     // ─── ALL HOOKS MUST RUN BEFORE ANY EARLY RETURN ──────────────────
     // Previously, useState was called AFTER the `if (!document) return`
@@ -423,7 +515,15 @@ const DocumentDetailViewContent: React.FC = () => {
 
             // Compute the CPR windows from the service date under the
             // matter's court — verified windows only, citation on each.
-            const computed = computeServiceDeadlines({ court, fromDate: serviceForm.date });
+            // ROUND 55 (process-aware): the originating instrument decides —
+            // a criminal process (Charge Sheet/FIR/arraignment) starts NO
+            // civil response clock; the UI surfaces the criminal next steps
+            // instead of inventing a Statement-of-Defence-style window.
+            const instrument = (document as any).processType || (matter as any)?.originatingProcess || '';
+            const criminal = isCriminalProcess(instrument);
+            const computed = criminal
+                ? []
+                : computeServiceDeadlines({ court, fromDate: serviceForm.date, originatingProcess: instrument });
             const existing = document.computedDeadlines || [];
             const newWindows = computed.filter(c => !existing.some(x => x.windowId === c.window.id));
             const freshRefs: ComputedDeadlineRef[] = [];
@@ -482,6 +582,10 @@ const DocumentDetailViewContent: React.FC = () => {
             setCaptureStep(null);
             if (newWindows.length > 0) {
                 addToast(`Service recorded. ${newWindows.length} deadline${newWindows.length > 1 ? 's' : ''} computed under the ${courtJurisdictionProfile(court).label} rules and added to your calendar.`, { type: 'success' });
+            } else if (criminal) {
+                // ROUND 55: the contextual criminal guidance — no invented
+                // civil clock, the real subsequent steps instead.
+                addToast(`Service recorded — ${instrument} is a criminal process: no civil filing clock applies. Next steps: arraignment & plea → bail application (where a not-guilty plea is taken) → trial dates → final addresses. Schedule each sitting manually below.`, { type: 'info', duration: 9000 });
             } else if (computed.length === 0 && existing.length === 0) {
                 addToast('Service recorded. No built-in rule window for this court yet — add the deadline manually below.', { type: 'info' });
             } else {
@@ -535,8 +639,10 @@ const DocumentDetailViewContent: React.FC = () => {
         : null;
     const liveDeadlines = useMemo(() => {
         if (!latestServiceEvent) return [];
-        return computeServiceDeadlines({ court, fromDate: latestServiceEvent.date });
-    }, [latestServiceEvent?.date, court]);
+        const instrument = (document as any).processType || (matter as any)?.originatingProcess || '';
+        if (isCriminalProcess(instrument)) return [];
+        return computeServiceDeadlines({ court, fromDate: latestServiceEvent.date, originatingProcess: instrument });
+    }, [latestServiceEvent?.date, court, (document as any).processType, (matter as any)?.originatingProcess]);
     const trackedWindowIds = new Set((document.computedDeadlines || []).map(d => d.windowId));
     const hasVerifiedCoverage = liveDeadlines.length > 0;
 
@@ -710,7 +816,7 @@ const DocumentDetailViewContent: React.FC = () => {
                                 onRequestFullScreen={() => setShowFullScreenPreview(true)}
                             />
                         ) : (
-                            <FileViewer file={document.file} />
+                            <FileViewer file={document.file} documentId={String((document as any)._id || document.id)} />
                         )}
                     </div>
                 )}
@@ -886,7 +992,31 @@ const DocumentDetailViewContent: React.FC = () => {
                                                             </div>
                                                         </div>
                                                     ))}
-                                                    {!hasVerifiedCoverage && (
+                                                    {(() => {
+                                                        const instrument = (document as any).processType || (matter as any)?.originatingProcess || '';
+                                                        if (!isCriminalProcess(instrument)) return null;
+                                                        // ROUND 55: the criminal posture panel — no civil
+                                                        // clock is invented; the real subsequent steps + the
+                                                        // "no automatic reply cycle" honesty note instead.
+                                                        return (
+                                                            <div className="mb-4 p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40">
+                                                                <p className="text-2xs font-black uppercase tracking-widest text-amber-800 dark:text-amber-300 mb-2">Criminal process — no civil filing clock</p>
+                                                                <p className="text-2xs text-amber-800 dark:text-amber-200 leading-relaxed mb-2.5">
+                                                                    <strong>{instrument}</strong> proceeds by immediate oral steps, not a Statement-of-Defence-style response window. The contextual subsequent options:
+                                                                </p>
+                                                                <ol className="text-2xs text-amber-800 dark:text-amber-200 leading-relaxed list-decimal ml-4 space-y-1">
+                                                                    {CRIMINAL_NEXT_STEPS.map((s, i) => <li key={i}>{s}</li>)}
+                                                                </ol>
+                                                                <p className="text-2xs text-amber-700 dark:text-amber-300/80 leading-relaxed mt-2.5">
+                                                                    Schedule each sitting on the diary manually — no reply cycle fires automatically for any filing in a criminal cause.
+                                                                </p>
+                                                            </div>
+                                                        );
+                                                    })()}
+                                                    {!hasVerifiedCoverage && !(() => {
+                                                        const instrument2 = (document as any).processType || (matter as any)?.originatingProcess || '';
+                                                        return isCriminalProcess(instrument2);
+                                                    })() && (
                                                         <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/40">
                                                             <p className="text-2xs text-amber-800 dark:text-amber-200 leading-relaxed">
                                                                 No built-in rule window for this court yet — the built-in windows cover the High Courts of Lagos and the FCT, the Federal High Court and the appellate periods. Set this court's deadline manually below (and verify it against your division's rules).

@@ -4,6 +4,7 @@ import { User, UserRole } from '../../types';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
+import { findExistingDirectConversation } from '../../messaging/model';
 import Tooltip from '../Tooltip';
 import { Button } from '../ui';
 import { CheckIcon } from '../../constants';
@@ -48,14 +49,15 @@ function formatLastSeen(ts: number): string {
  *   • No horizontal overflow — the wrapper is min-w-0 + overflow-hidden and
  *     every badge is shrink-0, so the strip can never push controls off-screen.
  *
- * Messaging hand-offs (R74, unchanged):
- *   • tap the moniker → the New Direct Message form pre-addressed to that
- *     teammate;
+ * Messaging hand-offs (R74, refined 2026-12-10):
+ *   • tap the moniker → STRAIGHT into the existing chat with that teammate
+ *     when one exists; only a brand-new counterpart opens the New Direct
+ *     Message form pre-addressed to them;
  *   • tap +N → the roster picker (tick several for a group message).
  */
 export const PresenceAvatars: React.FC<PresenceAvatarsProps> = ({ activePeers, currentUser, className = '' }) => {
     const { coreState } = useCoreState();
-    const { isOnline: deviceOnline, openModal } = useUI();
+    const { isOnline: deviceOnline, openModal, navigateTo } = useUI();
     const [tick, setTick] = useState(0);
     const [showOverflowList, setShowOverflowList] = useState(false);
     // R74: multi-select for group messages — keyed by member id.
@@ -146,6 +148,26 @@ export const PresenceAvatars: React.FC<PresenceAvatarsProps> = ({ activePeers, c
     const startDm = (memberId: string) => {
         setShowOverflowList(false);
         setSelected(new Set());
+        // STRAIGHT TO THE CONVERSATION (owner report 2026-12-10): when a
+        // direct chat with this teammate already exists, tapping their
+        // moniker opens it immediately — no interstitial. The old flow
+        // opened the New-DM form just to say "You already have a chat with
+        // this person", and its Open Chat button deep-linked with a key
+        // MessagesView dropped, so the user landed on the Messages page
+        // instead of the thread. Matching contract shared with the form
+        // via findExistingDirectConversation (pure 2-member DM, not
+        // matter-linked). No existing chat → the pre-addressed New-DM form
+        // opens, exactly as before.
+        const myId = String(currentUser?.id || currentUser?._id || '');
+        const existing = findExistingDirectConversation(
+            coreState.chatConversations as any[],
+            myId,
+            String(memberId || ''),
+        );
+        if (existing) {
+            navigateTo('messaging', null, { activeConversationId: existing.id || existing._id });
+            return;
+        }
         openModal('newDirectMessage', null, { recipientId: memberId });
     };
 
@@ -187,9 +209,24 @@ export const PresenceAvatars: React.FC<PresenceAvatarsProps> = ({ activePeers, c
     return (
         <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden ${className}`}>
             {/* THE ONE moniker — tap to open the DM for that teammate. */}
+            {/* MONIKER SHAPE FIX (owner report 2026-12-10, screenshots
+                img_17969060/17969059): the teammate presence moniker rendered
+                as a squircle/chubby pill while the user's own header avatar
+                stayed a perfect circle. ROOT CAUSE: this Button is w-8 h-8
+                (32px) but the Button primitive's default `md` size injected
+                px-4 py-2 (32px padding) + border-2 — padding+border exceeded
+                the box, so the browser expanded it to 36x32 (padding+border
+                can never fit inside their own width). rounded-full on a
+                36x32 box = stadium/pill, not a circle. FIX: iconOnly +
+                size="sm" swaps the padding classes for w-7 h-7 (which our
+                w-8 h-8 lexicographically overrides — see buildButtonClasses
+                conflict notes), leaving a true 32x32 square under
+                rounded-full. Measured fix: box is exactly 32x32. */}
             <Tooltip text={`${primaryUser.name} (Active now) — click to message`}>
                 <Button
                     variant="bare"
+                    size="sm"
+                    iconOnly
                     onClick={() => startDm(primary.id)}
                     aria-label={`Message ${primaryUser.name}`}
                     title={`Message ${primaryUser.name}`}

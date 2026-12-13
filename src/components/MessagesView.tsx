@@ -319,6 +319,46 @@ const MessagesView: React.FC = () => {
         }
     }, [currentHistoryEntry.context?.initialTab, currentHistoryEntry.context?.selectedInboxId, currentHistoryEntry.context?.selectedInboxType, currentHistoryEntry.context?.contactName]);
 
+    // ── OPEN-CHAT DEEP-LINK: actually OPEN the conversation asked for ────
+    // navigateTo('messaging', null, { activeConversationId }) used to drop
+    // that key on the floor — every "Open Chat" / "Start Chat" / channel
+    // compose landed on the Messages page with whatever conversation was
+    // last open instead of the requested thread (owner report 2026-12-10:
+    // "it just took me to the messages page rather than opening the
+    // conversation"). Depends on the ENTRY (not the id string) so a second
+    // deep-link to the SAME conversation re-fires after the user has
+    // wandered to another thread. Mirrors the row-click behavior:
+    // inbox tab, team section, accordion open, unread badges cleared.
+    useEffect(() => {
+        const convId = (currentHistoryEntry.context as any)?.activeConversationId;
+        if (!convId) return;
+        const idStr = String(convId);
+        setActiveTab('inbox');
+        setSelectedInboxId(idStr);
+        setSelectedSection('team');
+        // The team accordion starts collapsed (smart defaults) — open it so
+        // the requested thread is actually visible, and stand down the
+        // smart-default effect for this mount (it would otherwise re-collapse
+        // 'team' once data settles). The user's saved layout in localStorage
+        // is untouched — it restores on the next ordinary visit.
+        setCollapsedSections(prev => {
+            const next = new Set(prev);
+            next.delete('team');
+            return next;
+        });
+        defaultsAppliedRef.current = true;
+        // Same mark-read the accordion row click performs — arriving via the
+        // link counts as reading this conversation's unread badges.
+        const myId = String(currentUser?.id || currentUser?._id || '');
+        const notifIds = (coreState.notifications || [])
+            .filter((n: any) => !n.isRead && n.userId === myId &&
+                n.link?.view === 'messaging' &&
+                (n.link?.id === idStr || n.link?.context?.activeConversationId === idStr))
+            .map((n: any) => n.id);
+        if (notifIds.length > 0) handleMarkNotificationsRead(notifIds);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentHistoryEntry]);
+
     // ── Team DM state (team chat renders inside the Conversations inbox) ──
     // V1-B (SEC-9): forward the verified bearer — feedback replies are
     // session-scoped server-side now.
@@ -475,6 +515,11 @@ const MessagesView: React.FC = () => {
     const [selectedInboxId, setSelectedInboxId] = useState<string | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) return ctx.selectedInboxId;
+        // OPEN-CHAT DEEP-LINK (owner report 2026-12-10): "Open Chat" in the
+        // new-DM form, a fresh "Start Chat", the channel composer and
+        // ComposeModal links all arrive with { activeConversationId } —
+        // open that conversation on FIRST PAINT, not one effect-tick later.
+        if (ctx?.activeConversationId) return String(ctx.activeConversationId);
         return null;
     });
     // ONE selection union (collapsed from the old selectedInboxType string
@@ -486,6 +531,8 @@ const MessagesView: React.FC = () => {
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) {
             return mapLegacyInboxType(ctx?.selectedInboxType as string);
         }
+        // OPEN-CHAT DEEP-LINK: team DMs live in the 'team' accordion.
+        if (ctx?.activeConversationId) return 'team';
         return null;
     });
     const [inboxReply, setInboxReply] = useState('');
@@ -745,6 +792,36 @@ const MessagesView: React.FC = () => {
     // Failed sends badge on the Outbox tab — draws attention to delivery
     // problems the moment they exist (was invisible before this round).
     const failedSendsCount = useMemo(() => (automationLogs as any[]).filter((l: any) => l.status === 'failed' && l.direction !== 'inbound').length, [automationLogs]);
+
+    // ── ROUND 53: automation digest activity, surfaced INSIDE Messages ──
+    // The "Automation sent N message(s)" bell/notification rows (type
+    // "automation_digest") used to be visible ONLY on the outer Messages nav
+    // badge + the notifications popover — nothing inside Messages pointed at
+    // them and nothing in the view could clear them, so the sidebar badge sat
+    // stale at ≥1 with a fully-read inbox. Now the Sent tab (where the digest
+    // links to, and where the delivery history actually lives) carries the
+    // unread digest count as an amber activity badge, and VISITING the
+    // Scheduled or Sent tab marks those notifications read — the sidebar
+    // badge drops the moment the user looks at where the activity happened.
+    const myUnreadDigests = useMemo(
+        () => (coreState.notifications || []).filter((n: any) =>
+            n.userId === (currentUser?.id || currentUser?._id) &&
+            !n.isRead &&
+            n.type === 'automation_digest' &&
+            n.link?.view === 'messaging'),
+        [coreState.notifications, currentUser]
+    );
+    const automationDigestUnread = myUnreadDigests.length;
+
+    // Visiting Scheduled or Sent = looking at the automation activity — mark
+    // the digest rows read (the same handleMarkNotificationsRead path team DM
+    // rows use). Old digest rows still deep-link to 'scheduled'; new ones to
+    // 'outbox' — clearing on BOTH visits means no stale badge either way.
+    useEffect(() => {
+        if ((activeTab === 'outbox' || activeTab === 'scheduled') && myUnreadDigests.length > 0) {
+            handleMarkNotificationsRead(myUnreadDigests.map((n: any) => String(n.id || n._id || '')));
+        }
+    }, [activeTab, myUnreadDigests, handleMarkNotificationsRead]);
 
     // ── Inbox: compute unread counts ──
     const inboundUnreadCount = atriumInbound.filter((m: any) => !m.isRead).length;
@@ -1350,6 +1427,19 @@ const MessagesView: React.FC = () => {
                     >
                         <SendIcon className="w-4 h-4" />
                         <span className="hidden sm:inline">Sent</span>
+                        {/* ROUND 53: unread automation-digest notifications — new
+                            automation activity ("Automation sent 3 messages…"),
+                            the same rows the outer Messages badge counts. Surfaced
+                            HERE so the activity is visible on the tab it concerns,
+                            and cleared the moment this tab is visited. */}
+                        {automationDigestUnread > 0 && (
+                            <span
+                                title={`${automationDigestUnread} new automation update${automationDigestUnread === 1 ? '' : 's'} — delivery history is in this tab.`}
+                                className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm"
+                            >
+                                {automationDigestUnread > 9 ? '9+' : automationDigestUnread}
+                            </span>
+                        )}
                         {failedSendsCount > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-rose-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {failedSendsCount > 9 ? '9+' : failedSendsCount}
@@ -2172,7 +2262,7 @@ const MessagesView: React.FC = () => {
                                             )}
                                         />
                                         {/* Reply input — uses .chat-input-dock for correct bottom-nav spacing */}
-                                        <div className="flex-shrink-0 p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
+                                        <div className="flex-shrink-0 p-2 sm:p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
                                             {/* Hidden file input for attachments */}
                                             <input
                                                 type="file"
@@ -2195,20 +2285,6 @@ const MessagesView: React.FC = () => {
                                                 multiple
                                                 className="hidden"
                                             />
-                                            {/* Pending attachment chips */}
-                                            {teamAttachments.length > 0 && (
-                                                <div className="flex flex-wrap gap-2 mb-2">
-                                                    {teamAttachments.map((att, i) => (
-                                                        <div key={i} className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-700 rounded-lg px-2.5 py-1.5 text-xs max-w-full min-w-0">
-                                                            <DocumentIcon className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                                            <span className="max-w-[120px] truncate text-slate-700 dark:text-zinc-300 min-w-0">{att.name}</span>
-                                                            <button onClick={() => setTeamAttachments(prev => prev.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500 ml-0.5 flex-shrink-0">
-                                                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
                                             <AutoExpandingChatInput
                                                     value={teamReplyText}
                                                     onChange={setTeamReplyText}
@@ -2217,36 +2293,13 @@ const MessagesView: React.FC = () => {
                                                             vox={teamVox}
                                                             ariaLabelPrefix="Team message"
                                                             reformatAvailable={!!teamReplyText.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
                                                         />
                                                     }
                                                     attachments={teamAttachments}
                                                     onRemoveAttachment={(i) => setTeamAttachments(prev => prev.filter((_, j) => j !== i))}
                                                     onAttachClick={() => teamFileInputRef.current?.click()}
-                                                    showVoiceButton={true}
-                                                    onVoiceRecorded={async (blob, duration) => {
-                                                        try {
-                                                            const postUrl = await generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined });
-                                                            const res = await fetch(postUrl, { method: 'POST', body: blob });
-                                                            if (res.ok) {
-                                                                const { storageId } = await res.json();
-                                                                if (storageId && selectedInboxId) {
-                                                                    await sendChatMessageMutation({
-                                                                        conversationId: selectedInboxId,
-                                                                        content: `🎤 Voice note (${duration}s)`,
-                                                                        authorId: currentUser?._id || currentUser?.id || '',
-                                                                        authorName: currentUser?.name || '',
-                                                                        userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
-                                                                        attachments: [storageId],
-                                                                        attachmentNames: [`voice-note-${duration}s.webm`],
-                                                                        idempotencyKey: uuidv4(),
-                                                                    });
-                                                                    addToast('Voice note sent.', { type: 'success' });
-                                                                }
-                                                            }
-                                                        } catch (e: any) {
-                                                            surfaceUploadError(addToast, { name: `voice-note-${duration}s.webm`, size: blob.size }, e);
-                                                        }
-                                                    }}
                                                     onSend={async () => {
                                                         if (!teamReplyText.trim() && teamAttachments.length === 0) return;
                                                         if (!selectedInboxId) { addToast('No conversation selected. Please select a conversation first.', { type: 'info' }); return; }
@@ -2280,7 +2333,7 @@ const MessagesView: React.FC = () => {
                                                     sendDisabled={!teamReplyText.trim() && teamAttachments.length === 0}
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send team message"
-                                                    containerClassName="flex-1"
+                                                    containerClassName="flex-1 min-w-0"
                                                 />
                                         </div>
                                     </>
@@ -2411,7 +2464,7 @@ const MessagesView: React.FC = () => {
                                                                     const wfName = AUTOMATION_WORKFLOW_LABELS[String(raw.workflowKey)] || raw.workflowKey || 'Automation';
                                                                     return (
                                                                         <div className="mb-1.5">
-                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Scheduled.`}>
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Sent.`}>
                                                                                 <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4.09 12.97a1 1 0 00.77 1.64H9.5l-1.4 6.53a1 1 0 001.72.86l8.09-10.97a1 1 0 00-.77-1.64H12.9l1.05-4.89A1 1 0 0013 2z" /></svg>
                                                                                 Automated · {wfName}{raw.stepKey ? ` · ${raw.stepKey.replace(/_/g, ' ')}` : ''}
                                                                             </span>
@@ -2596,7 +2649,7 @@ const MessagesView: React.FC = () => {
 
                                     {/* Reply Input — sticky bottom action tray, card-based
                                         Uses .chat-input-dock for correct bottom-nav spacing. */}
-                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 chat-input-dock">
+                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 sm:p-3 chat-input-dock">
                                         <div className="max-w-2xl mx-auto w-full box-border">
                                             {/* Pending file attachments for admin reply */}
                                             {adminAttachments.length > 0 && (
@@ -2675,6 +2728,8 @@ const MessagesView: React.FC = () => {
                                                             vox={inboxVox}
                                                             ariaLabelPrefix="Inbox reply"
                                                             reformatAvailable={!!inboxReply.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
                                                         />
                                                     }
                                                     placeholder={selectedInboundMsg._inboxType === 'conversation'
@@ -2686,7 +2741,7 @@ const MessagesView: React.FC = () => {
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send reply"
                                                     containerClassName="flex-1 min-w-0"
-                                                    textareaClassName="text-base px-4 py-3"
+                                                    textareaClassName="text-sm px-3 py-2"
                                                 />
                                             </div>
                                         </div>

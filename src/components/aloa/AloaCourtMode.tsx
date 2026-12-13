@@ -14,17 +14,19 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { useConvex } from "convex/react";
 import { useCoreState } from "../../contexts/CoreContext";
 import { useDocumentState } from "../../contexts/DocumentContext";
 import { useExecutionState } from "../../contexts/ExecutionContext";
 import { useMatterState } from "../../contexts/MatterContext";
+import { useDataActions } from "../../contexts/DataContext";
 import { useAuth } from "../../contexts/AuthContext";
 import { useUI } from "../../contexts/UIContext";
 import { useProduct } from "../../contexts/ProductContext";
 import { computeAtriumVirtualEvents } from "../../utils/calendarUtils";
 import { Button, SectionErrorBoundary } from "../ui";
 import { VoxUpsellModal } from "../quickcapture/VoxUpsellModal";
-import { canSeeMatter, todayDayKey } from "./courtModeUtils";
+import { canSeeMatter, isRecurringInstanceId, todayDayKey, SYNTHESIZED_HEARING_ID_PREFIX } from "./courtModeUtils";
 import { useCourtDrafts } from "./court/useCourtDrafts";
 import { useCourtModeData } from "./court/useCourtModeData";
 import { StoredCourtDraft } from "./court/courtDrafts";
@@ -64,6 +66,20 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
   const { currentUser } = useAuth();
   const { addToast, navigateTo, openModal } = useUI();
   const { hasPropertyFeatures } = useProduct();
+  const { updateItem } = useDataActions();
+  // ROUND 54 (APK gesture round): pull-to-refresh — the Convex client
+  // reconnect (the socket re-handshakes and every live subscription is
+  // re-validated server-side) is the diary's honest refresh.
+  const convexClient = useConvex();
+  const handlePullToRefresh = async () => {
+    try {
+      (convexClient as any)?.reconnect?.();
+      // Settle window: live values stream back over the fresh socket.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    } catch {
+      // The pane settles either way — the diary is already live-synced.
+    }
+  };
 
   const viewerId = currentUser?.id || "";
   const viewerName = currentUser?.name || "you";
@@ -100,6 +116,90 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
   });
 
   const dictation = useCourtDictation({ matter: selectedMatter, drafts, setDraft });
+
+  // ── ROUND 54 (owner spec 2026-12-07, Firm diary control): MOVE TO MY
+  // DIARY — one tap on a Firm-diary entry you don't own adds you to that
+  // hearing (or, for a matter-level/synthesized date, to the matter) so it
+  // shows in My diary. The optimistic updateItem makes it instant; the
+  // ownership engine (calendarEntryBelongsToViewer / getCourtDiary) flips
+  // isMine automatically. Especially for Admins pulling a colleague's
+  // entry into their own diary — previously impossible.
+  const handleMoveToMyDiary = async (payload: { matterId: string; hearingId?: string }) => {
+    const hearingId = payload.hearingId || "";
+    const isSynthesized = hearingId.startsWith(SYNTHESIZED_HEARING_ID_PREFIX);
+    if (hearingId && !isSynthesized && !isRecurringInstanceId(hearingId)) {
+      const event = (executionState.events || []).find(
+        (candidate) => candidate.id === hearingId || (candidate as { _id?: string })._id === hearingId,
+      );
+      if (event) {
+        try {
+          await updateItem(
+            "events",
+            {
+              id: event.id,
+              assignedUsers: Array.from(new Set([...(event.assignedUsers || []), viewerId])),
+              updatedAt: new Date().toISOString(),
+            },
+            "Diary entry",
+          );
+          addToast("Moved to your diary — the hearing now shows in My diary.", { type: "success" });
+          return;
+        } catch {
+          addToast("Could not move that entry to your diary. Try again.", { type: "error" });
+          return;
+        }
+      }
+    }
+    // Matter-level date (synthesized next-adjourned date) or a needs-new-
+    // date card: joining the MATTER's roster is what makes it yours.
+    const matter = (matterState.matters || []).find((candidate) => candidate.id === payload.matterId);
+    if (!matter) {
+      addToast("That matter is no longer available — reopen the diary.", { type: "error" });
+      return;
+    }
+    try {
+      await updateItem(
+        "matters",
+        {
+          id: matter.id,
+          assignedUsers: Array.from(new Set([...(matter.assignedUsers || []), viewerId])),
+        },
+        "Matter",
+      );
+      addToast("Added to your diary — you are now on the matter's team.", { type: "success" });
+    } catch {
+      addToast("Could not add you to that matter. Try again.", { type: "error" });
+    }
+  };
+
+  // ── ROUND 55 (owner spec §3c): REMOVE FROM MY DIARY — the inverse of the
+  // move: the viewer leaves the hearing's attendee list (never the matter
+  // roster — a matter-team member manages that on the matter). Alerts and
+  // reminders keyed on attendance stop immediately; the optimistic write
+  // is instant feedback.
+  const handleRemoveFromMyDiary = async (payload: { matterId: string; hearingId: string }) => {
+    const event = (executionState.events || []).find(
+      (candidate) => candidate.id === payload.hearingId || (candidate as { _id?: string })._id === payload.hearingId,
+    );
+    if (!event) {
+      addToast("That entry is no longer available — reopen the diary.", { type: "error" });
+      return;
+    }
+    try {
+      await updateItem(
+        "events",
+        {
+          id: event.id,
+          assignedUsers: (event.assignedUsers || []).filter((id: string) => id !== viewerId),
+          updatedAt: new Date().toISOString(),
+        },
+        "Diary entry",
+      );
+      addToast("Removed from your diary — alerts for it stop.", { type: "success" });
+    } catch {
+      addToast("Could not remove that entry. Try again.", { type: "error" });
+    }
+  };
 
   // ROUND 22: keep the panel's Vox switcher informed — a live dictation
   // take locks the Consultation / Note segment until it is finished or
@@ -208,6 +308,9 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
       userNames={userNames}
       documentCountByMatter={documentCountByMatter}
       headingRef={headingRef}
+      onMoveToMyDiary={handleMoveToMyDiary}
+      onRemoveFromMyDiary={handleRemoveFromMyDiary}
+      onPullToRefresh={handlePullToRefresh}
     />
   );
 
@@ -281,8 +384,18 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
               onClose();
             }}
             onAddCourtDetails={() => {
-              openModal("editMatter", selectedMatter.id);
+              // ROUND 57 (smart section focus): the deep-linked contract —
+              // the edit form opens with ONLY the Case Details accordion
+              // expanded, scrolled and focused (focusSection: 'court' →
+              // the litigation section).
+              openModal("editMatter", selectedMatter.id, { focusSection: "court" });
               onClose();
+            }}
+            onOpenMatter={(matterId) => {
+              // ROUND 57 (appeals chunk): one-tap navigation along the appeal
+              // chain — switches the briefing to the linked matter without
+              // leaving Court Mode (same guarded path as a diary card tap).
+              openMatter(matterId);
             }}
             onUseDate={(dateISO) => {
               // Round 21: a mini-calendar pick pipes straight into the

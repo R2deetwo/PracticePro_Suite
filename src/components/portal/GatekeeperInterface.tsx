@@ -432,14 +432,24 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
         if (!verification || !identifier || !propertyId) return; // ROUND A (C8): check-in carries the typed identifier (possession proof)
         const asPin = looksLikePin(identifier);
         try {
-            await checkIn({
+            const res: any = await checkIn({
                 tokenCode: asPin ? identifier : undefined,
                 passRef: asPin ? undefined : identifier,
                 propertyId,
                 gatekeeperName: station ? station.stationName : (gatekeeperName || 'Gatekeeper'),
                 stationToken: station?.stationToken,
             });
-            setVerification({ ...verification, valid: false, reason: 'checked_in', message: `${verification.visitorName} checked in successfully.` });
+            // IDEMPOTENT GATE (owner report 2026-12-08): a re-scan of an
+            // already-used pass is a CONFIRMATION, not an error — the visit
+            // must never appear twice in the gate log.
+            if (res?.alreadyCheckedIn) {
+                const at = res.checkedInAt
+                    ? new Date(res.checkedInAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+                    : 'earlier';
+                setVerification({ ...verification, valid: false, reason: 'checked_in', message: `${res.visitorName || verification.visitorName} was already checked in at ${at} — no duplicate entry created.` });
+            } else {
+                setVerification({ ...verification, valid: false, reason: 'checked_in', message: `${verification.visitorName} checked in successfully.` });
+            }
             setIdentifier('');
             refreshLogs();
             inputRef.current?.focus();

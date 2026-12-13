@@ -90,11 +90,12 @@ function detectMimeType(filename: string, blobType: string): string {
 async function extractTextFromPdf(blob: Blob): Promise<string> {
   const pdfjsLib = await ensurePdfjs();
   const arrayBuffer = await blob.arrayBuffer();
-  const pdfDoc = await pdfjsLib.getDocument({
+  const loadingTask = pdfjsLib.getDocument({
     data: arrayBuffer,
     disableRange: true,
     disableStream: true,
-  }).promise;
+  });
+  const pdfDoc = await loadingTask.promise;
 
   let fullText = '';
   const maxPages = Math.min(pdfDoc.numPages, 50); // Cap at 50 pages
@@ -111,7 +112,7 @@ async function extractTextFromPdf(blob: Blob): Promise<string> {
     }
   }
 
-  await pdfDoc.destroy();
+  await loadingTask.destroy();
 
   // Cap at 50k chars to stay within Gemini context limits
   if (fullText.length > 50000) {

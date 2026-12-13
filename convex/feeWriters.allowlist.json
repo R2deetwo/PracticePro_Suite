@@ -1,0 +1,10 @@
+{
+  "_doc": "ROUND 2 — Workstream D3: the sole-writer register for the MONEY domain. convex/fees.ts is the ONLY writer of fee_templates / fee_entries (kobo integers validated server-side; schedules firm-authored, seeded EMPTY). Every convex/src file mentioning the tables is registered here with an honest disposition. The guard (scripts/checkFeeWriters.mjs, wired into npm run lint) fails CI in BOTH directions.",
+  "convex": {
+    "fees": "writer — saveFeeTemplate/setFeeTemplateActive/recordFeeEntry (the kobo gate on both write paths) + listFeeTemplates/getFeeEntriesForMatter (the reads)",
+    "schema": "read — the tables' definitions (fee_templates + fee_entries, the D3 schema)"
+  },
+  "src": {
+    "hooks/useFees.ts": "client-family — the ONE sanctioned consumer: useFeeTemplates/useFeeEntriesForMatter (reads) + useSaveFeeTemplate/useSetFeeTemplateActive/useRecordFeeEntry (writes); naira converted with toKobo BEFORE submit — naira never travels"
+  }
+}

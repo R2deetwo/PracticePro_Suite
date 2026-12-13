@@ -97,21 +97,27 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
     // accordion render order below.
     const SECTIONS = useMemo(() => [
         { id: 'getting-started', category: 'Getting Started', title: 'Getting Started: The Basics', subtitle: 'Dashboard, modules, and navigation', keywords: ['welcome', 'practicepro', 'modules', 'dashboard', 'overview', 'basics', 'navigation', 'sidebar'] },
-        { id: 'litigation-tracking', category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process'] },
+        // PRODUCT BOUNDARY (Atrium isolation): legalOnly articles (litigation,
+        // trust accounting, jurisdiction intake, ALOA Vox voice capture,
+        // DraftPro, Research Studio, ALDIA, Research Mode) never surface for
+        // pure Atrium — in search results OR the article index. propertyOnly
+        // mirrors the render gates for Vega-only firms.
+        { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
         { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & Bidirectional Backlinks', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
         { id: 'messaging', category: 'Core Workflows', title: 'Messaging & Compose', subtitle: 'Conversations, notices, scheduled messages, bulk compose', keywords: ['messaging', 'messages', 'compose', 'whatsapp', 'email', 'notice', 'scheduled', 'ticket', 'conversation', 'inbox', 'resident', 'client', 'team'] },
-        { id: 'property-management', category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
-        { id: 'revenue-engine', category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
+        { id: 'property-management', propertyOnly: true, category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
+        { id: 'revenue-engine', propertyOnly: true, category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
         { id: 'portals', category: 'Core Workflows', title: 'Client & Resident Portals', subtitle: 'Self-service portal for clients and residents', keywords: ['portal', 'client', 'resident', 'tenant', 'self-service', 'intake', 'access', 'invite', 'password'] },
-        { id: 'trust-accounting', category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
-        { id: 'enterprise-jurisdiction', category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
+        { id: 'trust-accounting', legalOnly: true, category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
+        { id: 'enterprise-jurisdiction', legalOnly: true, category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
         { id: 'aloa-tips', category: 'AI & Voice', title: `${assistantName} — Your AI Assistant`, subtitle: 'Commands, dictation, briefings and everyday use', keywords: ['ai', 'assistant', 'voice', 'dictation', 'briefing', 'rag', 'brain', 'chat', 'notetaker', 'recorder', assistantName.toLowerCase(), 'aromitse', 'aria', 'tips', 'mastering'] },
-        { id: 'quick-capture-voice', category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
-        { id: 'draftpro-editor', category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
-        { id: 'research-guide', category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
-        { id: 'aldia-analysis', category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
-        { id: 'ai-research-mode', category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
-        { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet'] },
+        { id: 'quick-capture-voice', legalOnly: true, category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
+        { id: 'draftpro-editor', legalOnly: true, category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
+        { id: 'research-guide', legalOnly: true, category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
+        { id: 'aldia-analysis', legalOnly: true, category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
+        { id: 'ai-research-mode', legalOnly: true, category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
+        { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet', 'email', 'delivery', 'brevo', 'fallback', '24 hour window', 'whatsapp'] },
+        { id: 'comms-testing', category: 'Notifications & Reminders', title: 'Email & WhatsApp Delivery Testing', subtitle: 'Live email tests, Woosh test inboxes, skip/fallback rows in Sent', keywords: ['email test', 'email testing', 'woosh', 'test inbox', 'brevo', 'delivered', 'blocked', 'bounced', 'sent', 'fallback', '24h', 'whatsapp', 'template', 'visitor pass', 'e2e'] },
         { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
         { id: 'security-2fa', category: 'Account, Settings & Troubleshooting', title: 'Security & 2FA', subtitle: 'Two-factor authentication, biometrics, lockout recovery, admin reset', keywords: ['security', '2fa', 'two-factor', 'biometric', 'fingerprint', 'face id', 'lockout', 'recovery', 'disable', 'admin', 'account'] },
         { id: 'apk-updates', category: 'Account, Settings & Troubleshooting', title: 'App Updates & APK Installs (Android)', subtitle: 'Update banner, "failed to extract" install fix, safe downloads, storage', keywords: ['apk', 'update', 'updates', 'install', 'download', 'failed to extract', 'extract', 'cant open file', 'package', 'parsing', 'version', 'build', 'android', 'browser', 'chrome', 'opera mini', 'data saver', 'storage', 'reinstall', 'troubleshoot', 'unknown apps'] },
@@ -119,14 +125,20 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
 
     // Filter sections based on search query — matching covers the category
     // label too, so "ai" surfaces the whole AI & Voice group.
+    // PRODUCT BOUNDARY: legalOnly/propertyOnly sections are filtered FIRST
+    // so an Atrium search can never surface a legal article (and vice versa).
+    const productFiltered = SECTIONS.filter(s =>
+        !(s.legalOnly && !hasLegalFeatures) &&
+        !(s.propertyOnly && !hasPropertyFeatures)
+    );
     const visibleSections = hasSearch
-        ? SECTIONS.filter(s =>
+        ? productFiltered.filter(s =>
             s.title.toLowerCase().includes(normalizedQuery) ||
             s.subtitle.toLowerCase().includes(normalizedQuery) ||
             s.category.toLowerCase().includes(normalizedQuery) ||
             s.keywords.some(k => k.includes(normalizedQuery))
         )
-        : SECTIONS;
+        : productFiltered;
 
     const noResults = hasSearch && visibleSections.length === 0;
 
@@ -261,9 +273,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             <ZapIcon className="w-6 h-6" />
                         </div>
                         <h3 className="font-bold text-lg mb-2 text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">AI &amp; Voice</h3>
-                        <p className="text-sm text-slate-600 dark:text-zinc-400">{assistantName}, ALOA Vox, DraftPro, Research Studio and ALDIA — every AI feature in one place.</p>
+                        {/* PRODUCT BOUNDARY: legal AI features (ALOA Vox, DraftPro,
+                            Research Studio, ALDIA) are only named on legal
+                            workspaces — pure Atrium sees its ARIA assistant. */}
+                        <p className="text-sm text-slate-600 dark:text-zinc-400">{isProperty ? `${assistantName} — your AI assistant, in one place.` : `${assistantName}, ALOA Vox, DraftPro, Research Studio and ALDIA — every AI feature in one place.`}</p>
                     </button>
 
+                    {/* PRODUCT BOUNDARY: the DraftPro card is the legal
+                        drafting editor's quick link — hidden for pure Atrium. */}
+                    {hasLegalFeatures && (
                     <button
                         onClick={() => handleCardClick('draftpro-editor')}
                         className="bg-amber-50 dark:bg-amber-900/20 p-6 rounded-lg border border-amber-100 dark:border-amber-800/50 hover:shadow-lg transition-all text-left group hover:-translate-y-1"
@@ -274,6 +292,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         <h3 className="font-bold text-lg mb-2 text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">DraftPro</h3>
                         <p className="text-sm text-slate-600 dark:text-zinc-400">AI-powered document editor with watermarks, focus mode, and legal formatting.</p>
                     </button>
+                    )}
                 </div>
 
                 {/* Security & Access Architecture — quick link to the dedicated page.
@@ -405,6 +424,28 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                 <div>
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Filing Deadlines</h4>
                                     <p className="text-sm">When you mark a document as a court process, the app automatically calculates filing deadlines based on the court's procedural rules. These appear in your Calendar and on the Dashboard.</p>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">What Starts a Clock — and What Doesn't</h4>
+                                    <p className="text-sm">Deadlines are process-aware, not one-size-fits-all:</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li><strong>Civil processes</strong> (Writ of Summons, Motions, Originating Summonses) start the civil response clocks — e.g. the Statement of Defence window after a Writ is served.</li>
+                                        <li><strong>Criminal instruments</strong> (Charge Sheet, First Information Report) start NO civil response clock — the process moves arraignment → plea → bail → trial instead, and the matter view shows the criminal posture rather than a reply deadline.</li>
+                                    </ul>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Court, State &amp; Division at Intake</h4>
+                                    <p className="text-sm">When opening a litigation matter you pick the <strong>Court</strong>, then the <strong>State</strong>, then the exact <strong>Judicial Division</strong> (or <strong>Magisterial District</strong> for magistrate courts) that appears in the formal heading — Lagos is never assumed to be Ikeja. Choosing <strong>Other Court / State</strong> reveals clean custom inputs for the court name, state/division and suit/appeal number. You also record the firm's <strong>capacity</strong> (Claimant / Applicant, Defendant / Applicant, Appellant / Applicant, Respondent / Applicant — or Other for third-party, interested-party or multi-capacity postures), which drives the party lines in every draft.</p>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Fast Actions from the Matters List</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li><strong>Stage pill (INTAKE, REVIEW, …)</strong> — click it on any matter card to move the matter to the next workflow stage without opening the full view.</li>
+                                        <li><strong>Endorsements are court records</strong> — deleting one always asks for confirmation (the endorsement's date, appearances and summary, with a permanent-record warning) — never a one-click delete.</li>
+                                    </ul>
                                 </div>
                             </div>
                         </AccordionItem>}
@@ -807,7 +848,10 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             </div>
                         </AccordionItem>
 
-                        <AccordionItem
+                        {/* PRODUCT BOUNDARY: ALOA Vox is legal-only — the
+                            whole guide (and its index title) is hidden for
+                            pure Atrium. */}
+                        {hasLegalFeatures && (<AccordionItem
                             id="quick-capture-voice"
                             title="ALOA Vox & Voice Guide"
                             isOpen={isSectionOpen('quick-capture-voice')}
@@ -842,11 +886,24 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     creates an entry). Everything below works
                                     on mobile, desktop and inside the ALOA panel.
                                 </p>
+                                <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-4 py-3">
+                                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Dictate straight into a drafting section</p>
+                                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        In the New Matter form's <strong>Process-Specific Details</strong>, every drafting
+                                        field (Reliefs Sought, Grounds of the Motion, Draft Grounds of Appeal, Brief Facts)
+                                        carries a <strong>Vox</strong> button. Speak the section, press stop, and it formats
+                                        into the correct Nigerian form for THAT section — motion prayers become
+                                        numbered "AN ORDER of this Honourable Court…" prayers; grounds become concise
+                                        numbered propositions; pleadings become numbered material-fact paragraphs; depositions
+                                        become first-person numbered paragraphs — never mixing one section's style into another.
+                                        The formatted text lands in the field for you to review and edit in place before drafting.
+                                    </p>
+                                </div>
                                 <VoiceTipsPanel bare />
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="draftpro-editor"
                             title={
                                 <div className="flex items-center gap-2">
@@ -916,10 +973,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Copying to Word or Google Docs</h4>
                                     <p className="text-sm text-slate-600 dark:text-dim-400">Select the text you want, copy it (Ctrl+C / Cmd+C), and paste directly into Word or Google Docs. Your formatting — bold, italic, underline, font family, and font size — is carried over cleanly. No need to use "Paste Plain Text" — just paste normally.</p>
                                 </div>
-                            </div>
-                        </AccordionItem>
 
-                        <AccordionItem
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Multi-Part Nigerian Processes (the Writ's Backing Sheet)</h4>
+                                    <p className="text-sm text-slate-600 dark:text-dim-400">Multi-part processes assemble in true Nigerian anatomy: the <strong>Writ of Summons</strong> prints as a two-sided instrument — the face carries the court heading, Judicial Division, Suit No., parties, the command to enter an appearance and the address for service, and its <strong>reverse (backing sheet) carries the Endorsement of Claim</strong>, separated by a real page break so preview, PDF and DOCX exports show the duplex pairing exactly as the sheet prints. Frontloaded companions (Statement of Claim, List of Witnesses, Written Statements on Oath, List of Documents) each start on their own page as distinct, fully headed instruments with their own jurat/signature blocks.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>)}
+
+                        {hasLegalFeatures && (<AccordionItem
                             id="research-guide"
                             title="Research Studio"
                             isOpen={isSectionOpen('research-guide')}
@@ -950,9 +1012,9 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     </ul>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="aldia-analysis"
                             title="ALDIA Document Analysis"
                             isOpen={isSectionOpen('aldia-analysis')}
@@ -992,10 +1054,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Save {isProperty ? 'Stakeholder' : 'Opposing Counsel'}</h4>
                                     <p>When ALDIA detects {isProperty ? 'stakeholder' : 'opposing counsel'} contact information in a document, you'll see a <strong>"Save to Contacts"</strong> button. Click it to automatically create a contact with the extracted details.</p>
                                 </div>
-                            </div>
-                        </AccordionItem>
 
-                        <AccordionItem
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Analysis States You Can Trust</h4>
+                                    <p className="text-sm text-slate-600 dark:text-dim-400">A document is marked <strong>indexed</strong> (the text is searchable) and <strong>analyzed</strong> (ALDIA finished) as two separate facts — if the AI pass fails, the document honestly shows <strong>"Analysis failed — Retry"</strong> rather than pretending everything worked, and one click re-runs it. Documents also convert automatically for preview (iPhone <strong>.heic/.heif</strong> photos arrive as usable JPEGs), <strong>rotate</strong> from the viewer for clean printing, and <strong>download through an authorised link</strong> with a clean filename. Deletion is permission-guarded: only admins, the uploader or the matter's team can remove a document.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>)}
+
+                        {hasLegalFeatures && (<AccordionItem
                             id="ai-research-mode"
                             title={`${assistantName} — Research Mode & AI Engine`}
                             isOpen={isSectionOpen('ai-research-mode')}
@@ -1061,7 +1128,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2">The citation style is auto-detected based on your jurisdiction.</p>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
                         {/* ── Category: Notifications & Reminders ── */}
                         {!hasSearch && (
                             <div className="pt-6 pb-1 flex items-center gap-2">
@@ -1123,6 +1190,42 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         <li><strong>My In-App Notifications</strong> — per-user toggles for messages, assignments and task activity.</li>
                                         <li><strong>Email Notifications</strong> — firm-wide email delivery per event type (admins).</li>
                                     </ul>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Proving an Email Actually Arrived</h4>
+                                    <p className="text-sm mb-2">A WhatsApp message sent outside the 24-hour customer window is <strong>skipped by design</strong> (Meta bars free-form messages there) and carried instead by the <strong>email fallback</strong>. Every one of these lands in <strong>Messages → Sent</strong> as two rows: the skipped WhatsApp row (with its reason) and the fallback email row (with its delivery receipt). Automated fallback copies also reach the firm's owner/admin inbox.</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li><strong>Live email test:</strong> run the <em>Email E2E Test (Woosh live inbox)</em> workflow (GitHub → Actions) to send a marker-stamped email through the production pipeline and see Brevo's real delivery events (delivered / blocked / bounced) — point it at any test inbox, e.g. your Woosh disposable address.</li>
+                                        <li><strong>Template tools:</strong> <strong>Settings → Firm/Portfolio Details → Communications</strong> creates missing WhatsApp templates, re-submits a rejected one, and auto-maps them — with a per-template progress summary (nothing hangs silently).</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </AccordionItem>
+                        <AccordionItem
+                            id="comms-testing"
+                            title="Email & WhatsApp Delivery Testing"
+                            isOpen={isSectionOpen('comms-testing')}
+                            onToggle={() => handleSectionToggle('comms-testing')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">The 24-Hour WhatsApp Window</h4>
+                                    <p className="text-sm">Meta bars free-form WhatsApp messages outside the 24-hour customer-service window. PracticePro never fires a doomed send: the message is <strong>skipped</strong> with the reason <em>outside_24h_window</em>, logged to <strong>Messages → Sent</strong>, and delivered instead through the <strong>Brevo email fallback</strong> (its own Sent row, with the firm's owner/admin copied). Approved template sends are unaffected — a mapped template can still deliver outside the window.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Run a Live Email Test</h4>
+                                    <ol className="list-decimal pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li>Create (or reuse) a disposable test inbox — e.g. a Woosh address like <code>pp-vega-e2e-1@woosh.dpdns.org</code>.</li>
+                                        <li>GitHub → <strong>Actions → Email E2E Test (Woosh live inbox)</strong> → Run workflow → enter the test address.</li>
+                                        <li>The workflow sends a marker-stamped email through the production pipeline and reports Brevo's real outcome: <strong>DELIVERED / BLOCKED / SOFT-BOUNCED / HARD-BOUNCED / SPAM</strong>.</li>
+                                        <li>Open the test inbox to see the message; the run summary carries the marker (e.g. <code>PP-E2E-…</code>) to match against.</li>
+                                    </ol>
+                                    <p className="text-sm mt-2">The same workflow can diagnose an existing Brevo messageId — the answer to "the provider said sent but nobody saw it".</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">WhatsApp Template Tools</h4>
+                                    <p className="text-sm"><strong>Settings → Firm/Portfolio Details → Communications</strong> shows the firm's registered WhatsApp templates with a coverage audit. <strong>Create missing templates</strong> builds every unmapped template type (rent, service charge, visitor pass, welcome, promotion, vendor…), and a rejected <strong>visitor pass</strong> can be re-submitted in its reworked wording — creation, refresh-sync and auto-mapping run together with a per-template outcome line, so nothing dangles unexplained.</p>
                                 </div>
                             </div>
                         </AccordionItem>

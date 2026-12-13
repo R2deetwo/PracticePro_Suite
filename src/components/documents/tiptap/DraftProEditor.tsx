@@ -476,7 +476,11 @@ const AutoPagination = Extension.create({
                         if (meta) {
                             return meta;
                         }
-                        return set.map(tr.mapping, tr.doc);
+                        // TS-only shim: prosemirror-transform vendors a nested
+                        // prosemirror-model, so tr.doc's Node type is nominally
+                        // different from the top-level one DecorationSet.map
+                        // expects (runtime-identical shape).
+                        return set.map(tr.mapping, tr.doc as never);
                     },
                 },
                 props: {
@@ -1239,8 +1243,11 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                     event.preventDefault();
 
                     const slice = view.state.selection.content();
-                    const serializer = DOMSerializer.fromSchema(view.state.schema);
-                    const fragment = serializer.serializeFragment(slice.content);
+                    // TS-only shims: view.state carries the nested prosemirror-model
+                    // types (via prosemirror-transform) while DOMSerializer is
+                    // imported from the top-level copy — same shapes at runtime.
+                    const serializer = DOMSerializer.fromSchema(view.state.schema as never);
+                    const fragment = serializer.serializeFragment(slice.content as never);
 
                     const tempDiv = document.createElement('div');
                     tempDiv.appendChild(fragment);

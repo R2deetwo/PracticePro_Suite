@@ -296,10 +296,10 @@ const InviteList: React.FC<{
                     <button
                       onClick={() => onPreview(invite)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 hover:bg-primary-100 dark:hover:bg-primary-900/30 transition-colors"
-                      title="Preview portal as this user"
+                      title={`Log in as this ${portalLabel} — view their exact portal for troubleshooting`}
                     >
                       <EyeIcon className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Preview</span>
+                      <span className="hidden sm:inline">Log In As</span>
                     </button>
                   )}
                   {isPending && (
@@ -414,7 +414,7 @@ const PortalSection: React.FC<{
     <div className="space-y-4">
       {/* Section header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             {icon}
             {title}
@@ -743,23 +743,25 @@ export const PortalAccessSettings: React.FC = () => {
     });
   };
 
-  // Preview portal as a specific client/resident (impersonation)
-  // SECURITY: loginAsUser only accepts a portal user (Client/Tenant). The
-  // actual role is re-verified against the DB by AuthContext's auto-revert
-  // effect — if the underlying user record has a non-portal role (e.g. an
-  // admin or pending user), the impersonation is automatically reverted and
-  // a clear error toast is shown. This prevents the admin from accidentally
-  // viewing the admin dashboard as another admin when they intended to
-  // preview the resident portal.
-  const handlePreview = (invite: any) => {
+  // ── "Log In As" — portal troubleshooting preview (2026-12-13 rewire) ──
+  // RENAMED + REWIRED: this was the "Preview" button whose impersonation
+  // silently died since the R16 strict round — AuthContext.loginAsUser passed
+  // the invitee's EMAIL to startImpersonationSession, whose old
+  // targetUserId: v.id("users") args rejected it BEFORE the handler ran, so
+  // every click from Settings failed with only a console.warn. The server
+  // mutation now resolves the target by email (portal-first), and this
+  // handler resolves the REAL user record up front so the admin previews
+  // the actual account (the server still re-verifies role + firm + admin
+  // caller and mints an audited session).
+  const handlePreview = async (invite: any) => {
     const portalEmail = invite.inviteeEmail;
     if (!portalEmail) {
       addToast('No email on file for this portal user.', { type: 'error' });
       return;
     }
-    // Guard: only attempt impersonation for accepted invites. Pending invites
-    // mean the user hasn't set up their portal account yet — impersonation
-    // would fail because no user record exists with the portal role.
+    // Guard: only attempt impersonation for accepted invites. Pending
+    // invites mean the user hasn't set up their portal account yet —
+    // impersonation would fail because no activated portal record exists.
     if (invite.status && invite.status !== 'accepted') {
       addToast(
         `This ${invite.portalType === 'client' ? 'client' : 'resident'} hasn't activated their portal account yet. They need to accept the invitation first.`,
@@ -767,62 +769,70 @@ export const PortalAccessSettings: React.FC = () => {
       );
       return;
     }
+    // Resolve the REAL user record (portal-first) — impersonation needs a
+    // live portal account; the invite row alone can drift. The resolved
+    // record's _id / name / firm feed the impersonation so the admin sees
+    // exactly this user's portal.
+    let resolvedUser: any = null;
+    try {
+      resolvedUser = await convex.query(api.myFunctions.getUser, {
+        tokenIdentifier: String(portalEmail).toLowerCase().trim(),
+        preferPortalRole: true,
+      });
+    } catch {
+      // Non-blocking — the server-side mutation re-resolves and explains.
+    }
+    if (!resolvedUser) {
+      addToast(
+        `No activated portal account exists for ${portalEmail} yet. They must accept the invitation and set their password before you can view their portal.`,
+        { type: 'warning', duration: 7000 }
+      );
+      return;
+    }
+    const expectedRole = invite.portalType === 'client' ? 'Client' : 'Tenant';
+    // Duplicate-email warning (kept from the old pre-check): the resolved
+    // role differs from the invite's expectation — the admin can still
+    // preview, but should clean the duplicate afterwards.
+    if (resolvedUser.role && resolvedUser.role !== expectedRole && resolvedUser.role !== 'Pending') {
+      addToast(
+        `Heads up: ${portalEmail} is registered as ${resolvedUser.role} in the database, not ${expectedRole}. ` +
+        `You can still preview the portal (the role override will take effect), but you should clean up this duplicate after you're done. ` +
+        `Use the "Find Duplicate Emails" tool in Settings → Diagnostics to see all conflicts.`,
+        { type: 'warning', duration: 10000 }
+      );
+    }
     // Use the auth system's impersonation to view the portal as this user.
     // The role field here is the EXPECTED role — AuthContext verifies the
     // actual DB role after the session switches.
     const portalUser = {
-      id: invite.inviteeEmail,
-      firmId: firmId,
-      name: invite.inviteeName || invite.inviteeEmail,
-      email: invite.inviteeEmail,
-      role: invite.portalType === 'client' ? 'Client' as any : 'Tenant' as any,
-      avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(invite.inviteeName || invite.inviteeEmail)}&background=random`,
+      id: resolvedUser._id || resolvedUser.id || portalEmail,
+      _id: resolvedUser._id,
+      firmId: resolvedUser.firmId || firmId,
+      name: resolvedUser.name || invite.inviteeName || portalEmail,
+      email: String(resolvedUser.email || portalEmail).toLowerCase(),
+      role: expectedRole as any,
+      avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(invite.inviteeName || portalEmail)}&background=random`,
       onboardingCompleted: true,
       showProTips: false,
-      product: invite.portalType === 'client' ? 'legal' : 'property',
+      product: resolvedUser.product || (invite.portalType === 'client' ? 'legal' : 'property'),
       portalPresenceHidden: invite.portalType === 'resident',
     };
     loginAsUser(portalUser as any);
     addToast(
-      `Viewing portal as ${invite.inviteeName || invite.inviteeEmail}. If their account role isn't a portal role, you'll be returned to your admin session automatically.`,
-      { type: 'success', duration: 6000 }
+      `Viewing the ${invite.portalType === 'client' ? 'Client' : 'Resident'} portal as ${resolvedUser.name || invite.inviteeName || portalEmail}. Use the “Exit to Admin Workspace” banner at the top of the portal to return here at any time.`,
+      { type: 'success', duration: 7000 }
     );
     // Navigate to root so the portal dashboard is shown (not the settings page)
     // Use navigate() to preserve in-memory state during impersonation
     navigateTo('dashboard');
   };
 
-  // ── SAFETY CHECK BEFORE PREVIEW (re-applied after Convex deploy) ──
-  // With the impersonationRoleOverride fix (Task 7), impersonation works
-  // correctly even when the target's DB role has drifted. But there's still
-  // one case we want to flag proactively: if the SAME EMAIL exists as BOTH
-  // an admin account AND a portal account (the duplicate-email data
-  // corruption that caused the original "residents see admin dashboard"
-  // bug), the admin should be warned before previewing.
-  //
-  // REQUIRES: npx convex deploy (getUser with preferPortalRole must be live).
-  const handlePreviewWithDuplicateCheck = async (invite: any) => {
-    const portalEmail = invite.inviteeEmail;
-    if (portalEmail) {
-      try {
-        const resolved: any = await convex.query(api.myFunctions.getUser, {
-          tokenIdentifier: portalEmail.toLowerCase(),
-          preferPortalRole: true,
-        });
-        const inviteRole = invite.portalType === 'client' ? 'Client' : 'Tenant';
-        if (resolved && resolved.role && resolved.role !== inviteRole && resolved.role !== 'Pending') {
-          addToast(
-            `Heads up: ${portalEmail} is registered as ${resolved.role} in the database, not ${inviteRole}. ` +
-            `You can still preview the portal (the role override will take effect), but you should clean up this duplicate after you're done. ` +
-            `Use the "Find Duplicate Emails" tool in Settings → Diagnostics to see all conflicts.`,
-            { type: 'warning', duration: 10000 }
-          );
-        }
-      } catch {
-        // Non-blocking — proceed with normal preview
-      }
-    }
-    handlePreview(invite);
+  // handlePreviewWithDuplicateCheck — retired alias (2026-12-13): the
+  // duplicate pre-check is now INSIDE handlePreview (one server round-trip,
+  // one code path). Kept as a forwarding wrapper so the section props stay
+  // stable; the behavior is identical to calling handlePreview directly.
+  const handlePreviewWithDuplicateCheck = (invite: any) => {
+    void handlePreview(invite);
   };
 
   const isLoading = invites === undefined;

@@ -5,7 +5,7 @@ import { logError } from "./observability";
 import { requireFirmUser } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, resolveCaller, assertSameFirm } from "./callerAuth";
 import { withCronReporting } from "./observability";
-import { buildAutomatedEmailHtml } from "./emailBranding";
+import { buildAutomatedEmailHtml, portalCtaForMessageType, workspaceLoginUrl, portalLoginUrl, RESIDENT_MESSAGE_TYPES, CLIENT_MESSAGE_TYPES } from "./emailBranding";
 // Task 48: Automation Studio rule engine — participant-sent portal
 // attachments fire the document_uploaded trigger (see sendPortalMessage).
 import { dispatchRulesForEvent } from "./automationRules";
@@ -19,6 +19,12 @@ import { phonesMatch } from "./contactIntegrity";
 // V2 FINANCIAL TRUTH: the one outstanding-balance contract (server-computed
 // for the portal — the client never recomputes money).
 import { invoiceOutstanding, computeClientFinancialSummary } from "./invoiceFinancials";
+// ROUND 53 (owner spec 2026-12-06): per-user reminder channel preferences —
+// consulted at DELIVERY time (a preference change is honoured even for
+// rows already queued).
+import { userWhatsAppOptIn, userWhatsAppNumber, userEmailRemindersOn } from "./reminderChannels";
+// V3 contact identity (E.164 forms for contact phones).
+import { normaliseNgPhone } from "./ngPhone";
 
 // ─── QUERY BOUNDING POLICY (Item 4, perf — 2026-09-12) ────────────────────────
 // Every read in this module is BOUNDED. Unbounded `.collect()` calls were
@@ -418,19 +424,26 @@ export const updateMaintenanceTicketStatus = mutation({
         // don't check the portal regularly would miss status updates.
         if (ticket.tenantEmail) {
           try {
+            // 2026-12-13 (owner spec): resident-facing email carries a
+            // "Go to Portal" CTA deep-linked to the Resident Portal login
+            // with the tenant's email prefilled — never a bare "log in to
+            // your portal" paragraph with no link.
             ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
               to: ticket.tenantEmail,
               toName: ticket.tenantName || undefined,
               subject: `Maintenance Update: ${ticket.subject}`,
               htmlContent: `
-                <div style="font-family: sans-serif; max-width: 600px; margin: auto;">
-                  <h2 style="color: #10b981;">Maintenance Request Update</h2>
-                  <p>Hi ${ticket.tenantName || 'Resident'},</p>
-                  <p>Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
-                  <p><strong>Status:</strong> ${updates.status}<br/>
+                <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">
+                  <h2 style="color:#0f766e;margin:0 0 16px;font-size:18px;">Maintenance Request Update</h2>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;">Hello ${ticket.tenantName || 'Resident'},</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;">Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;"><strong>Status:</strong> ${updates.status}<br/>
                   <strong>Resolution:</strong> ${updates.resolution}</p>
-                  <p>Please log in to your resident portal to view the full conversation.</p>
-                  <p style="color: #64748b; font-size: 12px; margin-top: 20px;">PracticePro Systems Limited — Lagos, Nigeria</p>
+                  <div style="text-align:center;margin:24px 0 8px;">
+                    <a href="${portalLoginUrl('tenant', ticket.tenantEmail)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Go to Portal</a>
+                  </div>
+                  <p style="color:#64748b;font-size:12px;line-height:1.6;margin:0 0 8px;">You can view the full conversation, reply and add photos right inside your Residents' Portal.</p>
+                  <p style="color:#94a3b8;font-size:11px;line-height:1.6;margin-top:20px;">PracticePro Systems Limited — Lagos, Nigeria</p>
                 </div>
               `,
               firmId: ticket.firmId || 'system',
@@ -774,15 +787,18 @@ const DEFAULT_RESIDENT_TYPES = [
   { key: "other",         label: "Other",                category: "other",           icon: "📝", defaultPriority: "low" },
 ];
 
-const DEFAULT_CLIENT_TYPES = [
-  { key: "doc_review",         label: "Document Review",         category: "legal",          icon: "📄", defaultPriority: "medium" },
-  { key: "meeting",            label: "Schedule a Meeting",      category: "administrative", icon: "📅", defaultPriority: "medium" },
-  { key: "case_update",        label: "Case Status Update",      category: "legal",          icon: "⚖️", defaultPriority: "low"    },
-  { key: "billing_inquiry",    label: "Billing Inquiry",         category: "billing",        icon: "💳", defaultPriority: "medium" },
-  { key: "new_instruction",    label: "New Instruction",         category: "legal",          icon: "📌", defaultPriority: "high"   },
-  { key: "document_request",   label: "Request Document Copy",   category: "administrative", icon: "📋", defaultPriority: "low"    },
-  { key: "complaint",          label: "Complaint / Feedback",    category: "other",          icon: "💬", defaultPriority: "medium" },
-  { key: "other",              label: "Other",                   category: "other",          icon: "📝", defaultPriority: "low"    },
+export const CLIENT_PORTAL_DEFAULT_TYPES = [
+  { key: "document_review",     label: "Document Review",                 category: "legal",          icon: "📄", defaultPriority: "medium" },
+  { key: "schedule_meeting",    label: "Schedule a Meeting",              category: "administrative", icon: "📅", defaultPriority: "medium" },
+  { key: "case_status_update",  label: "Case Status Update",              category: "legal",          icon: "📈", defaultPriority: "low"    },
+  { key: "billing_inquiry",     label: "Billing Inquiry",                 category: "billing",        icon: "🧾", defaultPriority: "medium" },
+  { key: "new_instruction",    label: "New Instruction",                 category: "legal",          icon: "✍️", defaultPriority: "high"   },
+  { key: "complaint",           label: "Complaint",                       category: "other",          icon: "⚠️", defaultPriority: "high"   },
+  { key: "feedback",            label: "Feedback",                        category: "other",          icon: "💬", defaultPriority: "low"    },
+  { key: "court_date_reminder", label: "Court Date / Hearing Reminder",   category: "legal",          icon: "⏰", defaultPriority: "urgent" },
+  { key: "document_signing",    label: "Document Signing / Execution",  category: "legal",          icon: "🖊️", defaultPriority: "high"   },
+  { key: "payment_reminder",    label: "Payment / Retainer Reminder",    category: "billing",        icon: "💳", defaultPriority: "high"   },
+  { key: "other",               label: "Other",                           category: "other",          icon: "📁", defaultPriority: "medium" },
 ];
 
 /**
@@ -813,7 +829,7 @@ export const getServiceRequestTypes = query({
     // We don't write here (queries must be pure) — the admin UI will persist
     // them on first edit, or the createMaintenanceTicket path can seed them.
     if (types.length === 0) {
-      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : DEFAULT_CLIENT_TYPES;
+      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : CLIENT_PORTAL_DEFAULT_TYPES;
       return defaults.map((t, i) => ({
         _id: `default_${t.key}`,
         firmId: args.firmId,
@@ -859,7 +875,7 @@ export const getAllServiceRequestTypes = query({
       .take(500);
 
     if (types.length === 0) {
-      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : DEFAULT_CLIENT_TYPES;
+      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : CLIENT_PORTAL_DEFAULT_TYPES;
       return defaults.map((t, i) => ({
         _id: `default_${t.key}`,
         firmId: args.firmId,
@@ -904,7 +920,7 @@ export const seedDefaultServiceRequestTypes = mutation({
       .first();
     if (existing) return; // already seeded
 
-    const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : DEFAULT_CLIENT_TYPES;
+    const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : CLIENT_PORTAL_DEFAULT_TYPES;
     const now = Date.now();
     for (let i = 0; i < defaults.length; i++) {
       const t = defaults[i];
@@ -2581,7 +2597,19 @@ export const findPropertyByCustomId = internalQuery({
 export const linkPortalUserToProperty = internalMutation({
   args: {
     propertyId: v.id("properties"),
-    updates: v.any(), // { units?: [...], currentTenantId?: string, tenantId?: string }
+    // OPS-14 (2026-12-10 audit, D6 widen step): the "updates" blob now has a
+    // REAL contract — exactly the tenant-link keys every call site uses,
+    // mirroring the properties table's nullable strings. Unknown keys are
+    // rejected at the boundary instead of being blind-patched onto a
+    // property document.
+    updates: v.object({
+      units: v.optional(v.array(v.any())),
+      currentTenantId: v.optional(v.string()),
+      tenantId: v.optional(v.string()),
+      tenantName: v.optional(v.string()),
+      tenantEmail: v.optional(v.string()),
+      tenantPhone: v.optional(v.string()),
+    }),
   },
   handler: async (ctx, args) => {
     await ctx.db.patch(args.propertyId, args.updates as any);
@@ -3321,6 +3349,89 @@ export const cancelScheduledMessage = mutation({
 });
 
 /**
+ * ROUND 53 (owner spec 2026-12-06) — dispatcher-side recipient resolution.
+ *
+ * The pre-Round-53 dispatcher resolved every tenantId through
+ * getUser({tokenIdentifier}) — which NEVER matches the custom user ids the
+ * lawyer reminder rows carry (and read phone fields the users table didn't
+ * have), so court/event reminders to assigned lawyers failed with "No phone
+ * number could be resolved" on every dispatch. Resolution order now:
+ *   1. USERS (by custom id, then Convex _id) — the lawyer/team reminders;
+ *      the WhatsApp leg is gated by notificationPreferences.whatsapp
+ *      (default true) and the number is the purpose-specific
+ *      whatsappNumber (phone as fallback), E.164 digits.
+ *   2. CONTACTS (by custom id) — the Atrium tenant sends; contact rows
+ *      honour message_opt_outs (checked below), not user preferences.
+ *   3. Legacy getUser({tokenIdentifier}) — pre-Round-53 rows only.
+ */
+interface ReminderRecipient {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  /** E.164 digits (no "+") — the Meta-ready WhatsApp destination. */
+  whatsappNumber: string | null;
+  whatsappOptIn: boolean;
+  emailOptIn: boolean;
+}
+
+async function resolveReminderRecipients(ctx: any, msg: any): Promise<ReminderRecipient[]> {
+  const ids: string[] = Array.isArray(msg?.tenantIds) ? msg.tenantIds.map(String) : [];
+  if (ids.length === 0) return [];
+  let candidates: any = null;
+  try {
+    candidates = await ctx.runQuery(internal.myFunctions.getReminderRecipientCandidates, {
+      firmId: String(msg.firmId),
+      ids,
+    });
+  } catch { /* best-effort — the legacy lookup below still runs */ }
+  const out: ReminderRecipient[] = [];
+  const seen = new Set<string>();
+  const pushUser = (u: any, key: string) => {
+    if (!u || seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      id: key,
+      name: u.name ?? null,
+      email: u.email ?? null,
+      whatsappNumber: userWhatsAppNumber(u),
+      whatsappOptIn: userWhatsAppOptIn(u),
+      emailOptIn: userEmailRemindersOn(u),
+    });
+  };
+  const pushContact = (c: any, key: string) => {
+    if (!c || seen.has(key)) return;
+    seen.add(key);
+    const raw = (c.phone || "").toString();
+    out.push({
+      id: key,
+      name: c.name ?? null,
+      email: c.email ?? null,
+      whatsappNumber: raw ? normaliseNgPhone(raw) || null : null,
+      // Contacts have no per-channel user prefs — message_opt_outs (the
+      // dispatch-time opt-out checked below) governs them.
+      whatsappOptIn: true,
+      emailOptIn: true,
+    });
+  };
+  for (const id of ids) {
+    const u = (candidates?.users || []).find(
+      (x: any) => String(x.id) === id || String(x._id) === id,
+    );
+    if (u) { pushUser(u, id); continue; }
+    const c = (candidates?.contacts || []).find(
+      (x: any) => String(x.id) === id || String(x._id) === id,
+    );
+    if (c) { pushContact(c, id); continue; }
+    // Legacy fallback: pre-Round-53 rows carrying portal tokenIdentifiers.
+    try {
+      const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: id });
+      if (tenant) pushUser(tenant, id);
+    } catch { /* unresolved — the caller surfaces "no recipient" honestly */ }
+  }
+  return out;
+}
+
+/**
  * processScheduledMessages — Internal ACTION called by cron every 5 minutes.
  * Finds all scheduled messages whose scheduledFor time has passed and
  * ACTUALLY SENDS them via the appropriate channel (Brevo email / Chakra WhatsApp).
@@ -3417,14 +3528,12 @@ export const processScheduledMessages = internalAction({
           if (msg.recipientEmail) {
             emails.push({ email: msg.recipientEmail, name: msg.recipientName });
           } else if (msg.tenantIds && msg.tenantIds.length > 0) {
-            for (const tenantId of msg.tenantIds) {
-              try {
-                const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: tenantId });
-                if (tenant?.email) emails.push({ email: tenant.email, name: tenant.name });
-              } catch (lookupErr: any) {
-                sendError = `Tenant lookup failed for ${tenantId}: ${lookupErr?.message || lookupErr}`;
-                console.warn(`[processScheduledMessages] Tenant lookup failed for ${tenantId}:`, sendError);
-              }
+            // ROUND 53: resolve ids → users (channel preference honoured)
+            // → contacts → legacy tokenIdentifiers.
+            const recipients = await resolveReminderRecipients(ctx, msg);
+            for (const rcpt of recipients) {
+              if (!rcpt.emailOptIn) continue;
+              if (rcpt.email) emails.push({ email: rcpt.email, name: rcpt.name || undefined });
             }
           }
           if (emails.length === 0) {
@@ -3434,8 +3543,15 @@ export const processScheduledMessages = internalAction({
           // letterhead + the footer the user specified — "this is an automated
           // message", an unsubscribe link, and a small "Powered by PracticePro
           // Systems" line. Manual sends keep their composer-provided HTML.
+          // 2026-12-13 (owner spec): the branded shell now applies by MESSAGE
+          // TYPE too (a payment receipt is a resident-facing automated notice
+          // even when the row wasn't engine-enqueued), and resident/client
+          // message types gain a "Go to Portal" CTA deep-linked to the
+          // portal login with the recipient's email prefilled — never the
+          // marketing landing page.
           let firmNameForEmail = "PracticePro";
-          if (msg.isAutomation) {
+          const typeIsAutomatedShell = !!msg.isAutomation || RESIDENT_MESSAGE_TYPES.has(String(msg.messageType)) || CLIENT_MESSAGE_TYPES.has(String(msg.messageType));
+          if (typeIsAutomatedShell) {
             firmNameForEmail = await getFirmName(String(msg.firmId));
           }
           for (const rcpt of emails) {
@@ -3447,12 +3563,18 @@ export const processScheduledMessages = internalAction({
                 to: rcpt.email,
                 toName: rcpt.name || rcpt.email,
                 subject: msg.messageType ? `${msg.messageType.replace(/_/g, ' ')}` : 'Message from your Property Manager',
-                htmlContent: msg.isAutomation
+                htmlContent: typeIsAutomatedShell
                   ? buildAutomatedEmailHtml({
                       firmId: String(msg.firmId),
                       firmName: firmNameForEmail,
                       body: msg.content,
                       contactKey: rcpt.email.toLowerCase(),
+                      // Transactional receipts keep the unsubscribe footer
+                      // (includeUnsubscribe false keeps the "concerns your
+                      // tenancy" line) but still get the branded shell +
+                      // portal CTA.
+                      ...(msg.messageType === "payment_receipt" ? { includeUnsubscribe: false } : {}),
+                      portalCta: portalCtaForMessageType(msg.messageType, rcpt.email),
                     })
                   : `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;"><p style="white-space:pre-line;">${msg.content}</p></div>`,
               });
@@ -3474,15 +3596,20 @@ export const processScheduledMessages = internalAction({
           if (msg.recipientPhone) {
             phones.push(msg.recipientPhone);
           } else if (msg.tenantIds && msg.tenantIds.length > 0) {
-            for (const tenantId of msg.tenantIds) {
-              try {
-                const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: tenantId });
-                const tenantPhone = tenant?.phone || tenant?.phoneNumber;
-                if (tenantPhone) phones.push(tenantPhone);
-              } catch (lookupErr: any) {
-                sendError = `Tenant lookup failed for ${tenantId}: ${lookupErr?.message || lookupErr}`;
-                console.warn(`[processScheduledMessages] Tenant lookup failed for ${tenantId}:`, sendError);
-              }
+            // ROUND 53 (owner spec 2026-12-06): users first (lawyer/team
+            // reminder rows — notificationPreferences.whatsapp gates the leg,
+            // whatsappNumber is the destination), then contacts (Atrium
+            // tenants), then the legacy tokenIdentifier lookup. THIS is the
+            // fix that makes the lawyer court/event reminders resolvable at
+            // dispatch time — the pre-Round-53 lookup never matched a custom
+            // user id and the users table had no phone fields at all.
+            const recipients = await resolveReminderRecipients(ctx, msg);
+            for (const rcpt of recipients) {
+              if (!rcpt.whatsappOptIn) continue; // user turned the channel off
+              if (rcpt.whatsappNumber) phones.push(rcpt.whatsappNumber);
+            }
+            if (phones.length === 0 && recipients.length > 0 && recipients.every((r) => !r.whatsappOptIn)) {
+              sendError = sendError || "Recipient(s) have WhatsApp reminders turned off (notificationPreferences.whatsapp = false)";
             }
           }
           if (phones.length === 0) {
@@ -4889,14 +5016,41 @@ export const getClientMattersByUserId = query({
     const contactIds = new Set<string>([String(clientContact._id)]);
     if ((clientContact as any).id) contactIds.add(String((clientContact as any).id));
 
-    return matters
+    const clientMatters = matters
       .filter(m => contactIds.has(String(m.clientId ?? "")))
       // V3 (V-MATTER-4): archived matters are deliberately hidden from the
       // client portal — they exist for the firm's audit/restore workflow,
       // not as active client work.
-      .filter(m => m.status !== "Archived")
-      .map(m => ({
-        id: String(m._id),
+      .filter(m => m.status !== "Archived");
+
+    // ROUND 1 — C4 (client-safe order status, read-only): the client sees
+    // ONLY counts (active + overdue compliance deadlines) — matter progress
+    // the same way nextAdjournedDate is. The order's own text is INTERNAL
+    // (the verbatim order + the chain's reasons never enter the portal
+    // projection) — the D8 discipline of docs/audit/court-orders.md.
+    const todayDayKey = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
+    const orderCountsByMatter = new Map<string, { active: number; overdue: number }>();
+    const orderRows = (await ctx.db
+      .query("court_orders")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", String(args.firmId)))
+      .take(5000)) as any[];
+    for (const order of orderRows) {
+      const key = String(order.matterId || "");
+      if (!key || String(order.firmId || "") !== String(args.firmId)) continue;
+      if ((order.status || "active") !== "active") continue;
+      const counts = orderCountsByMatter.get(key) ?? { active: 0, overdue: 0 };
+      counts.active += 1;
+      const deadline = String(order.complianceDeadline || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayDayKey) counts.overdue += 1;
+      orderCountsByMatter.set(key, counts);
+    }
+
+    return clientMatters
+      .map(m => {
+        const idKey = String(m._id);
+        const counts = orderCountsByMatter.get(idKey) ?? { active: 0, overdue: 0 };
+        return ({
+        id: idKey,
         title: m.title,
         suitNumber: m.suitNumber,
         referenceNumber: m.referenceNumber,
@@ -4911,7 +5065,11 @@ export const getClientMattersByUserId = query({
         // action-items checklist — previously this field was missing from the
         // mapping, so the tab always showed empty for portal users.
         clientActionItems: (m as any).clientActionItems,
-      }));
+        // ROUND 1 — C4: client-safe order compliance counts (read-only).
+        activeOrderCount: counts.active,
+        overdueOrderCount: counts.overdue,
+        }) as any;
+      });
   },
 });
 
@@ -6213,6 +6371,32 @@ export const submitPaymentProof = mutation({
         console.warn("[paymentProof] suppression hold failed:", e?.message);
       }
     }
+
+    // ── NOTIFY THE PROPERTY MANAGER (owner spec 2026-12-13) ────────────
+    // portal_payment_proof was DEFINED in NOTIFICATION_TYPE_DEFAULTS but
+    // never fired — a resident could submit a payment proof and the firm's
+    // review queue filled silently: no bell, no push, no email. Now the
+    // same notifyFirmAdmins rail as tickets/service requests alerts the
+    // admin team, with the REAL-WORLD actor cast correctly: the RESIDENT /
+    // TENANT is the payer/submitter (never "the landlord" — a landlord
+    // receives rent remittances; a tenant submits payment proofs). The
+    // in-app notification deep-links to Financials → Payment Proofs.
+    try {
+      const submitter = args.tenantName || "A resident";
+      const amountNote = args.amount ? ` of ₦${args.amount.toLocaleString("en-NG")}` : "";
+      await notifyFirmAdmins(ctx, {
+        firmId: args.firmId,
+        title: "New Payment Proof Submitted",
+        message: `${submitter} (Resident) submitted a payment proof${amountNote} for review.\n\nReference: ${args.paystackReference || args.idempotencyKey || String(proofId)}\nSubmitted: just now\n\nOpen the Payment Proofs screen to review and confirm the payment.`,
+        type: "portal_payment_proof",
+        link: { view: "billing", context: { billingTab: "inbox" } },
+        actorName: args.tenantName || undefined,
+        actorEmail: args.tenantEmail || undefined,
+      });
+    } catch (e: any) {
+      console.warn("[paymentProof] admin notification failed:", e?.message);
+    }
+
     return proofId;
   },
 });
@@ -7082,15 +7266,21 @@ export const notifyAutomationDigest = internalMutation({
     const title = args.failed > 0
       ? `Automation: ${args.failed} of ${total} message${total === 1 ? "" : "s"} failed`
       : `Automation sent ${args.sent} message${args.sent === 1 ? "" : "s"}`;
+    // ROUND 53 (badge-parity fix): the delivery history — per-message send
+    // status, provider response and the reason for every failure — lives in
+    // the SENT tab (OutboxTab, automation_logs). The Scheduled tab only shows
+    // the live queue + a capped recent-dispatch list, so both the copy and
+    // the deep link now point at Sent (the tab whose badge also carries the
+    // unread digest count, cleared on visit).
     const message = args.failed > 0
-      ? `${args.sent} automated message${args.sent === 1 ? "" : "s"} delivered, ${args.failed} failed — check the Scheduled tab for reasons and follow-up.`
-      : `Automated reminders went out to ${args.sent} recipient${args.sent === 1 ? "" : "s"}. Full delivery history is in Messages → Scheduled.`;
+      ? `${args.sent} automated message${args.sent === 1 ? "" : "s"} delivered, ${args.failed} failed — check Messages → Sent for the failure reasons and follow-up.`
+      : `Automated reminders went out to ${args.sent} recipient${args.sent === 1 ? "" : "s"}. Full delivery history is in Messages → Sent.`;
     await notifyFirmAdmins(ctx, {
       firmId: args.firmId,
       title,
       message,
       type: "automation_digest",
-      link: { view: "messaging", context: { initialTab: "scheduled" } },
+      link: { view: "messaging", context: { initialTab: "outbox" } },
     });
     return { success: true };
   },
@@ -7176,6 +7366,11 @@ async function notifyFirmAdmins(
         type: args.type,
         view: args.link?.view || "messaging",
         conversationId: String(args.link?.id || args.link?.context?.activeConversationId || ""),
+        // ROUND 53: forward the intended landing tab (e.g. "outbox" for
+        // automation digests) so tapping the push opens the SAME surface the
+        // in-app notification row deep-links to — previously the payload had
+        // no initialTab and every push tap fell back to Conversations.
+        initialTab: args.link?.context?.initialTab || "",
       },
       ...(conversationTag ? { tag: conversationTag } : {}),
     });
@@ -7654,6 +7849,32 @@ export const sendAdminNotificationEmail = internalAction({
   },
   handler: async (ctx, args) => {
     try {
+      // 2026-12-13 (owner spec): this is an INTERNAL staff notification —
+      // the recipient is the firm's own team member, so the CTA is a
+      // "Log In" button deep-linked to the exact workspace screen the
+      // notification is about (never "Go to Portal", never the marketing
+      // landing page): a submitted payment proof opens the Payment Proofs
+      // review screen in Financials; messages/tickets/service requests
+      // open the Messaging inbox; automation digests open Messages.
+      // The firm's product picks the login-modal theme (Atrium emerald for
+      // property firms, Vega blue for legal).
+      let firmProduct: string | null = null;
+      try {
+        const firmInfo = await ctx.runQuery(internal.communications.getFirmProductInternal, {
+          firmId: args.firmId,
+        });
+        firmProduct = firmInfo ?? null;
+      } catch { /* best-effort theming */ }
+
+      const deepPath = args.notificationType === "portal_payment_proof"
+        ? "/billing?billingTab=inbox"
+        : "/messaging";
+      const ctaUrl = workspaceLoginUrl(firmProduct, deepPath);
+      const ctaLabel = args.notificationType === "portal_payment_proof"
+        ? "Log In — Review in Payment Proofs"
+        : "Log In";
+      const brandColor = firmProduct === "legal" ? "#1E3A8A" : "#059669";
+
       const htmlBody = `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
@@ -7664,16 +7885,20 @@ export const sendAdminNotificationEmail = internalAction({
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px -2px rgba(0,0,0,0.08);">
           <!-- Header -->
           <tr>
-            <td style="background:linear-gradient(135deg,#10b981 0%,#059669 100%);padding:24px 32px;text-align:center;">
+            <td style="background:linear-gradient(135deg,${brandColor} 0%,#0F172A 100%);padding:24px 32px;text-align:center;">
               <span style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#fef3c7;">Pro</span></span>
             </td>
           </tr>
           <!-- Body -->
           <tr>
             <td style="padding:32px;">
+              <p style="font-size:15px;font-weight:600;color:#0f172a;margin:0 0 8px;">Hello ${args.toName || 'there'},</p>
               <h1 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">${args.title}</h1>
               <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px;white-space:pre-line;">${args.body}</p>
-              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #10b981;">
+              <div style="text-align:center;margin:24px 0 8px;">
+                <a href="${ctaUrl}" style="display:inline-block;background-color:${brandColor};color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">${ctaLabel}</a>
+              </div>
+              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid ${brandColor};">
                 <p style="font-size:12px;color:#64748b;margin:0;">This notification was sent because a portal user took an action that requires your attention. You can manage which notifications you receive in Settings → Notifications.</p>
               </div>
             </td>

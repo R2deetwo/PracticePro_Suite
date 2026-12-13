@@ -123,19 +123,25 @@ export function stringifyData(data: any): Record<string, string> {
 }
 
 // ─── Smart categorization (2026-09-14 round) ─────────────────────────────────
-// The client creates FOUR Android notification channels (see
+// The client creates the Android notification channels (see
 // src/utils/notifications.ts ensureNotificationChannels) so users can tune
 // sound/vibration per category in system settings:
 //   practicepro-messages (MAX)  — chat/portal/support messages, heads-up + sound
+//   practicepro-reminders (HIGH) — NEW (2026-12-11): court dates, hearings and
+//                                 diary/calendar event reminders — their own
+//                                 channel so a hearing can get a distinct sound
+//                                 (the owner's per-category sound request).
 //   practicepro-tasks    (HIGH) — task assignments, deadlines, request status
 //   practicepro-signups  (HIGH) — NEW (round 2): growth events — registrations,
 //                                 new orgs, sales leads, subscriptions. The
 //                                 founder's watchlist gets its own channel so
 //                                 it can be tuned separately from messages.
+//   practicepro-watchdog (HIGH) — Aloa X health + founder login security alerts.
 //   practicepro-general  (DEFAULT) — everything else
 // The server must ROUTE each push to the right channel — before this round
 // every push landed on practicepro-general, so messages buzzed like chores.
-// Mirrors getChannelForType() client-side; kept in sync deliberately.
+// Mirrors getChannelForType() client-side and channelForType() in
+// PracticeProMessagingService.java; kept in sync deliberately.
 export function channelForType(type?: string): string {
   // ── Aloa X watchdog + founder security (2026-11-19): platform health
   // alerts and founder login alerts get their own HIGH-importance channel
@@ -174,6 +180,16 @@ export function channelForType(type?: string): string {
     type === "portal_service_request" || type === "maintenance_status"
   ) {
     return "practicepro-tasks";
+  }
+  // Court & diary reminders (2026-12-11) — the owner's per-category sound
+  // request: hearings and diary events ride their own channel so the user
+  // can give them a distinct sound from task chores.
+  if (
+    type === "court_reminder" || type === "event_reminder" ||
+    type === "calendar_reminder" || type === "court_date" ||
+    type === "diary_reminder"
+  ) {
+    return "practicepro-reminders";
   }
   return "practicepro-general";
 }
@@ -322,6 +338,9 @@ async function dispatchFcm(
                     __title: args.title,
                     __body: body,
                     __channel: channelId,
+                    // Dispatch time — the native service uses it for the
+                    // header timestamp slot on non-conversation rows (2026-12-11).
+                    __ts: String(Date.now()),
                     ...(args.tag ? { __tag: args.tag } : {}),
                     ...(args.notificationCount
                       ? { __count: String(args.notificationCount) }

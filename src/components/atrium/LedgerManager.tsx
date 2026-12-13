@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -13,6 +13,7 @@ import { chargeTypeLabel, chargeTypeOptions, ChargeTypeOption } from '../../util
 import { useUnitDropdownOptions, usePropertyGroups } from '../../hooks/usePropertyGroups';
 import { buildReceiptDocumentHtml } from '../../services/receiptDocument';
 import { Skeleton } from '../ui/Skeleton';
+import { Menu, MenuItem, MenuSeparator } from '../ui';
 // ── Icons ─────────────────────────────────────────────────────────────────
 const HashIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
@@ -488,17 +489,16 @@ const LedgerManager: React.FC = () => {
   // default (they don't count) but one toggle away for forensic transparency.
   const [showLifecycleRecords, setShowLifecycleRecords] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  // Per-row kebab trigger RefObjects — the shared Menu anchors to the
+  // trigger button itself (created lazily per record id). The Menu handles
+  // outside-click + Escape close itself.
+  const kebabTriggerRefs = useRef<Record<string, React.RefObject<HTMLButtonElement>>>({});
+  const getKebabTriggerRef = (id: string): React.RefObject<HTMLButtonElement> => {
+    if (!kebabTriggerRefs.current[id]) kebabTriggerRefs.current[id] = React.createRef<HTMLButtonElement>();
+    return kebabTriggerRefs.current[id];
+  };
   const [lifecycleModal, setLifecycleModal] = useState<{ entry: LedgerEntry; action: LifecycleAction } | null>(null);
   const [auditScope, setAuditScope] = useState<{ tableName?: string; recordId?: string; label?: string } | null | undefined>(undefined);
-
-  // Close the row kebab menu on any outside click / scroll.
-  useEffect(() => {
-    if (!menuFor) return;
-    const close = () => setMenuFor(null);
-    window.addEventListener('click', close);
-    window.addEventListener('scroll', close, true);
-    return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
-  }, [menuFor]);
 
   const hiddenCount = useMemo(() => entries.filter(e => !isActiveFinancialRecord(e.recordStatus)).length, [entries]);
 
@@ -743,59 +743,69 @@ const LedgerManager: React.FC = () => {
                         <ReceiptIcon className="w-5 h-5 sm:w-4 sm:h-4" />
                       </button>
                       {/* Lifecycle kebab — void / test-mark / reinstate, each
-                          audited with a mandatory reason */}
-                      <div className="relative">
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === String(entry._id) ? null : String(entry._id)); }}
-                          aria-label="Record actions"
-                          title="Void, mark as test, or view audit history"
-                          className={`p-2 rounded-lg transition-all ${menuFor === String(entry._id) ? 'text-slate-900 dark:text-white bg-slate-200 dark:bg-zinc-700' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-zinc-700'}`}
-                        >
-                          <MoreVertical className="w-5 h-5 sm:w-4 sm:h-4" />
-                        </button>
-                        {menuFor === String(entry._id) && (
-                          <div onClick={(e) => e.stopPropagation()} className="absolute right-0 top-full mt-1 z-30 w-52 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-2xl py-1 text-sm">
-                            <button
+                          audited with a mandatory reason. Shared Menu
+                          primitive (portal, align end, self-closing). */}
+                      <button
+                        ref={getKebabTriggerRef(String(entry._id))}
+                        onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === String(entry._id) ? null : String(entry._id)); }}
+                        aria-label="Record actions"
+                        title="Void, mark as test, or view audit history"
+                        className={`p-2 rounded-lg transition-all ${menuFor === String(entry._id) ? 'text-slate-900 dark:text-white bg-slate-200 dark:bg-zinc-700' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-zinc-700'}`}
+                      >
+                        <MoreVertical className="w-5 h-5 sm:w-4 sm:h-4" />
+                      </button>
+                      {menuFor === String(entry._id) && (
+                        <div onClick={(e) => e.stopPropagation()}>
+                          <Menu
+                            anchorRef={getKebabTriggerRef(String(entry._id))}
+                            open
+                            onClose={() => setMenuFor(null)}
+                            align="end"
+                            ariaLabel="Record actions"
+                          >
+                            <MenuItem
+                              icon={<FileSearch className="text-sky-400" />}
                               onClick={() => { setMenuFor(null); setAuditScope({ tableName: 'ledger_entries', recordId: String((entry as any)._id ?? (entry as any).id), label: `${typeLabel(entry.type)} · ${formatNairaWhole(entry.amount)}` }); }}
-                              className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-300 flex items-center gap-2"
                             >
-                              <FileSearch className="w-3.5 h-3.5 text-sky-400" /> Audit history
-                            </button>
+                              Audit history
+                            </MenuItem>
                             {!nonActive && (
                               <>
-                                <button
+                                <MenuSeparator />
+                                <MenuItem
+                                  danger
+                                  icon={<Ban />}
                                   onClick={() => { setMenuFor(null); setLifecycleModal({ entry, action: 'void' }); }}
-                                  className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-zinc-700 text-rose-600 dark:text-rose-400 flex items-center gap-2"
                                 >
-                                  <Ban className="w-3.5 h-3.5" /> Void entry…
-                                </button>
-                                <button
+                                  Void entry…
+                                </MenuItem>
+                                <MenuItem
+                                  icon={<FlaskConical className="text-violet-600 dark:text-violet-400" />}
                                   onClick={() => { setMenuFor(null); setLifecycleModal({ entry, action: 'test' }); }}
-                                  className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-zinc-700 text-violet-600 dark:text-violet-400 flex items-center gap-2"
                                 >
-                                  <FlaskConical className="w-3.5 h-3.5" /> Mark as test data…
-                                </button>
+                                  <span className="text-violet-600 dark:text-violet-400">Mark as test data…</span>
+                                </MenuItem>
                               </>
                             )}
                             {isVoided && (
-                              <button
+                              <MenuItem
+                                icon={<Undo2 className="text-emerald-600 dark:text-emerald-400" />}
                                 onClick={() => { setMenuFor(null); setLifecycleModal({ entry, action: 'reinstate' }); }}
-                                className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-zinc-700 text-emerald-600 dark:text-emerald-400 flex items-center gap-2"
                               >
-                                <Undo2 className="w-3.5 h-3.5" /> Reinstate entry…
-                              </button>
+                                <span className="text-emerald-600 dark:text-emerald-400">Reinstate entry…</span>
+                              </MenuItem>
                             )}
                             {isTest && (
-                              <button
+                              <MenuItem
+                                icon={<Undo2 className="text-emerald-600 dark:text-emerald-400" />}
                                 onClick={() => { setMenuFor(null); setLifecycleModal({ entry, action: 'unmark' }); }}
-                                className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-zinc-700 text-emerald-600 dark:text-emerald-400 flex items-center gap-2"
                               >
-                                <Undo2 className="w-3.5 h-3.5" /> Return to active…
-                              </button>
+                                <span className="text-emerald-600 dark:text-emerald-400">Return to active…</span>
+                              </MenuItem>
                             )}
-                          </div>
-                        )}
-                      </div>
+                          </Menu>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
