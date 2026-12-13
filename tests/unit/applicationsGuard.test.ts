@@ -169,7 +169,7 @@ describe("D2: the surfaces", () => {
     // The four-chunk brief: the applications card rides the view's dedicated
     // Applications & Orders tab (moved out of Endorsements), carrying the
     // matter record for the DraftPro response prefill.
-    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
+    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} documents={documents} />");
     expect(view).toContain("activeTab === 'applications_orders' ?");
   });
 });

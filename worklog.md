@@ -24472,3 +24472,8 @@ Work Log:
 - Verification: 55 focused tests pass; root and Convex TypeScript checks pass;
   lint has zero errors and all configured gates pass (79 existing warnings);
   production build passes. No authenticated visual viewport check was run.
+- The first PR test gate found four stale source-contract assertions after the
+  originating-process prop and Messages voice-note recorder changed. Updated
+  those pins and strengthened the bearer check to cover every remaining upload
+  call; the six affected suites pass locally (105 tests). Fresh remote CI must
+  pass before any production promotion.

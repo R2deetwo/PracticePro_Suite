@@ -97,7 +97,7 @@ describe("C4: the Court Orders card (matter detail, Applications & Orders tab)",
     expect(view).toContain("activeTab === 'applications_orders' ? (");
     expect(view).toContain("import { CourtOrdersCard } from './CourtOrdersCard';");
     expect(view).toContain("<CourtOrdersCard matterId={matterData.id} matter={matterData} />");
-    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
+    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} documents={documents} />");
     // Endorsements is reserved for notes; applications, orders and fees
     // are presented in their dedicated tabs.
     const endorsementsBlock = view.slice(view.indexOf("activeTab === 'notes' ? ("), view.indexOf("activeTab === 'applications_orders' ? ("));
@@ -213,7 +213,7 @@ describe("Applications & Orders: the attached document, the ALDIA read, the Draf
     expect(applicationsCard).toContain('linkedKind: "application"');
     // Both cards get the matter context from the view (the prefill's source).
     expect(view).toContain("<CourtOrdersCard matterId={matterData.id} matter={matterData} />");
-    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} />");
+    expect(view).toContain("<ApplicationsCard matterId={matterData.id} matter={matterData} documents={documents} />");
   });
 
   it("the DraftPro prefill carries the matter context, the record verbatim and the response obligations", () => {
