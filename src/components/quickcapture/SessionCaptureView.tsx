@@ -16,6 +16,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/Button";
+// ROUND 45: the Export menu rides the shared dropdown standard.
+import { Menu, MenuItem } from "../ui";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import {
@@ -65,7 +67,7 @@ const RecentSessionsHeader: React.FC<{ onClick: () => void; count: number }> = (
     <span className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
       Recent sessions
     </span>
-    <span className="text-2xs text-slate-400">{count}</span>
+    <span className="text-2xs text-slate-400 dark:text-zinc-500">{count}</span>
   </Button>
 );
 
@@ -104,15 +106,8 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
     loadRecent();
   }, [loadRecent, vox.phase]);
 
-  // Click-outside for the export menu.
-  useEffect(() => {
-    if (!exportOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (exportRef.current && !exportRef.current.contains(e.target as Node)) setExportOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [exportOpen]);
+  // (ROUND 45: the old click-outside effect for the export menu is gone —
+  //  the shared Menu handles outside-click/Escape/positioning itself.)
 
   const player = useVoxAudioPlayer(vox.session?.clientLocalId || null, vox.session?.audioSegments || [], {
     onError: (msg) => addToast(msg, { type: "info" }),
@@ -190,7 +185,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
               </div>
               <h3 className="text-lg font-bold text-slate-900 dark:text-zinc-100">Session Capture</h3>
               <p className="text-sm text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
-                Record or upload a consultation, interview, debrief or court note. You get a
+                Record or upload a consultation, interview, debrief or endorsement. You get a
                 speaker-labelled transcript, a structured file note, an action checklist and an
                 issue map.
               </p>
@@ -327,7 +322,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                     {recent.map((s) => (
                       <div
                         key={s.clientLocalId}
-                        className="flex items-center gap-2 rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-800 px-2 py-2"
+                        className="flex items-center gap-2 rounded-lg hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800 px-2 py-2"
                       >
                         <Button
                           variant="bare"
@@ -339,7 +334,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                             <span className="text-sm font-semibold text-slate-800 dark:text-zinc-200 truncate">
                               {s.title || s.sessionTypeLabel}
                             </span>
-                            <span className="text-2xs text-slate-400">
+                            <span className="text-2xs text-slate-400 dark:text-zinc-500">
                               {s.sessionTypeLabel} ·{" "}
                               {s.durationSeconds ? formatVoxTimestamp(s.durationSeconds * 1000) : "—"} ·{" "}
                               {s.status === "ready" ? "ready" : s.status}
@@ -372,7 +367,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                             iconOnly
                             icon={TrashIcon}
                             aria-label={`Delete session: ${s.title || s.sessionTypeLabel}`}
-                            className="!text-slate-400 hover:!text-rose-600 shrink-0"
+                            className="!text-slate-400 dark:text-zinc-500 hover:!text-rose-600 shrink-0"
                             onClick={() => setConfirmDelete(s.clientLocalId)}
                           />
                         )}
@@ -405,7 +400,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
               >
                 <MicrophoneIcon
                   className={`w-8 h-8 ${
-                    vox.phase === "recording" ? "text-rose-500 animate-pulse" : "text-slate-400"
+                    vox.phase === "recording" ? "text-rose-500 animate-pulse" : "text-slate-400 dark:text-zinc-500"
                   }`}
                   aria-hidden="true"
                 />
@@ -420,7 +415,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                 {vox.phase === "processing" && "Uploading + transcribing + preparing your file note…"}
                 {vox.phase === "queued" && "Offline — saved on this device. It will process when the signal returns."}
               </p>
-              <p className="text-2xs text-slate-400 mt-1">
+              <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-1">
                 {vox.context.title || VOX_SESSION_TYPE_OPTIONS.find((o) => o.value === vox.context.sessionType)?.label}
               </p>
               {vox.error ? <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">{vox.error}</p> : null}
@@ -436,7 +431,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                 </p>
               </details>
             ) : vox.segmentCount > 0 ? (
-              <p className="text-xs text-slate-400 text-center">
+              <p className="text-xs text-slate-400 dark:text-zinc-500 text-center">
                 {vox.segmentCount} audio segment{vox.segmentCount > 1 ? "s" : ""} saved — the
                 speaker-labelled transcript appears here as they upload.
               </p>
@@ -510,24 +505,28 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                 size="sm"
                 icon={DownloadIcon}
                 onClick={() => setExportOpen((v) => !v)}
+                aria-haspopup="menu"
                 aria-expanded={exportOpen}
               >
                 Export
                 <ChevronDownIcon className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
               </Button>
-              {exportOpen ? (
-                <div className="absolute right-0 top-full mt-1.5 w-44 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg shadow-slate-900/10 flex flex-col p-1">
-                  <Button variant="ghost" size="sm" onClick={() => void handleExport("md")}>
-                    Markdown (.md)
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => void handleExport("docx")}>
-                    Word (.docx)
-                  </Button>
-                  <Button variant="ghost" size="sm" icon={ClipboardIcon} onClick={() => void handleExport("copy")}>
-                    Copy everything
-                  </Button>
-                </div>
-              ) : null}
+              {/* ROUND 45: the shared Menu primitive — portal to body + measured
+                  clamping + the one row grammar (left-aligned). */}
+              <Menu
+                anchorRef={exportRef}
+                open={exportOpen}
+                onClose={() => setExportOpen(false)}
+                align="end"
+                minWidth={176}
+                ariaLabel="Export session"
+              >
+                <MenuItem onClick={() => void handleExport("md")}>Markdown (.md)</MenuItem>
+                <MenuItem onClick={() => void handleExport("docx")}>Word (.docx)</MenuItem>
+                <MenuItem icon={<ClipboardIcon className="w-4 h-4" />} onClick={() => void handleExport("copy")}>
+                  Copy everything
+                </MenuItem>
+              </Menu>
             </div>
             {confirmDelete === session.clientLocalId ? (
               <div className="flex items-center gap-1">
@@ -555,7 +554,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                 iconOnly
                 icon={TrashIcon}
                 aria-label="Delete session"
-                className="!text-slate-400 hover:!text-rose-600"
+                className="!text-slate-400 dark:text-zinc-500 hover:!text-rose-600"
                 onClick={() => setConfirmDelete(session.clientLocalId)}
               />
             )}
@@ -604,7 +603,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
             </div>
           </div>
         ) : session.hasAudio ? null : (
-          <p className="text-2xs text-slate-400 mt-2 flex items-center gap-1.5">
+          <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2 flex items-center gap-1.5">
             <LockClosedIcon className="w-3.5 h-3.5" aria-hidden="true" />
             Audio not retained for this session — the transcript is the record.
           </p>
@@ -629,7 +628,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
       </div>
 
       {/* The workspace */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 pb-[calc(1rem+var(--safe-bottom))]">
         <SessionDetailTabs
           session={session}
           activeTab={activeTab}
@@ -647,7 +646,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
       </div>
 
       {/* Footer */}
-      <div className="border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 flex items-center justify-between gap-2 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+      <div className="border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 flex items-center justify-between gap-2 pb-[calc(0.625rem+var(--safe-bottom))]">
         <Button variant="ghost" size="sm" onClick={vox.reset}>
           New session
         </Button>

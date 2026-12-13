@@ -515,7 +515,7 @@ export const getFirmData = query({
       documentCategories, checklistTemplates, documentTemplates,
       documentTemplateCategories, externalCounselInvites, automationRules,
       intakeForms, archive, notePages, researchSources, properties,
-      ledgerEntries, serviceCharges
+      ledgerEntries, serviceCharges, documentFolders
     ] = await Promise.all([
       fetchByFirm("matters"),
       fetchByFirm("contacts"),
@@ -560,7 +560,10 @@ export const getFirmData = query({
       fetchByFirm("researchSources"),
       fetchByFirm("properties"),
       fetchByFirm("ledger_entries"),
-      fetchByFirm("service_charges")
+      fetchByFirm("service_charges"),
+      // Round 39 (2026-12-01): user-created custom folders for the
+      // Drive-style Documents file manager (matter folders are virtual).
+      fetchByFirm("documentFolders")
     ]);
 
     // Nested tables are now fetched directly by firmId to catch items outside notebooks (e.g. endorsements)
@@ -638,6 +641,7 @@ export const getFirmData = query({
       properties: properties || [],
       ledgerEntries: ledgerEntries || [],
       serviceCharges: serviceCharges || [],
+      documentFolders: documentFolders || [],
       // V7 (B: overflow marker) — tables whose firm-scoped reads hit the
       // 1000-row cap; the client surfaces this so truncation is visible
       // ("Showing the first 1000 …") instead of silent. Additive field.
@@ -2488,7 +2492,18 @@ export const setGettingStartedChecklistDismissed = mutation({
  *  - update:   replace by account.id
  *  - setDefault: mark one account default, clear the rest
  *  - delete:   remove by account.id (default falls back to the first remaining)
+ *
+ * OWNER BRIEF 2026-11-25 (Financial Configuration):
+ *  - 5-account cap, enforced SERVER-SIDE (not just UI) — the UI disables
+ *    the Add button at 5 and shows a contact-us message; this gate makes
+ *    the limit hold for every writer (checklist deep-links, future APIs).
+ *  - Komplete fund segregation: an account may carry a `purpose`
+ *    designation ('law_firm' | 'estate_property' | 'unified') — validated
+ *    here so a bad value can never persist.
  */
+const MAX_BANK_ACCOUNTS = 5;
+const BANK_ACCOUNT_PURPOSES = new Set(["law_firm", "estate_property", "unified"]);
+
 export const manageBankAccount = mutation({
   args: {
     op: v.string(), // 'add' | 'update' | 'setDefault' | 'delete'
@@ -2513,6 +2528,13 @@ export const manageBankAccount = mutation({
         if (!a.bankName || !a.accountNumber || !a.accountName) {
           throw new Error("Account name, bank name and account number are all required.");
         }
+        // 5-account cap (owner brief 2026-11-25) — server-enforced so every
+        // writer path honors it, not just the Settings button.
+        if (current.length >= MAX_BANK_ACCOUNTS) {
+          throw new Error(
+            `Bank account limit reached (${MAX_BANK_ACCOUNTS}). Contact the PracticePro team if your practice needs more accounts.`
+          );
+        }
         const id = a.id || `acct_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         next = [...current, {
           id,
@@ -2520,6 +2542,11 @@ export const manageBankAccount = mutation({
           bankName: String(a.bankName).trim(),
           accountNumber: String(a.accountNumber).trim(),
           isDefault: current.length === 0 ? true : !!a.isDefault,
+          // Komplete fund-segregation designation — only the three canonical
+          // purposes persist; anything else is dropped (never a crash).
+          ...(typeof a.purpose === "string" && BANK_ACCOUNT_PURPOSES.has(a.purpose)
+            ? { purpose: a.purpose }
+            : {}),
         }];
         break;
       }
@@ -2528,12 +2555,26 @@ export const manageBankAccount = mutation({
         if (!a.bankName || !a.accountNumber || !a.accountName) {
           throw new Error("Account name, bank name and account number are all required.");
         }
-        next = current.map(acc => acc.id === a.id ? {
-          ...acc,
-          accountName: String(a.accountName).trim(),
-          bankName: String(a.bankName).trim(),
-          accountNumber: String(a.accountNumber).trim(),
-        } : acc);
+        next = current.map(acc => {
+          if (acc.id !== a.id) return acc;
+          const updated: any = {
+            ...acc,
+            accountName: String(a.accountName).trim(),
+            bankName: String(a.bankName).trim(),
+            accountNumber: String(a.accountNumber).trim(),
+          };
+          // Purpose semantics: a present `purpose` key SETS a valid value or
+          // CLEARS the designation (undefined/null/invalid); an absent key
+          // leaves the stored designation untouched.
+          if (Object.prototype.hasOwnProperty.call(a, "purpose")) {
+            if (typeof a.purpose === "string" && BANK_ACCOUNT_PURPOSES.has(a.purpose)) {
+              updated.purpose = a.purpose;
+            } else {
+              delete updated.purpose;
+            }
+          }
+          return updated;
+        });
         break;
       }
       case "setDefault": {
@@ -4200,6 +4241,18 @@ export const createItem = mutation({
       }
     }
 
+    // ─── EVENT CREATOR STAMP (ROUND 48, owner spec 2026-12-03) ────────
+    // Events created through the generic client path (Vox quick-capture,
+    // EventForm, Court Mode NEXT DATE, ...) previously carried NO
+    // created_by — so My-diary ownership matching had nothing to key on
+    // and the viewer's own dictated entries vanished from My Diary while
+    // Firm Diary kept showing them. Server-enforced: the authenticated
+    // caller IS the creator; a client-supplied stamp (an imported row's
+    // existing creator) is respected, never overwritten.
+    if (table === "events" && !sanitizedData.created_by) {
+      sanitizedData.created_by = auth.userId;
+    }
+
     const dataWithTimestamp = {
       ...sanitizedData,
       firmId: effectiveFirmId,
@@ -5017,6 +5070,107 @@ export const createTask = mutation({
 
     // 5. Return the task id
     return { taskId };
+  },
+});
+
+/**
+ * ROUND 23 — endorsement notifications (owner spec: "whenever a new
+ * endorsement is created or an existing endorsement is edited on a matter,
+ * send an in-app notification / message (and push notification where
+ * enabled) to users attached to that matter").
+ *
+ * Server-authoritative: the caller only names the matter and the action;
+ * the server loads the matter itself and resolves the attached users from
+ * the matter's own assignedUsers — the actor is never their own recipient.
+ * Both channels are best-effort (Promise.allSettled + try/catch on the
+ * push): a notification failure must never reject the call, because the
+ * endorsement itself was already saved through the caller's own write path
+ * (updateItem/createItem surfaced any real write failure there).
+ */
+export const notifyMatterEndorsement = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    matterId: v.string(),
+    noteId: v.optional(v.string()),
+    /** "created" | "edited" — anything not "edited" reads as "created". */
+    action: v.string(),
+    actorName: v.optional(v.string()),
+    snippet: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireFirmUser(ctx, undefined, args.sessionToken);
+    const firmId = auth.firmId;
+    const actorId = auth.userId;
+    const actorName = args.actorName || auth.user?.name || "A colleague";
+
+    const matter = await ctx.db
+      .query("matters")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .filter((q: any) => q.eq(q.field("id"), args.matterId))
+      .first();
+    if (!matter) return { notified: 0 };
+
+    const recipients = (matter.assignedUsers || []).filter(
+      (id: string) => id && id !== actorId,
+    );
+    if (recipients.length === 0) return { notified: 0 };
+
+    const matterTitle = matter.title || "a matter";
+    const edited = args.action === "edited";
+    const verb = edited ? "edited an endorsement on" : "recorded an endorsement on";
+    const trimmedSnippet = (args.snippet || "").trim();
+    const message = trimmedSnippet
+      ? `${actorName} ${verb} ${matterTitle}: ${trimmedSnippet.slice(0, 90)}`
+      : `${actorName} ${verb} ${matterTitle}`;
+    const link = {
+      view: "matterDetail",
+      id: args.matterId,
+      context: { initialTab: "notes" },
+    };
+
+    const notificationPromises = recipients.map(async (userId: string) => {
+      await ctx.db.insert("notifications", {
+        id: crypto.randomUUID(),
+        firmId,
+        userId,
+        title: edited ? "Endorsement edited" : "New endorsement",
+        message,
+        type: "endorsement",
+        link,
+        isRead: false,
+        timestamp: Date.now(),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    });
+    await Promise.allSettled(notificationPromises);
+
+    // Real FCM push wherever the user enabled it (push tokens are registered
+    // only by opted-in devices) — one tray row per matter, best-effort.
+    try {
+      await ctx.runMutation(internal.pushNotifications.dispatchPushToUsers, {
+        userIds: recipients,
+        title: actorName,
+        body: message,
+        data: {
+          type: "endorsement",
+          view: "matterDetail",
+          matterId: args.matterId,
+          initialTab: "notes",
+        },
+        tag: `matter-endorsement:${args.matterId}`,
+      });
+    } catch (pushErr: any) {
+      await logError(ctx, {
+        scope: "notifications",
+        name: "myFunctions:notifyMatterEndorsement:pushDispatch",
+        error: pushErr,
+        severity: "warning",
+        firmId,
+        context: { matterId: args.matterId, recipients: recipients.length },
+      });
+    }
+    return { notified: recipients.length };
   },
 });
 
@@ -7035,17 +7189,29 @@ export const sendRecoveryEmail = internalAction({
  *
  * This is SEPARATE from the verification email:
  *   - Verification email: "Here's your code" — transactional, no product info
- *   - Welcome email: "Welcome to PracticePro [Product]" — onboarding, includes
- *     product info, tier, and learning material links
+ *   - Welcome email: "Welcome to PracticePro [Product]" — onboarding entry
  *
  * The welcome email is triggered from the `verifyCode` mutation (guarded
  * by `welcomeEmailSent` field on the user record) so it's sent exactly once.
  *
- * Content includes:
- *   - Personalized welcome with the product name (VEGA / ATRIUM / KOMPLETE)
- *   - Product tagline and what they can do
- *   - Getting started links (dashboard, ALOA, DraftPro, etc.)
- *   - Learning material / help center link
+ * 2026-11-25 (unified-CTA redesign): the multi-button "Get Started in 3
+ * Steps" block is RETIRED. Every step button ("Create your first Matter →",
+ * "Meet ALOA →", "Draft documents with DraftPro →") deep-linked into the
+ * app — but the email lands on a FRESH browser with no session, so the
+ * clicker was bounced to the base site with no sign-in prompt and the
+ * parked action never delivered. The email now carries ONE honest CTA:
+ * "Sign In to <Product>" → /?app=<product>&login=<product>. The `login`
+ * param auto-opens the product-scoped login modal on load (App.tsx #3
+ * effect — same pattern as the password-reset magic link), and after
+ * sign-in the app routes the user to ONBOARDING (workspace still needs
+ * setup) or their WORKSPACE (already ready). The Help Center survives
+ * as a muted secondary resource link — explicitly labeled as opening
+ * after sign-in — never as a competing primary action.
+ *
+ * Styling: the CTA carries the PRODUCT's accent (Vega blue #1E3A8A —
+ * matching the app's Vega auth/OTP emphasis, never Atrium green; Atrium
+ * emerald #059669; Komplete violet #7C3AED) on the product's light tint,
+ * and the closing reassurance is the NDPA 2023-aligned safeguard line.
  */
 export const sendWelcomeEmail = internalAction({
   args: {
@@ -7057,66 +7223,70 @@ export const sendWelcomeEmail = internalAction({
     const brand = getProductBranding(args.product);
     const userName = args.name || 'there';
 
-    // 2026-09-17 (dead-link fix): the getting-started links previously pointed
-    // at https://practicepro.ng/help/... — a domain that was never registered
-    // (NXDOMAIN), so every "Get Started" button in the welcome email was a
-    // dead link. They now point at the live web app (same origin as the
-    // password-reset emails' appDomain).
-    //
-    // 2026-09-17 (round 3 — action deep links): buttons that promise an
-    // ACTION now link straight into the app with that flow open:
-    //   /matters?action=new_matter       → Matters view + New Matter modal
-    //   /properties?action=new_property  → Properties view + New Property modal
-    // (see src/utils/emailActions.ts + the MainContent effect in App.tsx;
-    // unauthenticated clickers get the action parked and delivered after
-    // login). Conceptual steps ("Meet ALOA", "Draft with DraftPro",
-    // "Manage tenants & rent") still deep-link to the matching Help Center
-    // section (/help/<sectionId>), which the app router resolves to HelpView
-    // with that section pre-opened and scrolled into view.
     const appDomain = "https://practice-pro-vega.vercel.app";
 
-    // Product-specific getting started guides — help URLs map 1:1 to
-    // HelpView section IDs (see src/components/HelpView.tsx `sections`
-    // array); action URLs map via src/utils/emailActions.ts.
-    const gettingStartedLinks: Record<string, { label: string; url: string }[]> = {
-      legal: [
-        { label: 'Create your first Matter', url: `${appDomain}/matters?action=new_matter` },
-        { label: 'Meet ALOA — your AI assistant', url: `${appDomain}/help/aloa-tips` },
-        { label: 'Draft documents with DraftPro', url: `${appDomain}/help/draftpro-editor` },
-      ],
-      property: [
-        { label: 'Add your first Property', url: `${appDomain}/properties?action=new_property` },
-        { label: 'Meet ARIA — your AI assistant', url: `${appDomain}/help/aloa-tips` },
-        { label: 'Manage tenants & rent', url: `${appDomain}/help/revenue-engine` },
-      ],
-      unified: [
-        { label: 'Create your first Matter', url: `${appDomain}/matters?action=new_matter` },
-        { label: 'Add your first Property', url: `${appDomain}/properties?action=new_property` },
-        { label: 'Meet ALOA — your AI assistant', url: `${appDomain}/help/aloa-tips` },
-        { label: 'Draft documents with DraftPro', url: `${appDomain}/help/draftpro-editor` },
-      ],
+    // ONE unified CTA per product — label, destination, accent color, light
+    // tint, and the one-line "what happens next" copy. The destination
+    // opens the product-scoped login modal (?login=) and rides the app's
+    // existing post-auth routing (onboarding if the workspace isn't set
+    // up yet, the workspace if it is).
+    const WELCOME_CTA: Record<string, {
+      label: string;
+      href: string;
+      color: string;
+      tint: string;
+      nextStep: string;
+    }> = {
+      legal: {
+        label: 'Sign In to Vega',
+        href: `${appDomain}/?app=vega&login=vega`,
+        color: '#1E3A8A', // Vega blue — the app's Vega auth emphasis color
+        tint: '#EFF6FF',
+        nextStep: 'If your workspace still needs setup, we walk you through it step by step; if it is ready, you land straight inside — your first Matter, court-rule deadlines and DraftPro drafting are waiting.',
+      },
+      property: {
+        label: 'Sign In to Atrium',
+        href: `${appDomain}/?app=atrium&login=atrium`,
+        color: '#059669', // Atrium emerald — the Well-Kept Estate accent
+        tint: '#ECFDF5',
+        nextStep: 'If your workspace still needs setup, we walk you through it step by step; if it is ready, you land straight inside — your first Property, rent and service-charge runs and residents’ requests are waiting.',
+      },
+      unified: {
+        label: 'Sign In to Komplete',
+        href: `${appDomain}/?app=komplete&login=komplete`,
+        color: '#7C3AED', // Komplete violet — the bundle's accent
+        tint: '#F5F3FF',
+        nextStep: 'If your workspace still needs setup, we walk you through it step by step; if it is ready, you land straight inside — matters, properties and both assistants (ALOA + ARIA) are waiting.',
+      },
     };
-
-    const links = gettingStartedLinks[args.product || 'legal'] || gettingStartedLinks.legal;
-    const linksHtml = links.map(l =>
-      `<a href="${l.url}" style="display:block;padding:12px 16px;margin-bottom:8px;background:${BRAND_GREEN_LIGHT};border-radius:8px;color:#2d3748;text-decoration:none;font-size:15px;font-weight:500;border-left:3px solid ${BRAND_GREEN};">${l.label} →</a>`
-    ).join('');
+    const cta = WELCOME_CTA[args.product || 'legal'] || WELCOME_CTA.legal;
 
     const bodyHtml = `
       <p style="color:#1a202c;font-size:17px;font-weight:600;margin:0 0 8px 0;">Hi ${userName},</p>
       <p style="color:#4a5568;font-size:15px;line-height:1.7;margin:0 0 24px 0;">
-        Welcome to PracticePro${brand.name ? ' ' + brand.name : ''}! Your email has been verified and your account is ready. We're excited to have you on board.
+        Welcome to PracticePro${brand.name ? ' ' + brand.name : ''}! Your email is verified and your account is ready. The next step is signing in.
       </p>
-      <p style="color:#1a202c;font-size:16px;font-weight:600;margin:0 0 16px 0;">Get Started in 3 Steps:</p>
-      <div style="margin-bottom:32px;">${linksHtml}</div>
-      <div style="background:${BRAND_GREEN_LIGHT};border-radius:10px;padding:20px;margin-bottom:32px;">
-        <p style="color:${BRAND_GREEN_DARK};font-size:15px;font-weight:600;margin:0 0 8px 0;">Learning Resources</p>
-        <p style="color:#4a5568;font-size:14px;line-height:1.6;margin:0;">
-          Visit our <a href="${appDomain}/help" style="color:${BRAND_GREEN};text-decoration:none;font-weight:600;">Help Center</a> for tutorials, video guides, and best practices. You can also access help anytime from within the app by clicking the "?" icon.
+      <div style="text-align:center;margin:0 0 12px 0;">
+        <a href="${cta.href}" style="display:inline-block;background-color:${cta.color};color:#ffffff;padding:16px 36px;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px;">${cta.label} &rarr;</a>
+      </div>
+      <p style="color:#718096;font-size:13px;line-height:1.6;margin:0 0 28px 0;text-align:center;">
+        One button, one destination: sign in, and we take it from there.
+      </p>
+      <div style="background:${cta.tint};border-radius:10px;padding:16px 20px;margin:0 0 28px 0;">
+        <p style="color:#1a202c;font-size:14px;font-weight:600;margin:0 0 6px 0;">After you sign in</p>
+        <p style="color:#4a5568;font-size:14px;line-height:1.6;margin:0;">${cta.nextStep}</p>
+      </div>
+      <p style="color:#4a5568;font-size:14px;line-height:1.6;margin:0 0 28px 0;">
+        Questions once you are inside? ${args.product === 'property' ? 'ARIA' : 'ALOA'} — your built-in AI assistant — helps you navigate the app, draft documents and manage your practice.
+      </p>
+      <div style="background:#f8fafc;border-radius:10px;padding:16px 20px;margin:0 0 28px 0;">
+        <p style="color:${cta.color};font-size:13px;font-weight:600;margin:0 0 6px 0;">Learning Resources</p>
+        <p style="color:#4a5568;font-size:13px;line-height:1.6;margin:0;">
+          Tutorials and guides live in the <a href="${appDomain}/help" style="color:${cta.color};text-decoration:none;font-weight:600;">Help Center</a> — it opens once you are signed in, and the same “?” icon reaches it anytime from inside the app.
         </p>
       </div>
-      <p style="color:#4a5568;font-size:14px;line-height:1.6;margin:0;">
-        If you have any questions, just ask ALOA (or ARIA) — your built-in AI assistant can help you navigate the app, draft documents, and manage your practice.
+      <p style="color:#94a3b8;font-size:12px;line-height:1.6;margin:0;">
+        Your data is encrypted with NDPA 2023-aligned safeguards.
       </p>`;
 
     const html = brandedEmailWrapper({
@@ -7128,7 +7298,7 @@ export const sendWelcomeEmail = internalAction({
 
     await sendBrevoEmail({
       to: args.email,
-      subject: brand.name ? `Welcome to PracticePro ${brand.name}!` : `Welcome to PracticePro!`,
+      subject: brand.name ? `Welcome to PracticePro ${brand.name}!` : 'Welcome to PracticePro!',
       html,
       productName: brand.name,
     });
@@ -10129,6 +10299,387 @@ export const cancelVmsAddon = mutation({
     });
 
     return { success: true };
+  },
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// VMS ACCESS REQUESTS — founder-approval entitlement flow (2026-11-27)
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Restructure per the owner's entitlement-gating brief: VMS (SentryPass) is
+// a paid + founder-approved add-on. The capability lives on the FIRM record
+// (firms.vmsEnabled / firms.vmsRequestStatus — see convex/schema.ts) and is
+// enforced server-side by assertVmsEntitlement in convex/visitorManagement.ts
+// on EVERY VMS query/mutation. This section is the request/approval flow:
+//
+//   1. getVmsAccessState        — the workspace's entitlement state (drives
+//                                 the paywall / request / enabled screens).
+//   2. submitVmsAccessRequest   — the lightweight qualification form
+//                                 (estate name, units/gates, use case) →
+//                                 vmsRequestStatus 'pending' + founder alert
+//                                 (in-app + push + email).
+//   3. getVmsAccessRequests     — founder-only queue of requesting firms.
+//   4. decideVmsAccessRequest   — founder Approve (vmsEnabled = true +
+//                                 notify the firm) / Decline.
+//   5. sendVmsRequestFounderEmail — the email half of the founder alert.
+//
+// Product scoping (the matrix the brief asks for):
+//   • Vega   (product 'legal'/'vega')          → NOT APPLICABLE, hard reject.
+//   • Komplete ('unified'/'komplete')          → excluded by default; the
+//     request screen carries the tailored facilities/estate-ops copy.
+//   • Atrium ('property'/'atrium')             → approval-required PAID
+//     add-on: founder approval (vmsEnabled) AND the separately-billed
+//     add-on (subscriptionAddons.vms, owner rule 2026-11-22).
+
+/** Resolves the firm's product bucket for VMS scoping purposes. */
+function vmsProductMode(product?: string | null): "legal" | "property" | "unified" {
+  const p = String(product || "").toLowerCase();
+  if (p === "property" || p === "atrium") return "property";
+  if (p === "unified" || p === "komplete") return "unified";
+  return "legal";
+}
+
+const VMS_PRODUCT_LABEL: Record<string, string> = {
+  legal: "Vega",
+  property: "Atrium",
+  unified: "Komplete",
+};
+
+/**
+ * query: getVmsAccessState — the workspace's VMS entitlement state.
+ * Drives every gated surface: the paywall + Request Access screen
+ * (SecurityAccessView), the Portal Access operational section, and the
+ * Billing/Add-Ons card. Firm-scoped read (platform founders exempt).
+ */
+export const getVmsAccessState = query({
+  args: {
+    firmId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (!isPlatformFounder(auth.user)) {
+      assertSameFirm(auth.user, args.firmId);
+    }
+    let firm: any = await ctx.db
+      .query("firms")
+      .filter((q: any) => q.eq(q.field("id"), args.firmId))
+      .first();
+    if (!firm) {
+      try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
+    }
+    if (!firm) {
+      return { productMode: "legal", vmsEnabled: false, vmsRequestStatus: "none", vmsRequest: null, addonStatus: "none" };
+    }
+    const vmsAddon = (firm.subscriptionAddons as any)?.vms;
+    // Trial auto-expiry mirrors getVmsAddonStatus (read-only view of billing).
+    let addonStatus = vmsAddon?.status || "none";
+    if (addonStatus === "trial" && vmsAddon.trialEndsAt && vmsAddon.trialEndsAt < Date.now()) {
+      addonStatus = "expired";
+    }
+    return {
+      productMode: vmsProductMode(firm.product),
+      vmsEnabled: firm.vmsEnabled === true,
+      vmsRequestStatus: firm.vmsRequestStatus || "none",
+      vmsRequest: firm.vmsRequest || null,
+      addonStatus,
+    };
+  },
+});
+
+/**
+ * mutation: submitVmsAccessRequest — the lightweight qualification form.
+ * 2–3 quick questions (estate name, approximate units/gates, brief use
+ * case) → vmsRequestStatus 'pending' + immediate founder notification
+ * (in-app alert + FCM push + email with workspace/plan/estate context).
+ */
+export const submitVmsAccessRequest = mutation({
+  args: {
+    firmId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.string(),
+    estateName: v.string(),      // Property/Estate Name
+    unitCount: v.string(),       // Approximate number of units/gates (free text)
+    useCase: v.string(),         // Brief use case
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const requester = auth.user;
+    if (!requester) throw new Error("User not found");
+
+    // Firm admins (or a session-proven platform founder) submit for the
+    // workspace — the request flips firm-level capability, not a personal one.
+    if (!isPlatformFounder(requester) && !isFirmAdminRole(requester)) {
+      throw new Error("Only firm administrators can request VMS access for the workspace");
+    }
+    if (!isPlatformFounder(requester)) {
+      assertSameFirm(requester, args.firmId);
+    }
+
+    let firm: any = await ctx.db
+      .query("firms")
+      .filter((q: any) => q.eq(q.field("id"), args.firmId))
+      .first();
+    if (!firm) {
+      try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
+    }
+    if (!firm) throw new Error("Firm not found");
+
+    // PRODUCT SCOPE — Vega never holds VMS (Forbidden, not a paywall).
+    const mode = vmsProductMode(firm.product);
+    if (mode === "legal") {
+      throw new Error(
+        "VMS_NOT_AVAILABLE: VMS (SentryPass) is not available on Vega legal workspaces — it is an Atrium estate-operations add-on."
+      );
+    }
+
+    // Idempotency guards.
+    if (firm.vmsEnabled === true) {
+      throw new Error("VMS access is already enabled for this workspace.");
+    }
+    if (firm.vmsRequestStatus === "pending") {
+      throw new Error("A VMS access request is already pending for this workspace — the founder will follow up shortly.");
+    }
+
+    const estateName = args.estateName.trim().slice(0, 120);
+    const unitCount = args.unitCount.trim().slice(0, 60);
+    const useCase = args.useCase.trim().slice(0, 600);
+    if (!estateName) throw new Error("Property/Estate Name is required.");
+    if (!unitCount) throw new Error("Approximate number of units/gates is required.");
+    if (!useCase) throw new Error("A brief use case is required.");
+
+    const now = Date.now();
+    const planLabel = VMS_PRODUCT_LABEL[mode];
+    const vmsRequest = {
+      estateName,
+      unitCount,
+      useCase,
+      requestedBy: requester.name || requester.email || "",
+      requestedByEmail: requester.email || args.userEmail,
+      requestedAt: now,
+      planLabel,
+      decidedBy: null as string | null,
+      decidedAt: null as number | null,
+      decisionNote: null as string | null,
+    };
+
+    await ctx.db.patch(firm._id, {
+      vmsRequestStatus: "pending",
+      vmsRequest,
+      updatedAt: new Date().toISOString(),
+    });
+
+    // ── Founder notification: in-app + FCM push (unified helper) ─────────
+    await notifyFounders(ctx, {
+      title: "VMS Access Request",
+      message: `${firm.name || "A workspace"} (${planLabel}${firm.subscriptionPlan ? `, ${firm.subscriptionPlan}` : ""}) requested VMS (SentryPass): ${estateName} — ${unitCount} units/gates.`,
+      type: "vms_access_request",
+      link: { view: "subscriptions", id: String(firm._id), context: { firmId: args.firmId, tab: "vms" } },
+    });
+
+    // ── Founder notification: email (fire-and-forget via scheduler) ──────
+    try {
+      await ctx.scheduler.runAfter(0, internal.myFunctions.sendVmsRequestFounderEmail, {
+        firmName: firm.name || "A workspace",
+        planLabel: planLabel + (firm.subscriptionPlan ? ` (${firm.subscriptionPlan})` : ""),
+        estateName,
+        unitCount,
+        useCase,
+        requestedBy: requester.name || requester.email || args.userEmail,
+        requestedByEmail: requester.email || args.userEmail,
+      });
+    } catch { /* email must never fail the request — in-app already landed */ }
+
+    return { success: true, vmsRequestStatus: "pending" as const };
+  },
+});
+
+/**
+ * internalAction: sendVmsRequestFounderEmail — the email half of the founder
+ * alert (Brevo via the shared sendBrevoEmail helper). Fire-and-forget from
+ * submitVmsAccessRequest through the scheduler.
+ */
+export const sendVmsRequestFounderEmail = internalAction({
+  args: {
+    firmName: v.string(),
+    planLabel: v.string(),      // "Atrium (Growth)" / "Komplete (…)"
+    estateName: v.string(),
+    unitCount: v.string(),
+    useCase: v.string(),
+    requestedBy: v.string(),
+    requestedByEmail: v.string(),
+  },
+  handler: async (_ctx, args) => {
+    const bodyHtml = `
+      <p style="color:#1a202c;font-size:17px;font-weight:600;margin:0 0 8px 0;">New VMS (SentryPass) access request</p>
+      <p style="color:#4a5568;font-size:15px;line-height:1.7;margin:0 0 24px 0;">
+        A workspace has submitted a VMS access request and is waiting for founder review.
+      </p>
+      <div style="background:#f7fafc;border:1px solid #e2e8f0;border-radius:12px;padding:20px;margin-bottom:24px;">
+        <p style="margin:0 0 6px 0;"><strong style="color:#1a202c;">Workspace:</strong> <span style="color:#4a5568;">${args.firmName}</span></p>
+        <p style="margin:0 0 6px 0;"><strong style="color:#1a202c;">Current plan:</strong> <span style="color:#4a5568;">${args.planLabel}</span></p>
+        <p style="margin:0 0 6px 0;"><strong style="color:#1a202c;">Property/Estate:</strong> <span style="color:#4a5568;">${args.estateName}</span></p>
+        <p style="margin:0 0 6px 0;"><strong style="color:#1a202c;">Approx. units/gates:</strong> <span style="color:#4a5568;">${args.unitCount}</span></p>
+        <p style="margin:0 0 6px 0;"><strong style="color:#1a202c;">Use case:</strong></p>
+        <p style="color:#4a5568;margin:0 0 12px 0;line-height:1.6;">${args.useCase}</p>
+        <p style="margin:0;"><strong style="color:#1a202c;">Requested by:</strong> <span style="color:#4a5568;">${args.requestedBy} (${args.requestedByEmail})</span></p>
+      </div>
+      <p style="color:#718096;font-size:14px;line-height:1.6;margin:0;">
+        Review and Approve/Decline in the founder admin app → Subscriptions → VMS Access.
+        Approving unlocks <code>vmsEnabled</code> for the workspace; the VMS add-on billing
+        (annual, per estate tier) is arranged separately with the firm.
+      </p>`;
+    const html = brandedEmailWrapper({
+      productName: "Systems",
+      productColor: "#16A34A",
+      tagline: "Practice Management OS",
+      bodyHtml,
+    });
+    await sendBrevoEmail({
+      to: "practiceprosystems@gmail.com",
+      subject: `VMS Access Request — ${args.firmName} (${args.planLabel})`,
+      html,
+      productName: "Systems",
+    });
+  },
+});
+
+/**
+ * query: getVmsAccessRequests — founder-only queue of workspaces with VMS
+ * requests. Default listing: pending; 'all' includes approved/declined.
+ */
+export const getVmsAccessRequests = query({
+  args: {
+    sessionToken: v.optional(v.string()),
+    status: v.optional(v.string()), // 'pending' (default) | 'all'
+  },
+  handler: async (ctx, args) => {
+    await requirePlatformFounder(ctx, args.sessionToken);
+
+    // Bounded scan (query bounding policy — whole-table lookup, no index on
+    // vmsRequestStatus): firms are a small table; filter in code.
+    const firms: any[] = await ctx.db.query("firms").take(2000);
+    const wanted = args.status === "all" ? null : (args.status || "pending");
+    const rows = firms
+      .filter((f: any) => !!f.vmsRequest)
+      .filter((f: any) => !wanted || (f.vmsRequestStatus || "none") === wanted)
+      .sort((a: any, b: any) => (b.vmsRequest?.requestedAt || 0) - (a.vmsRequest?.requestedAt || 0));
+    return rows.map((f: any) => ({
+      firmId: f.id || String(f._id),
+      firmName: f.name || "A workspace",
+      firmEmail: f.email || "",
+      product: f.product || "",
+      subscriptionPlan: f.subscriptionPlan || "",
+      vmsEnabled: f.vmsEnabled === true,
+      vmsRequestStatus: f.vmsRequestStatus || "none",
+      vmsRequest: f.vmsRequest || null,
+    }));
+  },
+});
+
+/** Notifies a firm's admins (in-app row + FCM push) — the approve/decline
+ *  counterpart of founderNotifications.notifyFounders. */
+async function notifyFirmAdmins(
+  ctx: any,
+  firmId: string,
+  payload: { title: string; message: string; type: string },
+): Promise<void> {
+  const admins: any[] = await ctx.db
+    .query("users")
+    .filter((q: any) => q.eq(q.field("firmId"), firmId))
+    .take(200);
+  const targets = admins.filter((u: any) => u.role === "Admin" || u.role === "Founder");
+  const userIds = targets.map((u: any) => String(u._id));
+  for (const u of targets) {
+    await ctx.db.insert("notifications", {
+      firmId,
+      userId: String(u._id),
+      title: payload.title,
+      message: payload.message,
+      type: payload.type,
+      link: { view: "securityAccess", id: null, context: {} },
+      timestamp: Date.now(),
+      isRead: false,
+    } as any);
+  }
+  if (userIds.length > 0) {
+    try {
+      await (ctx as any).runMutation(internal.pushNotifications.dispatchPushToUsers, {
+        userIds,
+        title: payload.title,
+        body: payload.message,
+        data: { type: payload.type, view: "securityAccess" },
+      });
+    } catch (pushErr: any) {
+      console.warn("[notifyFirmAdmins] Push failed:", pushErr?.message || pushErr);
+    }
+  }
+}
+
+/**
+ * mutation: decideVmsAccessRequest — founder-only Approve/Decline.
+ *   Approve → firms.vmsEnabled = true + vmsRequestStatus 'approved' + the
+ *   workspace's admins are notified (in-app + push).
+ *   Decline → vmsRequestStatus 'declined' (vmsEnabled untouched = false) +
+ *   the admins are notified.
+ */
+export const decideVmsAccessRequest = mutation({
+  args: {
+    firmId: v.string(),
+    sessionToken: v.optional(v.string()),
+    decision: v.union(v.literal("approve"), v.literal("decline")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const founder = await requirePlatformFounder(ctx, args.sessionToken);
+
+    let firm: any = await ctx.db
+      .query("firms")
+      .filter((q: any) => q.eq(q.field("id"), args.firmId))
+      .first();
+    if (!firm) {
+      try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
+    }
+    if (!firm) throw new Error("Firm not found");
+    if (!firm.vmsRequest && firm.vmsRequestStatus !== "pending") {
+      throw new Error("No pending VMS access request for this workspace.");
+    }
+
+    const now = Date.now();
+    const decidedRequest = {
+      ...(firm.vmsRequest || {}),
+      decidedBy: founder.email || "founder",
+      decidedAt: now,
+      decisionNote: args.note?.trim().slice(0, 400) || null,
+    };
+
+    if (args.decision === "approve") {
+      await ctx.db.patch(firm._id, {
+        vmsEnabled: true,
+        vmsRequestStatus: "approved",
+        vmsRequest: decidedRequest,
+        updatedAt: new Date().toISOString(),
+      });
+      await notifyFirmAdmins(ctx, args.firmId, {
+        title: "VMS (SentryPass) Enabled",
+        message: `Your VMS (SentryPass) access request has been approved. Visitor codes, the gatehouse terminal, and Sentry reports are now available under Settings → Security & Access.`,
+        type: "vms_access_approved",
+      });
+    } else {
+      await ctx.db.patch(firm._id, {
+        vmsRequestStatus: "declined",
+        vmsRequest: decidedRequest,
+        updatedAt: new Date().toISOString(),
+      });
+      await notifyFirmAdmins(ctx, args.firmId, {
+        title: "VMS (SentryPass) Request Declined",
+        message: `Your VMS (SentryPass) access request was not approved at this time.${args.note ? ` Note: ${args.note.trim().slice(0, 200)}` : ""}`,
+        type: "vms_access_declined",
+      });
+    }
+
+    return { success: true, decision: args.decision };
   },
 });
 

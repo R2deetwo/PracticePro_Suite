@@ -18,7 +18,9 @@ import * as aiService from '../../services/aiService';
 import { useProduct } from '../../contexts/ProductContext';
 import { v4 as uuidv4 } from 'uuid';
 import { parseAloaMarkdown } from '../../utils/markdownUtils';
-import { Button } from '../ui';
+import { Button, Badge } from '../ui';
+// ROUND 45: the model menu rides the shared dropdown standard.
+import { Menu, MenuItem, MenuLabel } from '../ui';
 import { buildAccountContext as buildAccountContextPure } from '../../utils/aloaAccountContext';
 import { runAriaFinancialQuery, describeAriaFinancialQuery, isAriaFinancialReport } from '../../utils/ariaFinancials';
 import { requiresQuickActionConfirmation, describeQuickAction, confirmButtonLabel } from '../../utils/quickActionPolicy';
@@ -52,8 +54,8 @@ import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioCont
 import { JurisdictionCard } from './JurisdictionCard';
 import { 
     AloaIcon, MicrophoneIcon, StopIcon, SparklesIcon, ZapIcon, BookmarkIcon, 
-    PlusIcon, EditIcon, ClipboardListIcon, ChevronDownIcon, CloudArrowUpIcon, 
-    PencilSquareIcon, ClipboardIcon, CheckIcon, ScalesIcon, DocumentIcon, 
+    PlusIcon, ClipboardListIcon, ChevronDownIcon, CloudArrowUpIcon, 
+    ClipboardIcon, CheckIcon, DocumentIcon,
     SearchIcon, XMarkIcon 
 } from '../../constants';
 import { TrashIcon, ChevronRightIcon, ArrowPathIcon as HistoryIcon, MessagingIcon as MessageSquareIcon } from '../../constants';
@@ -111,48 +113,86 @@ const SendIcon = () => (
     </svg>
 );
 
-const ModelBadge: React.FC<{ model: string; onClick: () => void }> = ({ model, onClick }) => (
-    <button
-        onClick={onClick}
-        title={
-            model === 'auto' ? 'Auto — AI chooses the best mode for each query' :
-            model === 'flash' ? 'Flash — fast responses for quick questions' :
-            model === 'pro' ? 'Pro — deeper analysis with the most capable model' :
-            model === 'research' ? 'Research — multi-step reasoning, citations, and jurisdiction detection' :
-            'Select AI mode'
-        }
-        className={`px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-tight transition-all border shadow-sm flex items-center gap-1 ${
-            model === 'pro'
-                ? 'bg-zinc-900 text-zinc-100 border-zinc-800 dark:bg-zinc-700/80 dark:text-zinc-200 dark:border-zinc-600'
-                : model === 'flash'
-                ? 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800'
-                : model === 'research'
-                ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/40 dark:text-blue-300 dark:border-blue-800'
-                : 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-800'
-        }`}
-    >
-        <SparklesIcon className="w-2.5 h-2.5" />
-        {model}
-    </button>
-);
+// §2.1 (Round 24): the model choice is an explicit LABELLED menu — the old
+// ModelBadge silently CYCLED through modes on every click (a hidden
+// control). The current model is shown; every option is listed with its
+// description. Pure presentational, built on the ui/Button primitive.
+const MODEL_OPTIONS: { value: 'auto' | 'flash' | 'pro' | 'research'; label: string; description: string }[] = [
+    { value: 'auto', label: 'Auto', description: 'AI chooses the best mode for each query' },
+    { value: 'flash', label: 'Flash', description: 'Fast responses for quick questions' },
+    { value: 'pro', label: 'Pro', description: 'Deeper analysis with the most capable model' },
+    { value: 'research', label: 'Research', description: 'Multi-step reasoning, citations, and jurisdiction detection' },
+];
 
-export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: string) => void; isMobile?: boolean; onOpenCapture?: () => void }> = ({ onClose, onDraftStream, isMobile, onOpenCapture }) => {
-    // ─── Bulletproof close handler ──────────────────────────────────
-    // Uses onPointerDown (NOT onClick) because pointerdown is the
-    // VERY FIRST event in the browser's pointer event chain. It fires
-    // before mousedown, touchstart, click, and any drag-start handlers.
-    // This means NO parent element's drag/touch handler can intercept
-    // or suppress the close action. The panel WILL close.
-    const handleClose = React.useCallback((e: React.PointerEvent) => {
-        e.stopPropagation();
-        e.preventDefault();
-        onClose();
-    }, [onClose]);
+const ModelMenu: React.FC<{
+    model: string;
+    onSelect: (value: 'auto' | 'flash' | 'pro' | 'research') => void;
+}> = ({ model, onSelect }) => {
+    // ROUND 45: the panel is the shared Menu primitive — portal to body +
+    // measured clamping — so it can NEVER clip against the ALOA side
+    // panel's overflow-hidden (the owner's clipped AUTO dropdown report,
+    // 2026-12-02). The old absolute right-0 panel opened LEFTWARD from a
+    // chip near the panel's left edge and was cut off at that edge.
+    const [open, setOpen] = React.useState(false);
+    const anchorRef = React.useRef<HTMLDivElement>(null);
+    React.useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+        document.addEventListener('keydown', onKey, true);
+        return () => document.removeEventListener('keydown', onKey, true);
+    }, [open]);
+    const active = MODEL_OPTIONS.find((option) => option.value === model);
+    return (
+        <div ref={anchorRef} className="relative">
+            <button
+                onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label={`AI mode: ${active?.label ?? model} — choose mode`}
+                title={`AI mode: ${active?.label ?? model}`}
+                className="touch-target px-2 py-1 rounded-full text-2xs font-black uppercase tracking-tight transition-all border shadow-sm flex items-center gap-1 bg-surface-2 dark:bg-zinc-800 text-strong dark:text-zinc-100 border-hairline hover:border-primary-400 dark:hover:border-primary-600"
+            >
+                <SparklesIcon className="w-2.5 h-2.5" />
+                {active?.label ?? model}
+            </button>
+            <Menu
+                anchorRef={anchorRef}
+                open={open}
+                onClose={() => setOpen(false)}
+                align="start"
+                minWidth={256}
+                ariaLabel="AI mode"
+            >
+                <MenuLabel>AI mode</MenuLabel>
+                {MODEL_OPTIONS.map((option) => (
+                    <MenuItem
+                        key={option.value}
+                        active={option.value === model}
+                        description={option.description}
+                        onClick={() => {
+                            onSelect(option.value);
+                            setOpen(false);
+                        }}
+                    >
+                        {option.label}
+                    </MenuItem>
+                ))}
+            </Menu>
+        </div>
+    );
+};
+
+export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMobile?: boolean; onOpenCapture?: () => void; onOpenCourt?: () => void; onClosePanel?: () => void }> = ({ onDraftStream, isMobile, onOpenCapture, onOpenCourt, onClosePanel }) => {
+    // ROUND 24 (§1.1/§1.4): the panel's top row owns Close — the old
+    // "bulletproof" onPointerDown close handler is gone with the button (a
+    // touch that started on it closed the panel even when the user was
+    // scrolling away — Phase 0 probe #4). The panel Close uses onClick and
+    // is busy-guarded.
     const {
         messages, setMessages, isLoading, setIsLoading, resetChat, aloaState,
         preferredModel, setPreferredModel, localFiles, isFirmSearchEnabled, setIsFirmSearchEnabled,
         activeConversationId, setActiveConversationId, activeView, setActiveView,
-        activeNoteId, setActiveNoteId, quickNoteContent, setQuickNoteContent,
+        activeNoteId, setActiveNoteId,
         injectedContext, setInjectedContext
     } = useAloa();
     const { matterState } = useMatterState();
@@ -394,6 +434,10 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
     const [pendingQueueCount, setPendingQueueCount] = useState(0);
 
     const openModalRef = useRef(openModal);
+    // ROUND 24: the chat pane still needs to close the panel itself for
+    // stored actions that navigate away (close-then-open-modal). The panel
+    // owns the Close button; this is the pane-side escape hatch.
+    const onClosePanelRef = useRef(onClosePanel);
     const navigateToRef = useRef(navigateTo);
     const openEditorRef = useRef(openEditor);
 
@@ -524,11 +568,16 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
 
     useEffect(() => {
         openModalRef.current = openModal;
+        onClosePanelRef.current = onClosePanel;
         navigateToRef.current = navigateTo;
         openEditorRef.current = openEditor;
-    }, [openModal, navigateTo, openEditor]);
+    }, [openModal, navigateTo, openEditor, onClosePanel]);
 
     useEffect(() => {
+        // §2.2 (Round 24): with an EMPTY thread there is nothing to pin to —
+        // keep the empty state anchored at its greeting instead of letting
+        // this scroll cut the top off on tall layouts.
+        if (messages.length === 0) return;
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, isLoading]);
 
@@ -642,8 +691,34 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
         // when the input briefly flickers empty during a render.
         if (textInput || draftByConversationRef.current[key]) {
             draftByConversationRef.current[key] = textInput;
+            // §2.5 (Round 24): the draft also survives panel close/reopen and
+            // segment switches — mirrored to sessionStorage under the same
+            // per-conversation key, cleared the moment the composer empties
+            // (i.e. on send).
+            try {
+                if (textInput) sessionStorage.setItem(`aloa:composer-draft:${key}`, textInput);
+                else sessionStorage.removeItem(`aloa:composer-draft:${key}`);
+            } catch { /* private mode / quota */ }
         }
     }, [textInput, activeConversationId]);
+
+    // §2.5: on a FRESH mount (panel reopen / segment switch back), the
+    // sessionStorage draft restores into the composer — in-memory drafts
+    // win when they exist (same-session conversation switches).
+    useEffect(() => {
+        const key = draftKeyFor(activeConversationId);
+        if (draftByConversationRef.current[key]) return;
+        try {
+            const stored = sessionStorage.getItem(`aloa:composer-draft:${key}`);
+            if (stored) {
+                isRestoringDraftRef.current = true;
+                setTextInput(stored);
+                setTimeout(() => { isRestoringDraftRef.current = false; }, 0);
+            }
+        } catch { /* private mode */ }
+        // mount-only: the active conversation at mount time
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const mapToolToModal = (toolName: string, args: any): { modalType: ModalType, mappedArgs: any } | null => {
         const normalizedName = toolName.toLowerCase();
@@ -2854,8 +2929,14 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                         errorMessage = "Model Configuration Error: The requested AI model is unavailable.";
                         helpText = "The AI model may have been deprecated. Please contact support or check for app updates.";
                     }
+                    // §2.3 (Round 24): errors never render raw backend text —
+                    // each class gets a specific message + a single next step.
+                    else if (error.message.includes('Unauthorized') || error.message.includes('401') || error.message.toLowerCase().includes('session')) {
+                        errorMessage = "Your session needs refreshing.";
+                        helpText = "Sign out and sign back in — your conversation is saved in History.";
+                    }
                     else {
-                        errorMessage = `System Error: ${error.message}`;
+                        errorMessage = "I couldn't complete that request.";
                         helpText = "If this persists, please contact support.";
                     }
                 }
@@ -2926,14 +3007,33 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
     };
 
     const handleSaveMessage = (content: string) => {
-        setQuickNoteContent(content);
-        setActiveView('quickNote');
+        // ROUND 23 (owner spec §1): the quick-notes pencil mode is gone — the
+        // Save affordance on a chat answer opens the same Save-to-Note modal
+        // the rest of the app uses (DockedModal 'saveToNote'), not an
+        // in-panel compose mode. Aloa Vox owns voice capture and notes.
+        openModal('saveToNote', null, { content });
     };
 
-    const cycleModel = () => {
-        const order: typeof preferredModel[] = ['auto', 'flash', 'pro', 'research'];
-        const nextIndex = (order.indexOf(preferredModel) + 1) % order.length;
-        setPreferredModel(order[nextIndex]);
+    // §2.1 (Round 24): the old blind model CYCLE (one tap = silently hop to
+    // the next mode) is gone — the ModelMenu above lists every mode with its
+    // description and sets the choice explicitly.
+
+    // §2.6 (Round 24): delete confirmation for conversations — the same
+    // ConfirmDialog the notes use; the raw onDelete no longer fires blind.
+    const handleDeleteConversation = async (id: string) => {
+        const ok = await confirm({
+            title: 'Delete chat?',
+            message: 'This conversation will be permanently removed from History.',
+            confirmLabel: 'Delete',
+            cancelLabel: 'Cancel',
+            danger: true,
+        });
+        if (!ok) return;
+        await deleteConversationMutation({ conversationId: id, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined });
+        if (activeConversationId === id) {
+            setActiveConversationId(null);
+            setMessages([]);
+        }
     };
 
     const handleCopyMessage = (id: string, content: string) => {
@@ -3127,14 +3227,17 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
     };
 
     // ─── Send to Research Studio ──────────────────────────────────────────
-    // Takes an uploaded document from the ALOA chat and sends it to the
-    // Research Studio as a new source in a new (or existing) notebook.
-    // The user can then do deeper analysis in the Research Studio with
-    // the AI-powered research chat.
+    // ADR-0007 (one assistant, actions visible): takes an ALOA chat message
+    // and opens the Research Studio on it. WITH attachments: each document
+    // becomes a source in a new notebook (the original behavior). WITHOUT
+    // attachments: the message text itself becomes the source — so every
+    // user message carries the Research affordance, not just uploads.
     const handleSendToResearch = async (msg: AloaMessage) => {
-        if (!msg.attachments || msg.attachments.length === 0) return;
-        const attachmentNames = msg.attachmentNames || msg.attachments.map(() => 'Uploaded Document');
-        const notebookName = `ALOA Research — ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+        const hasAttachments = !!(msg.attachments && msg.attachments.length > 0);
+        const messageText = (msg.content || '').trim();
+        if (!hasAttachments && !messageText) return;
+        const attachmentNames = msg.attachmentNames || (msg.attachments || []).map(() => 'Uploaded Document');
+        const notebookName = `${getAssistantName(isProperty)} Research — ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
 
         try {
             // 1. Create a new research notebook
@@ -3150,10 +3253,9 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
             }
 
             // 2. Add each attachment as a source in the notebook
-            for (let i = 0; i < msg.attachments!.length; i++) {
+            for (let i = 0; i < (msg.attachments || []).length; i++) {
                 const storageId = msg.attachments![i];
                 const name = attachmentNames[i] || `Document ${i + 1}`;
-
                 // Fetch the file content from Convex storage and extract text
                 // using the attachmentProcessor (handles PDF, DOCX, TXT, images)
                 try {
@@ -3220,12 +3322,26 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                 }
             }
 
+            // 2b. ADR-0007: no attachments → the message text itself becomes
+            // the source, so any user message can seed a research notebook.
+            if (!hasAttachments) {
+                handleAddResearchSource(notebook.id, {
+                    name: `Chat note — ${messageText.slice(0, 40)}${messageText.length > 40 ? '…' : ''}`,
+                    type: 'text',
+                    // Cap at 4,000 chars — enough to carry the question and its
+                    // context, without shipping a whole conversation as a source.
+                    content: messageText.slice(0, 4000),
+                });
+            }
+
             // 3. Open the Research Studio in a NEW browser tab with the
             //    new notebook pre-selected. This preserves the ALOA chat
             //    session — the user can keep chatting while Research runs
             //    in the parallel tab. Falls back to in-place nav on mobile
             //    or when pop-ups are blocked.
-            addToast(`Sent ${msg.attachments!.length} document(s) to Research Studio.`, { type: 'success' });
+            addToast(hasAttachments
+                ? `Sent ${msg.attachments!.length} document(s) to Research Studio.`
+                : 'Sent your message to Research Studio.', { type: 'success' });
             const ctx = { selectedNotebookId: notebook.id };
             try {
                 const { openInNewTab, buildRouteUrlWithHashContext } = await import('../../utils/tabNavigation');
@@ -3352,10 +3468,10 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
 
     const executeStoredAction = (action: any) => {
         if (action.type === 'modal') {
-            onClose(); // Close ALOA panel first so the modal isn't blurred behind it
+            onClosePanelRef.current?.(); // Close ALOA panel first so the modal isn't blurred behind it
             openModalRef.current(action.modalType, null, action.context);
         } else if (action.type === 'navigate') {
-            onClose(); // Close ALOA panel first so the target page is visible and not blurred
+            onClosePanelRef.current?.(); // Close ALOA panel first so the target page is visible and not blurred
             navigateToRef.current(action.target, null, action.context);
         } else if (action.type === 'draft') {
             // ─── Open existing draft in a NEW TAB ────────────────────────
@@ -3555,7 +3671,11 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
             <header className="flex-shrink-0 px-3 sm:px-4 py-3 sm:py-4 border-b border-slate-200 dark:border-zinc-800 flex items-center gap-2 bg-slate-50/50 dark:bg-zinc-900/50 relative z-10">
                 {/* Left: icon + title */}
                 <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                    {(activeView === 'quickNote' || activeView === 'form' || activeView === 'details') && (
+                    {/* DEFERRED(quick-note-removal): the form/details back
+                        chevron + the mark button's view-reset belong to the
+                        Quick Note surfaces (activeView 'form' | 'details')
+                        that are being removed — leave as is until then. */}
+                    {(activeView === 'form' || activeView === 'details') && (
                         <button
                             onClick={() => { setActiveView('chat'); setActiveNoteId(null); }}
                             className="flex-shrink-0 p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors bg-white dark:bg-zinc-800 shadow-sm border border-slate-100 dark:border-zinc-700"
@@ -3572,9 +3692,9 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">
                             <h2 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white leading-none truncate">
-                                {activeView === 'form' ? 'Edit Note' : activeView === 'details' ? 'Note Details' : activeView === 'quickNote' ? 'New Note' : getAssistantName(isProperty)}
+                                {activeView === 'form' ? 'Edit Note' : activeView === 'details' ? 'Note Details' : getAssistantName(isProperty)}
                             </h2>
-                            {activeView === 'chat' && <ModelBadge model={preferredModel} onClick={cycleModel} />}
+                            {activeView === 'chat' && <ModelMenu model={preferredModel} onSelect={(value) => setPreferredModel(value)} />}
                         </div>
                         {activeView === 'chat' && getAssistantFullName(isProperty) && (
                             <p className="text-2xs text-slate-400 dark:text-zinc-500 font-medium leading-none mt-0.5 truncate">
@@ -3586,7 +3706,11 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
 
                 {/* Right: action buttons — ALL wrapped in a container with
                     stopPropagation so the parent panel's onClick doesn't
-                    interfere. Each button also has its own stopPropagation. */}
+                    interfere. Each button also has its own stopPropagation.
+                    ROUND 24 (§1.1): the chat header keeps ONLY pane-specific
+                    actions — History + the model choice. The Close button
+                    (panel top row owns it) and the Vox mic (redundant with
+                    the Vox segment) are gone. */}
                 <div
                     className="flex items-center gap-0.5 sm:gap-1 ml-1 sm:ml-2 flex-shrink-0 relative z-20"
                     onClick={(e) => e.stopPropagation()}
@@ -3605,39 +3729,20 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                             onClick={(e) => { e.stopPropagation(); onOpenCapture(); }}
                         />
                     ) : null}
-                    {/* Quick Note — routes to Aloa Vox if available (unified
-                        voice path, 2026-11-25); falls back to chat if Vox is
-                        not wired (e.g. standalone embedded usage). The legacy
-                        SaveToNoteForm path inside ALOA chat is retired. */}
-                    <Button
-                        variant="bare"
-                        size="md"
-                        iconOnly
-                        icon={PencilSquareIcon}
-                        title="Quick Note — capture by voice in Aloa Vox"
-                        aria-label="Open Aloa Vox for a quick note"
-                        className={`touch-target p-2 rounded-lg transition-all ${activeView === 'quickNote' ? 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
-                        onClick={(e: React.MouseEvent) => { e.stopPropagation(); if (onOpenCapture) { onOpenCapture(); } else { setActiveView(activeView === 'quickNote' ? 'chat' : 'quickNote'); } }}
-                    />
                     <button
                         onClick={(e) => { e.stopPropagation(); setShowHistory(!showHistory); }}
                         className={`touch-target p-2 rounded-lg transition-all ${showHistory ? 'bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
                         title="Conversation History"
+                        aria-label="Conversation History"
                     >
                         <HistoryIcon className="w-5 h-5" />
-                    </button>
-                    <button
-                        onPointerDown={handleClose}
-                        className="touch-target p-2.5 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors duration-150 bg-slate-100 dark:bg-zinc-800 rounded-lg active:bg-slate-200 dark:active:bg-zinc-700 flex items-center gap-1.5 border border-slate-200 dark:border-zinc-700 flex-shrink-0 relative z-30"
-                        title="Close"
-                        aria-label="Close panel"
-                    >
-                        <XMarkIcon className="w-5 h-5" />
-                        <span className="text-xs font-bold uppercase tracking-wider hidden sm:inline">Close</span>
                     </button>
                 </div>
             </header>
 
+            {/* DEFERRED(quick-note-removal): the Quick Note detail/form views
+                (activeView 'details' | 'form', NoteDetails + SaveToNoteForm)
+                are being removed — leave functionally and visually as is. */}
             {activeView === 'details' ? (
                 <NoteDetails 
                     note={documentState.notePages.find(n => n.id === activeNoteId)}
@@ -3647,18 +3752,13 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                         setActiveNoteId(null);
                     }}
                 />
-            ) : activeView === 'quickNote' || activeView === 'form' ? (
-                // Vox-unified fallback: the pencil button now opens Aloa Vox
-                // (see header handler above). This branch is only reached when
-                // onOpenCapture is unavailable — render a minimal text-compose
-                // view without the legacy MediaRecorder engine.
+            ) : activeView === 'form' ? (
                 <div className="flex-1 overflow-hidden bg-white dark:bg-zinc-950">
                     <SaveToNoteForm 
-                        initialContent={quickNoteContent} 
+                        initialContent={''} 
                         noteId={activeNoteId}
                         onClose={() => {
                             setActiveView('chat');
-                            setQuickNoteContent('');
                             setActiveNoteId(null);
                         }}
                         onSearch={(query) => {
@@ -3688,7 +3788,9 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                                 <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">History</h3>
                                 <button
                                     onClick={() => setShowHistory(false)}
-                                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+                                    aria-label="Close history"
+                                    title="Close history"
+                                    className="touch-target p-2 -mr-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
                                 >
                                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -3697,10 +3799,11 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                             </div>
                             <button
                                 onClick={() => {
-                                    // "New Search" — clears the current conversation
-                                    // and starts fresh. The previous conversation
-                                    // is NOT deleted — it remains in the History list
-                                    // and can be reopened at any time.
+                                    // "New chat" (§2.6, Round 24 — was "New Search") —
+                                    // clears the current conversation and starts
+                                    // fresh. The previous conversation is NOT
+                                    // deleted — it remains in the History list and
+                                    // can be reopened at any time.
                                     setActiveConversationId(null);
                                     setMessages([]);
                                     setShowHistory(false);
@@ -3709,22 +3812,16 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                                 className="w-full py-2.5 px-4 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-700 transition-all duration-150 active:scale-[0.98] flex items-center justify-center gap-2"
                             >
                                 <PlusIcon className="w-4 h-4" />
-                                New Search
+                                New chat
                             </button>
-                             <button
-                                onClick={() => {
-                                    setActiveView('quickNote');
-                                    setShowHistory(false);
-                                }}
-                                className="w-full py-2.5 px-4 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-sm font-bold text-slate-700 dark:text-white hover:border-primary-500 transition-all duration-150 active:scale-[0.98] flex items-center justify-center gap-2"
-                            >
-                                <EditIcon className="w-4 h-4" />
-                                New Note
-                            </button>
+                            {/* DEFERRED(quick-note-removal): the in-drawer "New Note"
+                                entry is gone with the quick-notes pencil mode —
+                                Aloa Vox (the Consultation / Note pane) owns
+                                voice capture and notes. */}
                         </div>
-                        <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6 custom-scrollbar">
                             <section>
-                                <h3 className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-3 px-2">Recent Searches</h3>
+                                <h3 className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-3 px-2">Recent chats</h3>
                                 <ConversationList
                                     activeId={activeConversationId}
                                     onSelect={(id) => {
@@ -3732,16 +3829,14 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                                         setActiveView('chat');
                                         setShowHistory(false);
                                     }}
-                                    onDelete={async (id) => {
-                                        await deleteConversationMutation({ conversationId: id, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined });
-                                        if (activeConversationId === id) {
-                                            setActiveConversationId(null);
-                                            setMessages([]);
-                                        }
-                                    }}
+                                    onDelete={(id) => void handleDeleteConversation(id)}
                                 />
                             </section>
 
+                            {/* DEFERRED(quick-note-removal): the "Archived Notes"
+                                section belongs to the Quick Note surfaces being
+                                removed — leave functionally and visually as is
+                                (two-tap trash confirm included). */}
                             <section>
                                 <h3 className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-3 px-2">Archived Notes</h3>
                                 <div className="space-y-1">
@@ -3842,22 +3937,18 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                             }
                         }
                     }}
-                    className={`flex-1 overflow-y-auto overflow-x-hidden p-6 space-y-6 custom-scrollbar bg-white dark:bg-zinc-950 transition-all min-w-0`}
+                    className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-6 space-y-6 custom-scrollbar bg-white dark:bg-zinc-950 transition-all min-w-0`}
                 >
                     {messages.length === 0 && (
-                        <div className="flex flex-col items-center justify-center h-full text-center p-8">
-                            <div className="w-16 h-16 rounded-3xl flex items-center justify-center mb-5 bg-primary-600">
-                                <AloaIcon className="w-8 h-8 text-white" />
-                            </div>
-                            <h3 className="text-lg font-extrabold text-slate-800 dark:text-white mb-1">
-                                {getAssistantName(isProperty)}
+                        <div className="flex flex-col items-center justify-center h-full text-center p-6 sm:p-8">
+                            {/* §2.2 (Round 24): the empty state is a greeting +
+                                one-sentence capability line — the stacked icon,
+                                name and subtitle are gone (the panel top row
+                                already names ALOA). */}
+                            <h3 className="text-lg font-extrabold text-strong dark:text-white mb-1">
+                                How can I help{currentUser?.name ? `, ${currentUser.name.split(' ')[0]}` : ''}?
                             </h3>
-                            {getAssistantFullName(isProperty) && (
-                                <p className="text-xs font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-widest mb-4">
-                                    {getAssistantFullName(isProperty)}
-                                </p>
-                            )}
-                            <p className="text-sm text-slate-500 dark:text-zinc-500 max-w-[260px] leading-relaxed">
+                            <p className="text-sm text-muted max-w-[300px] leading-relaxed mb-2">
                                 {isAtrium
                                     ? 'I can help manage your property portfolio, track revenue, handle tenant communications, and monitor defaulters.'
                                     : 'I can help draft legal documents, manage cases, research Nigerian law, and streamline your practice operations.'}
@@ -3865,7 +3956,9 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
 
                             {/* ─── Proactive Insight Badges ──────────────────
                                 These show system-generated alerts (deadline reminders,
-                                anomaly detections, morning briefings).
+                                anomaly detections, morning briefings). Same logic as
+                                before — restyled on the Badge primitive's semantic
+                                tones (danger / warning / info).
 
                                 When clicked, they open an INSIGHT DETAIL PANEL
                                 (not just injecting text into the chat). The panel
@@ -3875,68 +3968,102 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                                 - "Go to Matter" / "Go to Task" action button
                                 - "Dismiss" button to clear the insight */}
                             {proactiveInsights && proactiveInsights.length > 0 && (
-                                <div className="mt-4 flex flex-wrap gap-2 justify-center max-w-[300px]">
+                                <div className="mt-3 mb-1 flex flex-wrap gap-2 justify-center max-w-[320px]">
                                     {proactiveInsights.filter(i => i.severity === 'critical').length > 0 && (
-                                        <button
+                                        <Badge
+                                            tone="danger"
+                                            size="sm"
+                                            role="button"
+                                            tabIndex={0}
+                                            aria-label={`${proactiveInsights.filter(i => i.severity === 'critical').length} urgent insights — view`}
+                                            className="cursor-pointer touch-target rounded-full"
                                             onClick={() => setShowInsightPanel('critical')}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-2xs font-bold bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-full border border-red-200 dark:border-red-800/50 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors cursor-pointer"
+                                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowInsightPanel('critical'); } }}
                                         >
-                                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                                            <span className="w-1.5 h-1.5 rounded-full bg-current motion-safe:animate-pulse mr-1" />
                                             {proactiveInsights.filter(i => i.severity === 'critical').length} Urgent — View
-                                        </button>
+                                        </Badge>
                                     )}
                                     {proactiveInsights.filter(i => i.severity === 'warning').length > 0 && (
-                                        <button
+                                        <Badge
+                                            tone="warning"
+                                            size="sm"
+                                            role="button"
+                                            tabIndex={0}
+                                            aria-label={`${proactiveInsights.filter(i => i.severity === 'warning').length} items needing attention — view`}
+                                            className="cursor-pointer touch-target rounded-full"
                                             onClick={() => setShowInsightPanel('warning')}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-2xs font-bold bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 rounded-full border border-amber-200 dark:border-amber-800/50 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors cursor-pointer"
+                                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowInsightPanel('warning'); } }}
                                         >
-                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                            {proactiveInsights.filter(i => i.severity === 'warning').length} Attention{proactiveInsights.filter(i => i.severity === 'warning').length !== 1 ? '' : ''} — View
-                                        </button>
+                                            <span className="w-1.5 h-1.5 rounded-full bg-current mr-1" />
+                                            {proactiveInsights.filter(i => i.severity === 'warning').length} Attention — View
+                                        </Badge>
                                     )}
                                     {proactiveInsights.filter(i => i.category === 'briefing').length > 0 && (
-                                        <button
+                                        <Badge
+                                            tone="info"
+                                            size="sm"
+                                            role="button"
+                                            tabIndex={0}
+                                            aria-label="Morning briefing ready — ask for it"
+                                            className="cursor-pointer touch-target rounded-full"
                                             onClick={() => setTextInput("Show me today's morning briefing")}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-2xs font-bold bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full border border-blue-200 dark:border-blue-800/50 cursor-pointer hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors"
+                                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTextInput("Show me today's morning briefing"); } }}
                                         >
-                                            <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                                                <circle cx="12" cy="12" r="4" />
-                                                <path strokeLinecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M19.07 4.93l1.41 1.41" />
-                                            </svg>
                                             Briefing Ready
-                                        </button>
+                                        </Badge>
                                     )}
                                 </div>
                             )}
 
-                            <div className="mt-6 flex flex-wrap gap-2 justify-center max-w-[300px]">
-                                {/* R32: per-product capability suggestions — each chip maps to a real tool
-                                    surface (revenue queries, lease alerts, drafting, court-rule
-                                    computation, research) so the first tap demonstrates what the
-                                    assistant can actually DO for THIS product's user. */}
+                            {/* §2.2: at most four prompt chips, a 2-column grid of
+                                full-width left-aligned cards — no truncation, text
+                                wraps to two lines. Vega set (final, this round):
+                                the four below; Atrium set: the first four of the
+                                existing Atrium list. Chips only fill the composer
+                                — they never send. */}
+                            <div className="mt-4 grid grid-cols-2 gap-2 w-full max-w-[360px]">
                                 {(isAtrium ? [
                                     'Who are my defaulters this month?',
                                     'Summarise my portfolio collections',
                                     'Which leases expire in the next 90 days?',
                                     'Draft a rent demand notice',
-                                    'What units are vacant?',
-                                    'Draft a tenancy agreement for a Lagos property',
                                 ] : [
                                     'What are my court dates this week?',
                                     'Compute filing deadlines for a Lagos High Court matter',
                                     'Draft a Motion on Notice',
                                     'Summarize my active cases',
-                                    'Create a new matter',
-                                    'Research recent Nigerian case law',
                                 ]).map(suggestion => (
                                     <button
                                         key={suggestion}
                                         onClick={() => setTextInput(suggestion)}
-                                        className="px-3 py-1.5 text-2xs font-semibold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-full hover:bg-primary-100 dark:hover:bg-primary-900/30 hover:text-primary-700 dark:hover:text-primary-300 transition-all duration-150 active:scale-[0.98] border border-slate-200 dark:border-zinc-700"
+                                        className="text-left text-2xs font-semibold bg-surface dark:bg-zinc-800/70 text-strong dark:text-zinc-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-700 dark:hover:text-primary-300 transition-all duration-150 active:scale-[0.98] border border-hairline px-3 py-2.5 min-h-[44px] flex items-center"
+                                        aria-label={`Fill the composer: ${suggestion}`}
                                     >
-                                        {suggestion}
+                                        <span className="line-clamp-2 leading-snug">{suggestion}</span>
                                     </button>
                                 ))}
+                            </div>
+
+                            {/* §2.2: the other two panes are discoverable from the
+                                empty state — quiet text links, one line. */}
+                            <div className="mt-4 flex items-center justify-center gap-4 text-2xs font-semibold">
+                                {onOpenCapture ? (
+                                    <button
+                                        onClick={onOpenCapture}
+                                        className="text-primary-600 dark:text-primary-400 hover:underline transition-colors touch-target"
+                                    >
+                                        Dictate with Vox
+                                    </button>
+                                ) : null}
+                                {onOpenCourt ? (
+                                    <button
+                                        onClick={onOpenCourt}
+                                        className="text-muted hover:text-strong hover:underline transition-colors touch-target"
+                                    >
+                                        Open Court Mode
+                                    </button>
+                                ) : null}
                             </div>
                         </div>
                     )}
@@ -4293,8 +4420,11 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                                             </button>
                                         )}
 
-                                        {/* Send to Research — shown for user messages with attachments */}
-                                        {msg.role === 'user' && msg.attachments && msg.attachments.length > 0 && (
+                                        {/* Send to Research — ADR-0007: every
+                                            user message carries the affordance
+                                            (attachments → docs as sources; plain
+                                            text → the message as the source). */}
+                                        {msg.role === 'user' && (
                                             <button
                                                 onClick={() => handleSendToResearch(msg)}
                                                 className="bg-slate-100 dark:bg-zinc-700 text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 rounded-md px-1.5 py-0.5 text-3xs font-bold transition-all duration-150 active:scale-[0.98] flex items-center gap-0.5"
@@ -4613,6 +4743,14 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
             </div>
 
             <footer className="flex-shrink-0 p-4 sm:p-6 chat-input-dock bg-white dark:bg-zinc-950 border-t border-slate-100 dark:border-zinc-900">
+                {/* §2.5 (Round 24): offline = inline banner, composer stays
+                    usable for drafting — the send button disables with the
+                    visible reason right here. */}
+                {!isOnline && (
+                    <div role="status" className="mb-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 text-2xs font-semibold text-amber-700 dark:text-amber-400">
+                        You're offline — keep typing, your message stays as a draft and sends when you're back online.
+                    </div>
+                )}
                 {/* Pending attachment chips */}
                 {pendingAttachments.length > 0 && (
                     <div className="flex flex-wrap gap-2 mb-2 px-1">
@@ -4679,7 +4817,9 @@ export const AloaChat: React.FC<{ onClose: () => void; onDraftStream?: (chunk: s
                             onChange={setTextInput}
                             onSend={handleSend}
                             placeholder={isAtrium ? `Ask ${getAssistantName(isProperty)} about your properties…` : `Ask ${getAssistantName(isProperty)} about your practice…`}
-                            sendDisabled={!textInput.trim() && pendingAttachments.length === 0}
+                            sendDisabled={(!textInput.trim() && pendingAttachments.length === 0) || !isOnline}
+                            maxLines={6}
+                            sendOnEnter={!isMobile}
                             sendIcon={<SendIcon />}
                             sendAriaLabel="Send to ALOA"
                             containerClassName="flex-1"

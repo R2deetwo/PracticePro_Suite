@@ -5,7 +5,7 @@ const fs = require('fs');
 const https = require('https');
 
 const SHA = process.argv[2];
-const REPO = 'R2deetwo/PracticeProVEGA';
+const REPO = 'R2deetwo/PracticePro_Suite';
 
 function token() {
   // ~/.git-credentials line: https://<user>:<token>@github.com

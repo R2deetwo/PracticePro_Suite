@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import { Document, NotePage, ResearchNotebook, ResearchSource } from '../types';
+import { Document, DocumentFolder, NotePage, ResearchNotebook, ResearchSource } from '../types';
 
 export interface DocumentState {
     documents: Document[];
+    documentFolders: DocumentFolder[];
     notePages: NotePage[];
     researchNotebooks: ResearchNotebook[];
     researchSources: ResearchSource[];
@@ -11,37 +12,54 @@ export interface DocumentState {
 export interface DocumentActions {
     updateDocument: (doc: Partial<Document> & { id: string }) => Promise<void>;
     deleteDocument: (id: string, name?: string) => Promise<void>;
+    createDocumentFolder: (name: string) => Promise<any>;
+    renameDocumentFolder: (folder: DocumentFolder, name: string) => Promise<void>;
+    deleteDocumentFolder: (id: string, name?: string) => Promise<void>;
     handleUpdatePageContent: (pageId: string, title: string, content: string) => void;
     handleRenamePage: (pageId: string, newTitle: string) => void;
     handleDeleteNotebook: (id: string, name: string) => void;
     onDeletePage: (id: string) => void;
-    handleAddMatterNote: (matterId: string, title: string, content: string) => void;
+    handleAddMatterNote: (matterId: string, title: string, content: string, type?: 'user' | 'endorsement') => void | Promise<void>;
 }
 
 import { useDataState, useDataActions } from './DataContext';
+import { useAuth } from './AuthContext';
 
 const DocumentContext = createContext<{ documentState: DocumentState; documentActions: DocumentActions } | undefined>(undefined);
 
 export const DocumentProvider: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
     const { appState } = useDataState();
     const actions = useDataActions();
+    const { currentUser } = useAuth();
     
     const documentState: DocumentState = useMemo(() => ({
         documents: appState.documents,
+        documentFolders: appState.documentFolders || [],
         notePages: appState.notePages,
         researchNotebooks: appState.researchNotebooks,
         researchSources: appState.researchSources
-    }), [appState.documents, appState.notePages, appState.researchNotebooks, appState.researchSources]);
+    }), [appState.documents, appState.documentFolders, appState.notePages, appState.researchNotebooks, appState.researchSources]);
 
     const documentActions: DocumentActions = useMemo(() => ({
         updateDocument: (item) => actions.updateItem('documents', item, 'Document'),
         deleteDocument: (id, name) => actions.deleteItem('documents', id, name || 'Document'),
+        // Round 39: custom folders for the Drive-style file manager. The
+        // generic addItem path inserts into the documentFolders Convex
+        // table and lands in appState.documentFolders automatically.
+        createDocumentFolder: (name: string) => actions.addItem('documentFolders', {
+            name: name.trim(),
+            parentId: null,
+            createdBy: currentUser?.id,
+            createdAt: new Date().toISOString(),
+        }, 'Folder'),
+        renameDocumentFolder: (folder, name) => actions.updateItem('documentFolders', { ...folder, name: name.trim(), updatedAt: new Date().toISOString() }, 'Folder'),
+        deleteDocumentFolder: (id, name) => actions.deleteItem('documentFolders', id, name || 'Folder'),
         handleUpdatePageContent: (id, title, content) => actions.handleUpdatePageContent(id, title, content),
         handleRenamePage: actions.handleRenamePage,
         handleDeleteNotebook: (id, name) => actions.handleDeleteNotebook(id, name),
         onDeletePage: (id) => actions.deleteItem('notePages', id, 'page'),
         handleAddMatterNote: actions.handleAddMatterNote
-    }), [actions]);
+    }), [actions, currentUser?.id]);
 
     const value = useMemo(() => ({ documentState, documentActions }), [documentState, documentActions]);
 

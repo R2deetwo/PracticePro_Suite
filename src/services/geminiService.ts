@@ -77,17 +77,17 @@ export const tools: FunctionDeclaration[] = [
     },
     {
         name: "create_event",
-        description: "Opens the New Event/Meeting form. Extract details like title, date, time, matterId, type, etc. ONLY call this when the user actually asks to schedule something — never for greetings or small talk.",
+        description: "Opens the New Event/Meeting form. Extract details like title, date, time, matterId, type, etc. ONLY call this when the user actually asks to schedule something — never for greetings or small talk. TITLE RULE (Nigerian litigation practice): a court/hearing event title is matter-anchored — '<Client / Party / Matter name> — <Proceeding>' (e.g. 'Femi Owolabi & Rashid — Arraignment'), never a vague 'Adjourned — ...' title; the adjournment goes in the description as 'Matter adjourned to <Weekday, DD Month YYYY>'. Represent parties with the actual counsel's name (never 'represented by us') and name opposing counsel when stated.",
         parameters: {
             type: Type.OBJECT,
             properties: {
-                title: { type: Type.STRING },
+                title: { type: Type.STRING, description: "Matter-anchored title for court events: '<Client/Party/Matter name> — <Proceeding>'" },
                 date: { type: Type.STRING, description: "ISO Date string" },
                 time: { type: Type.STRING },
                 matterId: { type: Type.STRING },
-                type: { type: Type.STRING, enum: ["Court Hearing", "Meeting", "Deadline", "Task"] },
+                type: { type: Type.STRING, enum: ["Court Hearing", "Meeting", "Deadline", "Task"], description: "Court appearances (hearing, mention, arraignment, trial, adjourned date) are 'Court Hearing'" },
                 location: { type: Type.STRING },
-                description: { type: Type.STRING }
+                description: { type: Type.STRING, description: "Concise action summary; include 'Matter adjourned to <Weekday, DD Month YYYY>' when a date was adjourned" }
             }
         }
     },

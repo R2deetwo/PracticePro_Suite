@@ -10,10 +10,22 @@ import ConvexErrorBoundary from './components/ConvexErrorBoundary';
 import App from './components/App';
 import { initSentry } from './utils/sentry';
 import { initPostHog } from './utils/analytics';
+import { installNativeSafeAreaGuard } from './utils/nativeSafeAreaGuard';
+import { installAppHeightPublisher } from './utils/appHeight';
 
 // ─── Initialize crash reporting + analytics BEFORE anything else ────────
 initSentry();
 initPostHog();
+
+// ─── Native safe-area guard (APK layout fix 2026-11-29) ─────────────────
+// Clamps impossibly large --native-safe-* values (physical-px bug class)
+// before the app renders. No-op in plain browsers (values never set).
+installNativeSafeAreaGuard();
+
+// ─── App-height publisher (APK layout program, Phase 1.2) ───────────────
+// Publishes visualViewport.height as --app-height for .h-app (keyboard-open
+// layouts + engines without dvh). No-op-safe.
+installAppHeightPublisher();
 
 // ─── Global unhandled promise rejection handler ─────────────────────────
 // Safari/iOS shows "Application Error" and resets the app when a promise

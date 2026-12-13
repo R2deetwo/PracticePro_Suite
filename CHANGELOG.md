@@ -4,6 +4,10 @@ User-facing notes on what shipped. One line per thing that matters to people usi
 
 ## Unreleased (on main, next APK build)
 
+- **Pre-listing hygiene hardening** — every live credential was removed from the repo (the archived GitHub PAT, two Convex dev-deploy keys, a hardcoded token fallback in a script; rotation of the PAT and both dev keys is the one remaining owner action before any external listing), real personal data was scrubbed from worklog records and demo fixtures, five marketing screenshots that contained real customer records (names, phones, bank details) were removed from the site's portfolio, and stray scaffolding from other environments (.zscripts, Replit files) was deleted. No feature changes; all gates and the full test suite pass unchanged.
+
+- **The repository is now `PracticePro_Suite`** — the GitHub repo was renamed from `PracticeProVEGA` (old links redirect automatically, so existing clones, release URLs and the in-app APK updater keep working). The README, docs index and release tooling now point at the new name, and 850+ outdated documents and stale artifacts (old audit/remediation reports, the docs archive, old audit screenshots, sandbox image dumps tracked by mistake) were removed — the engineering worklog remains the permanent history.
+
 - **The Legal Ingestion Engine is now inside the Founder app and runs by itself** — the Nigerian legal-corpus crawler (judgments, statutes, SEC regulations, INEC guidelines…) no longer needs a laptop or the Python CLI: an in-Convex worker runs every 15 minutes, and the Founder app's new **Ingestion** view (More menu) is the control room — ON/OFF toggle, Run Now, per-source enable/disable, add-a-URL, corpus/queue stats, coverage gaps and the live audit feed. Turning it on seeds the six authoritative sources automatically; PDFs are honestly deferred to the desktop tool. The Python ingester remains fully compatible.
 - **Founder signup tab hides once the platform has a Founder** — the server always refused post-bootstrap signups; now the login screen stops advertising them too (verified closed on production).
 

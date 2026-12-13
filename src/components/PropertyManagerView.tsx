@@ -24,6 +24,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { MailIcon } from '../constants';
 
 import { Skeleton } from './ui/Skeleton';
+import { SplitCollapseControls } from './layout/SplitMasterDetail';
 interface PropertyManagerViewProps {
     contacts: Contact[];
     onViewDetails: (id: string) => void;
@@ -150,9 +151,12 @@ const PropertyListItem: React.FC<{
                             }`}>
                                 {property.status}
                             </span>
+                            {/* TOUCH-VISIBILITY FIX: was `md:opacity-0 md:group-hover:opacity-100\n                                text-slate-400` — hover-only reveal, invisible on touch WebViews. */}
                             <button
                                 onClick={onDelete}
-                                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 p-1 text-slate-300 hover:text-red-500 transition-opacity"
+                                title="Delete property"
+                                aria-label="Delete property"
+                                className="p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
                             >
                                 <TrashIcon className="w-3.5 h-3.5" />
                             </button>
@@ -312,7 +316,7 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
     if (!isDataLoaded) {
         return (
             <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-nav">
-                <header className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-6">
+                <header className="sticky top-0 z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-6">
                     <Skeleton variant="text" className="h-8 w-32" />
                     <Skeleton className="h-9 w-20" />
                 </header>
@@ -448,15 +452,21 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
         return (
             <ErrorBoundary>
             <div className="flex flex-col h-full bg-slate-50 dark:bg-zinc-900/30 border-r border-slate-200 dark:border-zinc-800">
-                <div className="flex-shrink-0 py-4 px-4 border-b border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 sticky top-0 pt-safe z-10 space-y-3">
+                <div className="flex-shrink-0 py-4 px-4 border-b border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 sticky top-0 z-10 space-y-3">
                     <div className="flex items-center justify-between">
                         <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Properties</h2>
-                        <button
-                            onClick={() => openModal('newProperty')}
-                            className="p-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold"
-                        >
-                            <PlusIcon className="w-4 h-4" /> New
-                        </button>
+                        {/* Round 47: the pane collapse/focus-preview controls live
+                            in their own flex slot beside the view actions (gap-2,
+                            shrink-0) — never floating on top of them. */}
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                            <SplitCollapseControls />
+                            <button
+                                onClick={() => openModal('newProperty')}
+                                className="p-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold"
+                            >
+                                <PlusIcon className="w-4 h-4" /> New
+                            </button>
+                        </div>
                     </div>
                     {/* Filter Preset — consolidated dropdown (was a row of pills) */}
                     <div className="flex items-center gap-2">

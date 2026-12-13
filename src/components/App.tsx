@@ -142,7 +142,13 @@ import { usePushNotifications } from '../hooks/usePushNotifications';
 import { ModalLayer } from '../overlays/layers/ModalLayer';
 import LockScreen from './LockScreen';
 import SplashScreen from './SplashScreen';
+import ProductReveal from './ProductReveal';
 import { normalizeSplashProduct } from './splashEndCard';
+// OWNER BRIEF 2026-11-25 — the cached activeProduct lets a returning
+// logged-in user's boot splash play Stage 1 → Stage 2 immediately (the
+// product finale) instead of settling on the generic company card while
+// auth resolves.
+import { getCachedSplashProduct, cacheSplashProduct } from '../utils/splashProductCache';
 import ToastContainer from './ToastContainer';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
@@ -207,6 +213,7 @@ import { useHapticFeedback } from '../hooks/useHapticFeedback';
 import { Z_CLASS } from '../overlays/constants';
 // Startup-view preference (Settings → Display): where phones land on boot.
 import { getStartupViewPreference } from '../utils/startupViewPreference';
+import LayoutDebugOverlay from './layout/LayoutDebugOverlay';
 // ── Session idle policy (2026-11-22 owner task #4, legal-grade) ──────────
 // Vega holds confidential/privileged legal records, so EVERY staff
 // session locks on idle — including "Remember Me". Remember Me extends
@@ -505,6 +512,15 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     <ViewWrapper>
                         <SplitMasterDetail
                             title="Document Preview"
+                            // APK layout (2026-11-29): DocumentDetailView owns its
+                            // compact MobileDetailHeader (with the back chevron) —
+                            // suppress the generic mobile Back bar so exactly ONE
+                            // back affordance shows. Only when a detail view exists.
+                            detailOwnsMobileHeader={!!selectedId}
+                            resizable
+                            storageKey="documents"
+                            defaultMaster={420}
+                            collapseControlsInline
                             isDetailVisible={(view === 'documentDetail' && !!selectedId) || !!localPreviewDoc}
                             onCloseDetail={() => {
                                 if (localPreviewDoc) setLocalPreviewDoc(null);
@@ -536,6 +552,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                         <FeatureGuard requiredProduct="property">
                             <SplitMasterDetail
                                 title="Property Details"
+                                resizable
+                                storageKey="properties"
+                                defaultMaster={400}
+                                collapseControlsInline
                                 isDetailVisible={view === 'propertyDetail' && !!selectedId}
                                 onCloseDetail={() => navigateTo('properties')}
                                 sidebarContent={<React.Suspense fallback={<GenericSkeleton />}><PropertyManagerView contacts={matterState.contacts} onViewDetails={(id: string) => navigateTo('propertyDetail', id)} openModal={openModal} isCompact={true} /></React.Suspense>}
@@ -600,7 +620,13 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             // scope, so an authed user opening /vega/resources would have hit
             // a ReferenceError. Authed users now get the same public
             // ResourcesPage via the intercept in App's render flow.
-            case 'securityAccess': return <React.Suspense fallback={<GenericSkeleton />}><SecurityAccessView onBack={goBack} /></React.Suspense>;
+            // VMS ENTITLEMENT (2026-11-27): Vega (legal-only) workspaces
+            // cannot hold VMS — SecurityAccessView itself renders the
+            // Forbidden screen, and the direct route short-circuits the
+            // same way so no VMS UI mounts at all on legal products.
+            case 'securityAccess': return product === 'vega'
+                ? <NotFoundView />
+                : <React.Suspense fallback={<GenericSkeleton />}><SecurityAccessView onBack={goBack} /></React.Suspense>;
             default: return <NotFoundView />;
         }
     };
@@ -694,12 +720,13 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         <div
             // SAFE-AREA OWNERSHIP (owner bug report 2026-11-24): the ALOA Vox
             // full-screen capture view owns its own safe-area insets (its header
-            // carries pt-[env(safe-area-inset-top)], its bottom tab bar
-            // pb-[calc(...+env(safe-area-inset-bottom))]) — the shell-level
+            // carries the --safe-top inset, its bottom tab bar the --safe-bottom
+            // inset, via the index.css pipeline) — the shell-level
             // pt-safe would DOUBLE the top inset on the APK and stack the
             // giant white gap under the status bar. Every other view keeps the
             // shell-level pt-safe (single inset).
             className={`${protectionEnabled ? 'app-protected' : ''} flex h-[100dvh] bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-white overflow-hidden transition-colors duration-500 ${isQuickCapture ? '' : 'pt-safe'}`}
+            data-layoutdbg="shell"
         >
             {/* Skip-to-main link: visually hidden until focused. Lets keyboard
                 + screen-reader users jump straight to the primary content area
@@ -747,7 +774,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                               kept as belt-and-braces.
                            2. no pb-* at all: the Vox view renders its own
                               bottom tab bar flush to the bottom edge. */
-                        <div key={product} className={`flex-1 h-full w-full relative animate-fade-in flex flex-col isolate ${isQuickCapture ? 'overflow-hidden no-nav-pad' : 'overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'} min-h-0`}>
+                        <div key={product} className={`flex-1 h-full w-full relative animate-fade-in flex flex-col isolate ${isQuickCapture ? 'overflow-hidden no-nav-pad' : 'overflow-y-auto pb-[calc(3.5rem+var(--safe-bottom))] md:pb-0'} min-h-0`}>
                             <ErrorBoundary fallback={<div className="h-full flex items-center justify-center text-rose-500 bg-slate-50 dark:bg-zinc-900 p-8"><div className="text-center"><h3 className="font-bold text-lg mb-2">View Error</h3><p className="text-sm opacity-80">Failed to render this view. Please refresh or navigate away.</p></div></div>}>
                                 {renderView()}
                             </ErrorBoundary>
@@ -969,6 +996,15 @@ export const App: React.FC = () => {
     }, [location.pathname]);
     const { confirm: confirmAction, ConfirmDialog: confirmDialogNode } = useConfirm();
     const { product } = useProduct();
+    // ── SPLASH PRODUCT CACHE (owner brief 2026-11-25) ─────────────────────
+    // The cached product for the boot splash is read ONCE at mount (before
+    // auth resolves); the live product overwrites it the moment data loads.
+    const bootSplashProductRaw = React.useMemo(() => getCachedSplashProduct(), []);
+    // The post-login Stage-2 reveal (ProductReveal): plays once a FRESH
+    // login resolves the plan, or when the plan CHANGED vs the value the
+    // boot splash settled on (a Vega→Komplete upgrade visibly rewards).
+    const [revealProduct, setRevealProduct] = useState<null | 'vega' | 'atrium' | 'komplete'>(null);
+    const splashRevealDone = React.useRef(false);
     const [forceEntry, setForceEntry] = useState(false);
     const [hasInitialized, setHasInitialized] = useState(false);
     const [visualsComplete, setVisualsComplete] = useState(false);
@@ -1059,6 +1095,33 @@ export const App: React.FC = () => {
                 setTimeout(() => openModal('signup'), 300);
             }
         }
+        // 2026-11-25 — WELCOME-EMAIL CTA LINKS (/?app=vega&login=vega, and
+        // the Atrium/Komplete equivalents). The welcome email's unified CTA
+        // promises ONE thing: sign in to your product. The `login` param
+        // auto-opens the PRODUCT-SCOPED login modal here (Vega-blue theme
+        // on app=vega, Atrium-emerald on app=atrium — resolveAuthThemeId
+        // reads the productTheme context), so a fresh-device clicker lands
+        // on a sign-in surface instead of a bare marketing page. After
+        // sign-in the app routes itself: onboarding (workspace still needs
+        // setup) or the workspace. Authenticated clickers skip the modal —
+        // they are routed by the normal auth gates; the param is still
+        // stripped so it can't re-fire on refresh.
+        const loginProduct = params.get('login');
+        if (loginProduct) {
+            if (!isAuthenticated) {
+                const loginContext = loginProduct === 'vega'
+                    ? { productTheme: 'vega' }
+                    : loginProduct === 'atrium'
+                    ? { productTheme: 'atrium' }
+                    : null; // komplete / anything else → the hub register
+                setTimeout(() => openModal('login', null, loginContext), 300);
+            }
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('login');
+                window.history.replaceState({}, '', url.toString());
+            } catch { /* replaceState unavailable — the param just lingers, harmlessly */ }
+        }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -1127,6 +1190,28 @@ export const App: React.FC = () => {
 
     // Safety valve: if the session has been loading for 6 seconds and the user has no
     // stored session, abandon the splash and show the landing page immediately.
+    // ── SPLASH PRODUCT CACHE WRITE + POST-LOGIN REVEAL (owner brief
+    // 2026-11-25): once the live product resolves, persist it for the next
+    // boot's Stage 2, and — when the boot splash did NOT already settle on
+    // this exact product — play the product reveal once. Skipped entirely
+    // for the demo session (a marketing persona, never a workspace reveal).
+    React.useEffect(() => {
+        if (splashRevealDone.current) return;
+        if (!isDataLoaded || !currentUser?.firmId) return;
+        if (currentUser?.email === 'demo@practicepro.ng') { splashRevealDone.current = true; return; }
+        const live = normalizeSplashProduct(product);
+        if (live === 'practicepro') return;
+        cacheSplashProduct(live as 'vega' | 'atrium' | 'komplete');
+        const bootProduct = normalizeSplashProduct(bootSplashProductRaw);
+        splashRevealDone.current = true;
+        // The boot splash already played this exact product's Stage 2
+        // (saved session + unchanged plan) — the reveal would be a repeat.
+        if (hasSavedSession && bootProduct === live) return;
+        setRevealProduct(live);
+        window.setTimeout(() => setRevealProduct(null),
+            350 + 1100 + 350 + 100);
+    }, [isDataLoaded, currentUser, product, hasSavedSession, bootSplashProductRaw]);
+
     // #4 — Redirect unauthenticated users away from protected routes to keep URL clean
     // IMPORTANT: Portal users who have a saved session should NEVER be redirected away
     // during the brief window while auth is loading. We detect this by checking
@@ -1184,6 +1269,19 @@ export const App: React.FC = () => {
                 try {
                     sessionStorage.setItem('practicepro_pending_redirect', pendingPath);
                 } catch {}
+                // 2026-11-25 — COMPLETE THE HANDOFF: an emailed deep link
+                // (/help/<section> from the welcome email's Learning
+                // Resources, /matters?action=new_matter from an older
+                // email) parked the destination and bounced the visitor
+                // here — but without a sign-in prompt they landed on the
+                // bare marketing page and the parked intent died with the
+                // tab (the reported "clicks the button, defaults to the
+                // base site, nothing happens"). Open the login modal so
+                // they can sign in; the post-login redirect below then
+                // delivers them to the parked destination. Same 300ms
+                // pipeline-settle delay as the recovery/invite/login
+                // auto-open effects.
+                setTimeout(() => openModal('login'), 300);
             }
             navigate('/', { replace: true });
         }
@@ -1462,6 +1560,8 @@ export const App: React.FC = () => {
                         }
                     }
                     setHasInitialized(true);
+                    setSplashAnimationComplete(true);
+                    setHasInitialSplashFinished(true);
                     if (!hasInitialized && (modal === 'login' || modal === 'signup')) {
                         closeModal();
                     }
@@ -1737,7 +1837,7 @@ export const App: React.FC = () => {
             // your 30-day free trial of PracticePro Atrium today"). The trial
             // CTA now carries that product into the signup modal so the copy
             // and the actual signup match.
-            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => openModal('leadCapture')} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
+            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
             // TASK: Native app behavior — when running inside the Capacitor APK,
             // show a clean auth landing screen with permanent Log In + Sign Up buttons.
             // The user explicitly requested:
@@ -1954,7 +2054,7 @@ export const App: React.FC = () => {
                 onUsageClick={() => navigateTo('usagePolicy')}
                 onPortalTermsClick={() => navigateTo('portalTermsOfUse')}
                 onStartTrial={() => openModal('upgradePlan')}
-                onContactSales={() => openModal('leadCapture')}
+                onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')}
                 activeProduct={resourcesProduct}
                 setActiveProduct={setResourcesProduct}
                 onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')}
@@ -1972,6 +2072,10 @@ export const App: React.FC = () => {
                             onEnableDevMode={() => setIsToolkitOpen(true)}
                             flowState={flowState}
                         />
+                        {/* Hidden layout diagnostics (?layoutdebug=1 or 5 taps
+                            on the changelog version, founder only). Renders
+                            nothing unless activated. */}
+                        <LayoutDebugOverlay />
                         {import.meta.env.DEV && DevTestControls && (
                             <React.Suspense fallback={null}>
                                 <DevTestControls isOpen={isToolkitOpen} onClose={() => setIsToolkitOpen(false)} />
@@ -2045,8 +2149,15 @@ export const App: React.FC = () => {
                 onReset={handleReset} 
                 onForceEnter={() => { setForceEntry(true); setHasInitialSplashFinished(true); }} 
                 onComplete={() => setSplashAnimationComplete(true)}
-                product={(!isDataLoaded || !currentUser?.firmId) ? 'practicepro' : normalizeSplashProduct(product)} 
+                product={(!isDataLoaded || !currentUser?.firmId)
+                    // Owner brief 2026-11-25: the CACHED product plays Stage 2
+                    // immediately while auth/data resolve; unknown → the
+                    // company card completes after Stage 1 (login takes over,
+                    // ProductReveal plays Stage 2 post-login).
+                    ? (bootSplashProductRaw ? normalizeSplashProduct(bootSplashProductRaw) : 'practicepro')
+                    : normalizeSplashProduct(product)} 
             />
+            {revealProduct && <ProductReveal product={revealProduct} />}
             {isSessionLocked ? (
                 <LockScreen onUnlock={() => setIsSessionLocked(false)} />
             ) : (

@@ -16,6 +16,7 @@ import { TemplateService } from '../../utils/TemplateService';
 import * as aiService from '../../services/aiService';
 import { analyzePartyName, analyzeMatterIntelligence } from '../../utils/defenseUtils';
 import { inputModern } from '../../utils/formStyles';
+import { autoLabelDocumentTitle, isUntitledTitle } from '../../utils/documentFolderTree';
 
 
 import { Z_CLASS } from '../../overlays/constants';
@@ -167,11 +168,32 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                 setMatterId(context.matterId);
                 const matterCat = documentCategories.find(c => c.name.toLowerCase().includes('matter') || c.name.toLowerCase().includes('client'))?.id;
                 if (matterCat) setCategoryId(matterCat);
+                // Round 39/40: an explicit categoryId from the launching
+                // context (if any) WINS over the guess above — it is where
+                // the user intends the file to file.
+                if (context?.categoryId) setCategoryId(context.categoryId);
             } else if (context?.categoryId) {
                 setCategoryId(context.categoryId);
             } else {
                 const defaultCat = documentCategories.find(c => c.name === 'Correspondence' || c.isCore)?.id;
                 if (defaultCat) setCategoryId(defaultCat);
+            }
+
+            // Round 39 AUTO-LABELING: when a matter is linked and the title
+            // is blank/placeholder, prefill the owner's convention
+            // [Party] - [Category] - [YYYY-MM-DD] so the file lands in the
+            // vault already labeled (user can still edit before saving).
+            if (context?.matterId && isUntitledTitle(title)) {
+                const matter = matters.find(m => m.id === context.matterId);
+                const resolvedCatId = context.categoryId || documentCategories.find(c => c.name.toLowerCase().includes('matter') || c.name.toLowerCase().includes('client'))?.id;
+                const catName = resolvedCatId ? documentCategories.find(c => c.id === resolvedCatId)?.name : undefined;
+                const label = autoLabelDocumentTitle({
+                    title,
+                    matterTitle: matter?.title,
+                    documentType: catName || (matter ? (matter.subCategory || matter.type) : undefined),
+                    date: new Date().toISOString(),
+                });
+                if (label) setTitle(label);
             }
 
             if (context?.propertyId) {

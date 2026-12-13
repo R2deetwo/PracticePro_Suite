@@ -11,7 +11,8 @@ import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { computeServiceDeadlines, courtJurisdictionProfile } from '../../legal/cprWindows';
 import { v4 as uuidv4 } from 'uuid';
-import { DownloadIcon, DocumentIcon, EditIcon, ShieldCheckIcon, GavelIconLarge, LockClosedIcon, CheckCircleIcon, SparklesIcon, InfoIcon, CheckBadgeIcon, ClockIcon, ScalesIcon, ChevronRightIcon, ArrowsExpandIcon } from '../../constants'; // Fixed path
+import { DownloadIcon, DocumentIcon, EditIcon, ShieldCheckIcon, GavelIconLarge, LockClosedIcon, CheckCircleIcon, SparklesIcon, InfoIcon, CheckBadgeIcon, ClockIcon, ScalesIcon, ChevronRightIcon, ArrowsExpandIcon, ShareIcon } from '../../constants'; // Fixed path
+import MobileDetailHeader from '../layout/MobileDetailHeader';
 import { Breadcrumbs } from '../Breadcrumbs';
 import Tooltip from '../Tooltip';
 import { Button, Input, Select } from '../ui';
@@ -233,10 +234,19 @@ const DocxPreview: React.FC<{ file: any; activeUrl: string }> = ({ file, activeU
     }
 
     return (
-        <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-zinc-900/50 rounded-lg p-4 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-zinc-900/50 rounded-lg p-2 sm:p-4 custom-scrollbar">
+            {/* MOBILE AUDIT (2026-11-28): the sheet REFLOWS on phones
+                (max-width, not a fixed A4) — but its padding stayed at a
+                hardcoded 25mm (~95px) per side, which crushed a 360px
+                viewport's readable column to ~140px. Inside mammoth-converted
+                DOCX layouts (court letterheads, nested tables) that squeezed
+                cells to a couple of characters — titles rendered one letter
+                per line. padding is now min(25mm, 5vw): full A4 margins on
+                desktop, phone-appropriate margins (~18px) on narrow screens,
+                and table cells keep readable multi-word lines. */}
             <div
                 className="bg-white dark:bg-zinc-900 rounded-lg shadow-2xl border border-slate-200 mx-auto"
-                style={{ maxWidth: '210mm', minHeight: '297mm', padding: '25mm 25mm 25mm 25mm' }}
+                style={{ maxWidth: '210mm', minHeight: '297mm', padding: 'min(25mm, 5vw)' }}
             >
                 <style>{`
                     .docx-preview h1 { font-size: 16pt; font-weight: bold; margin: 16pt 0 8pt; }
@@ -246,7 +256,7 @@ const DocxPreview: React.FC<{ file: any; activeUrl: string }> = ({ file, activeU
                     .docx-preview ul, .docx-preview ol { margin: 0 0 8pt; padding-left: 20pt; }
                     .docx-preview li { margin-bottom: 4pt; }
                     .docx-preview table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
-                    .docx-preview td, .docx-preview th { border: 1px solid #ccc; padding: 4pt 8pt; }
+                    .docx-preview td, .docx-preview th { border: 1px solid #ccc; padding: 4pt 8pt; overflow-wrap: break-word; }
                     .docx-preview th { background: #f5f5f5; font-weight: bold; }
                     .docx-preview strong { font-weight: bold; }
                     .docx-preview em { font-style: italic; }
@@ -532,8 +542,93 @@ const DocumentDetailViewContent: React.FC = () => {
 
     return (
         <div className="flex flex-col h-full bg-slate-50 dark:bg-zinc-900 overflow-hidden">
-            <div className="flex-shrink-0 px-6 py-4 border-b border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 flex justify-between items-center z-10 shadow-sm">
-                <div className="min-w-0 flex-1 mr-4">
+            {/* MOBILE AUDIT (2026-11-28): the header row is wrap-friendly on
+                phones — the edit/fullscreen/Share cluster keeps shrink-0 so
+                it never clips, the title column stays min-w-0 (single-line
+                breadcrumb), and the row collapses to a comfortable two-line
+                stack instead of squeezing anything off the right edge. */}
+            {/* MOBILE (APK layout 2026-11-29, Phase 3.4 / owner report S5):
+                ONE compact header — back chevron + one-line title + icon
+                actions + a single chips row (px-3 py-2). Replaces the old
+                mobile tower (breadcrumb full-row + stacked chips column +
+                flex-col items-end action stack) that wasted the top third
+                of the phone. Desktop keeps the breadcrumb header below. */}
+            <MobileDetailHeader
+                title={document.title || 'Untitled Document'}
+                onBack={onGoBack}
+                backLabel={previousViewName === 'matters' ? 'Matter' : 'Documents'}
+                chips={document.isCourtProcess && !isLocal ? (
+                    <>
+                        <Tooltip text="This document is part of a formal court process.">
+                            <span className="px-2 py-0.5 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-2xs font-black uppercase tracking-widest border border-indigo-200 dark:border-indigo-800 rounded-md">Court Process</span>
+                        </Tooltip>
+                        <Tooltip text="View / update in the Pipeline tab">
+                            <Button
+                                variant="bare"
+                                size="sm"
+                                type="button"
+                                onClick={() => setActiveTab('litigation')}
+                                className={`px-2.5 py-1 text-2xs font-black uppercase tracking-widest rounded-lg border transition-all ${
+                                    document.litigationStatus === 'acknowledged' ? 'bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800'
+                                    : document.litigationStatus === 'served' ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                                    : document.litigationStatus === 'filed' ? 'bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-800'
+                                    : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-700'
+                                }`}
+                            >
+                                {document.litigationStatus === 'acknowledged' ? 'Proof of Service' : document.litigationStatus === 'served' ? 'Served' : document.litigationStatus === 'filed' ? 'Filed' : 'Draft'} &rarr;
+                            </Button>
+                        </Tooltip>
+                    </>
+                ) : undefined}
+                primaryAction={!isLocal ? (
+                    <Button
+                        variant="primary"
+                        size="sm"
+                        type="button"
+                        icon={ShareIcon}
+                        onClick={() => openModal('shareDocument', document.id)}
+                        className="h-9 px-3 text-xs shadow-lg shadow-primary-500/20"
+                    >
+                        Share
+                    </Button>
+                ) : undefined}
+                secondaryActions={!isLocal ? (
+                    <>
+                        <Tooltip text="Edit Document Metadata">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                iconOnly
+                                icon={EditIcon}
+                                aria-label="Edit document metadata"
+                                onClick={() => openModal('editDocument', document.id)}
+                                className="w-9 h-9 text-slate-500"
+                            />
+                        </Tooltip>
+                        {(document.content || document.file) && (
+                            <Tooltip text="Immersive Mode">
+                                <Button
+                                    variant="dark"
+                                    size="sm"
+                                    type="button"
+                                    iconOnly
+                                    icon={ArrowsExpandIcon}
+                                    aria-label="Open Immersive Mode"
+                                    title="Immersive Mode"
+                                    onClick={() => {
+                                        setActiveTab('details');
+                                        setShowFullScreenPreview(true);
+                                    }}
+                                    className="w-9 h-9"
+                                />
+                            </Tooltip>
+                        )}
+                    </>
+                ) : undefined}
+            />
+            <div className="hidden md:flex flex-shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 flex-wrap justify-between items-center gap-y-2 z-10 shadow-sm">
+                <div className="min-w-0 flex-1 mr-4 basis-full sm:basis-auto">
                     <Breadcrumbs items={[{ label: previousViewName === 'matters' ? 'Matter' : 'Documents', onClick: onGoBack }, { label: document.title || 'Untitled Document' }]} />
                     {document.isCourtProcess && (
                         <div className="mt-1 flex items-center gap-2">
@@ -544,7 +639,7 @@ const DocumentDetailViewContent: React.FC = () => {
                     )}
                 </div>
                 {!isLocal && (
-                    <div className="flex flex-col items-end gap-2">
+                    <div className="flex flex-col items-end gap-2 shrink-0">
                         {document.isCourtProcess && (
                             <Tooltip text="View / update in the Pipeline tab">
                                 <button
@@ -565,14 +660,15 @@ const DocumentDetailViewContent: React.FC = () => {
                                 <button onClick={() => openModal('editDocument', document.id)} className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors"><EditIcon className="w-5 h-5" /></button>
                             </Tooltip>
                             {(document.content || document.file) && (
-                                <Tooltip text="Open in immersive full-screen reader">
+                                <Tooltip text="Immersive Mode">
                                     <button
                                         onClick={() => {
                                             setActiveTab('details');
                                             setShowFullScreenPreview(true);
                                         }}
                                         className="p-2.5 rounded-lg bg-slate-900 dark:bg-zinc-900 hover:bg-slate-700 dark:hover:bg-zinc-700 text-white transition-colors flex items-center justify-center"
-                                        aria-label="Full screen preview"
+                                        aria-label="Open Immersive Mode"
+                                        title="Immersive Mode"
                                     >
                                         <ArrowsExpandIcon className="w-5 h-5" />
                                     </button>

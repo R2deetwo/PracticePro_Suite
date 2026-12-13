@@ -75,7 +75,11 @@ const Header: React.FC = React.memo(() => {
     const { canUseVox: voxEnabled } = useFeatures();
 
     const [isNotificationsOpen, setNotificationsOpen] = useState(false);
-    const [notifTab, setNotifTab] = useState<'platform' | 'firm'>('platform');
+    // OWNER BRIEF 2026-11-25 (Bell tab order & labels): 'firm' is the DEFAULT
+    // active tab and renders FIRST in the popover (the firm's own traffic is
+    // what a practitioner opens the bell for); 'platform' is second. Labels
+    // shortened to "Firm" / "Platform" — no redundant "Notices" suffix.
+    const [notifTab, setNotifTab] = useState<'firm' | 'platform'>('firm');
     const notificationsRef = useRef<HTMLDivElement>(null);
     const [isUserMenuOpen, setUserMenuOpen] = React.useState(false);
     const userMenuRef = React.useRef<HTMLDivElement>(null);
@@ -359,7 +363,7 @@ const Header: React.FC = React.memo(() => {
     if (!currentUser) return null;
 
     return (
-        <header className="z-40 flex-shrink-0 glass border-b border-slate-200/50 dark:border-zinc-700/50 h-16 flex items-center justify-between px-4 sticky top-0">
+        <header data-layoutdbg="app-header" className="z-40 flex-shrink-0 glass border-b border-slate-200/50 dark:border-zinc-700/50 h-14 md:h-16 flex items-center justify-between px-2 sm:px-4 sticky top-0">
             {/* Impersonation Banner — uses isImpersonating (synchronous) rather than
                 originalUser (async query) so the banner is always visible during
                 impersonation, even if the admin's DB record is still loading or
@@ -374,7 +378,11 @@ const Header: React.FC = React.memo(() => {
             )}
 
             <div className="flex items-center">
-                {/* Mobile: Back/Forward navigation buttons */}
+                {/* Mobile: back + forward (owner direction 2026-11-29: BOTH
+                    nav arrows on phones — forward enables after a back,
+                    mirroring the desktop pair; the earlier forward-hidden
+                    "dead slot" made the header look like it was missing a
+                    control). */}
                 <div className="md:hidden flex items-center -ml-1">
                     {/* SPEC COMPLIANCE — Icon Button Hover Centering:
                         strict flex-center container, p-0, explicit w-9 h-9.
@@ -384,7 +392,7 @@ const Header: React.FC = React.memo(() => {
                     <button
                         onClick={goBack}
                         disabled={!canGoBack}
-                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-300 dark:text-zinc-600'}`}
+                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}
                         aria-label="Go back"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
@@ -392,7 +400,7 @@ const Header: React.FC = React.memo(() => {
                     <button
                         onClick={goForward}
                         disabled={!canGoForward}
-                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-300 dark:text-zinc-600'}`}
+                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}
                         aria-label="Go forward"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
@@ -409,16 +417,20 @@ const Header: React.FC = React.memo(() => {
                     <button onClick={toggleSidebarRetraction} aria-label="Toggle sidebar" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
                     </button>
-                    <button onClick={goBack} disabled={!canGoBack} aria-label="Go back" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
+                    {/* PAIR-VISIBILITY FIX: `disabled:opacity-30` rendered the
+                        forward arrow at ~30% on white — effectively invisible, so
+                        the pair looked like a lone back button. Disabled is now
+                        color-based (slate-400), matching the mobile pair. */}
+                    <button onClick={goBack} disabled={!canGoBack} aria-label="Go back" className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}>
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>
                     </button>
-                    <button onClick={goForward} disabled={!canGoForward} aria-label="Go forward" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
+                    <button onClick={goForward} disabled={!canGoForward} aria-label="Go forward" className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}>
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"></path></svg>
                     </button>
                 </div>
             </div>
 
-            <div className="flex items-center gap-3 sm:gap-4">
+            <div className="flex items-center gap-1.5 sm:gap-4">
                 <div className="relative hidden lg:block mr-2">
                     <button
                         onClick={toggleCommandPalette}
@@ -448,12 +460,20 @@ const Header: React.FC = React.memo(() => {
                     (voice, dictation and AI share one unified home).
                     Built on the ui/Button primitive (ADR-0004) with the
                     'bare' variant for the one-off emerald look.
+                    MOBILE AUDIT (2026-11-28): DESKTOP-ONLY now. Phones had
+                    THREE voice doors (this mic, the Home card, the ALOA
+                    FAB) — the mic duplicated the FAB's long-press Vox
+                    shortcut on every screen, and together with the search,
+                    status, theme, bell and account controls it squeezed the
+                    account avatar off the right edge of a 360px viewport.
+                    Mobile keeps ONE door: the ALOA FAB (tap = ALOA,
+                    press-and-hold = ALOA Vox + auto-record).
                     VOX ENTITLEMENT (owner spec 2026-11-20; Pro-target since
                     2026-11-23): Free- and Growth-tier users still see the
                     mic (discoverability) with a subtle lock dot — tapping it
                     opens Vox, where the upgrade card explains what they get
                     on Pro. */}
-                <div className="relative">
+                <div className="relative hidden md:flex">
                     <Button
                         variant="bare"
                         size="md"
@@ -548,24 +568,10 @@ const Header: React.FC = React.memo(() => {
                                 </div>
                             </div>
 
-                            {/* Tab switcher — Platform Notices | Firm Notices (System merged into Platform) */}
+                            {/* Tab switcher — Firm | Platform (owner brief
+                                2026-11-25: Firm first + default, short labels;
+                                System merged into Platform). */}
                             <div className="flex border-b border-slate-100 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900">
-                                <button
-                                    onClick={() => setNotifTab('platform')}
-                                    className={`flex-1 py-3 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
-                                        notifTab === 'platform'
-                                            ? 'text-primary-600 dark:text-primary-400 border-primary-500'
-                                            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200 border-transparent'
-                                    }`}
-                                >
-                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84a3 3 0 100-5.68 3 3 0 000 5.68zM7.51 7.34a6 6 0 018.98 0M4.66 4.49a10 10 0 0114.69 0M2.81 1.64a15 15 0 0118.38 0" />
-                                    </svg>
-                                    Platform Notices
-                                    {aggregatedNotifications.filter(n => (n as any)._isBroadcast && !n.isRead).length > 0 && (
-                                        <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
-                                    )}
-                                </button>
                                 <button
                                     onClick={() => setNotifTab('firm')}
                                     className={`flex-1 py-3 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
@@ -577,8 +583,24 @@ const Header: React.FC = React.memo(() => {
                                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                                     </svg>
-                                    Firm Notices
+                                    Firm
                                     {aggregatedNotifications.filter(n => !(n as any)._isBroadcast && !n.isRead).length > 0 && (
+                                        <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+                                    )}
+                                </button>
+                                <button
+                                    onClick={() => setNotifTab('platform')}
+                                    className={`flex-1 py-3 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
+                                        notifTab === 'platform'
+                                            ? 'text-primary-600 dark:text-primary-400 border-primary-500'
+                                            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200 border-transparent'
+                                    }`}
+                                >
+                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84a3 3 0 100-5.68 3 3 0 000 5.68zM7.51 7.34a6 6 0 018.98 0M4.66 4.49a10 10 0 0114.69 0M2.81 1.64a15 15 0 0118.38 0" />
+                                    </svg>
+                                    Platform
+                                    {aggregatedNotifications.filter(n => (n as any)._isBroadcast && !n.isRead).length > 0 && (
                                         <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
                                     )}
                                 </button>
@@ -775,7 +797,7 @@ const Header: React.FC = React.memo(() => {
                                                                     actions.handleDismissNotification(notifId);
                                                                 }
                                                             }}
-                                                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 absolute top-2 right-2 p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-600 transition-all"
+                                                            className="absolute top-2 right-2 p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-600 transition-all"
                                                             title="Delete"
                                                         >
                                                             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
@@ -805,14 +827,20 @@ const Header: React.FC = React.memo(() => {
                     <PresenceAvatars activePeers={activePeers} currentUser={currentUser} />
                 </div>
 
-                <div className="relative flex items-center gap-2 sm:gap-3 pl-2 sm:pl-3 ml-1 border-l border-slate-200 dark:border-zinc-700" ref={userMenuRef}>
+                {/* ACCOUNT TRIGGER (2026-11-28 mobile audit): shrink-0 — the
+                    avatar and its dropdown are the one control that must
+                    NEVER be clipped off the right edge (settings + sign-out
+                    live here). The PresenceAvatars strip above is the
+                    min-w-0/overflow-hidden shock absorber; this block is
+                    rigid. */}
+                <div className="relative flex items-center gap-2 sm:gap-3 pl-2 sm:pl-3 ml-1 border-l border-slate-200 dark:border-zinc-700 shrink-0" ref={userMenuRef}>
                     <div className="hidden lg:block text-right">
                         <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{displayUserName}</p>
                         <p className="text-2xs text-slate-500 dark:text-zinc-500 uppercase">{currentUser.role}</p>
                     </div>
                     <button
                         onClick={toggleUserMenu}
-                        className="relative focus:outline-none"
+                        className="relative focus:outline-none touch-target rounded-full"
                         aria-label="User menu"
                     >
                         <div className={`h-8 w-8 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm ${getUserColor(displayUserName)} ring-2 ring-transparent hover:ring-slate-200 dark:hover:ring-zinc-600 transition-all`}>

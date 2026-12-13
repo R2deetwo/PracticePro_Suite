@@ -502,6 +502,32 @@ body {
   --color-dim-950: 250, 250, 250;
 }
 
+/* ─── R48 (owner spec 2026-12-03): ALOA drawer dark-mode semantic tokens ──
+ * The P4 semantic tokens (text-strong/body/muted/subtle, bg-surface(-2),
+ * border-hairline/edge) alias LIGHT slate values and are NOT flipped in
+ * `.dark` — inside the ALOA drawer they rendered dark-on-dark text (the
+ * matter summary title, the month navigation label, the selected-date
+ * event-card titles) and bright slate-100 boxes ("No next date recorded.",
+ * the CHECK DATES selected-day agenda).
+ * Scope: the ALOA drawer container ONLY (`aloa-drawer` sits on AloaPanel's
+ * root div, which mounts every pane — Ask, Vox, Court) — the same
+ * Stage-3 scope-class pattern `.app-skin-vega` uses: a closer variable
+ * ancestor than html/:root for every element inside the drawer, so the
+ * tokens resolve to the zinc dark ramp there while the rest of the app
+ * keeps its own migration path. Explicit `dark:*` utilities on an element
+ * still win (they generate later in the sheet than the var reference),
+ * so already-dark-paired components are untouched. */
+.dark .aloa-drawer {
+  --text-strong:   var(--color-zinc-100);  /* matter titles, month label, card headings */
+  --text-body:     var(--color-zinc-300);  /* suit no., court lines, responsible counsel */
+  --text-muted:    var(--color-zinc-400);
+  --text-subtle:   var(--color-zinc-400);  /* timestamps, category subtitles */
+  --bg-surface:    var(--color-zinc-950);
+  --bg-surface-2:  var(--color-zinc-800);  /* the agenda/empty-state cards: dark elevated, never bright */
+  --border-subtle: var(--color-zinc-700);
+  --border-strong: var(--color-zinc-600);
+}
+
 /* ===== Midnight Royal (deep navy) ===== */
 html.theme-midnight {
   /* Remap the zinc palette to slate-navy values */
@@ -978,6 +1004,47 @@ select,
   -webkit-user-select: text !important;
 }
 
+/* PDF.js renders selectable text above the canvas in full-screen previews. */
+.pdfjs-text-layer {
+  --min-font-size: 1;
+  --min-font-size-inv: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  transform-origin: 0 0;
+  z-index: 1;
+  cursor: text;
+}
+
+.pdfjs-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdfjs-text-layer > :not(.markedContent),
+.pdfjs-text-layer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdfjs-text-layer .markedContent {
+  display: contents;
+}
+
+.pdfjs-text-layer ::selection {
+  background: rgb(0 100 255 / 25%);
+}
+
 
 /* Global Font Scaling — TASK: Fixed to prevent layout breakage.
  * Instead of changing the root font-size (which scales ALL rem-based
@@ -1305,31 +1372,74 @@ html.font-size-lg .line-clamp-2 {
  */
 
 /* Safe area insets — handles notches, status bars, and bottom gestures.
- * Applied via .pb-safe, .pt-safe, .px-safe utility classes. */
+ * Applied via .pb-safe, .pt-safe, .px-safe utility classes.
+ *
+ * ═══ OWNERSHIP RULE — one owner per surface (APK layout program 2026-11-29)
+ *   1. IN-FLOW VIEWS: the app shell (App.tsx root) owns the TOP inset —
+ *      its `pt-safe` is the only top padding above the Header. Views and
+ *      view headers must NOT add their own top safe padding.
+ *   2. FIXED OVERLAYS (ALOA panel, full-screen viewers, lock screen,
+ *      Quick Capture / Vox shell): own BOTH their top and bottom inset
+ *      (`pt-safe` / `pb-safe`). Fixed elements are viewport-relative —
+ *      the shell's padding cannot reach them, and they must not sit
+ *      under the status bar or the gesture bar.
+ *   3. THE BOTTOM of in-flow views: BottomNav's height + its `pb-safe`
+ *      is the only bottom reserve; views must not add a second pb-
+ *      for the nav.
+ *   4. EVERY inset flows through the variables below — never raw
+ *      env(safe-area-inset-*) (WebView < 140 resolves it to 0; the
+ *      tests/unit/noRawSafeArea.test.ts lint bans it in aloa/,
+ *      quickcapture/ and PdfViewer.tsx) and never raw --native-safe-*
+ *      (the JS guard clamps them, but the max() floor is the consumer
+ *      contract).
+ *
+ * SOURCES: env(safe-area-inset-*) where the WebView supports it
+ * (Chromium >= 140), and MainActivity's bridge (--native-safe-top/bottom
+ * = real system-bar insets in CSS px, density-divided) always. max()
+ * takes whichever source reports correctly — one inset, never two.
+ * Plain browsers: both resolve to 0 → no padding (desktop unaffected). */
 :root {
-  --safe-area-top: env(safe-area-inset-top, 0px);
-  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-safe-bottom, 0px));
+  /* legacy aliases — the old names keep working everywhere */
+  --safe-area-top: var(--safe-top);
+  --safe-area-bottom: var(--safe-bottom);
   --safe-area-left: env(safe-area-inset-left, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
+  /* JS-published visualViewport height (src/utils/appHeight.ts) — the
+     h-app fallback for engines without dvh, and the keyboard-open height. */
+  --app-height: 100vh;
+}
+
+/* h-app — full app-column height: 100dvh where supported, else the
+   JS-published --app-height (visualViewport tracks the keyboard). */
+.h-app {
+  height: var(--app-height, 100vh);
+}
+@supports (height: 100dvh) {
+  .h-app {
+    height: 100dvh;
+  }
 }
 
 /* Padding utilities that respect safe areas */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--safe-area-bottom);
 }
 .pt-safe {
   /* SAFE-AREA INSET — proper mobile-only top padding.
-     On desktop browsers: env(safe-area-inset-top) resolves to 0px,
-     so NO padding is added (no gap above the header).
-     On mobile APK / mobile browsers with a notch/status bar:
-     env(safe-area-inset-top) resolves to the actual safe area inset
-     (e.g., 24px or 44px), so the header sits below the status bar.
+     On desktop browsers: env(safe-area-inset-top) resolves to 0px AND no
+     --native-safe-top is published (browser context), so NO padding is
+     added (no gap above the header).
+     On the mobile APK: max(env(), var(--native-safe-top)) clears the real
+     status bar height whether or not the device WebView maps env()
+     correctly (see the :root NATIVE FLOOR note).
 
      PREVIOUS BUG: used max(1rem, env(...)) which added at least 16px
      on ALL devices including desktop, causing a visible gap above the
-     header on desktop browsers. Fixed by using pure env() with 0px
-     fallback — desktop gets 0, mobile gets the real inset. */
-  padding-top: env(safe-area-inset-top, 0px);
+     header on desktop browsers. Fixed by using the var with 0px
+     fallbacks — desktop gets 0, mobile gets the real inset. */
+  padding-top: var(--safe-area-top);
 }
 .pl-safe {
   padding-left: env(safe-area-inset-left, 0px);
@@ -1342,8 +1452,8 @@ html.font-size-lg .line-clamp-2 {
   padding-right: env(safe-area-inset-right, 0px);
 }
 .py-safe {
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-top: var(--safe-area-top);
+  padding-bottom: var(--safe-area-bottom);
 }
 
 /* Minimum touch target size — ensures all buttons are at least 44x44px
@@ -1803,17 +1913,17 @@ body.aloax-is-processing .aloax-nav-badge {
   }
 
   .pb-safe {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-area-bottom);
   }
 
   /* Extra safe-area utilities */
   .pb-safe-extra {
-    padding-bottom: max(env(safe-area-inset-bottom), 1.25rem);
+    padding-bottom: max(var(--safe-bottom), 1.25rem);
   }
 
   /* Bottom nav height + safe area for scrollable content */
   .pb-nav {
-    padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px) + 1rem);
+    padding-bottom: calc(4rem + var(--safe-bottom) + 1rem);
   }
 
   /* ── Chat input dock — canonical utility for chat reply containers ──
@@ -1823,7 +1933,9 @@ body.aloax-is-processing .aloax-nav-badge {
    * padding across chat input containers. Use: <div className="chat-input-dock ...">
    */
   .chat-input-dock {
-    padding-bottom: 0.5rem;
+    /* The ALOA panel no longer pads the bottom — the chat footer owns the
+       gesture-bar floor. Desktop: var(--safe-bottom) = 0 -> 0.5rem (unchanged). */
+    padding-bottom: max(0.5rem, var(--safe-bottom));
   }
   @media (min-width: 768px) {
     .chat-input-dock {
@@ -3356,14 +3468,36 @@ nav,
    1. `:focus-visible` ensures keyboard users get a clear, high-contrast
       outline (Tailwind's default reset strips it) without affecting
       mouse users (who only get the focus ring on keyboard navigation).
-      The green matches primary-600 so the focus indicator is on-brand.
+      Task 97 (2026-11-25, owner: "there's a green square that goes
+      around the dialogue box… why do we need to have that box in the
+      first place?") — TWO fixes, same rule:
+      (a) TEXT-ENTRY elements (textarea/input/select/contenteditable)
+      are now EXCLUDED: browsers match :focus-visible on text inputs
+      for ANY focus — including the programmatic autofocus every chat
+      composer runs on open — so the old rule painted a hard green
+      square around the ALOA/ARIA composer on the landing pages and the
+      in-app chat inputs. Text entries already carry their own
+      focus-within/border treatment (composers, form inputs), so the
+      global outline was pure noise there.
+      (b) The border-radius override is likewise text-entry-scoped
+      away — the old rule also squared chat composers to 4px corners
+      on focus, killing their rounded-2xl shaping mid-interaction.
+      Non-text controls (buttons, links, cards) keep the outline AND
+      the legacy 4px corner smoothing for the outline shape.
+      The color is now PRODUCT-SCOPED via the primary CSS variable
+      (green on unscoped corporate surfaces, Vega blue inside
+      .app-skin-vega, jade inside .app-skin-atrium) instead of the
+      hardcoded favicon green — so a keyboard user in Vega sees a blue
+      indicator, matching the surface they are on.
    2. `prefers-reduced-motion` honors the OS-level accessibility setting:
       animations and transitions collapse to ~0ms so users with vestibular
       disorders don't get motion-triggered nausea. scroll-behavior: auto
       disables smooth-scroll jank. */
-:focus-visible {
-  outline: 2px solid rgb(22 163 74);
+:focus-visible:where(:not(textarea, input, select, [contenteditable], [contenteditable="true"], .focus-ring-clean)) {
+  outline: 2px solid rgb(var(--color-primary-600, 21 128 61));
   outline-offset: 2px;
+}
+:focus-visible:where(:not(textarea, input, select, [contenteditable], [contenteditable="true"], .focus-ring-clean)):where(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="link"], summary, [tabindex]:where(:not([tabindex="-1"]))) {
   border-radius: 4px;
 }
 @media (prefers-reduced-motion: reduce) {

@@ -25,6 +25,11 @@ export type { TextareaProps, TextareaStyle } from './Textarea';
 export { Select } from './Select';
 export type { SelectProps, SelectStyle, SelectOption } from './Select';
 
+// Round 45: the ONE shared dropdown-menu standard (portal + measured
+// viewport clamping + a single visual grammar — see Menu.tsx header).
+export { Menu, MenuItem, MenuLabel, MenuSeparator } from './Menu';
+export type { MenuProps, MenuItemProps } from './Menu';
+
 export { Card } from './Card';
 export type { CardProps } from './Card';
 

@@ -78,6 +78,7 @@ export const EMPTY_APP_STATE: AppState = {
         { id: 'cat_court', firmId: 'TEMPLATE', name: 'Court Processes', parentId: null, product: 'vega' },
         { id: 'cat_corp', firmId: 'TEMPLATE', name: 'CAC Forms', parentId: null, product: 'vega' }
     ],
+    documentFolders: [],
     folderPermissions: {},
     checklistTemplates: [],
     documentTemplates: [],

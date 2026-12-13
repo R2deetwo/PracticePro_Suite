@@ -61,6 +61,9 @@ import {
 import { useUI } from "../../contexts/UIContext";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCoreState } from "../../contexts/CoreContext";
+import { useExecutionState } from "../../contexts/ExecutionContext";
+import { useProduct } from "../../contexts/ProductContext";
+import { computeAtriumVirtualEvents, expandRecurringEvents, parseDateString } from "../../utils/calendarUtils";
 import { useMatterState } from "../../contexts/MatterContext";
 import { useAloa } from "../../contexts/AloaProvider";
 import { useFeatures } from "../../hooks/useFeatures";
@@ -144,11 +147,18 @@ function readWhisperPref(): boolean {
     return false;
   }
 }
+/** ROUND 45: exported so AloaPanel's top-row ⚙ settings menu (the ONE
+ *  settings home now that the embedded pane's compact header is removed)
+ *  can read/write the SAME local preference — one source of truth on
+ *  device. */
+export { readWhisperPref };
 function writeWhisperPref(on: boolean): void {
   try {
     localStorage.setItem(WHISPER_PREF_KEY, on ? "1" : "0");
   } catch { /* private mode etc. */ }
 }
+/** ROUND 45: same export rationale as readWhisperPref. */
+export { writeWhisperPref };
 
 /** CONVERSATION MODE persistence (owner spec 2026-11-20) — local
  *  preference, same pattern as Quiet Mode. OFF by default: solo
@@ -191,20 +201,56 @@ function useIsPhoneLike(): boolean {
 export interface QuickCaptureViewProps {
   /** Render inside the ALOA side panel instead of as a full-screen view. */
   embedded?: boolean;
-  /** Embedded only: return to the ALOA chat interface. */
+  /** Embedded only: return to the ALOA chat interface. (ROUND 24: the panel's
+   *  Ask | Vox | Court segmented row owns pane navigation now — the `< ALOA`
+   *  back button is standalone-only, so the panel no longer passes this.) */
   onBackToChat?: () => void;
   /** Embedded only: leave the panel for the full office (parent closes it). */
   onExitEmbedded?: () => void;
+  /** ROUND 22: report whether a capture take is live, so the panel's Vox
+   *  switcher can lock the other segment mid-take instead of unmounting a
+   *  recording. */
+  onCaptureBusyChange?: (busy: boolean) => void;
+  /** ROUND 24 (§1.2 no accidental loss): the panel's busy-guard Close calls
+   *  this to stop a live recording while KEEPING it — Vox flushes its audio
+   *  segments to the on-device queue, so the take survives the close. */
+  registerStopAndKeep?: (fn: (() => Promise<unknown> | void) | null) => void;
+  /** ROUND 45 (owner directive 2026-12-02): the panel's top-row ⚙ settings
+   *  menu owns Quiet Mode now — the embedded pane's compact header (the
+   *  "second header" carrying the pulsating Vox box + the old ⚙) is
+   *  REMOVED. When the panel toggles Quiet Mode it pushes the state down
+   *  through this prop so the capture hook picks it up on the next take.
+   *  The standalone surface keeps its own local toggle. */
+  whisperModeOverride?: boolean;
+  /** ROUND 45: registers how the panel's ⚙ "Voice tips" item opens the
+   *  in-pane tips guide (pane-local state, exposed imperatively — the same
+   *  pattern as registerStopAndKeep). */
+  registerOpenTips?: (fn: (() => void) | null) => void;
+  /** ROUND 49 (owner spec, image_cddce7): text handed from Court Mode's
+   *  "Open in Vox with Context" — rendered as a handoff card above the
+   *  stage so the transcript travels with the lawyer (copy into the triage
+   *  note editor or any surface) instead of being re-recorded. */
+  courtHandoff?: string | null;
+  /** ROUND 49: clear the handoff card. */
+  onDismissCourtHandoff?: () => void;
 }
 
 export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
   embedded = false,
   onBackToChat,
   onExitEmbedded,
+  onCaptureBusyChange,
+  registerStopAndKeep,
+  whisperModeOverride,
+  registerOpenTips,
+  courtHandoff,
+  onDismissCourtHandoff,
 }) => {
-  const { navigateTo, addToast, setMobileSearchOpen } = useUI();
+  const { navigateTo, addToast, setMobileSearchOpen, currentHistoryEntry } = useUI();
   const { currentUser } = useAuth();
   const { coreState } = useCoreState();
+  const { executionState } = useExecutionState();
+  const { hasPropertyFeatures } = useProduct();
   const { matterState } = useMatterState();
   const { light, medium } = useHapticFeedback();
 
@@ -272,6 +318,9 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
    *  profile): persisted local preference, threaded into the capture hook
    *  so the next recording uses quiet-speech constraints. */
   const [whisperMode, setWhisperMode] = useState(readWhisperPref);
+  // ROUND 45: inside the ALOA panel the PANEL owns Quiet Mode (top-row ⚙
+  //  menu); the pane's local state only serves the standalone surface.
+  const effectiveWhisperMode = whisperModeOverride ?? whisperMode;
   /** CONVERSATION MODE (owner spec 2026-11-20): multi-speaker capture —
    *  consultations, witness conferences, settlement meetings, court
    *  hearings. Toggle sits above the mic; the NEXT recording round picks
@@ -357,9 +406,41 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
     [coreState.eventTypes]
   );
 
+  // ROUND 37 (owner spec 2026-11-30): the firm calendar's colour-coded day
+  // dots for the triage card's date fields — the same indicator grammar as
+  // the Dashboard calendar: per-event-type colours (recurring instances
+  // expanded) plus the Atrium lease-expiry automations in their own orange,
+  // with the item count for the picked date.
+  const calendarDateDots = useMemo(() => {
+    const standard = executionState.events || [];
+    const virtual = hasPropertyFeatures ? computeAtriumVirtualEvents(coreState.properties || []) : [];
+    const all = [...standard, ...virtual];
+    if (all.length === 0) return undefined;
+    const colorByType = new Map<string, string>();
+    for (const t of coreState.eventTypes || []) {
+      if (t?.name && t?.color) colorByType.set(t.name, t.color);
+    }
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 92);
+    const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 184);
+    const expanded = expandRecurringEvents(all, start, end);
+    const byDay = new Map<string, { colors: string[]; count: number }>();
+    for (const ev of expanded) {
+      if (!ev.date || ev.status === "Cancelled") continue;
+      const d = parseDateString(ev.date);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const bucket = byDay.get(key) || { colors: [] as string[], count: 0 };
+      const color = (ev as { source?: string }).source === "atrium_auto" ? "orange" : colorByType.get(ev.type) || "";
+      if (color && !bucket.colors.includes(color)) bucket.colors.push(color);
+      bucket.count += 1;
+      byDay.set(key, bucket);
+    }
+    return (dateISO: string) => byDay.get(dateISO) || null;
+  }, [executionState.events, coreState.eventTypes, coreState.properties, hasPropertyFeatures]);
+
   const qc = useQuickCapture({
     eventTypeNames,
-    whisper: whisperMode,
+    whisper: effectiveWhisperMode,
     conversation: conversationMode,
     onReadyToast: () => {
       addToast("Voice note ready — tap to review it.", { type: "success" });
@@ -375,6 +456,30 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
     const heartbeat = setInterval(markUserActivity, 30_000);
     return () => clearInterval(heartbeat);
   }, [qc.phase]);
+
+  // ROUND 22: keep the panel's Vox switcher informed — a live take locks the
+  // Court Mode segment until it is finished (no unmount mid-recording).
+  useEffect(() => {
+    onCaptureBusyChange?.(
+      qc.phase === "recording" || qc.phase === "processing" || qc.phase === "queued"
+    );
+  }, [qc.phase, onCaptureBusyChange]);
+
+  // ROUND 24 (§1.2): stop-and-keep is only meaningful mid-recording — once
+  // the take is processing/queued its audio is already on this device, so
+  // closing the panel loses nothing.
+  useEffect(() => {
+    registerStopAndKeep?.(qc.phase === "recording" ? () => qc.stopRecording() : null);
+  }, [qc.phase, qc.stopRecording, registerStopAndKeep]);
+
+  // ROUND 45: the panel's top-row ⚙ "Voice tips" item needs to open THIS
+  // pane's tips guide — registered imperatively, cleared on unmount so a
+  // stale ref can never fire after the pane is gone.
+  const openTipsPane = useCallback(() => setShowTips(true), []);
+  useEffect(() => {
+    registerOpenTips?.(openTipsPane);
+    return () => registerOpenTips?.(null);
+  }, [registerOpenTips, openTipsPane]);
 
   const toggleWhisperMode = useCallback(() => {
     setWhisperMode((prev) => {
@@ -593,6 +698,30 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
     [canUseVox, medium]
   );
 
+  // ── LONG-PRESS AUTO-START (owner brief 2026-11-28) ─────────────────────
+  // The ALOA FAB's press-and-hold lands on this screen with
+  // { voxAutoStart: <nonce> } in the view context. Recording starts
+  // IMMEDIATELY — the hold already told us the intent, no second tap.
+  // Permission / unsupported-browser failures fall through to the
+  // normal error surface (with its own Try again); a nonce from a later
+  // hold re-arms the effect (autoStartRef only guards double-firing
+  // within one mount, e.g. qc.phase transitions). Locked tiers land on
+  // the same dedicated Vox upgrade card as every other locked door.
+  const autoStartRef = useRef(false);
+  useEffect(() => {
+    if (autoStartRef.current) return;
+    const ctx = (currentHistoryEntry as { context?: { voxAutoStart?: number } } | undefined)?.context;
+    if (!ctx?.voxAutoStart) return;
+    autoStartRef.current = true;
+    if (!canUseVox) {
+      setShowVoxUpsell(true);
+      return;
+    }
+    if (!qc.supported || qc.phase !== "idle") return;
+    stampVoxUsedAt();
+    void qc.startRecording();
+  }, [currentHistoryEntry, canUseVox, qc.supported, qc.phase, qc.startRecording]);
+
   const handleAddMore = useCallback(() => {
     const capture = qc.capture;
     if (!capture) return;
@@ -751,21 +880,19 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
   //    4. Standalone phones get a real `< ALOA` back affordance that opens
   //       the ALOA assistant over the office (previously a bare spacer).
   const compactHeader = embedded || isPhoneLike;
-  const desktopPane = embedded && !isPhoneLike;
   const { openPanel: openAloaPanel } = useAloa();
 
+  // ROUND 24 (§1.1): the `< ALOA` back is STANDALONE-ONLY — inside the ALOA
+  // panel the Ask | Vox | Court segmented row owns pane navigation, so the
+  // embedded pane renders no mode-back button at all.
   const handleBackToAloa = useCallback(() => {
     light();
-    if (embedded && onBackToChat) {
-      onBackToChat();
-      return;
-    }
     // Standalone (mobile APK): Vox is the full surface here — the ALOA
     // panel is unmounted in this view. Go to the office and open ALOA on
     // top of it, so `< ALOA` lands the user back with their assistant.
     navigateTo("dashboard");
     openAloaPanel("chat");
-  }, [light, embedded, onBackToChat, navigateTo, openAloaPanel]);
+  }, [light, navigateTo, openAloaPanel]);
 
   // ─── Render ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -776,7 +903,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
        overflow-hidden here + on the App-shell wrapper (no
        overflow-y-auto) so the global mobile "bottom nav spacing" CSS
        rule can never lift this shell off the viewport bottom again. */
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-slate-50">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-slate-50 dark:bg-zinc-900">
       {/* Top bar — THREE CLEAN SLOTS (owner directive 2026-11-19): back on
           the left, ONE compact title in the centre, Full Office + ⚙ on the
           right. The old header stacked a mic badge, a two-line "ALOA ·
@@ -787,19 +914,31 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
 
           SAFE AREAS (owner bug report 2026-11-24): the shell-level pt-safe
           is REMOVED for this view (App.tsx) — the header now owns the ONE
-          top inset: max(env(safe-area-inset-top), --native-safe-top) so it
+          top inset: max(var(--safe-top), --native-safe-top) so it
           clears the Android status bar both when the WebView resolves env()
           and when it does not (the MainActivity inset bridge sets the
           --native-safe-* vars on the APK). The old code stacked the
           shell inset + calc(0.75rem + env(...)) + inner pt-3 — the giant
           white gap under the status bar. Inner row padding is the compact
           py-2.5. */}
-      <header className="bg-white border-b border-slate-200 pt-[max(env(safe-area-inset-top,0px),var(--native-safe-top,0px))]">
+      {/* SAFE AREAS (ROUND 24 §1.3): ONE place inside the panel — AloaPanel
+          owns the top/bottom insets for every pane. Standalone keeps its
+          own (the full-screen shell has no panel above it). */}
+      {/* ROUND 45 (owner directive 2026-12-02 — "let's get rid of this
+          second header"): the embedded pane's compact header strip — the
+          pulsating ALOA Vox box + the ⚙ whose menu clipped inside the
+          panel — is REMOVED. The panel's ONE top row owns navigation
+          (Ask | Vox | Court), the ⚙ settings ALWAYS rest there, and the
+          stage begins directly below it. The STANDALONE full-screen
+          surface keeps its own header (back affordance + Vox box + ⚙): it
+          has no panel above it to own those. */}
+      {!embedded && (
+      <header className={`bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 ${embedded ? "" : "pt-[var(--safe-top)]"}`}>
         <div className="relative flex items-center justify-between gap-2 px-4 py-2.5">
-          {/* LEFT SLOT — the single back affordance: `< ALOA`. Embedded
-              panes return to the chat; standalone phones open ALOA over the
-              office. One line, never truncated, no badge stacking. */}
-          {compactHeader ? (
+          {/* LEFT SLOT — `< ALOA` is the STANDALONE back affordance (mobile
+              APK full-screen). Embedded panes carry no back button: the
+              panel's segmented row is the one navigation model (§1.1). */}
+          {!embedded && compactHeader ? (
             <Button
               variant="ghost"
               size="sm"
@@ -809,19 +948,19 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
             >
               ALOA
             </Button>
-          ) : (
+          ) : !compactHeader ? (
             <div className="min-w-0">
               {/* ALOA Vox naming (owner task 2026-11-22): the wide header
                   carries the full feature name with the stylized Vox mark. */}
-              <h1 className="font-bold text-slate-900 leading-tight text-base whitespace-nowrap flex items-baseline gap-1.5">
+              <h1 className="font-bold text-slate-900 dark:text-zinc-100 leading-tight text-base whitespace-nowrap flex items-baseline gap-1.5">
                 <span className="text-xs font-semibold tracking-wide uppercase text-slate-400 dark:text-zinc-500">ALOA</span>
                 <span className="bg-gradient-to-r from-primary-600 to-primary-500 bg-clip-text text-transparent font-black">Vox</span>
               </h1>
-              <p className="text-2xs text-slate-500 leading-tight truncate">
+              <p className="text-2xs text-slate-500 dark:text-zinc-400 leading-tight truncate">
                 {currentUser?.name ? `Capturing for ${coreState.firmDetails?.name || "your firm"}` : "Speak first, route later"}
               </p>
             </div>
-          )}
+          ) : null}
 
           {/* CENTER SLOT — the ALOA VOX box (owner task 2026-11-22):
               absolutely centered on the bar (left-1/2 -translate-x-1/2) so
@@ -972,12 +1111,15 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                 </Button>
               </>
             ) : null}
-            {!desktopPane && (
+            {/* Dashboard exit — STANDALONE-ONLY (§1.1: inside the panel,
+                the segmented row + Close own navigation; an exit button
+                that duplicates them is noise). */}
+            {!embedded && (
               <Button
                 variant="ghost"
                 size="sm"
                 minTouchTarget
-                className="whitespace-nowrap font-semibold text-slate-600"
+                className="whitespace-nowrap font-semibold text-slate-600 dark:text-zinc-400"
                 onClick={() => {
                   light();
                   exitToView("dashboard");
@@ -1006,16 +1148,16 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                   <div
                     role="menu"
                     aria-label="ALOA Vox settings"
-                    className={`absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white shadow-lg p-2 ${Z_CLASS.panelMenu}`}
+                    className={`absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-lg p-2 ${Z_CLASS.panelMenu}`}
                   >
                     {/* Quiet Mode — quiet-speech capture profile. */}
-                    <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50">
+                    <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800">
                       <label
                         htmlFor="qc-quiet-mode-toggle"
-                        className="text-sm font-semibold text-slate-800 leading-tight"
+                        className="text-sm font-semibold text-slate-800 dark:text-zinc-200 leading-tight"
                       >
                         Quiet Mode
-                        <span className="block text-2xs font-normal text-slate-400 mt-0.5">
+                        <span className="block text-2xs font-normal text-slate-400 dark:text-zinc-500 mt-0.5">
                           Court galleries & quiet rooms — faint speech captured cleanly
                         </span>
                       </label>
@@ -1041,13 +1183,13 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                           }
                         }}
                         className={`
-                          ${whisperMode ? "bg-primary-600" : "bg-slate-300"}
+                          ${whisperMode ? "bg-primary-600" : "bg-slate-300 dark:bg-zinc-700"}
                         } relative inline-flex items-center h-6 rounded-full w-11 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2`}
                       >
                         <span
                           className={`${
                             whisperMode ? "translate-x-6" : "translate-x-1"
-                          } inline-block w-4 h-4 transform bg-white rounded-full transition-transform`}
+                          } inline-block w-4 h-4 transform bg-white dark:bg-zinc-900 rounded-full transition-transform`}
                         />
                       </div>
                     </div>
@@ -1056,13 +1198,13 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                         screen stays distraction-free. Phone-like devices
                         only — the preference governs mobile boots. */}
                     {isPhoneLike ? (
-                      <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50">
+                      <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800">
                         <label
                           htmlFor="qc-startup-toggle"
-                          className="text-sm font-semibold text-slate-800 leading-tight"
+                          className="text-sm font-semibold text-slate-800 dark:text-zinc-200 leading-tight"
                         >
                           Start in ALOA Vox on mobile
-                          <span className="block text-2xs font-normal text-slate-400 mt-0.5">
+                          <span className="block text-2xs font-normal text-slate-400 dark:text-zinc-500 mt-0.5">
                             Launch straight here instead of the dashboard
                           </span>
                         </label>
@@ -1084,18 +1226,18 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                             }
                           }}
                           className={`
-                            ${startInQuickCapture ? "bg-primary-600" : "bg-slate-300"}
+                            ${startInQuickCapture ? "bg-primary-600" : "bg-slate-300 dark:bg-zinc-700"}
                           } relative inline-flex items-center h-6 rounded-full w-11 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2`}
                         >
                           <span
                             className={`${
                               startInQuickCapture ? "translate-x-6" : "translate-x-1"
-                            } inline-block w-4 h-4 transform bg-white rounded-full transition-transform`}
+                            } inline-block w-4 h-4 transform bg-white dark:bg-zinc-900 rounded-full transition-transform`}
                           />
                         </div>
                       </div>
                     ) : null}
-                    <div className="my-1 border-t border-slate-100" role="separator" />
+                    <div className="my-1 border-t border-slate-100 dark:border-zinc-800" role="separator" />
                     <Button
                       variant="ghost"
                       size="sm"
@@ -1138,6 +1280,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
           </div>
         </div>
       </header>
+      )}
 
       {/* VOICE TIPS (owner spec Part 3): the collapsible in-place guide —
           what you can capture, smart tricks, dictionary + snippets. */}
@@ -1146,6 +1289,46 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
           onClose={() => setShowTips(false)}
           onOpenFullGuide={() => exitToView("help")}
         />
+      ) : null}
+
+      {/* ROUND 49 (owner spec, image_cddce7): COURT → VOX HANDOFF — text
+          carried over from the Court Mode composer ("Open in Vox with
+          Context"). One card above the stage: copy the transcript into the
+          triage note editor (or anywhere), or dismiss. The Court draft
+          itself persists, so going back never loses a word. */}
+      {embedded && courtHandoff && courtHandoff.trim() ? (
+        <div className="mx-4 mt-3 rounded-lg border border-primary-200 dark:border-primary-800/60 bg-primary-50/70 dark:bg-primary-900/20 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-2xs font-black uppercase tracking-widest text-primary-700 dark:text-primary-300">
+              From Court Mode · {courtHandoff.trim().split(/\s+/).length} words
+            </p>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label="Copy the Court Mode text"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(courtHandoff).then(() => {
+                    addToast("Court Mode text copied — paste it into the note editor after your take.", { type: "success", duration: 5000 });
+                  });
+                }}
+              >
+                Copy
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Dismiss the Court Mode handoff"
+                onClick={() => onDismissCourtHandoff?.()}
+              >
+                Dismiss
+              </Button>
+            </div>
+          </div>
+          <p className="mt-1 line-clamp-3 text-xs text-slate-600 dark:text-zinc-300 whitespace-pre-wrap">
+            {courtHandoff.trim()}
+          </p>
+        </div>
       ) : null}
 
       {mode === "speak" ? (
@@ -1185,7 +1368,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
             <Button
               variant="ghost"
               size="sm"
-              className="!text-xs !text-slate-400 mt-1"
+              className="!text-xs !text-slate-400 dark:text-zinc-500 mt-1"
               onClick={() => setMobileSearchOpen(true)}
             >
               or search everything in the office
@@ -1194,13 +1377,13 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
 
           {/* Quick Ask answer */}
           {asking ? (
-            <div className="mx-4 mt-3 rounded-lg border border-slate-200 bg-white p-4 flex items-center gap-2 text-sm text-slate-500">
-              <span className="inline-block w-4 h-4 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" />
+            <div className="mx-4 mt-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 flex items-center gap-2 text-sm text-slate-500 dark:text-zinc-400">
+              <span className="inline-block w-4 h-4 rounded-full border-2 border-slate-300 dark:border-zinc-700 border-t-slate-600 animate-spin" />
               Searching your matters, notes and schedule…
             </div>
           ) : askResult ? (
             <div className="mx-4 mt-3 rounded-lg border border-primary-200 bg-primary-50 p-4">
-              <p className="text-base leading-relaxed text-slate-800 whitespace-pre-wrap">{askResult.answer}</p>
+              <p className="text-base leading-relaxed text-slate-800 dark:text-zinc-200 whitespace-pre-wrap">{askResult.answer}</p>
               {/* Read-only hint (owner bug report 2026-11-19): pure lookup
                   questions never create entries — say so explicitly so the
                   lawyer knows the diary is untouched. */}
@@ -1222,17 +1405,17 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
               ) : null}
               <div className="flex flex-wrap gap-1.5 mt-3">
                 {askResult.sources.matters.slice(0, 3).map((s) => (
-                  <span key={s.id} className="text-xs px-2 py-1 rounded-full bg-white border border-slate-200 text-slate-600 truncate max-w-[180px]">
+                  <span key={s.id} className="text-xs px-2 py-1 rounded-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 truncate max-w-[180px]">
                     Matter: {s.title}
                   </span>
                 ))}
                 {askResult.sources.notes.slice(0, 2).map((s) => (
-                  <span key={s.id} className="text-xs px-2 py-1 rounded-full bg-white border border-slate-200 text-slate-600 truncate max-w-[180px]">
+                  <span key={s.id} className="text-xs px-2 py-1 rounded-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 truncate max-w-[180px]">
                     Note: {s.title}
                   </span>
                 ))}
                 {askResult.sources.events.slice(0, 3).map((s) => (
-                  <span key={s.id} className="text-xs px-2 py-1 rounded-full bg-white border border-slate-200 text-slate-600 truncate max-w-[180px]">
+                  <span key={s.id} className="text-xs px-2 py-1 rounded-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 truncate max-w-[180px]">
                     Schedule: {s.title}
                   </span>
                 ))}
@@ -1253,7 +1436,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                 the ui/Button primitive (ADR-0004 — no raw form elements). */}
             {qc.phase === "idle" || qc.phase === "error" ? (
               <div
-                className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 shadow-sm"
+                className="inline-flex items-center rounded-full border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-0.5 shadow-sm"
                 role="group"
                 aria-label="Recording mode"
               >
@@ -1264,7 +1447,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                   className={`!rounded-full !px-3 !py-1.5 text-xs font-bold transition-colors ${
                     !conversationMode
                       ? "bg-primary-600 text-white hover:bg-primary-700"
-                      : "text-slate-500 hover:text-slate-800"
+                      : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 dark:text-zinc-200"
                   }`}
                   onClick={() => { if (conversationMode) toggleConversationMode(); }}
                 >
@@ -1277,7 +1460,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                   className={`!rounded-full !px-3 !py-1.5 text-xs font-bold transition-colors ${
                     conversationMode
                       ? "bg-primary-600 text-white hover:bg-primary-700"
-                      : "text-slate-500 hover:text-slate-800"
+                      : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 dark:text-zinc-200"
                   }`}
                   onClick={() => { if (!conversationMode) toggleConversationMode(); }}
                 >
@@ -1296,6 +1479,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                   capture={qc.capture}
                   matters={matterState.matters}
                   eventTypeNames={eventTypeNames.length ? eventTypeNames : ["Meeting", "Hearing", "Mention", "Deadline", "Consultation"]}
+                  dateDots={calendarDateDots}
                   onDone={handleDone}
                   onDelete={handleDeleteCapture}
                   onOpenMatter={(matterId) => navigateTo("matterDetail", matterId)}
@@ -1327,10 +1511,10 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                     <StopIcon className="w-9 h-9" />
                   </span>
                 </div>
-                <p className="text-2xl font-bold text-slate-900 tabular-nums" aria-live="polite">
+                <p className="text-2xl font-bold text-slate-900 dark:text-zinc-100 tabular-nums" aria-live="polite">
                   {formatMs(qc.elapsedMs)}
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
                   {qc.appending
                     ? `Adding to your note (${clipCount} clip${clipCount > 1 ? "s" : ""} so far) — speak, then tap Stop`
                     : qc.segmentCount > 0
@@ -1358,11 +1542,11 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
               </>
             ) : qc.phase === "processing" ? (
               <div className="flex flex-col items-center gap-3 py-10 text-center">
-                <span className="inline-block w-8 h-8 rounded-full border-[3px] border-slate-200 border-t-primary-600 animate-spin" />
-                <p className="font-semibold text-slate-900">
+                <span className="inline-block w-8 h-8 rounded-full border-[3px] border-slate-200 dark:border-zinc-800 border-t-primary-600 animate-spin" />
+                <p className="font-semibold text-slate-900 dark:text-zinc-100">
                   {qc.appending ? "Transcribing your addition…" : "Transcribing…"}
                 </p>
-                <p className="text-xs text-slate-500 max-w-xs">
+                <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-xs">
                   {qc.appending
                     ? "We're turning the new clip into text and re-checking dates, matters and the best next step across the whole note."
                     : "We're turning your recording into text, polishing it and picking the best next step. This usually takes a few seconds."}
@@ -1411,7 +1595,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                       upgrade card instead of failing. */}
                   {!canUseVox && (
                     <span
-                      className="absolute -top-1 -right-1 inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 shadow-sm px-2 py-0.5"
+                      className="absolute -top-1 -right-1 inline-flex items-center gap-1 rounded-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-sm px-2 py-0.5"
                       aria-hidden
                     >
                       <LockClosedIcon className="w-3 h-3 text-primary-600" />
@@ -1419,10 +1603,10 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="text-sm font-semibold text-slate-900">
+                <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                   {conversationMode ? "Tap to record the conversation" : "Tap to speak"}
                 </p>
-                <p className="text-xs text-slate-500 text-center max-w-xs">
+                <p className="text-xs text-slate-500 dark:text-zinc-400 text-center max-w-xs">
                   {!canUseVox
                     ? "ALOA Vox — voice capture, speaker labelling and the hybrid Legal Pad — is available on Pro and above."
                     : conversationMode
@@ -1443,7 +1627,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
 
           {/* Pending queue strip */}
           {pendingSegments > 0 && qc.phase !== "recording" ? (
-            <div className="mx-4 mb-2 rounded-lg border border-slate-200 bg-white px-4 py-3 flex items-center gap-2 text-sm text-slate-600">
+            <div className="mx-4 mb-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-400">
               <span className="inline-block w-2 h-2 rounded-full bg-amber-500" aria-hidden />
               {pendingSegments} audio segment{pendingSegments > 1 ? "s" : ""} waiting to upload —
               they'll go out automatically when the signal returns.
@@ -1453,38 +1637,52 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
           {/* Recent captures */}
           {recent.length > 0 ? (
             <section className="px-4 pb-8" aria-label="Recent voice notes">
-              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-400 mb-2">Recent voice notes</h2>
+              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500 mb-2">Recent voice notes</h2>
               <div className="flex flex-col gap-2">
                 {recent.map((r) => {
                   const Icon = INTENT_ICON[r.triageIntent || "share"] || ClipboardIcon;
                   const confirming = confirmDeleteId === r.clientLocalId;
                   const deleting = deletingId === r.clientLocalId;
+                  // ROUND 25 (FEATURE 6 — Court ↔ Vox sync): a Court Mode
+                  // dictation that saved into a matter carries that matter's
+                  // tag on its row, so the lawyer reopens the right file
+                  // without re-recording.
+                  const linkedMatter = r.matterId
+                    ? matterState.matters?.find((m) => m.id === r.matterId || (m as { _id?: string })._id === r.matterId)
+                    : undefined;
                   return (
                     <div
                       key={r.captureId}
-                      className="flex items-stretch gap-1 rounded-lg border border-slate-200 bg-white overflow-hidden"
+                      className="flex items-stretch gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden"
                     >
                       <Button
                         variant="bare"
-                        className="flex items-center gap-3 flex-1 min-w-0 text-left px-3 py-2.5 active:bg-slate-50"
+                        className="flex items-center gap-3 flex-1 min-w-0 text-left px-3 py-2.5 active:bg-slate-50 dark:bg-zinc-900 dark:active:bg-zinc-800"
                         onClick={() => void qc.openCapture(r.clientLocalId)}
                         aria-label={`Open voice note: ${r.triageMeta?.summary || r.snippet?.slice(0, 60) || "Voice note"}`}
                       >
-                        <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 shrink-0">
-                          <Icon className="w-4 h-4 text-slate-500" />
+                        <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 dark:bg-zinc-800 shrink-0">
+                          <Icon className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold text-slate-900 truncate">
+                          <span className="block text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
                             {r.triageMeta?.summary || r.snippet?.slice(0, 60) || "Voice note"}
                           </span>
-                          <span className="block text-xs text-slate-400 truncate">
-                            {r.kind === "legalpad" ? "Legal Pad" : "Quick note"}
+                          <span className="block text-xs text-slate-400 dark:text-zinc-500 truncate">
+                            {/* §3.8 (Round 24): the row label is "Note" — the
+                                retired vocabulary never returns (pinned in
+                                tests/unit/aloaVoxCopy.test.ts). */}
+                            {linkedMatter ? (
+                              <span className="font-semibold text-primary-600 dark:text-primary-400">{linkedMatter.title}</span>
+                            ) : null}
+                            {linkedMatter ? " · " : ""}
+                            {r.kind === "legalpad" ? "Legal Pad" : "Note"}
                             {r.status === "ready" ? "" : ` · ${r.status}`}
                             {r.createdAt ? ` · ${new Date(r.createdAt).toLocaleDateString()}` : ""}
                           </span>
                         </span>
                         {!confirming ? (
-                          <ChevronRightIcon className="w-4 h-4 text-slate-300 shrink-0" />
+                          <ChevronRightIcon className="w-4 h-4 text-slate-300 dark:text-zinc-600 shrink-0" />
                         ) : null}
                       </Button>
                       {/* Delete — a first-class, obvious action (owner report:
@@ -1518,7 +1716,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                           iconOnly
                           icon={TrashIcon}
                           aria-label={`Delete voice note: ${r.triageMeta?.summary || "Voice note"}`}
-                          className="!text-slate-400 hover:!text-rose-600 shrink-0"
+                          className="!text-slate-400 dark:text-zinc-500 hover:!text-rose-600 shrink-0"
                           onClick={() => {
                             light();
                             setConfirmDeleteId(r.clientLocalId);
@@ -1557,7 +1755,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
           used to break onto two lines on narrow phones. */}
       {mode === "speak" ? (
         <nav
-          className="border-t border-slate-200 bg-white px-4 py-2.5 flex gap-2 pb-[max(calc(0.5rem+env(safe-area-inset-bottom,0px)),var(--native-safe-bottom,0px))]"
+          className={`border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-2.5 flex gap-2 ${embedded ? "" : "pb-[calc(0.5rem+var(--safe-bottom))]"}`}
           aria-label="Capture mode"
         >
           <Button

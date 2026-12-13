@@ -453,6 +453,32 @@ export async function editSelection(args: {
   });
 }
 
+// ─── ENDORSEMENT FORMATTING (matter timeline composer) ──────────────────────
+
+/**
+ * Tidy a dictated case endorsement — filler out, structure in, facts frozen
+ * exactly as dictated (see ENDORSEMENT_FORMAT_SYSTEM_PROMPT). Powers the
+ * endorsement composer's manual Format button, the auto-format that runs
+ * when Aloa Vox dictation stops (TeamDiscussionTab), and since ROUND 25 the
+ * Court Mode dictation cleanup pass — ONE shared intelligence layer. The
+ * optional `context` adapts the output structure to the surface
+ * ("court_hearing" | "client_consultation" | "process_drafting" |
+ * "general_note"). One shot, no storage.
+ */
+export async function formatEndorsement(args: {
+  endorsementText: string;
+  matterTitle?: string;
+  matterSuitNumber?: string;
+  /** ROUND 25 (FEATURE 6): capture context for the shared engine. */
+  context?: string;
+}): Promise<{ formatted: string }> {
+  return convex.action(api.voiceCapture.formatEndorsement, {
+    ...args,
+    callerApiKey: getGeminiApiKey() || undefined,
+    sessionToken: readSessionBearer(),
+  });
+}
+
 // ─── PERSONAL DICTIONARY & SPOKEN SNIPPETS (voiceTools) ─────────────────────
 
 export async function listDictionary(): Promise<VoiceDictionaryEntry[]> {
@@ -525,20 +551,6 @@ export async function draftVoiceEdit(args: {
   surroundingText?: string;
 }): Promise<{ intent: "add" | "delete" | "rewrite"; text: string }> {
   return convex.action(api.voiceCapture.draftVoiceEdit, {
-    ...args,
-    callerApiKey: getGeminiApiKey() || undefined,
-    sessionToken: readSessionBearer(),
-  });
-}
-
-/** Format raw/dictated text into a crisp Nigerian legal file endorsement. */
-export async function formatEndorsement(args: {
-  rawText: string;
-  matterTitle?: string;
-  suitNumber?: string;
-  court?: string;
-}): Promise<{ formattedText: string }> {
-  return convex.action(api.voiceCapture.formatEndorsement, {
     ...args,
     callerApiKey: getGeminiApiKey() || undefined,
     sessionToken: readSessionBearer(),

@@ -14,6 +14,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { SendIcon } from '../../constants';
 import { AutoExpandingChatInput } from '../ui/AutoExpandingChatInput';
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
 
 export interface InlineTicketReplyProps {
     ticketId: string;
@@ -34,6 +36,20 @@ export const InlineTicketReply: React.FC<InlineTicketReplyProps> = ({
     const [text, setText] = useState('');
     const [sending, setSending] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    // Live mirror for the Vox engine (read at start/stop time).
+    const textRef = useRef(text);
+    useEffect(() => { textRef.current = text; }, [text]);
+
+    // ── ALOA VOX (ROUND 42): dictate the ticket reply — words stream in
+    //    live and the message pass shapes clean copy on Stop. Sending
+    //    stays the user's own action (Shift+Enter / Send).
+    const ticketVox = useStreamingVox({
+        surface: 'message',
+        entityContext: [{ key: 'Channel', value: `Ticket reply ${ticketId}` }],
+        getText: () => textRef.current,
+        onText: (next) => setText(next),
+        onError: (message, opts) => addToast(message, opts),
+    });
 
     // Auto-focus on mount so the admin can type immediately
     useEffect(() => {
@@ -82,6 +98,13 @@ export const InlineTicketReply: React.FC<InlineTicketReplyProps> = ({
                     value={text}
                     onChange={setText}
                     onSend={handleSend}
+                    leadingSlot={
+                        <VoxTrigger
+                            vox={ticketVox}
+                            ariaLabelPrefix="Ticket reply"
+                            reformatAvailable={!!text.trim()}
+                        />
+                    }
                     placeholder="Type your reply to the resident/client..."
                     sendDisabled={!text.trim() || sending}
                     sendIcon={sending ? undefined : <SendIcon />}

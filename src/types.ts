@@ -65,7 +65,11 @@ export enum InvoiceOutboxState {
 export enum ContactType { Individual = 'Individual', Company = 'Company', Court = 'Court' }
 export enum NoteScope { Private = 'private', Firm = 'firm' }
 export enum LeadStatus { New = 'New', IntakeSent = 'Intake Sent', IntakeSubmitted = 'Intake Submitted', Analyzing = 'Analyzing', Activated = 'Activated', Converted = 'Converted', Lost = 'Lost' }
-export enum CourtType { FederalHighCourt = 'Federal High Court', StateHighCourt = 'State High Court', NationalIndustrialCourt = 'National Industrial Court', MagistrateCourt = 'Magistrate Court', CustomaryCourt = 'Customary Court', CourtOfAppeal = 'Court of Appeal', SupremeCourt = 'Supreme Court' }
+// ROUND 21 (owner directive): Commercial / specialist High Court
+// divisions — Nigerian commercial-court practice (e.g. the Lagos High
+// Court Commercial Division). Additive values; existing stored matters
+// keep their plain High Court strings.
+export enum CourtType { FederalHighCourt = 'Federal High Court', StateHighCourt = 'State High Court', StateHighCourtCommercialDivision = 'State High Court (Commercial Division)', FederalHighCourtCommercialDivision = 'Federal High Court (Commercial Division)', NationalIndustrialCourt = 'National Industrial Court', MagistrateCourt = 'Magistrate Court', CustomaryCourt = 'Customary Court', CourtOfAppeal = 'Court of Appeal', SupremeCourt = 'Supreme Court' }
 export enum SubscriptionPlan { Core = 'Core', Growth = 'Growth', Pro = 'Pro', Enterprise = 'Enterprise', Komplete = 'Komplete' }
 export enum FirmSpecialty { Maritime = 'Maritime & Admiralty', OilGas = 'Oil & Gas', Corporate = 'Corporate & Commercial', Tax = 'Tax Law', RealEstate = 'Real Estate & Property', Litigation = 'Civil Litigation', General = 'General Practice' }
 
@@ -73,12 +77,18 @@ export enum FirmSpecialty { Maritime = 'Maritime & Admiralty', OilGas = 'Oil & G
 export type Theme = 'light' | 'dark' | 'system' | 'midnight' | 'oled' | 'neon-cyber' | 'sunlight-soft' | 'city-lights' | 'city-emerald' | 'midnight-emerald' | 'army-dark' | 'army-light';
 export type FontSize = 'sm' | 'md' | 'lg';
 export type View = 'dashboard' | 'quickCapture' | 'matters' | 'matterDetail' | 'contacts' | 'contactDetail' | 'documents' | 'documentDetail' | 'tasks' | 'calendar' | 'billing' | 'invoiceDetail' | 'receiptDetail' | 'reporting' | 'compliance' | 'settings' | 'messaging' | 'notes' | 'help' | 'archive' | 'editor' | 'analyzer' | 'research' | 'timeline' | 'properties' | 'propertyDetail' | 'privacyPolicy' | 'termsOfService' | 'portalTermsOfUse' | 'dataProcessingAgreement' | 'cookiePolicy' | 'usagePolicy' | 'resources' | 'indexer' | 'tenantPortal' | 'billingMonitor' | 'founderDashboard' | 'securityAccess';
-export type ModalType = 'login' | 'signup' | 'leadCapture' | 'newMatter' | 'editMatter' | 'closeMatter' | 'archiveMatter' | 'newContact' | 'editContact' | 'mergeContact' | 'collectRent' | 'newDocument' | 'editDocument' | 'shareDocument' | 'signDocument' | 'newEvent' | 'editEvent' | 'viewEvent' | 'newInvoice' | 'editInvoice' | 'generateInvoice' | 'newUser' | 'editUser' | 'newTimeEntry' | 'editTimeEntry' | 'newExpense' | 'editExpense' | 'deleteConfirmation' | 'newWorkflow' | 'editWorkflow' | 'newEventType' | 'editEventType' | 'newContactCategory' | 'editContactCategory' | 'newChecklistTemplate' | 'editChecklistTemplate' | 'editFirmDetails' | 'newTemplate' | 'editTemplate' | 'newTemplateCategory' | 'editTemplateCategory' | 'googleDrivePicker' | 'noTeamMembers' | 'folderPermissions' | 'assignUsers' | 'viewTask' | 'newTask' | 'editTask' | 'stageChecklist' | 'newChannel' | 'newDirectMessage' | 'externalCounsel' | 'newExternalCounsel' | 'aloaHelp' | 'feedback' | 'newBankAccount' | 'editBankAccount' | 'newNotebook' | 'editNotebook' | 'newPage' | 'copyPage' | 'sendPostActivationEmail' | 'requestFinancialDocument' | 'linkContactToMatter' | 'newProperty' | 'editProperty' | 'bulkEditProperty' | 'newDocumentCategory' | 'editDocumentCategory' | 'newResearchNotebook' | 'addResearchSource' | 'addCaseToNotebook' | 'keyboardShortcuts' | 'quickLook' | 'requestTrustDeposit' | 'compareDocuments' | 'composeEmail' | 'paymentGateway' | 'upgradePlan' | 'onboarding' | 'demoUpsell' | 'newDraft' | 'workspaceSetup' | 'saveToNote' | 'linkMatterToContact' | 'batchUpload' | 'joinFirm' | 'aiConsent'
+export type ModalType = 'login' | 'signup' | 'newMatter' | 'editMatter' | 'closeMatter' | 'archiveMatter' | 'newContact' | 'editContact' | 'mergeContact' | 'collectRent' | 'newDocument' | 'editDocument' | 'shareDocument' | 'signDocument' | 'newEvent' | 'editEvent' | 'viewEvent' | 'newInvoice' | 'editInvoice' | 'generateInvoice' | 'newUser' | 'editUser' | 'newTimeEntry' | 'editTimeEntry' | 'newExpense' | 'editExpense' | 'deleteConfirmation' | 'newWorkflow' | 'editWorkflow' | 'newEventType' | 'editEventType' | 'newContactCategory' | 'editContactCategory' | 'newChecklistTemplate' | 'editChecklistTemplate' | 'editFirmDetails' | 'newTemplate' | 'editTemplate' | 'newTemplateCategory' | 'editTemplateCategory' | 'googleDrivePicker' | 'noTeamMembers' | 'folderPermissions' | 'assignUsers' | 'viewTask' | 'newTask' | 'editTask' | 'stageChecklist' | 'newChannel' | 'newDirectMessage' | 'externalCounsel' | 'newExternalCounsel' | 'aloaHelp' | 'feedback' | 'newBankAccount' | 'editBankAccount' | 'newNotebook' | 'editNotebook' | 'newPage' | 'copyPage' | 'sendPostActivationEmail' | 'requestFinancialDocument' | 'linkContactToMatter' | 'newProperty' | 'editProperty' | 'bulkEditProperty' | 'newDocumentCategory' | 'editDocumentCategory' | 'newResearchNotebook' | 'addResearchSource' | 'addCaseToNotebook' | 'keyboardShortcuts' | 'quickLook' | 'requestTrustDeposit' | 'compareDocuments' | 'composeEmail' | 'paymentGateway' | 'upgradePlan' | 'onboarding' | 'demoUpsell' | 'newDraft' | 'workspaceSetup' | 'saveToNote' | 'linkMatterToContact' | 'batchUpload' | 'joinFirm' | 'aiConsent'
     | 'create_matter' | 'create_contact' | 'create_task' | 'matterIngestion'; // Aliases for AI tools
 export type SelectedId = string | null;
 
 // Interfaces
-export interface BankAccount { id: string; bankName: string; accountNumber: string; accountName?: string; isDefault?: boolean; firmId?: string; }
+/** Account purpose designation (owner brief 2026-11-25): Komplete
+ * workspaces designate each bank account by purpose to support proper
+ * client/trust fund segregation between the legal practice and the
+ * property business. Absent = not designated (pre-existing accounts;
+ * Vega-only and Atrium-only firms never see the picker). */
+export type BankAccountPurpose = 'law_firm' | 'estate_property' | 'unified';
+export interface BankAccount { id: string; bankName: string; accountNumber: string; accountName?: string; isDefault?: boolean; firmId?: string; purpose?: BankAccountPurpose; }
 export interface TaxSettings { vatRate: number; whtRate?: number; }
 export interface AiSettings { enableAllAiFeatures?: boolean; enableJurisdictionalAnalysis?: boolean; firmGeminiApiKey?: string; firmDeepSeekApiKey?: string;
     /** S2 (security spine): true when the firm's Gemini key is stored
@@ -239,6 +249,12 @@ export interface FirmDetails { id: string; _id?: string; name: string; address: 
     product?: Product;
     automationSettings?: any;
     trustAccountingEnabled?: boolean;        // Toggle: enable trust accounting
+    /** Owner brief 2026-11-25 (Compliance & Professional Standards): OFF by
+     * default. When ON, firm members can self-fill and maintain their own
+     * Professional Standards record (practicing fee, NBA status, CPD hours,
+     * Stamp & Seal slot) — visible to admins and team members for internal
+     * verification and trust. Absent = OFF (the default). */
+    complianceTrackingEnabled?: boolean;
     defaultStateOfPractice?: string;          // Default jurisdiction for all drafts (e.g., "Lagos", "Delta", "FCT")
     statesOfPractice?: string[];              // All states the firm operates in (multi-state practices)
     practiceProfile?: PracticeProfile;        // Practice-type configuration captured during onboarding
@@ -261,7 +277,15 @@ export interface PracticeProfile {
     /** ISO timestamp of when the profile was captured */
     completedAt?: string;
 }
-export interface ProfessionalStandards { lastPracticingFeePaidYear: number; nbaStampStatus: 'Approved' | 'Pending'; completedCpdHours: number; }
+export interface ProfessionalStandards {
+    lastPracticingFeePaidYear: number;
+    nbaStampStatus: 'Approved' | 'Pending';
+    completedCpdHours: number;
+    /** Stamp & Seal slot (owner brief 2026-11-25): a reserved per-lawyer
+     * record for the NBA stamp/seal — status only, the physical artifact is
+     * never stored here. Absent = never filled. */
+    stampAndSealStatus?: 'not_submitted' | 'submitted' | 'verified';
+}
 // REMINDERS & NOTIFICATION CENTER (2026-11-22): the reminder*/device* keys
 // drive the client reminder engine (useReminderEngine) and the Reminders &
 // Device Notifications card in NotificationSettings. All default to ON /
@@ -410,6 +434,12 @@ export interface DocumentCategory { id: string; firmId: string; name: string; pa
 export interface FileDetails { name: string; type: string; size: number; filePath: string; dataUrl?: string; storageId?: string; }
 export interface DocumentComment { id: string; content: string; authorId: string; timestamp: string; }
 
+/** Round 39 (2026-12-01): a user-created custom folder in the Drive-style
+ *  Documents file manager. Matter folders are VIRTUAL (derived from
+ *  matters), so this type only describes the folders users create
+ *  themselves via "+ New → Create Folder". */
+export interface DocumentFolder { id: string; firmId: string; name: string; parentId: string | null; createdBy?: string; createdAt?: string; updatedAt?: string; }
+
 // ─── Litigation lifecycle events (2026-11-22 — "how does the app know when a
 //     document was served?" — it records the human-observed event; nothing
 //     is inferred). The service date drives the CPR deadline engine
@@ -454,11 +484,23 @@ export interface RiskAnalysis { legalRisk: number; commercialRisk: number; compl
 export interface ExtractedMetadata { contractType: string; partiesInvolved: string[]; effectiveDate: string | null; expirationDate: string | null; autoRenewalDate: string | null; governingLaw: string; jurisdiction: string; opposingCounselInfo?: { name: string; firmName?: string; phone?: string; email?: string; address?: string; }[]; }
 export interface DataProtectionAnalysis { overallRiskLevel: 'Low' | 'Medium' | 'High'; identifiedPii: string[]; findings: { risk: string; recommendation: string; }[]; }
 export interface RpcStatus { status: 'approved' | 'warning'; commentary: string; }
-export interface Document { id: string; firmId: string; title: string; matter?: { id: string; title: string; }; property?: { id: string; title: string; }; categoryId: string; dateFiled: string; assignedUsers: string[]; file?: FileDetails; content?: string; source?: 'upload' | 'generated'; uploadedBy?: string; versions?: DocumentVersion[]; comments?: DocumentComment[]; analysisState?: 'pending' | 'complete' | 'failed'; summary?: string; riskAnalysis?: RiskAnalysis; extractedMetadata?: ExtractedMetadata; dataProtectionAnalysis?: DataProtectionAnalysis; rpcReview?: RpcStatus; analysisCompletedAt?: string; isSharedWithClient?: boolean; clientReviewStatus?: 'pending' | 'review_requested' | 'reviewed'; isSignatureRequested?: boolean; signatureData?: string; signedAt?: string; signerId?: string; metadata?: any; matterId?: string; propertyId?: string; isCourtProcess?: boolean; litigationStatus?: 'draft' | 'filed' | 'served' | 'acknowledged'; /** The registry filing event (date + receipt) — captured when the process is marked FILED. */ filing?: FilingEvent; /** Every recorded service of this process (date + method + proof) — the first entry's date drives the CPR response windows. */ serviceEvents?: ServiceEvent[]; /** Deadlines computed from the recorded events, with the governing rule citation — see src/legal/cprWindows.ts. */ computedDeadlines?: ComputedDeadlineRef[]; }
+export interface Document { id: string; firmId: string; title: string; matter?: { id: string; title: string; }; property?: { id: string; title: string; }; categoryId: string; dateFiled: string; assignedUsers: string[]; file?: FileDetails; content?: string; source?: 'upload' | 'generated'; uploadedBy?: string; versions?: DocumentVersion[]; comments?: DocumentComment[]; analysisState?: 'pending' | 'complete' | 'failed'; summary?: string; riskAnalysis?: RiskAnalysis; extractedMetadata?: ExtractedMetadata; dataProtectionAnalysis?: DataProtectionAnalysis; rpcReview?: RpcStatus; analysisCompletedAt?: string; isSharedWithClient?: boolean; clientReviewStatus?: 'pending' | 'review_requested' | 'reviewed'; isSignatureRequested?: boolean; signatureData?: string; signedAt?: string; signerId?: string; metadata?: any; matterId?: string; propertyId?: string; isCourtProcess?: boolean; litigationStatus?: 'draft' | 'filed' | 'served' | 'acknowledged'; customFolderId?: string; /** The registry filing event (date + receipt) — captured when the process is marked FILED. */ filing?: FilingEvent; /** Every recorded service of this process (date + method + proof) — the first entry's date drives the CPR response windows. */ serviceEvents?: ServiceEvent[]; /** Deadlines computed from the recorded events, with the governing rule citation — see src/legal/cprWindows.ts. */ computedDeadlines?: ComputedDeadlineRef[]; }
 export interface CustomEventType { id: string; firmId: string; name: string; color: string; }
 export interface CalendarEvent {
     id: string; firmId: string; title: string; description?: string; matterTitle?: string; type: string; date: string; endDate?: string; matterId?: string; status: EventStatus; court?: string; judicialDivision?: string; assignedUsers?: string[]; reminder?: { value: number; unit: 'minutes' | 'hours' | 'days'; }; recurrence?: { frequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'biannually' | 'yearly'; endDate?: string; }; originalId?: string; created_by?: string;
     createdAt?: string;
+    /** Vox provenance (owner spec 2026-12-03): the raw dictated transcript
+     * the event was extracted from — Event Details renders it so the lawyer
+     * can trace back to Vox and re-run extraction. */
+    rawTranscript?: string | null;
+    /** Which Vox surface created the event ('quick_capture' | 'event' |
+     * 'calendar' …). */
+    voxSurface?: string | null;
+    /** 'dictate' | 'append' | 'reformat' — the Vox mode used. */
+    voxMode?: string | null;
+    /** True when the event is a court appearance that can open Court Mode
+     * for its matter. */
+    courtModeEligible?: boolean | null;
 }
 export interface InvoiceLineItem { id: string; description: string; hours: number; rate: number; total: number; timeEntryId?: string; expenseId?: string; }
 export interface Invoice extends FinancialLifecycleFields { id: string; firmId: string; invoiceNumber: string; client: { id: string; name: string; }; matter: { id: string; title: string; }; /** K-4: originating business operation — 'legal' | 'property'. Absent on legacy rows: classified at read time (utils/invoiceOrigin.ts). */ product?: string; lineItems: InvoiceLineItem[]; status: InvoiceStatus; issueDate: string; dueDate: string; paidDate?: string; /** The firm's payment account shown on the invoice. OPTIONAL since 2026-11-24: invoices generated when the firm has not configured ANY bank account carry no payment details (renderers skip the block) instead of a fake account. */ paymentDetails?: BankAccount; subTotal: number; taxAmount: number; total_amount?: number; provider?: 'manual' | 'paystack'; providerReference?: string; paymentMethod?: string; /** V2 tax contract: percent semantics (7.5 = 7.5%). taxApplicable=false is a non-taxable supply; taxRate=0 is explicit zero-rating. */ taxApplicable?: boolean; taxRate?: number; withholdingApplicable?: boolean; withholdingRate?: number; withholdingAmount?: number; netReceivable?: number; /** V2: payments recorded through the audited lifecycle (outstanding = total_amount − amountPaid). */ amountPaid?: number; }
@@ -533,7 +575,7 @@ export interface HeaderConfiguration {
     };
     showOnAllPages: boolean;
 }
-export interface AppState { theme: Theme; appMode: AppMode; users: User[]; matters: Matter[]; contacts: Contact[]; documents: Document[]; tasks: Task[]; events: CalendarEvent[]; invoices: Invoice[]; timeEntries: TimeEntry[]; expenses: Expense[]; chatConversations: ChatConversation[]; chatMessages: ChatMessage[]; clientMessages: ClientMessage[]; noteNotebooks: NoteNotebook[]; notePages: NotePage[]; workflows: WorkflowDefinition[]; eventTypes: CustomEventType[]; contactCategories: ContactCategory[]; documentCategories: DocumentCategory[]; folderPermissions: Record<string, UserRole[]>; checklistTemplates: ChecklistTemplate[]; documentTemplates: DocumentTemplate[]; documentTemplateCategories: DocumentTemplateCategory[]; firmDetails: FirmDetails; firmActivity: FirmActivity[]; notifications: Notification[]; archive: ArchivedItem[]; firmNotices: any[]; dismissedConflictIds: string[]; externalCounselInvites: ExternalCounselInvite[]; researchNotebooks: ResearchNotebook[]; researchSources: ResearchSource[]; researchMessages: ResearchMessage[]; researchAnalysisResults: StudioAnalysisResult[]; bookmarkedCaseIds: string[]; savedViews: any[]; automationRules: AutomationRule[]; intakeForms: IntakeFormTemplate[]; emails: Email[]; leads: Lead[]; legalModules: any[]; properties: Property[]; ledgerEntries: LedgerEntry[]; serviceCharges: ServiceCharge[]; leadsPipeline: LeadPipelineEntry[]; automationLogs: AutomationLog[]; }
+export interface AppState { theme: Theme; appMode: AppMode; users: User[]; matters: Matter[]; contacts: Contact[]; documents: Document[]; tasks: Task[]; events: CalendarEvent[]; invoices: Invoice[]; timeEntries: TimeEntry[]; expenses: Expense[]; chatConversations: ChatConversation[]; chatMessages: ChatMessage[]; clientMessages: ClientMessage[]; noteNotebooks: NoteNotebook[]; notePages: NotePage[]; workflows: WorkflowDefinition[]; eventTypes: CustomEventType[]; contactCategories: ContactCategory[]; documentCategories: DocumentCategory[]; documentFolders: DocumentFolder[]; folderPermissions: Record<string, UserRole[]>; checklistTemplates: ChecklistTemplate[]; documentTemplates: DocumentTemplate[]; documentTemplateCategories: DocumentTemplateCategory[]; firmDetails: FirmDetails; firmActivity: FirmActivity[]; notifications: Notification[]; archive: ArchivedItem[]; firmNotices: any[]; dismissedConflictIds: string[]; externalCounselInvites: ExternalCounselInvite[]; researchNotebooks: ResearchNotebook[]; researchSources: ResearchSource[]; researchMessages: ResearchMessage[]; researchAnalysisResults: StudioAnalysisResult[]; bookmarkedCaseIds: string[]; savedViews: any[]; automationRules: AutomationRule[]; intakeForms: IntakeFormTemplate[]; emails: Email[]; leads: Lead[]; legalModules: any[]; properties: Property[]; ledgerEntries: LedgerEntry[]; serviceCharges: ServiceCharge[]; leadsPipeline: LeadPipelineEntry[]; automationLogs: AutomationLog[]; }
 export const EMPTY_APP_STATE: AppState = {
     theme: 'light',
     appMode: AppMode.Solo,
@@ -555,6 +597,7 @@ export const EMPTY_APP_STATE: AppState = {
     eventTypes: [],
     contactCategories: [],
     documentCategories: [],
+    documentFolders: [],
     folderPermissions: {},
     checklistTemplates: [],
     documentTemplates: [],
@@ -785,7 +828,10 @@ export type LedgerEntryStatus = 'pending' | 'cleared' | 'defaulted';
 export type ServiceChargeCategory = string;
 export type ServiceChargeCycle = 'Monthly' | 'Quarterly' | 'Annually';
 export type LeadPipelineStage = 'Inquiry' | 'Vetted' | 'Lease_Generated' | 'Closed';
-export type AutomationMessageType = 'rent_reminder' | 'late_notice' | 'payment_receipt' | 'service_charge_alert' | 'access_restriction' | 'penalty_notice' | 'lease_renewal' | 'welcome_note' | 'promotion' | 'vendor_update' | 'general_announcement' | 'maintenance_update' | 'custom';
+// ROUND 49: court_reminder (automated 7/3/1-day hearing reminders) and
+// court_update (manual post-court / adjournment / filing / fee-milestone
+// client updates) — the legal WhatsApp pipeline message types.
+export type AutomationMessageType = 'rent_reminder' | 'late_notice' | 'payment_receipt' | 'service_charge_alert' | 'access_restriction' | 'penalty_notice' | 'lease_renewal' | 'welcome_note' | 'promotion' | 'vendor_update' | 'general_announcement' | 'maintenance_update' | 'court_reminder' | 'court_update' | 'custom';
 export type AutomationChannel = 'whatsapp' | 'email' | 'portal' | 'in-app';
 
 // ── Communication Integration ────────────────────────────────────────────

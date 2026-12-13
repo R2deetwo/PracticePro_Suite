@@ -1475,22 +1475,27 @@ found and fixed while closing the loop:
 ### DEPLOYMENT KEYS — PERMANENT ARCHIVE (owner-supplied 2026-11-20; NEVER delete, never rotate out of this file)
 
 These two `dev:` admin keys are the owner's standing access to the
-non-production Convex deployments. They are archived here VERBATIM per the
-owner's explicit instruction ("never delete — permanent archive"). Format:
+non-production Convex deployments. REDACTED 2026-12-03 (round 51 pre-listing
+hygiene audit): the verbatim values were removed from the repo — live
+credentials must never live in the repo (ENVIRONMENTS.md custody rule 2);
+the values live ONLY in the custody store OUTSIDE the repo
+(`/home/z/my-project/config/convex-deploy-keys.env`) and the GitHub
+secrets. Git history retains the pre-redaction values — rotate both keys
+before any external listing/transfer of this repository. Format:
 `dev:<deployment-slug>|<base64>`; use with `npx convex dev --deploy-key` /
 `npx convex deploy --deploy-key` (or `CONVEX_DEPLOY_KEY=<key>`).
 
 - STAGING (shiny-echidna-432 — every push to main auto-deploys here):
 
   ```
-  dev:shiny-echidna-432|eyJ2MiI6ImEzNzRkNTJkNjYxZTQxNjU5Y2FhZTlhMzgwZGE5NGJmIn0=
+  dev:shiny-echidna-432|[REDACTED 2026-12-03 — custody store outside the repo only]
   ```
 
 - ALOX (groovy-mandrill-732 — the Aloa X supervisor application's reserved
   deployment; empty by design until the supervisor app is built out):
 
   ```
-  dev:groovy-mandrill-732|eyJ2MiI6IjNkOTYwYWY4NTUyODQ3NWZhZGRkNzEwN2ZiMmRjMWYzIn0=
+  dev:groovy-mandrill-732|[REDACTED 2026-12-03 — custody store outside the repo only]
   ```
 
 Production remains `gregarious-malamute-537.convex.cloud` (promote-only).
@@ -1778,22 +1783,20 @@ practice-pro-vega.vercel.app.
 
 ## 2026-11-20 (d) — THE LANDING ALOA WAS CSP-BLOCKED (round 3, the real one) + Vox rebrand + diarization + ingester repairs
 
-### CREDENTIAL ARCHIVE (owner-supplied 2026-11-20; same standing instruction as the staging/alox keys above — never delete)
+### CREDENTIAL ARCHIVE — REDACTED 2026-12-03 (round 51 pre-listing hygiene audit)
 
-- GITHUB PAT (repo R2deetwo/PracticeProVEGA — pushes + workflow_dispatch).
-  NOTE: GitHub PUSH PROTECTION rejects any push containing a raw `ghp_`
-  token (secret scanning), so the value is archived SPLIT in two halves —
-  concatenate HALF_A + HALF_B to recover the working token:
-
-  ```
-  HALF_A: ghp_aAKZcZa7DECrZIPKbElvqNRdq
-  HALF_B: 1VGMq3E1Sls
-  ```
-
-  (The same value is recorded verbatim in the session worklog outside the
-  repo; this entry is the in-repo recovery copy. Rotate from GitHub →
-  Settings → Developer settings → Personal access tokens when a new one
-  is minted — then update BOTH halves here.)
+- GITHUB PAT (repo R2deetwo/PracticePro_Suite — pushes + workflow_dispatch):
+  the split-half in-repo copy (HALF_A/HALF_B) of the then-live PAT was
+  REMOVED — a live credential must never live in the repo, split or not
+  (GitHub push protection rejecting raw `ghp_` values is a feature, not
+  an obstacle to route around). Custody stays as the later "PAT custody"
+  note documents: the custody store OUTSIDE the repo
+  (`/home/z/my-project/config/convex-deploy-keys.env`, `GITHUB_PAT=`) plus
+  the local git remote URL; the out-of-repo session worklog also records
+  the value verbatim. Git history retains the pre-redaction halves —
+  ROTATE the PAT (GitHub → Settings → Developer settings → Personal access
+  tokens) BEFORE any external listing, packaging, or transfer of this
+  repository.
 
 ### Fix 1 — the landing ALOA "still canned" ROOT CAUSE: the CSP blocked the fetch
 
@@ -2046,7 +2049,7 @@ echo dedupe, canUseVox on both mirrors (incl. trial window).
 - STAGING (shiny-echidna-432): Convex functions deployed + verified live
   (POST /ai/stream unauth 401, OPTIONS preflight 200 — auth gate and
   CORS intact after the safetySettings/tools forwarding change).
-- PUSH TO MAIN: BLOCKED — the archived GitHub PAT (ghp_aAKZ…3E1Sls,
+- PUSH TO MAIN: BLOCKED — the archived GitHub PAT (ghp_[rotated],
   split-archived above) now returns 401 (expired/revoked). Everything is
   committed locally as e377e1ce with all gates green; a FRESH PAT is
   needed to push + trigger the production pipelines (convex-production-
@@ -2138,9 +2141,9 @@ that simple." Also: use the supplied GitHub PAT and stop asking for it.
 --inline-query` with CONVEX_DEPLOY_KEY) + the new internal
 `alox.founderDiagnostics` query. Production topology:
 
-- TWO founder accounts: "Mr. Chigozie Ubah" p***s@gmail.com (ACTIVE: 1
-  Samsung SM-A145R token, data_only capable, updated today) and "Vadar
-  Radar" d***t@gmail.com (DORMANT: 0 tokens, 0 sessions — an early
+- TWO founder accounts: "[owner name redacted 2026-12-03]" [redacted]@gmail.com (ACTIVE: 1
+  Android device token, data_only capable, updated today) and "[test
+  persona redacted 2026-12-03]" [redacted]@gmail.com (DORMANT: 0 tokens, 0 sessions — an early
   bootstrap/test account; a role was changed by hand, exactly what the old
   alert text said).
 - ZERO tokens shared across accounts — the transport double-push vector is
@@ -2183,9 +2186,9 @@ that simple." Also: use the supplied GitHub PAT and stop asking for it.
    Aloa X dashboard "Founder account logins" feed regardless of push.
 4. Keep-or-remove answer for the owner: KEEPING BOTH IS NOW FINE (quiet,
    monitored, every login on either account notifies). If he prefers to
-   retire "Vadar Radar": Convex dashboard → users → that row → change role
+   retire the test persona: Convex dashboard → users → that row → change role
    away from Founder (or set deactivatedAt) — the new tripwire will fire
-   exactly ONE "Founder accounts changed — REMOVED: d***t@gmail.com"
+   exactly ONE "Founder accounts changed — REMOVED: [redacted]@gmail.com"
    notification confirming it. Not done from here: it is a destructive
    production identity change and the account's owner is not identified.
 
@@ -2194,9 +2197,12 @@ that simple." Also: use the supplied GitHub PAT and stop asking for it.
 embedded in the local git remote URL — future sessions stop asking. It is
 NOT in any repo file: the repository is PUBLIC (double-checked via API:
 private: false) and GitHub push protection blocks raw ghp_ values anyway.
-The two Convex deploy keys archived verbatim in entry (c) remain as
-instructed; flag again for the owner: staging/AloaX keys in a public repo
-is a standing exposure — rotate by replace-first if that ever matters.
+Round 51 (2026-12-03) closed both standing exposures the hard way: the
+split-half PAT copy in the 2026-11-20 (d) entry and the two verbatim dev
+keys in entry (c) were REDACTED from the repo (values live only in the
+custody store outside the repo). Git history retains the pre-redaction
+values — ROTATE the PAT and both dev keys before any external
+listing/transfer of this repository.
 
 **Gates:** convex tsc 0, root tsc 0, vitest 3,316 passed / 1 skipped,
 identity audit passed, UI ratchet held. Deployed to production via the
@@ -3170,3 +3176,944 @@ shared desktop); the endorsement date parser handles the spoken forms
 audited in this repo's drafting corpus — deeper NLU (e.g. "the Wednesday
 after the defence is filed") stays with Vox's server-side triage, not the
 local one-click path.
+
+---
+
+## Task 88 — Settings brand-color standardization, Compliance consolidation, bank-account cap/purpose, bell order + banner cycler, two-stage product splash (owner briefs 2026-11-25)
+
+Date: 2026-11-25. Two owner briefs landed in one round: the Settings /
+Financial Configuration / Notifications overhaul and the splash-sequence
+rework.
+
+### 1. Brand Blue vs Atrium Green — the accent grammar
+
+The app already owns the machinery: `primary-*` resolves per product skin
+(Vega/Komplete #1D4ED8 blue, Atrium #059669 emerald) while hardcoded
+`emerald-*`/`green-*` classes stay green on every product — the exact
+erratic flipping the owner saw. Every general-settings accent now rides
+`primary-*`; Atrium green is strictly the Property & Residence register;
+status indicators (online dot, "On" badges, done/valid chips, live pulses)
+stay green as semantic status:
+
+- SettingsView nav (active items, icon containers, accent bar, sub-tabs,
+  feedback icon, "All settings" link) → primary; the property-only
+  Revenue Protection Guide row keeps emerald.
+- NotificationSettings: the shared PrefSwitch defaults primary; the
+  category row toggles are emerald ONLY for the property category;
+  Legal / Portal / System category chips all Brand Blue (the violet Legal
+  chip retired); Reminders card icon primary.
+- DisplaySettings theme picker (border/focus/selected/check) → primary.
+- AgentSettings (AI Settings) icon containers + key-health button →
+  primary; status chips (done/valid/running) untouched semantics.
+- SecuritySettings biometric card (icon + Enable CTA) → primary; the
+  "✓ enabled" success line stays green (status).
+- FirmSettings Trust Accounting toggle → primary.
+- ComplianceView header icon → primary.
+
+### 2. Compliance & Professional Standards consolidation
+
+- The standalone Compliance nav item is RETIRED from the Settings sidebar
+  (the /compliance route stays for the "View team standards" link +
+  existing deep links).
+- New firm-level toggle in Firm Details ("Compliance & Professional
+  Standards", OFF by default — `firms.complianceTrackingEnabled` through
+  the same generic-firms update path as trustAccountingEnabled). When ON,
+  members self-fill their own Professional Standards record; when OFF the
+  profile card hides and the compliance view shows an honest off-state
+  explanation instead of an empty table.
+- ProfileSettings Professional Standards: gated on the firm toggle; CPD
+  hours clamped to a 0 floor (manual typing AND arrow/scroll-wheel —
+  `clampCpdHours`, min={0} on the input) and the practicing-fee year
+  bounded 1990..current+1; new "Stamp & Seal" slot (status-only record:
+  not_submitted | submitted | verified — the artifact is never stored).
+- ComplianceReports gains the Stamp & Seal column + the off-state gate.
+
+### 3. Financial Configuration — cap + fund segregation
+
+- 5-account cap, enforced THREE layers deep: the Settings Add button is
+  replaced by the contact-us message at 5, BankAccountForm (the checklist
+  deep-link path) refuses with the honest message, and convex
+  manageBankAccount throws at the server for every writer.
+- Komplete workspaces designate each account's purpose (law_firm |
+  estate_property | unified): the picker renders only on Komplete, the
+  convex mutation validates the value (present key sets-or-clears on
+  update, absent key leaves the stored designation), and saved accounts
+  carry a purpose badge (estate = Atrium green, law-firm/unified = Brand
+  Blue) plus the Default badge.
+
+### 4. Bell popover + the banner preview cycler
+
+- The bell popover opens on FIRM by default, Firm tab first, Platform
+  second; labels shortened to "Firm" / "Platform".
+- New admin-only "Banner Preview (internal)" card in NotificationSettings:
+  three owner-named presets (Founder Announcement / System-Platform Notice
+  / Urgent Compliance-Billing Alert) inject client-side TEST banners into
+  the real Dashboard carousel via a pure pub/sub module
+  (src/utils/bannerTestCycler.ts) — broadcast-shaped rows, fresh id per
+  push (a dismissed preset can always re-trigger), session-dismissable so
+  inspection leaves no durable state, capped at 3; BroadcastBanner merges
+  them through the same urgency sort + session-dismissal filter.
+
+### 5. The two-stage product splash
+
+- THE GREEN FLASH, ELIMINATED: the whole boot chain is black-first — the
+  native splash drawables regenerated black + white P
+  (generate-splash-assets.py), the Capacitor splash backgroundColor
+  #000000 across capacitor/vega/atrium/komplete configs, the index.html
+  boot overlay black. The ADMIN/FOUNDER app keeps its own green sequence
+  untouched (capacitor.admin.config.ts + FounderSplashScreen).
+- The in-app splash: pure #000000 ground; the green ambient shimmer
+  (::before) and the dark-zinc reveal (::after) layers RETIRED; CSS entry
+  animations switched to fill-mode BACKWARDS so the Stage-2 dissolve
+  (inline opacity) can't be beaten by persisted keyframes.
+- Two-stage machine (SPLASH_TIMINGS is the single source of truth,
+  unit-tested): Stage 1 black 0ms → amber 400ms → green 900ms + brief hold
+  → (product known) blackout 1300ms → single-product-mark reveal 1750ms
+  (350ms ease + clean hold) → complete 2300ms; unauthenticated/unknown
+  completes at 1700ms straight into login. The multi-icon
+  "Vega · Atrium · Komplete" strip is RETIRED (splashEndCard lockup field
+  deleted).
+- The resolved activeProduct caches locally (pp_splash_product —
+  src/utils/splashProductCache.ts): a returning logged-in user's boot
+  splash plays Stage 1 → Stage 2 immediately instead of the generic card.
+- Post-login Stage-2 reveal (src/components/ProductReveal.tsx, toastSub
+  z-rung): plays once a FRESH login resolves the plan, and again when the
+  plan CHANGED vs the boot-cached product (a Vega→Komplete upgrade is
+  visibly rewarded with the Komplete reveal). Never duplicates a reveal
+  the boot splash already played; never for the demo session.
+
+### 6. ADR-0004 discipline
+
+The round's first ratchet run CAUGHT 6 new raw buttons (the compliance
+toggle, its row actions, the cycler card) — all migrated to the Button
+primitive (bare carries exact classes + switch semantics), landing the
+ratchet back at 2212/2212 with zero growth. The ProductReveal initially
+used a raw z-[9998] literal — the design-token gate caught it; it now
+rides Z_CLASS.toastSub.
+
+**Gates:** root tsc 0 · convex tsc 0 · vitest 3,685/3,685 +1 skipped
+(+34 net new: settingsBrandAndSplash 26 incl. pure cycler/cache/timing
+suites + brandClarity additions) · lint 0 errors · identity audit PASSED ·
+design-token gate green (zIndex=0) · ui-primitives ratchet held 2,212 ·
+vite production build green · live visual QA (scripts/qa-splash-2026-11-25.cjs
+against the built dist): t=150ms splash is rgb(0,0,0) with the white P
+(black-first confirmed), the retired ambient/bg-reveal CSS absent from the
+bundle, no lockup row.
+
+**Known-open:** the two-stage sequence's mid-flight phases are pinned by
+unit tests + the t0 visual proof (a logged-in mid-flight capture needs a
+real session; the invalid-session QA path correctly falls through to the
+login/landing); the unauthenticated Stage-1 stand-in is the black boot
+overlay (the web root serves the marketing landing to anonymous visitors,
+so forcing the app splash there would cover the landing page); the e2e
+staging-auth smoke + APK pipeline run in CI as usual on push.
+
+### Task 88 — production verification addendum (2026-11-25)
+
+- PUSHED ff4523eb (rebased clean onto f20d42ca). CI on ff4523eb: Tests,
+  E2E smoke, Deploy to Staging, CodeQL, Build Android APK, Build Admin APK
+  — ALL SUCCESS.
+- Production promotes dispatched for ff4523ebb2b9ff76e951a389980631812820a18f
+  (full 40-char SHA — the first dispatch used the 8-char short form and the
+  checkout step could not resolve it; re-dispatched with the full SHA):
+  Convex production SUCCESS (the bank cap/purpose + firms.complianceTracking
+  Enabled schema changes are live server-side) · Vercel production SUCCESS.
+- LIVE PROBE: https://practice-pro-vega.vercel.app → HTTP 200, and the
+  deployed bundle carries the black boot overlay (`#pp-boot-overlay
+  background: #000000` — the green flash chain is gone from production).
+  The remaining #16A34A strings in the HTML are the favicon data-URI +
+  browser theme-color (brand identity in browser chrome — intentional).
+
+---
+
+## Task 89 — Antigravity audit response: live template truth, core-authorities corpus seed, Settings quick search, banner coalescing, Sentry runbook
+
+Date: 2026-11-25. Owner pasted Antigravity's external audit (produced
+between its Gemini 503 outages) and directed: "address the issues it has
+raised. do your best to solve all the issues yourself." This round is the
+evidence-first response; its top finding was already-fixed, verified
+against live production rather than assumed.
+
+### 0. The audit's #1 claim, live-verified as already fixed
+
+- LIVE INSPECT (createVegaTemplates inspect:true, prod deploy key, WABA
+  1365626695350672): ALL TEN templates read PENDING — vega_invoice_reminder
+  and vega_engagement_followup INCLUDED, both filed UTILITY by Meta's own
+  auto-categorizer. The audit's "2 REJECTED on Meta's side" was the stale
+  round-1 listing-ghost reading (Task 83 already documented the quirk);
+  Round 3.2's in-place update resubmitted both on 2026-11-24. Nothing to
+  rewrite — Meta's reviewers hold the verdict; the update path iterates if
+  any rejection lands (rejected_reason surfaces through the same inspect).
+- Code def reconciled to the live filing: vega_engagement_followup declared
+  MARKETING → UTILITY (Meta's categorizer classifies by text and has it
+  UTILITY live); the "only MARKETING template" pin inverted to all-UTILITY.
+
+### 1. Audit P3 — corpus emptiness, answered with verified metadata + pipeline, never fabricated text
+
+- House rule 2 governs: NOT ONE LINE of statutory text was authored. What
+  landed: CORE_INSTRUMENTS (convex/legal/coreInstruments.ts) — eight
+  verified metadata records (constitution_1999, cama_2020,
+  evidence_act_2011, land_use_act, fhc_civil_rules_2019,
+  lagos_hc_civil_rules_2019, rpc_2023, rpc_2007), every citation fact
+  verified against live sources today (PLAC consolidated Constitution +
+  E14; the FRN Official Gazette CAMA copy — No. 3 of 2020, Gazette 124/
+  Vol.107; WIPO Lex + the amendment analyses for the Evidence (Amendment)
+  Act 2023 ss. 84/93/108/109/110/119/255/258; the akabogulaw + OBLP rules
+  PDFs; the RPC 2023 gazette B725-771 — made 6 June 2023 by the General
+  Council of the Bar under s.12(4) LPA, commenced 1 January 2024,
+  revoking the 2007 Rules effective 31 December 2023, confirmed by the
+  NBA's October 2024 compliance notice).
+- seedCoreInstruments (internalAction, deploy-key trust — the
+  whatsappDiagnostics pattern): idempotent instrument upsert by key with
+  currencyStatus derived through the same deriveCurrencyStatus the ingest
+  path uses; a CURATED-priority scrape-queue row per authoritative source
+  so the engine ingests the REAL TEXT (SHA-256 provenance, chunks,
+  embeddings) the moment it runs; system_audit_logs rows for every
+  insert/patch/enqueue; dryRun mode. Curated rows carry the honest
+  provenance marker rawDocumentHash="curated:<sha>" and the seed never
+  clobbers a pipeline-ingested row back to metadata-only (real-hash
+  guard). 13 unit tests pin the invariants (exact key set, statuses,
+  ASCII-only, empty structures = no fabricated text, currency mapping,
+  the RPC facts).
+
+### 2. Audit quick wins — Settings nav overload + Dashboard banner fatigue
+
+- Settings quick search (src/utils/settingsSearch.ts, 8 tests): the nav
+  filter grammar — a group hit keeps all children, a child hit prunes to
+  the matching panels, empty query passes through untouched; wired above
+  the nav through the Input primitive (shared by desktop sidebar + mobile
+  drawer), section headings hide when their section empties under a query,
+  and a no-match note replaces the list.
+- Banner coalescing (src/utils/bannerCoalescing.ts, 5 tests):
+  CompleteSetupBanner and TrialNudgeBanner share ONE attention slot —
+  setup wins (finishing onboarding is the activation driver), the nudge
+  returns on its next milestone day. TierAccessBanner and BroadcastBanner
+  keep their own lanes deliberately (plan state / founder comms are not
+  duplicates). The UX-56 source pin now asserts the new wiring
+  (dismissed-check feeds the slot; the slot gates both banners).
+
+### 3. Audit P2 — Sentry: the owner-only action, made one paste away
+
+- docs/ops/PRODUCTION_OBSERVABILITY.md — the runbook: the honest current
+  state (error_events table live with zero config; both DSNs absent so
+  frontend init and backend envelopes are off), the exact steps (React DSN
+  → VITE_SENTRY_DSN in Vercel + a redeploy, because the DSN is inlined at
+  build time; Node DSN → SENTRY_BACKEND_DSN via npx convex env set), and
+  end-to-end verification. DSNs are never fabricated — they are the
+  owner's, one paste each.
+
+### 4. The api.d.ts codegen lesson
+
+- `npx convex codegen` regenerates the committed _generated/api.d.ts with
+  the current CLI's tighter inference, which exposed 16 latent implicit-any
+  debts in aloa/messaging files (AloaChat, ConversationList, LedgerManager,
+  AutomationWorkflows, ScheduledTab) — pre-existing, untouched by this
+  round, deferred to their own pass. The committed api.d.ts keeps the prior
+  inference baseline; only the legal/seedCoreInstruments module entry was
+  added surgically (the file was already stale — legal/currency and
+  legal/shared had landed 2026-11-24 unmapped).
+
+**Gates:** root tsc 0 · convex tsc 0 · vitest 3,711/3,711 +1 skipped (+26
+net new: coreInstrumentsSeed 13, settingsSearch 8, bannerCoalescing 5, with
+the UX-56 pin updated in place) · lint 0 errors · ui-primitives ratchet
+held 2,212/2,212 (the search box rides the Input primitive; zero new raw
+elements) · design-token gate green (zIndex=0) · identity audit PASSED ·
+vite production build green.
+
+**Known-open:** Meta's PENDING verdicts on the ten templates (the daily
+cron auto-maps on approval; run remapAutoMappedTemplates once the full set
+approves); full-text corpus ingestion needs the engine to run (the founder
+toggle / worker) — the queue rows are in place at CURATED priority; the 16
+latent typing debts from the codegen lesson await their own pass; the
+law-reporting vendor and the two Sentry DSNs remain owner-only actions.
+
+### Task 89 — production verification addendum (2026-11-25)
+
+- PUSHED b4b24968 (Task 89). CI on b4b24968: Tests, E2E smoke, Deploy to
+  Staging, CodeQL, Build Android APK — ALL SUCCESS (the APK workflow
+  auto-committed the version churn: fcdc9c98 bump to 1.0.889 + 2cd78e8b
+  build-1300 release info).
+- Production promotes dispatched with the FULL 40-char SHA
+  (b4b24968d9675390f613e9747f4172852c00ee76): Convex production backend
+  SUCCESS (the seedCoreInstruments module is live server-side) · Vercel
+  production frontend SUCCESS.
+- LIVE SEED RUN (npx convex run
+  internal.legal.seedCoreInstruments.seedCoreInstruments --prod): ALL EIGHT
+  instruments inserted — constitution_1999 + evidence_act_2011
+  amended_partial, cama_2020 / land_use_act / fhc_civil_rules_2019 /
+  lagos_hc_civil_rules_2019 / rpc_2023 active_verified, rpc_2007
+  superseded_or_repealed — plus 8 CURATED-priority scrape-queue rows
+  enqueued (one per authoritative source). RE-RUN reports every outcome
+  "updated" and 0 new queue rows: the by_key upsert + urlHash dedup are
+  idempotent live, and the audit logs carry both passes. The legal KB
+  corpus is no longer empty — verified citation metadata now, real text
+  the moment the engine runs.
+- LIVE PROBE: https://practice-pro-vega.vercel.app → HTTP 200, the black
+  boot overlay intact (`background: #000000`).
+
+## Task 90 — Antigravity follow-up: Aloa Vox dictation hardening (WebM init segment), endorsement formatting, and the APK outer-gap fix (owner report 2026-11-25)
+
+Owner report: the Android build shows dead white bands — a strip between
+the status bar and the ALOA Vox header, and a strip between the bottom tab
+bar and the gesture lip. Same message: verify Antigravity's claimed Aloa
+Vox / endorsement changes. AUDIT RESULT FIRST: **none of Antigravity's
+claimed code ever landed in the repo** — no `extractWebmInitSegment`, no
+chunked-recording init handling, no `ENDORSEMENT_FORMAT_SYSTEM_PROMPT`, no
+`formatEndorsement` action, no Format button, and the claimed test file
+`tests/unit/fieldDictationAndEndorsement.test.ts` did not exist (its
+session died on the 503s before anything was written to disk). What DID
+land was the task's design intent — implemented here for real.
+
+### 1. The dictation engine's real bug — mid-take WebM batches were undecodable
+
+`MediaRecorder.start(1000)` emits the EBML header + Segment + Info +
+Tracks ONLY in the first chunk; every later timeslice chunk is
+Cluster-only. All three periodic dictation engines (useFieldDictation,
+NoteEditor, SaveToNoteForm) drained chunks every ~10s and decoded each
+batch standalone — the FIRST batch carried its own header (worked), every
+subsequent batch failed decode ("Transcription error" toast) and then
+lied "No speech detected". Fix, applied identically to all three:
+
+- `src/utils/webmToWav.ts`: `extractWebmInitSegment(blob)` — a real EBML
+  walk (magic check → EBML header → Segment, descending through unknown
+  sizes → first Cluster cut), returning `{ initSegment, remainder }` or
+  null for non-EBML (Safari audio/mp4, ogg), empty, truncated or
+  garbage blobs; `buildBatchBlob(init, chunks, mime)` prepends the init
+  segment to every later batch. Valid WebM is never corrupted — the
+  pieces concatenate back to the exact original bytes (unit-tested).
+- Non-WebM recorders get no init segment → periodic slicing disables
+  itself for the take; the whole self-contained stream transcribes once
+  at stop (Safari-safe, no false failures).
+- The retry in `convertBlobToWav` re-reads a FRESH ArrayBuffer from the
+  Blob — the first `decodeAudioData` call detaches the buffer it was
+  handed; re-passing the same object (the old code) always threw.
+- False-toast guards: a take that already streamed words is never nagged
+  "too short"/"No speech detected" on its final drain
+  (`appendedAnyRef`); NoteEditor's equivalent (`aiGotAnyTextRef`) already
+  held.
+
+### 2. Endorsement formatting — the missing Antigravity deliverable, built
+
+- `convex/voiceCapture.ts`: `ENDORSEMENT_FORMAT_SYSTEM_PROMPT` (exported
+  for tests) + `formatEndorsement` action — same auth/rate-limit/key
+  resolution chain as editSelection (`voice_formatendorsement:<uid>`,
+  20/min). Guardrails: filler out, facts frozen EXACTLY as dictated, the
+  matter title/suit number are REFERENCE-ONLY grounding (never copied
+  into the note), already-clean notes return unchanged, empty model
+  output falls back to the original words.
+- `voiceCaptureService.formatEndorsement()` — the frontend method.
+- `TeamDiscussionTab`: a manual **Format** button (Button primitive,
+  SparklesIcon) + auto-format on dictation stop via the hook's new
+  `onFinish({ appended })` callback (fires once, user-stops only — the
+  unmount release never triggers caller side effects). Double-trigger
+  guard (one in-flight slot shared by both paths) + snapshot guard (the
+  result applies only while the field still holds exactly what was sent
+  — fresher user edits always win).
+
+### 3. The APK outer gaps — Capacitor 8's SystemBars legacy path double-insetting
+
+Root cause chain: Capacitor 8's SystemBars plugin takes a "passthrough"
+path only when the device WebView is ≥ v140 AND the viewport-fit
+detection has settled; otherwise its LEGACY path pads the WebView's
+parent by the system-bar insets and zeroes env(safe-area-inset-*). On
+the founder's device (older WebView, the reason env() resolved 0 and the
+header-under-status-bar bug existed) that legacy path stacked with our
+own `--native-safe-*` bridge → the webview already sat between the bars
+AND the app padded 24px more inside → the reported dead white bands top
+and bottom. Fix, one inset owner end-to-end:
+
+- `capacitor.config.ts`: `SystemBars.insetsHandling: 'disable'` — the
+  WebView never gets parent-padded by the plugin.
+- `MainActivity.java`: `WindowCompat.setDecorFitsSystemWindows(false)` —
+  the window is edge-to-edge on EVERY OS version (Android 15+ enforces
+  it; ≤ 14 needs the call), so the WebView fills the whole screen.
+- `src/index.css`: `--safe-area-top/bottom` become
+  `max(env(safe-area-inset-*), var(--native-safe-*))` and every
+  safe-area utility (`.pt-safe/.pb-safe/.py-safe/.pb-safe-extra/.pb-nav`)
+  consumes them — ALL views clear the bars on old-WebView devices, not
+  just the Vox shell (which already carried its own max()). `< ALOA`
+  carries no lock icon (verified — locks are the Free-tier bottom-nav
+  buttons, rendered by the Button primitive with shrink-0 icons and
+  nowrap labels); "Legal Pad" cannot wrap (whitespace-nowrap on all
+  three nav buttons).
+- Known trade-off, documented: pre-129 WebViews lose the plugin's IME
+  parent padding (which only existed in the white-gap legacy path
+  anyway); keyboard layout rests on `interactive-widget=resizes-content`
+  as before.
+
+### 4. Gates
+
+vitest 3727 passed | 1 skipped (3728) — the new
+`tests/unit/fieldDictationAndEndorsement.test.ts` (16 tests: EBML
+extraction incl. byte-identity reassembly + non-EBML/garbage/empty
+nulls, buildBatchBlob ordering, prompt no-invention guardrails) · root
+tsc 0 · convex tsc 0 · eslint 0 errors · identity audit PASSED ·
+design-tokens PASS · ui-primitives ratchet held 2212 → 2212 (the first
+Format button draft used a raw <button> and was caught by the ratchet —
+reworked onto the Button primitive) · vite production build SUCCESS.
+
+Deployment: Convex production deploy (the new action) + Vercel frontend
++ a new APK build (`npm run apk:release`) — the outer-gap fix lives in
+the native/config layer, so the APK rebuild is the load-bearing step;
+web-only deploys will not fix the bands on device.
+
+### Task 90 — production verification addendum (2026-11-25)
+
+- PUSHED 2205d3ca (Task 90, after rebase over the build-1301 churn). CI on
+  2205d3ca: Tests, E2E smoke, Deploy to Staging, CodeQL, Build Admin APK —
+  SUCCESS. Build Android APK failed ONCE on transient infrastructure —
+  Maven Central returned HTTP 429 (Too Many Requests) while resolving
+  error_prone_annotations / kotlin-stdlib for the lint-vital tasks in the
+  plugin modules; re-run → SUCCESS (build-1302 / v1.0.891 auto-committed:
+  39bbf455 + 48af9913). No code cause.
+- Production promotes (pinned to 2205d3ca): Convex production backend —
+  "✔ Deployed Convex functions to https://gregarious-malamute-537.convex.cloud"
+  (formatEndorsement live server-side) + live probe ok:true. Vercel
+  production frontend — SUCCESS.
+- LIVE PROBE: https://practice-pro-vega.vercel.app → HTTP 200, version.json
+  healthy at sha 2205d3ca. BUNDLE MARKERS VERIFIED in the deployed assets:
+  the native-floor max(env, var(--native-safe-*)) in the CSS, "Endorsement
+  formatted — check it before posting." + the guarded "too short" toast in
+  the MatterDetailView chunk, the guarded "too short" toast in the
+  SaveToNoteForm chunk, and the fresh-buffer decodeAudioData retry in the
+  voiceCaptureService chunk.
+- ON-DEVICE VERIFICATION (owner, needs the new APK — build-1302): the outer
+  gaps live in the native/config layer, so the APK rebuild is load-bearing —
+  web-only deploys do not fix the bands. Install build-1302 on the phone and
+  check: the ALOA Vox header touches the screen's top edge with the status
+  bar over its white area (no dead band above), the bottom tab bar's white
+  runs to the gesture lip (no dead band below), and every other view's
+  header clears the status bar (the native-floor safe areas). Then a live
+  dictation take in the endorsement composer: text appending every ~10s
+  across batch boundaries, no "Transcription error"/false "No speech
+  detected" toasts, and the auto-format firing on stop (Format button
+  duplicates the same engine).
+
+### Owner decision 2026-11-25 — ALOA is the single user-facing AI assistant (ADR-0007)
+
+Recorded in docs/adr/ADR-0007-single-ai-assistant-surface.md. Owner
+direction: Aloa (ARIA on Atrium) is the ONLY user-facing assistant;
+Research, DraftPro, and Vox remain available as actions inside Aloa —
+one place to start, no capability lost. Repo survey grounding the ADR:
+DraftPro's canonical entry is already Aloa's start_drafting tool
+(openDraftProNewTab is the single source of truth); Vox's Header-mic /
+panel / dashboard entries all open the Aloa panel in capture mode —
+only the bottom-nav quickCapture tab stands alone (and carries the
+Free-tier Vox upsell); Research is reachable via Aloa's per-message
+"Send to Research Studio". The two real gaps for the phased plan: the
+AloaFAB self-hides in research/messaging (the one assistant door
+vanishes exactly where ResearchChat — a second, generically-branded
+assistant conversation — lives), and ResearchChat presents a second
+AI face. Phase 1: un-hide the FAB + converge ResearchChat onto the
+Aloa identity. Phase 2: visible Research/DraftPro/Vox action
+affordances inside Aloa. Phase 3 (owner calls required): the bottom-nav
+Vox tab fate — it is both the owner-directed explicit Vox entry
+(2026-11-18) and the Free-tier upsell surface, so re-routing it is a
+monetization decision. Docs-only change this commit; no behaviour
+touched. Implementation lands as its own gated task after the owner
+settles the Phase 3 calls.
+
+### Task 91 — ADR-0007 implementation: ALOA, the single user-facing AI assistant (2026-11-25)
+
+Owner delegation: "go ahead with what you think is best from a product
+point of view, then commit, push to production." Scope = ADR-0007
+Phases 1–2 + the Phase 3 product calls, implemented and gated:
+
+- ONE DOOR: AloaFAB no longer self-hides in research/messaging —
+  the hide rule (view === 'messaging' || view === 'research') is
+  REMOVED; the assistant door is reachable in every view. The unused
+  `view` destructure was dropped with it.
+- ONE FACE: ResearchChat (the Research AI Notes notebook chat)
+  converged onto the assistant identity — AI bubbles carry AloaIcon in
+  the product accent (was: ResearchIcon in blue — the second face),
+  the empty state renders "{ALOA|ARIA} — Research" via
+  getAssistantName (was: "Argument Lab"), and the copy says the
+  assistant answers, not "The AI".
+- ONE VOICE: useResearch's system prompt now PREPENDS
+  getIdentityGuardrail(isPropertyMode) (same identity lock as the
+  main chat, first-per placement rule) and addresses the model as
+  "{assistant} in RESEARCH MODE" — the notebook chat answers as the
+  one assistant, never as a generic second AI. (Atrium/property firms
+  resolve ARIA via currentUser.product.)
+- VISIBLE ACTIONS: the per-message Research chip in AloaChat now
+  shows on EVERY user message — with attachments the docs become
+  sources (unchanged); without, the message text itself seeds the
+  notebook as a source (capped 4,000 chars). The hardcoded
+  "ALOA Research —" notebook title now derives from the naming
+  authority (getAssistantName) per its never-hardcode rule.
+- PHASE 3 CALLS (delegated, recorded in the ADR): the bottom-nav
+  "ALOA Vox" tab STAYS (Aloa-branded entry into an Aloa capability +
+  the Free-tier Vox upsell surface — removal would cost discoverability
+  and the monetization funnel); Research keeps its workspace name.
+- tests: tests/unit/singleAssistantSurface.test.ts (5 structural
+  source-scan tests — one door, one face, one voice, visible Research
+  affordance + text path, Phase 3 retentions).
+
+No convex/ changes in this task → Convex production deploy NOT
+required; Vercel frontend production deploy + APK CI build carry the
+change.
+
+### Task 91 — production verification addendum (2026-11-25)
+
+- PUSHED dae43cb7 (after rebase over the build-1304 version churn —
+  only public/version.json conflicted, resolved to the remote's newer
+  build). CI on dae43cb7: Tests, E2E smoke, Deploy to Staging, CodeQL,
+  Build Android APK — ALL SUCCESS (build-1305 / v1.0.894 auto-committed
+  after the APK built: 41dda697 + e6b0682b).
+- Production deploy (vercel-production-deploy.yml, pinned to
+  dae43cb7…7524c547): SUCCESS. NOTE for future dispatches — the
+  workflow's checkout needs the FULL 40-char SHA; my first dispatch with
+  the short prefix failed at 'Checkout the commit to deploy' ("a branch
+  or tag with the name 'dae43cb7' could not be found") and was re-run
+  with the full SHA. Convex production NOT re-deployed — zero convex/
+  changes in this task; the Task 90 functions remain live.
+- LIVE PROBE: https://practice-pro-vega.vercel.app → HTTP 200;
+  version.json healthy at sha dae43cb7 (builtAt 2026-11-24T20:08:59Z).
+  BUNDLE MARKERS VERIFIED in the deployed assets: the identity lock
+  "in RESEARCH MODE" in the main bundle, "Research mode: ask anything
+  about your" (ResearchChat convergence) in the ResearchView chunk, and
+  "Sent your message to Research Studio." + "Chat note —" (the
+  every-message Research affordance + text-source path) in the
+  AloaPanel chunk.
+- APK: build-1305 (v1.0.894) built by CI with the change; the next
+  owner device install picks it up (web-layer change — the web deploy
+  already serves it to browser users).
+
+### Task 92 — ALOA Vox desktop entry + dark-mode uniformity (2026-11-25)
+
+Owner report while reviewing the ADR-0007 work: "on the APK we have a
+place for recording that uses voice to send a message through to Aloa,
+but we don't have that on the desktop" + the ALOA panel in dark mode
+mixed white and dark surfaces ("not uniform").
+
+AUDIT FIRST — is anything unpushed? NO: local main was a stale
+early-September sandbox snapshot (behind origin/main by 1251 commits,
+fully contained in it; the stale tree's uncommitted estate/atrium WIP was
+September-era and superseded by the 1251 remote commits). Re-based the
+checkout onto current origin/main; production was already serving
+Task 91 (dae43cb7, bundle markers re-verified live earlier in the day).
+The desktop gap is a DESIGN gap, not a missed push: the APK's prominent
+bottom-nav Vox tab has no desktop equivalent — the 2026-11-20 sidebar
+pill removal left only the small header mic + the in-panel chat mic
+(AloaPanel passes onOpenCapture → the chat-header mic that opens
+capture mode; that wiring existed already and stays).
+
+- DESKTOP RECORDING PLACE: the ALOA Vox pill returns to the Sidebar as
+  its own control ABOVE the main-menu list (honoring the 2026-11-20
+  note — not inside the menu section; owner's 2026-11-25 report
+  supersedes the removal for desktop discoverability). One tap →
+  openAloaPanel('capture') + stampVoxUsedAt + haptic. Entitlement
+  mirrors the bottom-nav tab exactly: Pro+ records; Free/Growth see the
+  lock dot and land on the dedicated VoxUpsellModal. Built on the
+  ui/Button primitive (variant bare — zero new raw elements; ratchet
+  2212 held).
+- DARK-MODE UNIFORMITY: the whole quickcapture family (QuickCaptureView,
+  LegalPadView, VoiceTipsPanel, TriageCard, SessionCaptureView,
+  SessionDetailTabs, VoxUpsellModal, QuickAskActions) was light-theme
+  only (0→zero dark: pairs in three of them; the capture root was plain
+  bg-slate-50 inside the dark panel shell). Paired every light utility
+  with the repo's dominant dark twins (bg-white→dark:bg-zinc-900,
+  bg-slate-50→dark:bg-zinc-900, border-slate-200→dark:border-zinc-800,
+  text-slate-*→dark:text-zinc-*, hover/active states likewise) via
+  scripts/dark_pair_capture.py rules applied per file and reviewed.
+  The ALOA panel in dark mode is now one uniform dark surface (shell
+  bg-white dark:bg-zinc-950 + capture content dark-aware).
+- tests: tests/unit/aloaVoxDesktopEntry.test.ts (13 contracts: pill
+  wiring/entitlement ladder, chat-mic wiring intact, per-file dark-pair
+  regression scan across the 8-family).
+
+Gates: vitest 3745 passed | 1 skipped · root tsc 0 · convex tsc 0 ·
+eslint 0 errors · ui-primitives ratchet 2212 held · vite build SUCCESS
+(new dark utilities verified emitted in the built CSS). No convex/
+changes — web-layer deploy only.
+
+### Task 92 — production verification addendum (2026-11-25)
+
+- PUSHED 1ccb7c5e (no rebase needed — remote main was exactly the
+  pre-task origin/main). CI on 1ccb7c5e: Tests, E2E smoke, Deploy to
+  Staging, Build Android APK (build-1307 / v1.0.896), CodeQL — ALL
+  SUCCESS.
+- Production deploy (vercel-production-deploy.yml, sha input pinned to
+  the full 1ccb7c5e…7abb52, ref=main): run 45564805539 SUCCESS.
+- LIVE PROBE: https://practice-pro-vega.vercel.app → version.json
+  healthy at sha 1ccb7c5e (builtAt 2026-11-25T07:03:52Z). BUNDLE
+  MARKERS VERIFIED in the deployed assets: the Sidebar pill's "Tap to
+  record — voice to Aloa" + "ALOA Vox — start recording" and the
+  dark-paired capture classes ("bg-slate-50 dark:bg-zinc-900") in the
+  main JS bundle; the dark utility RULES (dark:bg-zinc-900,
+  dark:border-zinc-800, dark:text-zinc-400, dark:hover:bg-zinc-800)
+  emitted in the deployed CSS (cache-busted main-BROFsw98-1ccb7c5e.css).
+- Convex production NOT re-deployed — zero convex/ changes in this
+  task; the Task 90 functions remain live.
+- Bundle note: BottomNav already statically imports VoxUpsellModal, so
+  the quickcapture family already rode the main chunk; Sidebar's
+  import adds no new bundle surface.
+
+### Task 93 — Sentry runbook: auth-token FAQ + exact DSN click-paths (2026-11-25)
+
+Owner question: "what is the sentry auth token?? how do i get it?" —
+understandably frustrated that Sentry is still open after the audit
+item. Full-stack audit BEFORE answering, because "auth token" appears
+nowhere in our docs:
+
+- THE APP NEEDS NO AUTH TOKEN ANYWHERE. `@sentry/react` is initialized
+  with a DSN only (src/utils/sentry.ts — VITE_SENTRY_DSN, inlined into
+  the bundle at vite build time); the backend leg reads
+  SENTRY_BACKEND_DSN at runtime (convex/observability.ts line 253);
+  there is no sentry-cli, no source-map upload, no release API usage,
+  and no SENTRY_AUTH_TOKEN in any file, env var, or doc (grep-verified
+  across the repo; the domain-named convex/sentry.ts / sentryRequests.ts
+  are unrelated estate modules; scripts/patch_sentry_auth.py was an
+  estate-module auth patch, not Sentry.io).
+- The token the owner saw is Sentry's onboarding UI offering a
+  management-API token (sntrys_…, scopes like project:releases /
+  org:read) — irrelevant to this app. What activation actually needs:
+  two DSNs (React project + Node project) from the owner's Sentry
+  account.
+- PRODUCTION STATE RE-VERIFIED FROM THE REPO (2026-11-25): Convex prod
+  (gregarious-malamute-537) env list (names-only probe,
+  scripts/list_prod_env_names.sh via CONVEX_DEPLOY_KEY) contains NO
+  SENTRY_BACKEND_DSN (BREVO/CHAKRA/FIREBASE/GEMINI/backup vars are all
+  that is set); Vercel still has no VITE_SENTRY_DSN → both Sentry legs
+  OFF exactly as the runbook records. error_events table remains live
+  regardless.
+- CHANGE: docs/ops/PRODUCTION_OBSERVABILITY.md only — added the
+  auth-token FAQ (what it is, where one would get it: sentry.io →
+  Settings → Auth Tokens → Create New Token, and why it is NOT needed
+  here), exact click-paths for the two DSNs (create React project →
+  wizard Client Key (DSN), later Project Settings → Client Keys (DSN)),
+  and the 2026-11-25 state re-verification note. No code, no env vars,
+  no Convex change, no deploy needed — the next production deploy
+  happens together with the VITE_SENTRY_DSN activation rebuild.
+- REMAINING OWNER ACTIONS (unchanged, now with exact click-paths):
+  (1) sign up at sentry.io, create React + Node projects, copy both
+  DSNs; (2) set VITE_SENTRY_DSN in Vercel (Production) — then dispatch
+  the production deploy to inline it; (3) hand the Node DSN to the
+  repo side for `npx convex env set SENTRY_BACKEND_DSN` on prod.
+
+Gates: docs-only change — full vitest suite green (3745 passed |
+1 skipped), no code touched, no build needed.
+
+### Task 94 — Sentry Pass: gatehouse stations + resident-dispatch alignment + quiet staff time-tracking (2026-11-25)
+
+Owner brief (two TASK headers, one coherent build):
+1. PRIMARY FLOW = resident-dispatched visitor codes (resident generates +
+   dispatches ahead of arrival; gate verifies, grants/denies). NO
+   "request a pass" prompt for a resident's visitor at the gate.
+2. Pass-request capability becomes a QUIET, estate-admin-scoped staff
+   time-tracking feature (arrival/departure stamps, attendance log).
+3. Audit the gatehouse verification surface, then implement a simple,
+   secure gatehouse account/terminal flow: admin provisioning (station +
+   PIN), strict least privilege, easy documented test path.
+4. Canonical Nigerian phone normalisation (080/070/081/090/091/020 →
+   +234, no double-prefixing) + non-silent WhatsApp diagnostics.
+   Strictly scoped to Sentry Pass + WhatsApp — sentry.io untouched.
+
+AUDIT FIRST (reported before building):
+- Gatehouse screen EXISTS: /gatehouse?firmId=… renders
+  GatekeeperInterface (verify, check-in/out, denial recording, search,
+  today's board, offline cache) — but it was FULLY PUBLIC: no gatehouse
+  account, role, or auth of any kind existed anywhere.
+- Arrival-request flow existed (gate raises request → resident approves) —
+  exactly what the owner retired.
+- Phone normalisation was split (communications.normalisePhoneForMeta +
+  whatsappShare.normalizePhoneForWa) with gaps (double-prefix shapes
+  "2340…" passed through broken; 020-locals mishandled client-side).
+- WhatsApp dispatch failures were silent (console.error only; resident
+  toast said "sent" regardless).
+
+BUILT (modular, extensible for the owner's upcoming rules):
+- convex/gatehouseAccounts.ts — gatehouse_accounts (station per
+  property, sha256(salt:pin) PIN, revocable) + gatehouse_sessions
+  (256-bit token, sha256-stored, 30-day TTL). provisionGatehouseAccount /
+  listGatehouseAccounts / resetGatehousePin / revokeGatehouseAccount
+  (requireFirmUser) + public throttled getGatehouseStations +
+  gatehouseLogin (failed PINs → securityEvents, no PIN echo).
+- THE LOCK FLIP: verifyToken / checkInVisitor / checkOutVisitor /
+  searchExpectedVisitors / getGatehouseLogs / recordDeniedEntry all call
+  requireGatehouseAccess — zero active stations → legacy anonymous mode
+  (back-compat); ≥1 station → valid station session required
+  (GATEHOUSE_SESSION_REQUIRED). Revocation kills sessions instantly;
+  revoking the last station returns the property to open mode.
+- LEAST PRIVILEGE: the station token is accepted by the six gate
+  endpoints only — not a user session (cannot pull requireFirmUser
+  surfaces; pinned by test).
+- QUIET STAFF FLOW: visitor_tokens gains passCategory ('visitor'|'staff'),
+  issuedBy/Name, staffRole (+ whatsappErrorClass/whatsappError for
+  diagnostics; deliveryMethod 'none' for staff passes). issueStaffPass
+  (requireFirmUser, same VMS billing gate + unique-code + passRef rules)
+  + getStaffAttendance (movement log + per-worker-per-day rollup,
+  audit-logged). Gate shows a STAFF badge on staff passes; the same
+  check-in/out stamps arrival/departure.
+- RETIRED: the visitor-facing arrival-request surface — sentryRequests.ts
+  public functions removed (createArrivalRequest / decideArrivalRequest /
+  getSentryResidentRequests / getGatehouseRequests); table + 12h-expiry
+  cron kept for historical rows; gate request desk + resident decision UI
+  removed; the gate now tells a code-less guest to get their pass from
+  their resident.
+- TERMINAL: station login screen (station select + PIN) when the firm has
+  stations; session stored in localStorage; terminal scoped to the
+  station's estate; "Post: <station>" + Log out replaces the free-text
+  post name in station mode.
+- PHONE: convex/ngPhone.ts + src/utils/ngPhone.ts canonical twins —
+  080/070/081/090/091/020/801/+234/234 and the double-prefix repairs
+  ("2340801…" → "234801…", "0234801…" → "234801…", "00234801…" → …),
+  never prefixed twice; wired into communications (normalisePhoneForMeta
+  delegates), whatsappShare (wa.me links), generateVisitorToken (stores
+  E.164, rejects garbage up front with a clear message), and the resident
+  form (live "Will be sent to +234 801 234 5678" hint).
+- DIAGNOSTICS: sendVisitorWhatsApp persists errorClass + message onto the
+  token row; the portal renders Delivered ✓ / Sending… / Not delivered —
+  <plain-language reason> per code.
+- ADMIN SURFACES: SecurityAccessView mounts GatehouseAccountsPanel
+  (provision/reset/revoke + the copyable terminal URL — the owner's test
+  path) + StaffPassesPanel (issue staff pass + attendance pull); the
+  page's stale "Math.random" and "public unauthenticated terminal"
+  claims corrected.
+- docs/ops/SENTRY_PASS_TESTING.md — the 10-minute side-by-side test path.
+
+Gates: vitest 3770 passed | 1 skipped (new: ngPhone 8,
+gatehouseAccounts 15, staffPasses 10; roundSentry updated for the
+retirement) · root tsc 0 · convex tsc 0 · eslint 0 errors ·
+ui-primitives ratchet 2212 HELD (station login uses ui/ primitives).
+Convex schema changed → `npx convex deploy --prod` REQUIRED + Vercel
+production deploy.
+
+### Task 94 — production verification addendum (2026-11-25)
+
+- PUSHED 08e98ed9 (rebased over build-1309 churn). CI on 08e98ed9: Tests,
+  E2E smoke, CodeQL, Build Android APK, Deploy to Staging, AND the
+  Vercel production deploy workflow — ALL SUCCESS.
+- CONVEX PRODUCTION DEPLOYED (schema change made it mandatory):
+  npx convex deploy → gregarious-malamute-537; "Schema validation
+  complete" — gatehouse_accounts + gatehouse_sessions tables live,
+  visitorManagement/gatehouseAccounts/ngPhone functions live. (First
+  attempt with the --prod flag printed CLI help; the deploy key already
+  pins the production deployment, so plain `npx convex deploy` is the
+  correct invocation — same as the runbook's env commands.)
+- Vercel production: dispatch of vercel-production-deploy.yml (ref=main,
+  sha input = full 08e98ed9…41c1fa) → SUCCESS; version.json healthy at
+  sha 08e98ed9 (builtAt 2026-11-25T13:23:33Z, apkVersion 1.0.898).
+- LIVE BUNDLE MARKERS VERIFIED (probe scripts/probe_task94_prod.sh):
+  GatekeeperInterface-JSuRElLo.js carries "Sign in to terminal" (the
+  station lock) and "No code?" (guests directed to their resident);
+  SecurityAccessView-CDmVLEDl.js carries provisionGatehouseAccount /
+  issueStaffPass / getStaffAttendance / "Reset PIN" / "Attendance /
+  movement log" (both admin panels); the tenant-portal index chunk
+  carries "Will be sent to" (live +234 phone hint) + "Not delivered"
+  (delivery-status badge). /gatehouse?firmId=… serves HTTP 200.
+
+### Task 95 — product-scoped signup: false demo funnel retired + the post-OTP getFirmActivityFeed race killed (2026-11-25)
+
+Branch `fix/vega-get-started-and-signup-flow` (from main 8be1c131). NOT
+committed/pushed/deployed — owner direction ("Do not commit, deploy, or
+merge unless explicitly requested").
+
+PART 1 — the false demo funnel is gone: LeadCaptureModal.tsx DELETED
+("Access Interactive Demo" / "Pick a product, drop your work email…"
+/"Start Exploring Now" / the Vega|Atrium toggle / the bait-and-switch
+signup hand-off toast). Removed with it: the ModalType, modalRegistry
+entry, ModalLayer case, UIContext title. The Vega hero's "View Live Demo"
+secondary CTA retired; /vega now carries ONE primary CTA — "Get Started"
+(nav, hero, final CTA, mobile sticky; same on /atrium). ResourcesPage
+"Talk to Sales" no longer opens the demo modal — it routes to the
+product page (where the real ContactSalesDrawer lives).
+
+PART 2 — product-scoped signup: /vega Get Started → Signup opens with
+Vega — Legal OS pre-selected (straight to the form; themed AuthHeader
+"Create your Vega workspace" + tagline). Komplete no longer a choice in
+basic signup: chooser card removed (Vega + Atrium only), wizard fallback
+switcher Vega/Atrium only (Komplete remains the explicit "Explore
+Komplete" bundle cross-sell on /vega's final CTA). The "PracticePro Vega
+| LEGAL | Change" chip retired; the ← Back only renders for the chooser
+(hub) path — product-scoped entries have no cross-product control.
+useSignupOpener: modal THEME follows the EFFECTIVE product (Explore
+Komplete opens the neutral hub skin, not a Vega-titled modal).
+
+PART 3 — compact modal: the duplicate mono microlabel ("LEGAL WORKFLOW
+AUTOMATION") removed from AuthHeader + themes; spacing tightened.
+Verified live at 1280×720 / 1366×768 / 1440×900 / 375×667: modal card
+566px @720p, scroller needsScroll=false, both checkboxes + the full
+Create Account button 100% visible (btn bottom 587, 133px margin).
+
+PART 4 — the post-OTP race: DataProvider's getFirmActivityFeed now
+gated on `!!currentUser?.firmId` (+ demo/portal exclusions) — no
+firm-scoped query leaves the browser before the firm exists. Server:
+getFirmActivityFeed returns [] for a verified-but-firmless user (the
+OnboardingWizard hasn't created the workspace yet) while invalid tokens,
+portal roles and suspensions still throw; settleFirmUser throws
+ONBOARDING_REQUIRED-marked errors. errorRecovery: new 'onboarding'
+category (0 auto-retries — "Set up your workspace" + Continue Setup);
+the bare /\[convex/i transport-prefix pattern REMOVED from
+CONNECTION_PATTERNS (server errors now classify by content — the root
+of the false "Connection interrupted / Reconnecting… (Attempt 2/5)"
+loop). ConvexErrorBoundary: recovery accents resolve from the URL —
+Vega blue #1E3A8A inside /vega & ?app=vega, Atrium green #059669 for
+Atrium, shipped emerald elsewhere; onboarding category shows a
+recoverable Continue Setup (session preserved) instead of a retry loop.
+
+Gates: vitest 3795 passed | 1 skipped (new: vegaSignupFlow 25 — real
+getFirmActivityFeed handler fixtures + classifier + accent resolver +
+source pins; websiteRepositioning/roundV7/phaseRoundK pins updated to
+the honest funnel) · root tsc 0 · convex tsc 0 · eslint 0 errors ·
+ui-primitives ratchet 2212 → 2205 (baseline tightened — 7 raw elements
+retired with the modal) · vite build OK · Playwright public-smoke 2/2
+against the local preview build (staging specs auto-skip, no
+STAGING_URL). Live checks: /vega + /atrium + hub text-scanned (zero
+"View Live Demo" / "interactive demo" / "Start Free Trial" strings;
+Get Started ×3 on /vega; Explore Komplete cross-sell intact), modal
+snapshots clean, zero console errors.
+
+### Task 96 — login speed, initial-load flash, welcome-email deep links (2026-11-25)
+
+Branch `fix/vega-get-started-and-signup-flow` (continues from the Task 95
+commit 14e052d2, pushed per owner direction; CI "Tests" run on the
+pushed commit: success). Task 96's own changes are working-tree only —
+not committed/deployed (owner direction: "Do not commit, deploy, or
+merge unless explicitly requested").
+
+PART 1 — login opens INSTANTLY (image_80c57a/80c5da): the 5-10s
+three-bar skeleton stall was the lazyWithReload chunk FETCH for the
+auth modals on mobile networks. Login + Signup are now EAGERLY imported
+in ModalLayer (small dependency-light forms; everything they import is
+already in the entry graph) — the modal renders its full form in the
+frame it is triggered, zero network dependency; heavy modals stay lazy.
+The duplicate "LEGAL WORKFLOW AUTOMATION" microlabel under "Log in to
+Vega" was already retired with Task 95's AuthHeader (screenshots were
+production, which lacks that fix) — pinned now for login too: scoped
+E2E asserts the dialog carries the tagline exactly once.
+
+PART 2 — the /vega unstyled flash (image_805cf8) was a GENERATOR bug:
+generate-product-pages.cjs replaceTag swapped only the OPENING
+<title> tag, leaving the hub's title text + a bare </title> as stray
+<head> text — the parser kicks that into the body, so
+"PracticePro Systems — Build Systems That Help Scale Your Business"
+rendered raw above #root. replaceTag now consumes the WHOLE paired
+<title> element (void meta tags unchanged); vega.html + atrium.html
+regenerated (exactly one <title> each, zero stray text). Product
+pre-paint added per shell (head-only): html background = the product's
+paper (Vega #FFFFFF, Atrium cream #FAF7F2) and the session-boot
+overlay tinted per product (Vega night blue #172554, Atrium emerald
+#059669) — product-scoped from first paint, never the generic hub
+register. NOTE: index.html's 2026-11-25 owner brief made the HUB boot
+overlay black-first; the product-shell tints follow THIS task's explicit
+"Vega blue on /vega, Atrium green on /atrium" direction and override
+per route — flagged for owner confirmation.
+
+PART 3 — welcome email (image_8055b6): the "Get Started in 3 Steps"
+multi-button funnel is RETIRED (every step button deep-linked into the
+app; a fresh-device clicker bounced to the bare base site with no
+sign-in and the parked action never delivered). ONE unified CTA per
+product — "Sign In to Vega" → /?app=vega&login=vega (Vega blue
+#1E3A8A), "Sign In to Atrium" → /?app=atrium&login=atrium (emerald
+#059669), "Sign In to Komplete" (violet #7C3AED) — with an "After you
+sign in" honesty block, the Learning-Resources Help Center kept as the
+muted secondary ("opens once you are signed in"), and the NDPA
+2023-aligned-safeguards footer line. App side: the ?login= param
+auto-opens the PRODUCT-SCOPED login modal (App.tsx #3 effect, mirrors
+the recovery-link pattern; authenticated clickers skip the modal; the
+param is stripped after mount), and an unauthenticated deep-link
+clicker now gets the login modal OPENED on the parked redirect (the
+post-login effect then delivers them to the parked destination) — the
+handoff completes instead of stranding them on the marketing page.
+
+Verification: vitest 3815 | 1 skipped (new loginSpeedWelcomeEmail suite:
+17 source pins + 3 REAL-handler email fixtures — fetch mocked, the
+actual Brevo htmlContent asserted per product) · root tsc 0 · convex
+tsc 0 · eslint 0 · ratchet 2205 (held) · vite build OK (Login/Signup
+bundled into the entry chunk; no Login-*.js chunk) · Playwright 6/6
+against the local preview (new login-modal.spec.ts: /vega + /atrium
+instant-form gate ≤2s, no duplicate microlabel in the dialog, both
+?login= deep links auto-open + strip; public-smoke 2/2) · served
+shells text-scanned (zero stray title text on /vega + /atrium).
+Known limitation: live Woosh-inbox email delivery needs this branch
+deployed (Convex function + Vercel); the deep-link CTA destination is
+E2E-verified against the preview build with the exact emailed URL.
+
+### Task 96 — production verification addendum (2026-11-25)
+
+- DEPLOYED per owner direction ("deploy it"): a4d94892 fast-forwarded
+  to main (8be1c131..a4d94892) and both targeted workflows dispatched
+  with the sha input pinned (immune to version-bump churn): Convex
+  production backend (run 45643034727) → SUCCESS; Vercel production
+  frontend (run 45643039072) → SUCCESS.
+- LIVE PROBE: practice-pro-vega.vercel.app/version.json → healthy @
+  a4d94892 (built 2026-11-25T15:18:11Z, apkVersion 1.0.900).
+- SHELL MARKERS LIVE: /vega and /atrium each carry exactly ONE <title>
+  (zero stray "PracticePro Systems —" text); Vega boot overlay painted
+  night blue #172554, Atrium emerald — product-scoped from first paint.
+- BUNDLE MARKERS LIVE: main-h60dFzRZ.js (entry) carries the AuthHeader
+  login/signup form code ("Log in to ${name}") and the ?login= handler
+  (Z.get("login") → product-scoped modal open + strip); the only
+  Login-*.js chunks still lazy are ClientPortalLogin/TenantPortalLogin
+  (separate portal screens, intentionally lazy).
+- E2E AGAINST PRODUCTION: login-modal.spec.ts 4/4 on the LIVE site —
+  /vega + /atrium instant-form gate ≤2s after the click (no fetch, no
+  skeleton), no duplicate microlabel, both welcome-email CTA deep links
+  (?app=vega&login=vega, ?app=atrium&login=atrium) auto-open the
+  product-scoped login modal and strip the param. The known limitation
+  above is retired: new welcome emails now deliver the unified CTA
+  from the live Convex deployment.
+
+### Task 97 — landing polish: hero-band seat, chat-box focus square, drawer default, product parity (2026-11-25)
+
+Branch `fix/vega-get-started-and-signup-flow` (from main 2c3db3c2). Owner
+report (three screenshots, /vega + the ALOA panel): the video started a
+header-height gap below the navbar; a green square framed the chat
+dialogue box across ALOA/ARIA (landing AND in-app); the common-questions
+drawer opened by default; the update toast showed green on Vega.
+
+PART 1 — hero band flush under the header: the R68 "de-shove" (top-24 =
+96px below the section top) is retired — the band now sits at
+top-[calc(4rem+env(safe-area-inset-top,0px))] — exactly the fixed
+header's height (h-16 + safe-area), so the clip starts directly under
+the navbar. VegaHero's copy anchor and section min-h track the same 4rem
+offset (the 11.5vw seat INTO the band is unchanged, so the veil ladder
+needed no retune). Website-repositioning source pins updated.
+
+PART 2 — the green square was the GLOBAL :focus-visible rule
+(index.css, Phase 7 a11y pass): browsers match :focus-visible on text
+inputs for ANY focus — including the programmatic autofocus every chat
+composer runs on panel open — so the 2px green outline (+ its 4px
+border-radius override, which also squared the composer's rounded-2xl
+corners) wrapped every chat input on the landing widgets AND the in-app
+ALOA composer. Fix: text-entry elements (textarea/input/select/
+contenteditable) are excluded from BOTH the outline and the corner
+override; the outline color is now the product-scoped primary ramp
+(rgb(var(--color-primary-600))) instead of the hardcoded favicon green —
+keyboard users in Vega see blue, in Atrium jade. Non-text controls keep
+the indicator unchanged.
+
+PART 3 — the landing assistant (shared AloaAssistantFab, Vega ALOA +
+Atrium ARIA): the common-questions drawer starts COLLAPSED
+(topicsOpen useState(true)→false) per owner direction. Product parity —
+the widget's ACTION accents (send button, visitor bubble, numbered-step
+avatar, trial CTA, header wash) had leaked the UNSCOPED primary ramp
+(corporate green) onto /vega while the FAB/avatar/chips were already
+Vega blue: all five are BRAND tokens now (Vega #1E3A8A / Atrium
+emerald). The composer placeholder ("Ask about Vega — features,
+workflows, plans…") wrapped to two lines and raised a scrollbar at panel
+width — shortened to "Ask about Vega — features, plans…" (fits one line).
+
+PART 4 — the update toast (ToastRefreshNotification) renders on
+logged-out surfaces where no app skin applies, so the unscoped
+primary ramp showed the CORPORATE green "Update Available" toast to a
+Vega visitor. The accent now resolves from the URL (the same
+resolveRecoveryAccent as the error boundary): Vega blue #1E3A8A inside
+/vega & ?app=vega, Atrium emerald inside /atrium & ?app=atrium, the
+primary ramp elsewhere (in-app the skin already scopes it). The in-app
+DynamicChatForm input focus ring follows the primary ramp too (was
+hardcoded emerald).
+
+Verification: vitest 3825 | 1 skipped (new task97LandingFixes pins —
+10 tests: band seat, focus-rule exclusion + product-scoped color,
+drawer default, parity tokens, placeholder, toast accent, form ring) ·
+root tsc 0 · eslint 0 errors · ratchet 2205 (held) · vite build OK ·
+Playwright vs the local preview: NEW task97-landing-fixes.spec.ts 3/3
+(band top == header bottom ±2px; ALOA + ARIA panels: no visible
+textarea outline, drawer aria-expanded=false, send button exactly
+rgb(30,58,138) / atrium emerald, placeholder no vertical overflow) ·
+login-modal 4/4 + public-smoke 2/2 (no regression) · VLM + pixel scan
+of the captured panel: zero green pixels in the composer region (the
+border reads slate-400 focus-within, the intended subtle feedback);
+chips fit one-per-row with no clipping when the drawer is opened.

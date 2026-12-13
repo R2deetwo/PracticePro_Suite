@@ -40,12 +40,24 @@ import { resolveAuthThemeId, AUTH_THEMES } from '../../components/auth/authTheme
 import { lazyWithReload } from '../../utils/lazyWithReload';
 import { expandRecurringEvents, parseDateString, computeAtriumVirtualEvents } from '../../utils/calendarUtils';
 import { dismissVirtualEvent } from '../../utils/virtualEventDismissals';
+// Vox provenance round (owner spec 2026-12-03): one-click Create Matter from
+// an unlinked court event — the prefill builder + the link-back after save.
+import { matterPrefillFromEvent } from '../../utils/courtEventLabels';
 import { Skeleton } from '../../components/ui/Skeleton';
-
-// ── Lazy-loaded modal components (kept lazy: the entry bundle never pays
-//    for forms the user hasn't opened — the V7 payload discipline) ─────────
-const Login = lazyWithReload(() => import('../../components/auth/Login'));
-const Signup = lazyWithReload(() => import('../../components/auth/Signup'));
+// AUTH MODALS ARE EAGER (2026-11-25 login-speed fix): Login and Signup are
+// the FIRST interaction on every public surface ("Log In" on /vega, "Get
+// Started" CTAs), so making them lazy meant every login click first had to
+// FETCH a chunk — on the mobile networks our Nigerian users are on, that
+// fetch showed the three-bar ModalSkeleton for a measured 5–10 seconds
+// before the form appeared. The two components are small, dependency-light
+// forms (everything they import — convex/react, icons, contexts — is
+// already in the entry graph), and the auth surfaces are ~100% likely to be
+// used, so eager-bundling them costs a few KB and removes the stall
+// entirely: the modal opens with the form in the same frame it is
+// triggered. Everything below stays lazy (heavy forms the user may never
+// open keep the entry bundle lean).
+import Login from '../../components/auth/Login';
+import Signup from '../../components/auth/Signup';
 
 // Forms
 const DocumentForm = lazyWithReload(() => import('../../components/forms/DocumentForm').then(m => ({ default: m.DocumentForm })));
@@ -102,7 +114,8 @@ const PaymentGatewayModal = lazyWithReload(() => import('../../components/modals
 const UpgradeModal = lazyWithReload(() => import('../../components/modals/UpgradeModal'));
 const TaskDetailModal = lazyWithReload(() => import('../../components/modals/TaskDetailModal').then(m => ({ default: m.default })));
 const EventDetailModal = lazyWithReload(() => import('../../components/details/EventDetailModal').then(m => ({ default: m.EventDetailModal })));
-const LeadCaptureModal = lazyWithReload(() => import('../../components/modals/LeadCaptureModal'));
+// 2026-11-25: LeadCaptureModal (the false "interactive demo" entry) is retired —
+// landing CTAs go straight to the product-scoped signup modal.
 const WorkspaceSetupModal = lazyWithReload(() => import('../../components/modals/WorkspaceSetupModal'));
 const SendPostActivationEmailModal = lazyWithReload(() => import('../../components/modals/SendPostActivationEmailModal'));
 const JoinFirmModal = lazyWithReload(() => import('../../components/modals/JoinFirmModal'));
@@ -395,11 +408,39 @@ export const ModalLayer: React.FC = () => {
         // For newMatter the Enterprise branch is intercepted earlier (see the
         // Enterprise override below) — only non-Enterprise reaches here.
         const matterToEdit = modal === 'editMatter' ? matterState.matters.find(m => m.id === editingId) : undefined;
+        // Vox provenance round (owner spec 2026-12-03): a matter created from
+        // an unlinked calendar event (Create Matter in Event Details) is
+        // linked BACK to that event automatically — matterId + matterTitle
+        // land on the event row the moment the matter saves. Non-blocking:
+        // the matter is saved either way; only the link can fail.
+        const handleAddMatterWithLinkBack = async (matterData: any, clientToCreate: any) => {
+          const res = await dataHandlers.onAddMatter(matterData, clientToCreate);
+          const newMatter = res as any;
+          const linkBackToEventId = modalContext?.linkBackToEventId;
+          if (newMatter?.id && linkBackToEventId) {
+            try {
+              const sourceEvent = executionState.events.find(e => e.id === linkBackToEventId);
+              if (sourceEvent) {
+                await dataHandlers.updateItem('events', {
+                  ...sourceEvent,
+                  matterId: newMatter.id,
+                  matterTitle: newMatter.title || matterData?.title,
+                  updatedAt: new Date().toISOString(),
+                }, 'Matter Link');
+                addToast(`Matter linked back to the calendar event — "${newMatter.title || matterData?.title}".`, { type: 'success' });
+              }
+            } catch (linkErr: any) {
+              console.warn('[ModalLayer] event link-back failed (matter is saved):', linkErr?.message || linkErr);
+              addToast('Matter created, but linking it back to the event failed — link it from the event later.', { type: 'warning', duration: 6000 });
+            }
+          }
+          return res;
+        };
         return (
           <Suspense fallback={<ModalSkeleton />}>
             <MatterForm
               matters={matterState.matters} users={coreState.users} contacts={matterState.contacts} workflows={executionState.workflows}
-              onAddMatter={dataHandlers.onAddMatter} onUpdateMatter={dataHandlers.handleUpdateMatter}
+              onAddMatter={modalContext?.linkBackToEventId ? handleAddMatterWithLinkBack : dataHandlers.onAddMatter} onUpdateMatter={dataHandlers.handleUpdateMatter}
               onClose={closeModal} matterToEdit={matterToEdit} currentUser={currentUser!} appMode={appMode}
               handleAddWorkflow={executionActions.handleAddWorkflow} handleAddWorkflowSubCategory={() => {}}
               onNavigate={navigateTo} initialContext={modalContext}
@@ -658,6 +699,33 @@ export const ModalLayer: React.FC = () => {
               closeModal();
               navigateTo('calendar', null, { date });
             }}
+            // Vox provenance round (owner spec 2026-12-03): one-click Create
+            // Matter for an event dictated before a matter file was opened —
+            // the New Matter form opens pre-populated from the event (party
+            // names, matter title/type, court/division, notes/transcript
+            // reference) and the created matter links back to this event.
+            onCreateMatter={(ev) => {
+              const prefill = matterPrefillFromEvent(ev);
+              closeModal();
+              setTimeout(() => openModal('newMatter', null, {
+                title: prefill.title,
+                matterType: prefill.matterType,
+                newClientName: prefill.newClientName,
+                court: prefill.court,
+                judicialDivision: prefill.judicialDivision,
+                // ROUND 49: hearing date → Next Adjourned / Hearing Date
+                // (editable), and the extracted party names seed the two
+                // party lists on the nomenclature-appropriate sides.
+                nextAdjournedDate: prefill.nextAdjournedDate,
+                claimantNames: prefill.claimantNames,
+                defendantNames: prefill.defendantNames,
+                fromEvent: {
+                  title: prefill.sourceEventTitle,
+                  description: prefill.description,
+                },
+                linkBackToEventId: prefill.linkBackToEventId,
+              }), 100);
+            }}
             openedFrom={modalContext?.openedFrom}
           />;
         }
@@ -912,7 +980,28 @@ export const ModalLayer: React.FC = () => {
 
       // ─── Small modals & confirmations ────────────────────────────────
       case 'deleteConfirmation':
-        return <ConfirmationModal title={modalContext.title} message={modalContext.message} onConfirm={modalContext.onConfirm} onCancel={closeModal} confirmText={modalContext.confirmText} confirmButtonClass={modalContext.confirmButtonClass} onConfirmArchive={modalContext.onConfirmArchive} archiveText={modalContext.archiveText} verificationText={modalContext.verificationText} requiresPassword={modalContext.requiresPassword} />;
+        // Round 47 (owner bug report 2026-12-03): when onConfirm returns a
+        // PROMISE (an async delete — e.g. Documents), the dialog used to stay
+        // mounted after the mutation finished. Close it the moment the
+        // promise settles. Sync onConfirm flows are untouched — callers
+        // that manage their own close-on-confirm keep doing exactly that
+        // (closeModal is idempotent when nothing is open).
+        return <ConfirmationModal
+            title={modalContext.title}
+            message={modalContext.message}
+            onConfirm={modalContext.onConfirm ? (inputValue?: string) => {
+                const result = (modalContext.onConfirm as (v?: string) => unknown)(inputValue);
+                if (result && typeof (result as Promise<unknown>).then === 'function') {
+                    (result as Promise<unknown>).then(() => closeModal(), () => closeModal());
+                }
+            } : modalContext.onConfirm}
+            onCancel={closeModal}
+            confirmText={modalContext.confirmText}
+            confirmButtonClass={modalContext.confirmButtonClass}
+            onConfirmArchive={modalContext.onConfirmArchive}
+            archiveText={modalContext.archiveText}
+            verificationText={modalContext.verificationText}
+            requiresPassword={modalContext.requiresPassword} />;
       case 'aloaHelp':
         return <AloaHelpModal />;
       case 'feedback':
@@ -943,8 +1032,6 @@ export const ModalLayer: React.FC = () => {
         return <DemoUpsellModal context={modalContext?.context} onSignup={() => openModal('signup')} onClose={closeModal} />;
       case 'aiConsent':
         return <AIConsentModalWrapper modalContext={modalContext} closeModal={closeModal} />;
-      case 'leadCapture':
-        return <LeadCaptureModal />;
       case 'login':
         return <Login onSwitchToSignup={() => { closeModal(); setTimeout(() => openModal('signup', null, authSwitchContext()), 10); }} forClient={modalContext?.forClient} />;
       case 'signup':
@@ -973,6 +1060,28 @@ export const ModalLayer: React.FC = () => {
             currentUser={currentUser!}
             onAddMatter={async (matter, client) => {
               const res = await dataHandlers.onAddMatter(matter, client);
+              // Vox provenance round (owner spec 2026-12-03): link the new
+              // matter back to its source calendar event (Create Matter from
+              // Event Details) — same contract as the standard MatterForm
+              // branch above. Non-blocking: the matter is saved either way.
+              const newMatter = res as any;
+              const linkBackToEventId = modalContext?.linkBackToEventId;
+              if (newMatter?.id && linkBackToEventId) {
+                try {
+                  const sourceEvent = executionState.events.find(e => e.id === linkBackToEventId);
+                  if (sourceEvent) {
+                    await dataHandlers.updateItem('events', {
+                      ...sourceEvent,
+                      matterId: newMatter.id,
+                      matterTitle: newMatter.title || matter?.title,
+                      updatedAt: new Date().toISOString(),
+                    }, 'Matter Link');
+                    addToast(`Matter linked back to the calendar event — "${newMatter.title || matter?.title}".`, { type: 'success' });
+                  }
+                } catch (linkErr: any) {
+                  console.warn('[ModalLayer] event link-back failed (matter is saved):', linkErr?.message || linkErr);
+                }
+              }
               if (res) {
                 navigateTo('matterDetail', res, { initialTab: 'intake' });
               }

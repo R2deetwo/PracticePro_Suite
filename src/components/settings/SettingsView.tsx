@@ -14,9 +14,10 @@
  *      tinted icon container so the icon isn't floating in space.
  *   4. **Smooth transitions** — animated drawer slide-in, animated
  *      content swap on tab change.
- *   5. **Consistent with the rest of the app** — uses the same emerald
- *      brand-primary accent, same dark mode palette, same rounded-lg
- *      cards, same shadow-soft elevation language.
+ *   5. **Consistent with the rest of the app** — the primary-* accent
+ *      (skin-scoped: the Vega/Komplete blue, Atrium's emerald), same
+ *      dark mode palette, same rounded-lg cards, same shadow-soft
+ *      elevation language.
  *
  * The actual settings panels (ProfileSettings, FirmSettings, etc.) are
  * unchanged — only the shell/navigation has been redesigned.
@@ -71,6 +72,8 @@ import CategoriesSettings from './CategoriesSettings';
 import DisplaySettings from './DisplaySettings';
 import SecurityAccessView from '../SecurityAccessView';
 import EstateCommunitySettings from './EstateCommunitySettings';
+import { Input } from '../ui/Input';
+import { filterSettingsGroups } from '../../utils/settingsSearch';
 
 import { useFeatures } from '../../hooks/useFeatures';
 import { LegalIntelligenceHub } from './LegalIntelligenceHub';
@@ -113,8 +116,11 @@ const tabMapping: Record<string, { main: SettingsTab, sub?: TemplateSubTab | Cat
 };
 
 // ─── Nav Item ─────────────────────────────────────────────────────────────
-// Tinted icon container + label. Active state uses a soft emerald tint
-// (no harsh borders) and a left accent bar on desktop.
+// Tinted icon container + label. Active state uses the skin-scoped primary
+// accent (Brand Blue on Vega/Komplete, Atrium's emerald on Atrium —
+// owner brief 2026-11-25 "Brand Color & Accent Standardization") and a left
+// accent bar on desktop. The Property-domain exception (Revenue Protection
+// Guide etc.) keeps the dedicated Atrium-green tint.
 const NavItem: React.FC<{
     label: string;
     description?: string;
@@ -136,7 +142,7 @@ const NavItem: React.FC<{
                 group w-full flex items-center gap-3 px-3 py-2.5 rounded-lg
                 transition-all duration-200 text-left
                 ${isActive
-                    ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 shadow-soft'
+                    ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300 shadow-soft'
                     : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100'
                 }
             `}
@@ -146,7 +152,7 @@ const NavItem: React.FC<{
             <div className={`
                 w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors
                 ${isActive
-                    ? 'bg-emerald-100 dark:bg-emerald-800/40 text-emerald-600 dark:text-emerald-300'
+                    ? 'bg-primary-100 dark:bg-primary-800/40 text-primary-600 dark:text-primary-300'
                     : 'bg-slate-100 dark:bg-zinc-800 text-slate-400 dark:text-zinc-500 group-hover:bg-slate-200 dark:group-hover:bg-zinc-700'
                 }
             `}>
@@ -161,7 +167,7 @@ const NavItem: React.FC<{
                 )}
             </div>
             {isActive && (
-                <div className="w-1 h-6 rounded-full bg-emerald-500 flex-shrink-0" />
+                <div className="w-1 h-6 rounded-full bg-primary-500 flex-shrink-0" />
             )}
         </button>
     );
@@ -265,7 +271,9 @@ const SidebarContents: React.FC<{
             icon: <ShieldCheckIcon className="text-primary-500" />, domId: 'portal-access', section: 'practice',
             children: [
                 { id: 'portal', label: 'Portal', visible: canManageConfig },
-                { id: 'securityAccess', label: 'Security & Access', visible: canManageConfig },
+                // VMS ENTITLEMENT (2026-11-27): Security & Access is the VMS
+                // (SentryPass) surface — hidden on legal-only (Vega) products.
+                { id: 'securityAccess', label: 'Security & Access', visible: canManageConfig && (isProperty || isUnified) },
             ],
         },
         {
@@ -303,6 +311,15 @@ const SidebarContents: React.FC<{
         });
     }
 
+    // 2026-11-25 audit response (nav overload): quick-search the nav
+    // itself — jump straight to a panel instead of scanning 9 groups / 20
+    // sections. Pure filter grammar: src/utils/settingsSearch.ts
+    // (unit-tested); a group hit keeps all children, a child hit prunes to
+    // the matching panels, empty query passes through untouched.
+    const [settingsQuery, setSettingsQuery] = useState('');
+    const searching = settingsQuery.trim().length > 0;
+    const searchedGroups = filterSettingsGroups(groups, settingsQuery);
+
     const renderGroup = (g: Group) => {
         const visibleChildren = g.children.filter(c => c.visible);
         const groupIsActive = g.children.some(c => c.id === activeTab);
@@ -329,7 +346,7 @@ const SidebarContents: React.FC<{
                                 onClick={() => { handleNav(c.id); onCloseDrawer?.(); }}
                                 className={`w-full flex items-center gap-2 pl-11 pr-3 py-1.5 rounded-md text-left text-xs font-semibold transition-colors ${
                                     activeTab === c.id
-                                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20'
+                                        ? 'text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/20'
                                         : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-slate-700 dark:hover:text-zinc-200'
                                 }`}
                             >
@@ -344,12 +361,25 @@ const SidebarContents: React.FC<{
 
     return (
         <div className="flex flex-col gap-0 p-3">
+            {/* ─── Quick search (2026-11-25 audit: nav overload) ─── */}
+            <div className="px-1 pb-2">
+                <Input
+                    type="search"
+                    aria-label="Search settings"
+                    placeholder="Search settings"
+                    value={settingsQuery}
+                    onChange={(e) => setSettingsQuery(e.target.value)}
+                    styleVariant="settings"
+                    inputClassName="text-xs py-1.5"
+                />
+            </div>
+
             {/* ─── Account Section ─── */}
-            <SectionHeading label="Account" />
-            {groups.filter(g => g.section === 'account').map(renderGroup)}
+            {(!searching || searchedGroups.some(g => g.section === 'account')) && <SectionHeading label="Account" />}
+            {searchedGroups.filter(g => g.section === 'account').map(renderGroup)}
 
             {/* ─── Practice / Workspace Section ─── */}
-            <SectionHeading label={isProperty ? 'Workspace' : 'Practice'} />
+            {(!searching || searchedGroups.some(g => g.section === 'practice')) && <SectionHeading label={isProperty ? 'Workspace' : 'Practice'} />}
             {isProperty && !isUnified && (
                 <NavItem
                     label="Revenue Protection Guide"
@@ -358,27 +388,23 @@ const SidebarContents: React.FC<{
                     onClick={() => { onCloseDrawer?.(); navigateTo('help', null, { activeSection: 'revenue-engine' }); }}
                 />
             )}
-            {groups.filter(g => g.section === 'practice').map(renderGroup)}
-            {canManageConfig && isLegal && (
-                <NavItem
-                    label="Compliance"
-                    description="Practicing fees, CPD & standards"
-                    icon={<ShieldCheckIcon className="text-amber-500" />}
-                    isActive={false}
-                    onClick={() => navigateTo('compliance')}
-                    onCloseDrawer={onCloseDrawer}
-                />
-            )}
+            {searchedGroups.filter(g => g.section === 'practice').map(renderGroup)}
 
             {/* ─── System Section ─── */}
-            <SectionHeading label="System" />
-            {groups.filter(g => g.section === 'system').map(renderGroup)}
+            {(!searching || searchedGroups.some(g => g.section === 'system')) && <SectionHeading label="System" />}
+            {searchedGroups.filter(g => g.section === 'system').map(renderGroup)}
+            {/* No-match state for the quick search (2026-11-25). */}
+            {searching && searchedGroups.length === 0 && (
+                <p className="px-3 py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+                    No settings match &ldquo;{settingsQuery.trim()}&rdquo;.
+                </p>
+            )}
             {/* CRO AUDIT FIX — Feedback button kept visible in the nav. */}
             <NavItem
                 label="Share Feedback"
                 description="Report issues or suggest features"
                 icon={
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-primary-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                     </svg>
                 }
@@ -729,7 +755,7 @@ export const SettingsView: React.FC = () => {
     return (
         <div className="h-[100dvh] flex flex-col bg-slate-50 dark:bg-zinc-950 overflow-hidden">
             {/* ─── Header (sticky, consistent across breakpoints) ─────────────── */}
-            <header className="sticky top-0 pt-safe z-30 flex-shrink-0 glass border-b border-slate-200 dark:border-zinc-800">
+            <header className="sticky top-0 z-30 flex-shrink-0 glass border-b border-slate-200 dark:border-zinc-800">
                 <div className="px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
                     <div className="flex items-center justify-between gap-3">
                         {/* Mobile: hamburger + active tab name. Desktop: Settings title. */}
@@ -849,7 +875,7 @@ export const SettingsView: React.FC = () => {
                         <div className="lg:hidden -mt-1 mb-4">
                             <button
                                 onClick={() => setIsMobileDrawerOpen(true)}
-                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
                             >
                                 <ChevronRightIcon className="w-3.5 h-3.5 rotate-180" />
                                 All settings

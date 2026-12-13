@@ -17,7 +17,7 @@ import { useProduct } from '../contexts/ProductContext';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { checklistProgressPct } from './GettingStartedChecklist';
-import { LockClosedIcon, PlusIcon, CloudArrowUpIcon, MicrophoneIcon, ChevronRightIcon } from '../constants';
+import { LockClosedIcon } from '../constants';
 import { Skeleton } from './ui/Skeleton';
 import { computeAtriumVirtualEvents } from '../utils/calendarUtils';
 import {
@@ -32,12 +32,13 @@ import CompleteSetupBanner from './CompleteSetupBanner';
 import ErrorBoundary from './ErrorBoundary';
 // CRO AUDIT Track B — B8: trial nudge engine (in-app milestone banners).
 import TrialNudgeBanner from './TrialNudgeBanner';
-import { useAloa } from '../contexts/AloaProvider';
-import { useHapticFeedback } from '../hooks/useHapticFeedback';
-import { Button } from './ui/Button';
-// 7-day Vox-card rule (owner brief 2026-11-24): the Overview card can be
-// dismissed; it only re-surfaces after 7 days AND 7 days without Vox use.
-import { shouldShowVoxCard, dismissVoxCard, stampVoxUsedAt } from '../utils/voxUsageTracking';
+// (2026-11-28 mobile audit) The dismissible ALOA Vox card imports (ui/Button,
+// voxUsageTracking, useAloa, useHapticFeedback, useIsMobile) were RETIRED with
+// the card — the ALOA FAB's long-press (tap = ALOA, hold = ALOA Vox + record)
+// is now the ONE voice entry point from Home.
+// 2026-11-25 audit response (banner fatigue): one attention slot for the
+// onboarding banners — pure grammar in src/utils/bannerCoalescing.ts.
+import { pickAttentionBanner } from '../utils/bannerCoalescing';
 
 
 
@@ -62,7 +63,10 @@ const FirstRunWelcome: React.FC<{
     // R13 mobile audit: compact paddings/text on <sm, larger dismiss touch
     // target, relaxed list leading — the banner was designed desktop-first
     // and looked cramped/unbalanced on 360-414px phones.
-    <div className="bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 border-2 border-primary-200 dark:border-primary-800 rounded-2xl p-4 sm:p-6 mb-4 sm:mb-6 animate-fade-in shadow-lg shadow-primary-500/5">
+    // SPACING (2026-11-27): mb-4 sm:mb-6 removed — the dashboard content
+    // container is a space-y-* flex column, which already spaces every
+    // banner; the local mb stacked on top of it and doubled the gap.
+    <div className="bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 border-2 border-primary-200 dark:border-primary-800 rounded-2xl p-4 sm:p-6 animate-fade-in shadow-lg shadow-primary-500/5">
       <div className="flex items-start justify-between gap-2 sm:gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
@@ -119,7 +123,9 @@ const FirstRunWelcome: React.FC<{
 
 
 const TierAccessBanner: React.FC<{ plan: SubscriptionPlan, onUpgrade: () => void }> = ({ plan, onUpgrade }) => (
-    <div className="bg-slate-100 dark:bg-zinc-800 border-l-4 border-slate-500 rounded-r-lg p-3 sm:p-4 mb-4 sm:mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-fade-in">
+    // SPACING (2026-11-27): mb-4 sm:mb-6 removed — space-y-* on the content
+    // container already provides the inter-child rhythm; a local mb doubled it.
+    <div className="bg-slate-100 dark:bg-zinc-800 border-l-4 border-slate-500 rounded-r-lg p-3 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-fade-in">
         <div className="flex gap-3 min-w-0">
             <div className="p-2 bg-slate-200 dark:bg-zinc-700 rounded-full h-fit mt-0 sm:mt-1 flex-shrink-0">
                 <LockClosedIcon className="w-5 h-5 text-slate-500 dark:text-zinc-400" />
@@ -150,18 +156,9 @@ const Dashboard: React.FC = () => {
     const { currentUser } = useAuth();
     const { navigateTo, openModal, setHighlightTarget } = useUI();
     const { isLegal, isUnified, isProperty, hasPropertyFeatures } = useProduct();
-    // QUICK CAPTURE one-tap launch (owner addendum 2026-11-18): the
-    // prominent card at the top of the mobile dashboard opens the ALOA
-    // panel directly in Quick Capture mode — record in 1 tap from home.
-    const { openPanel: openAloaPanel } = useAloa();
-    const { light: hapticLight } = useHapticFeedback();
-    const openAloaCapture = React.useCallback(() => openAloaPanel('capture'), [openAloaPanel]);
+    // Unified (Komplete) dashboard tab switch — Legal Matters vs Real Estate
+    // (the two halves of a combined practice) for the left-column widget.
     const [activeUnifiedTab, setActiveUnifiedTab] = useState<'matters' | 'properties'>('matters');
-    // Dismissible Vox card (owner brief 2026-11-24): hidden after dismissal;
-    // re-evaluated on every mount against the 7-day rule (dismissed ≥7 days
-    // ago AND Vox unused ≥7 days). Local state only flips to false — the
-    // re-surface decision comes from storage, so it holds across reloads.
-    const [voxCardVisible, setVoxCardVisible] = useState(() => shouldShowVoxCard());
     
     // De-structure state
     const { matters, contacts } = matterState;
@@ -282,9 +279,19 @@ const Dashboard: React.FC = () => {
 
     if (!currentUser) return null; // Avoid crash before auth is ready
 
+    // 2026-11-25 audit response (banner fatigue): CompleteSetupBanner and
+    // TrialNudgeBanner share ONE attention slot — setup wins (finishing
+    // onboarding is the activation driver); the nudge returns on its next
+    // milestone day once setup completes. TierAccessBanner (plan state) and
+    // BroadcastBanner (founder comms) keep their own lanes on purpose.
+    const attentionSlot = pickAttentionBanner({
+        setup: hasAnyRecords && setupChecklist?.dismissed === true,
+        trial: hasAnyRecords,
+    });
+
     return (
         <div className="h-full overflow-y-auto custom-scrollbar scroll-smooth-ios bg-slate-50 dark:bg-zinc-900">
-            <header className="sticky top-0 z-30 glass py-3 sm:py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-0 pt-safe">
+            <header className="sticky top-0 z-30 glass py-3 sm:py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-0">
                 <div className="min-w-0">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight truncate">Overview</h2>
                     <p className="text-2xs sm:text-xs font-medium text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
@@ -344,9 +351,12 @@ const Dashboard: React.FC = () => {
                     checklist has been dismissed — checklist OR banner, never both.
                     While the checklist widget is live it is the single onboarding
                     surface; once the user dismisses it, the banner takes over the
-                    remaining steps. */}
+                    remaining steps.
+                    2026-11-25: the setup banner occupies the shared attention
+                    slot — it suppresses the trial nudge for the day (banner
+                    coalescing; see pickAttentionBanner). */}
                 <ErrorBoundary fallback={null}>
-                    {hasAnyRecords && setupChecklist?.dismissed === true && <CompleteSetupBanner />}
+                    {attentionSlot === 'setup' && <CompleteSetupBanner />}
                 </ErrorBoundary>
 
                 {/* CRO AUDIT Track B — B8: trial nudge engine (in-app milestone banners).
@@ -354,90 +364,41 @@ const Dashboard: React.FC = () => {
                     Dismissible per-day via localStorage.
                     SIMPLIFY FIX: suppressed while the firm has zero records —
                     Day 0's message ("Add your first property or matter") duplicates
-                    the auto-opened create modal and the welcome flow. */}
+                    the auto-opened create modal and the welcome flow.
+                    2026-11-25: the nudge defers to the setup banner through the
+                    shared attention slot (banner coalescing). */}
                 <ErrorBoundary fallback={null}>
-                    {hasAnyRecords && <TrialNudgeBanner />}
+                    {attentionSlot === 'trial' && <TrialNudgeBanner />}
                 </ErrorBoundary>
 
-                {/* QUICK CAPTURE CARD (owner addendum 2026-11-18: "place a
-                    prominent, easily reachable 'Quick Capture' button on the
-                    mobile Dashboard… jump straight into recording in 1 tap").
-                    Phones only — desktop keeps the compact mic button in the
-                    top navigation bar. Opens the ALOA panel directly in
-                    Quick Capture mode (one unified voice + AI home).
-                    DISMISSIBLE (owner brief 2026-11-24): a × on the card hides
-                    it for good — the top header mic control and the
-                    bottom-right FAB are untouched and always available. The
-                    card re-surfaces only if it has been hidden ≥7 days AND
-                    Aloa Vox hasn't been used for ≥7 days. */}
-                <div className="md:hidden">
-                    {voxCardVisible && (
-                        <div
-                            role="button"
-                            tabIndex={0}
-                            aria-label="ALOA Vox — dictate a note, task or question, 1 tap to record"
-                            className="relative flex items-center gap-3 rounded-2xl border-2 border-primary-200 dark:border-primary-800 bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 p-4 pr-12 shadow-lg shadow-primary-500/5 active:scale-[0.99] transition-transform text-left mb-4 sm:mb-6 cursor-pointer"
-                            onClick={() => {
-                                hapticLight();
-                                stampVoxUsedAt();
-                                openAloaCapture();
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    hapticLight();
-                                    stampVoxUsedAt();
-                                    openAloaCapture();
-                                }
-                            }}
-                        >
-                            <span className="flex items-center justify-center w-12 h-12 rounded-full bg-primary-600 text-white shadow-md shrink-0">
-                                <MicrophoneIcon className="w-6 h-6" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                                <span className="block text-sm font-black text-slate-900 dark:text-white">
-                                    ALOA <span className="bg-gradient-to-r from-primary-600 to-primary-500 bg-clip-text text-transparent">Vox</span>
-                                </span>
-                                <span className="block text-xs text-slate-600 dark:text-zinc-300 leading-snug">
-                                    Dictate a note, task or question — 1 tap to record
-                                </span>
-                            </span>
-                            <ChevronRightIcon className="w-5 h-5 text-primary-500 shrink-0" />
-                            {/* Dismiss — persists the timestamp; the 7-day
-                                re-surface rule lives in voxUsageTracking. */}
-                            <Button
-                                variant="bare"
-                                size="sm"
-                                iconOnly
-                                aria-label="Dismiss Aloa Vox card"
-                                title="Hide this prompt"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    hapticLight();
-                                    dismissVoxCard();
-                                    setVoxCardVisible(false);
-                                }}
-                                className="absolute top-2.5 right-2.5 p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 hover:bg-white/70 dark:hover:bg-zinc-700/60 transition-colors"
-                            >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                                </svg>
-                            </Button>
-                        </div>
-                    )}
-                </div>
+                {/* ALOA VOX CARD RETIRED (2026-11-28 mobile audit): Home had
+                    THREE duplicate voice entry points — the rectangular
+                    "ALOA Vox — 1 tap to record" card, the top-bar mic and
+                    the ALOA FAB. The card is GONE; the top-bar mic is
+                    desktop-only now. ONE mobile door remains: the ALOA FAB —
+                    tap it to open ALOA, press-and-hold it to jump straight
+                    into ALOA Vox with recording already running (Help →
+                    ALOA Vox & Voice Guide documents the shortcut). */}
 
-                <div className="grid grid-cols-1 gap-4 sm:gap-8">
-                    {isLoading ? (
-                        <div className="w-full max-w-xl mx-auto">
-                            <Skeleton height={32} width="100%" className="rounded-full" />
-                        </div>
-                    ) : aiEnabled && (
-                        <div className="w-full max-w-2xl mx-auto">
-                            <DailyFocusView currentUser={currentUser} />
-                        </div>
-                    )}
-                </div>
+                {/* DailyFocus strip — rendered ONLY when it has content
+                    (loading skeleton or an AI-enabled focus card). The old
+                    unconditional wrapper put a zero-height empty grid into
+                    every desktop layout, which (a) added its own space-y
+                    margin and (b) made the stats row a later sibling, so
+                    the header→cards gap doubled. SPACING (2026-11-27). */}
+                {(isLoading || aiEnabled) && (
+                    <div className="grid grid-cols-1 gap-4 sm:gap-8">
+                        {isLoading ? (
+                            <div className="w-full max-w-xl mx-auto">
+                                <Skeleton height={32} width="100%" className="rounded-full" />
+                            </div>
+                        ) : (
+                            <div className="w-full max-w-2xl mx-auto">
+                                <DailyFocusView currentUser={currentUser} />
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* Stats Row */}
                 <div className="flex-shrink-0">

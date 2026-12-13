@@ -1,0 +1,274 @@
+/**
+ * Round 19/21/22 — Court Mode matter briefing: title + copyable suit
+ * number, court line, responsible lawyers, the NEXT DATE card
+ * (inline-editable — NextDateEditor), the matter-scoped mini-calendar,
+ * the saved endorsement (EndorsementEditor), accordions, and the Record
+ * outcome dock — a PaneLayout dock SIBLING after the scroller since the
+ * 2026-11-29 APK layout round (sticky-in-scroller painted content below
+ * the dock). Empty fields HIDDEN. ROUND 25: `safeDayKeyOf` +
+ * `calendarFocusDayKey` (diary auto-jump for confirmed dates).
+ */
+import PaneLayout from "../PaneLayout";
+import React, { useMemo, useState } from "react";
+import { Badge, Button, SectionErrorBoundary } from "../../ui";
+import type { CalendarEvent, Document, Matter, NotePage } from "../../../types";
+import type { CourtMatter } from "../courtModeUtils";
+import { endorsementOrderMs, SYNTHESIZED_HEARING_ID_PREFIX } from "../courtModeUtils";
+import { copyToClipboard } from "../../../utils/clipboard";
+import { useUI } from "../../../contexts/UIContext";
+import { formatDayKeyLong, safeDayKeyOf, timeLabelOf } from "./format";
+import { NextDateEditor } from "./NextDateEditor";
+import { EndorsementEditor } from "./EndorsementEditor";
+import { BriefingAccordions } from "./BriefingAccordions";
+import { MiniCalendar } from "./MiniCalendar";
+
+interface MatterBriefingProps {
+  matter: Matter;
+  courtMatter: CourtMatter;
+  notes: NotePage[];
+  documents: Document[];
+  events: CalendarEvent[];
+  matters: Matter[];
+  nonCourtEvents: CalendarEvent[];
+  /** ROUND 37 (owner spec 2026-11-30): the firm's custom event types —
+   *  name → colour drives the mini-calendar's per-type indicator dots
+   *  (the exact Dashboard grammar). */
+  eventTypes?: { name?: string; color?: string }[];
+  /** ROUND 37: Atrium lease-expiry automations — surfaced on the
+   *  mini-calendar dots with their own distinct colour so property dates
+   *  read alongside court and diary items. */
+  atriumEvents?: CalendarEvent[];
+  viewerId: string;
+  userNames: Record<string, string>;
+  today: string;
+  captureBusy: boolean;
+  headingRef: React.RefObject<HTMLHeadingElement>;
+  onOpenCompose: () => void;
+  onOpenDocument: (documentId: string) => void;
+  onViewAllNotes: () => void;
+  onAddCourtDetails: () => void;
+  onUseDate: (dateISO: string) => void;
+  /** ROUND 25: the diary calendar jumps to this month/date and selects it
+   *  (set when a dictated date is confirmed or a NEXT DATE edit commits). */
+  calendarFocusDayKey?: string | null;
+  /** ROUND 25: bubble a committed NEXT DATE edit up to the diary focus. */
+  onCalendarFocus?: (dayKey: string) => void;
+}
+
+export const MatterBriefing: React.FC<MatterBriefingProps> = ({
+  matter,
+  courtMatter,
+  notes,
+  documents,
+  events,
+  matters,
+  nonCourtEvents,
+  eventTypes,
+  atriumEvents,
+  viewerId,
+  userNames,
+  today,
+  captureBusy,
+  headingRef,
+  onOpenCompose,
+  onOpenDocument,
+  onViewAllNotes,
+  onAddCourtDetails,
+  onUseDate,
+  calendarFocusDayKey,
+  onCalendarFocus,
+}) => {
+  const { addToast } = useUI();
+  // ROUND 23: "No next date recorded." opens the SAME inline editor directly
+  // — one press, no round-trip through Record outcome.
+  const [settingNextDate, setSettingNextDate] = useState(false);
+
+  const handleCopySuit = async (suitNumber: string) => {
+    const copied = await copyToClipboard(suitNumber);
+    if (copied) addToast("Suit number copied", { type: "success" });
+    else addToast("Could not copy the suit number.", { type: "error" });
+  };
+
+  const isMine = (matter.assignedUsers || []).includes(viewerId);
+  // ROUND 23: chronological by the SITTING date (the jacket's Date line) so a
+  // backdated record slots into order; endorsements and plain notes stay
+  // DISTINCT lists — never an awkward "and notes" label.
+  const endorsements = notes
+    .filter((note) => note.type === "endorsement" && !note.archivedAt)
+    .sort((left, right) => endorsementOrderMs(right) - endorsementOrderMs(left) || right.id.localeCompare(left.id));
+  const lastEndorsement = endorsements[0] || null;
+  const previousEndorsements = endorsements.slice(1);
+  const plainNotes = notes.filter((note) => note.type !== "endorsement" && !note.archivedAt);
+
+  const nextHearing = courtMatter.upcomingHearings[0] || null;
+  const responsibleNames = (matter.assignedUsers || []).map((id) => userNames[id] ?? id);
+  const courtLine = [matter.court, matter.judicialDivision, matter.courtRoom].filter(Boolean).join(" · ");
+
+  // Round 21 — the mini-calendar's clash surface. ROUND 37 (owner spec
+  // 2026-11-30): the surface now mirrors the Dashboard calendar — EVERY
+  // visible non-cancelled diary item feeds the dots (hearings, mentions,
+  // meetings, deadlines, internal items), each carrying its EVENT-TYPE
+  // colour, plus the Atrium lease-expiry automations with their own
+  // distinct orange. The My|Firm scope toggle still filters attendance.
+  const typeColorByName = useMemo(() => {
+    const map = new Map<string, string | undefined>();
+    for (const type of eventTypes || []) {
+      if (type?.name) map.set(type.name, type.color);
+    }
+    return map;
+  }, [eventTypes]);
+  const calendarEntries = useMemo(
+    () =>
+      [...(atriumEvents || []), ...events]
+        .filter((event) => event.status !== "Cancelled")
+        .map((event) => {
+          const eventMatter = matters.find((candidate) => candidate.id === event.matterId);
+          const eventAssignees = event.assignedUsers || [];
+          const isAtriumAuto = (event as { source?: string }).source === "atrium_auto";
+          return {
+            eventId: event.id,
+            matterId: event.matterId || "",
+            matterTitle: eventMatter?.title || event.title || "Court item",
+            suitNumber: eventMatter?.suitNumber,
+            court: eventMatter?.court,
+            purpose: event.type || "Hearing",
+            date: event.date,
+            attendeeIds: eventAssignees.length > 0 ? eventAssignees : (eventMatter?.assignedUsers || []),
+            // ROUND 48 (CHECK DATES §1): the matter's own roster — an
+            // independent My-diary match when the event's assignees name
+            // other counsel (the viewer is responsible for the MATTER).
+            matterAssignedIds: eventMatter?.assignedUsers || [],
+            eventTypeColor: isAtriumAuto ? "orange" : typeColorByName.get(event.type),
+            createdById: (event as { created_by?: string }).created_by,
+          };
+        }),
+    [atriumEvents, events, matters, typeColorByName],
+  );
+
+  return (
+    <PaneLayout
+      scrollerProbe="court-scroller"
+      dockProbe="court-dock"
+      bodyClassName="space-y-4 px-3 pb-3 pt-3"
+      dock={
+        <Button variant="primary" size="lg" type="button" fullWidth minTouchTarget onClick={onOpenCompose}>
+          Record outcome
+        </Button>
+      }
+    >
+        <SectionErrorBoundary sectionName="Matter details">
+          <div className="rounded-md border border-hairline bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+            <div className="flex items-start justify-between gap-2">
+              <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-base font-extrabold leading-snug text-strong">
+                {matter.title}
+              </h2>
+              {matter.suitNumber ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  className="flex-shrink-0"
+                  onClick={() => void handleCopySuit(matter.suitNumber || "")}
+                >
+                  Copy
+                </Button>
+              ) : null}
+            </div>
+            {matter.suitNumber || matter.referenceNumber ? (
+              <p className="mt-1 break-words text-sm font-semibold text-body">
+                {[matter.suitNumber, matter.referenceNumber ? `Ref ${matter.referenceNumber}` : ""].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
+            {courtLine ? (
+              <p className="mt-1 break-words text-sm text-body">{courtLine}</p>
+            ) : (
+              <Button variant="ghost" size="sm" type="button" className="mt-1 -ml-2" onClick={onAddCourtDetails}>
+                Add court details
+              </Button>
+            )}
+            {matter.presidingJudge ? <p className="mt-1 break-words text-sm text-body">{matter.presidingJudge}</p> : null}
+            {responsibleNames.length ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <p className="text-sm text-body">Responsible: {responsibleNames.join(", ")}</p>
+                {!isMine ? <Badge tone="info">Colleague&apos;s matter</Badge> : null}
+              </div>
+            ) : null}
+            {matter.opposingCounsel ? <p className="mt-1 break-words text-sm text-body">Opposing counsel: {matter.opposingCounsel}</p> : null}
+          </div>
+        </SectionErrorBoundary>
+
+        <SectionErrorBoundary sectionName="Next date">
+          {nextHearing || settingNextDate ? (
+            <NextDateEditor
+              matter={matter}
+              hearing={nextHearing || { id: `${SYNTHESIZED_HEARING_ID_PREFIX}${matter.id}`, date: "", title: "Next adjourned date" }}
+              events={events}
+              matters={matters}
+              viewerId={viewerId}
+              userNames={userNames}
+              today={today}
+              captureBusy={captureBusy}
+              onDateSet={onCalendarFocus}
+            />
+          ) : (
+            /* ROUND 23 (owner spec §5): setting the next date is one direct
+             * press from the empty state — no round-trip through Record
+             * outcome, no awkward loop when an endorsement already exists. */
+            <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-edge bg-surface-2 p-3">
+              <p className="text-sm text-body">No next date recorded.</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                disabled={captureBusy}
+                onClick={() => setSettingNextDate(true)}
+              >
+                Set next date
+              </Button>
+            </div>
+          )}
+          {courtMatter.upcomingHearings.length > 1 ? (
+            <div className="mt-2 space-y-1.5">
+              <p className="text-2xs font-black uppercase tracking-widest text-subtle">
+                Upcoming ({courtMatter.upcomingHearings.length - 1})
+              </p>
+              {courtMatter.upcomingHearings.slice(1).map((hearing) => (
+                <p key={hearing.id} className="flex items-baseline gap-2 text-sm">
+                  <span className="font-semibold">{formatDayKeyLong(safeDayKeyOf(hearing.date) ?? "")}</span>
+                  {timeLabelOf(hearing.date) ? <span className="text-body">{timeLabelOf(hearing.date)}</span> : null}
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </SectionErrorBoundary>
+
+        <SectionErrorBoundary sectionName="Check dates">
+          <MiniCalendar
+            entries={calendarEntries}
+            matterId={matter.id}
+            today={today}
+            onUseDate={onUseDate}
+            captureBusy={captureBusy}
+            viewerId={viewerId}
+            focusDayKey={calendarFocusDayKey}
+          />
+        </SectionErrorBoundary>
+
+        {lastEndorsement ? (
+          <EndorsementEditor note={lastEndorsement} matter={matter} captureBusy={captureBusy} />
+        ) : null}
+
+        <BriefingAccordions
+          previousEndorsements={previousEndorsements}
+          plainNotes={plainNotes}
+          documents={documents}
+          nonCourtEvents={nonCourtEvents}
+          captureBusy={captureBusy}
+          onViewAllNotes={onViewAllNotes}
+          onOpenDocument={onOpenDocument}
+        />
+    </PaneLayout>
+  );
+};
+
+export default MatterBriefing;

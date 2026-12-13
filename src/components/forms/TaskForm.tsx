@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Task, Matter, User, TaskStatus, ChecklistTemplate, Checklist, AppMode, Document, TaskPriority } from '../../types';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 import { TasksIcon, CalendarIcon, OfficeBuildingIcon, PlusIcon, XIcon, SaveIcon, UserCircleIcon, ShieldCheckIcon } from '../../constants';
@@ -8,6 +8,8 @@ import { useUI } from '../../contexts/UIContext';
 // AloaTaskCoach import removed — the ARIA Smart Assistant panel was removed
 // from the New Task modal per user request.
 import { useProduct } from '../../contexts/ProductContext';
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
 
 interface TaskFormProps {
   matters: Matter[];
@@ -61,6 +63,41 @@ const TaskForm: React.FC<TaskFormProps> = ({
   const [assigneeType, setAssigneeType] = useState<'team' | 'client' | 'tenant'>('team');
 
   const isEditing = !!taskToEdit;
+
+  // ── ALOA VOX (ROUND 42 — context-aware dictation into the task form):
+  //    dictate the task — the words stream into the Description live, and
+  //    on Stop the form pass extracts the structured fields. Application is
+  //    strictly NO-CLOBBER: title / due date / assignee land only in fields
+  //    that are still empty; anything the lawyer already filled stays.
+  //    Nothing submits on its own — the user reviews and saves.
+  const descriptionRef = useRef(description);
+  useEffect(() => { descriptionRef.current = description; }, [description]);
+  const applyVoxFields = (fields: Record<string, string>) => {
+    if (fields.title && !title.trim()) setTitle(fields.title.slice(0, 160));
+    if (fields.dueDate && !dueDate) setDueDate(fields.dueDate.slice(0, 10));
+    const spokenAssignee = (fields.assignee || '').trim().toLowerCase();
+    if (spokenAssignee) {
+      const spokenFirst = spokenAssignee.split(/\s+/)[0];
+      const match = users.find(u => {
+        const name = (u.name || '').toLowerCase();
+        return name === spokenAssignee || name.split(/\s+/)[0] === spokenFirst;
+      });
+      if (match) setAssignedUsers(prev => new Set(prev).add(match.id));
+    }
+  };
+  const taskVox = useStreamingVox({
+    surface: 'form',
+    formFields: [
+      { key: 'title', label: 'Task title', type: 'text', currentValue: title },
+      { key: 'description', label: 'Task details', type: 'longtext', currentValue: description },
+      { key: 'dueDate', label: 'Due date', type: 'date', currentValue: dueDate || '' },
+      { key: 'assignee', label: 'Assignee (person the dictation names)', type: 'text', currentValue: '' },
+    ],
+    getText: () => descriptionRef.current,
+    onText: (text) => setDescription(text),
+    onFields: applyVoxFields,
+    onError: (message, opts) => addToast(message, opts),
+  });
 
     // --- EFFECT: ALOA Form Update Listener ---
     useEffect(() => {
@@ -215,6 +252,9 @@ const TaskForm: React.FC<TaskFormProps> = ({
             <TasksIcon className="w-3.5 h-3.5" />
             </div>
             <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Details</h3>
+            <div className="ml-auto flex items-center gap-2">
+              <VoxTrigger vox={taskVox} ariaLabelPrefix="Task details" reformatAvailable={!!description.trim()} />
+            </div>
           </div>
 
           <div className="space-y-2 group">

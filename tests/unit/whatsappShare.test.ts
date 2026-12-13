@@ -58,7 +58,7 @@ describe('looksLikePhone — the wa.me handoff guard (messaging audit)', () => {
   });
   it('rejects email recipients — the garbage wa.me/<email-digits> link class', () => {
     expect(looksLikePhone('resident@example.com')).toBe(false);
-    expect(looksLikePhone('ada.okafor@gmail.com')).toBe(false);
+    expect(looksLikePhone('ada.okafor@example.com')).toBe(false);
   });
   it('rejects short ids, names and blank values', () => {
     expect(looksLikePhone('')).toBe(false);

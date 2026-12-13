@@ -141,7 +141,11 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
                     {isDue ? 'Review overdue' : isSoon ? `Review in ${daysUntil} day${daysUntil === 1 ? '' : 's'}` : `Review ${formatDate(reminder.remindAt)}`}
                 </span>
 
-                <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity ml-1">
+                {/* TOUCH-VISIBILITY FIX: was `opacity-100 md:opacity-0 md:group-hover:
+                    opacity-100 md:group-focus-within:opacity-100` — hover/focus-within
+                    reveal never fires on touch, so these chip actions were invisible
+                    on WebViews ≥768px. Always rendered now. */}
+                <div className="flex items-center gap-1 ml-1">
                     {isDue && (
                         <button onClick={dismissReminder} aria-label="Mark Done" title="Mark Done" className="hover:text-green-600 bg-white/50 dark:bg-black/20 rounded p-0.5">
                             <CheckCircleIcon className="w-3 h-3" />
@@ -225,19 +229,24 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
 
     return (
         <div className="relative inline-flex" onClick={(e) => e.stopPropagation()}>
+            {/* TOUCH-VISIBILITY FIX: was `opacity-100 md:opacity-0 md:group-hover:
+                opacity-100 md:group-focus-within:opacity-100` — the bell was a
+                hover-only reveal, invisible on every touch WebView ≥768px (and a
+                slate-400 ghost below). Now always visible at AA contrast
+                (slate-500 = 4.6:1 on white) at every breakpoint. */}
             <Button
                 ref={anchorRef}
                 variant="bare"
                 size="sm"
                 iconOnly
                 onClick={(e) => { e.stopPropagation(); setIsOpen(!isOpen); }}
-                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 flex items-center justify-center p-1.5 rounded-md text-slate-400 hover:text-primary-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all shadow-sm sm:shadow-none"
+                className="flex items-center justify-center p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Set Review Reminder"
                 aria-label="Set review reminder"
                 aria-haspopup="true"
                 aria-expanded={isOpen}
             >
-                <BellPlusIcon className="w-3.5 h-3.5" />
+                <BellPlusIcon className="w-4 h-4" />
             </Button>
             {/* PORTAL: renders at document.body — immune to the matter card's
                 overflow-hidden, so every preset is fully visible & clickable. */}

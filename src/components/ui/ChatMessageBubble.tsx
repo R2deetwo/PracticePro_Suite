@@ -6,6 +6,10 @@
  * - Edit: available ONLY on own messages (isMe === true)
  * - Delete: available ONLY on own messages (isMe === true)
  * - Three-dot menu ONLY on own messages (isMe === true)
+ *
+ * ROUND 37 (owner spec 2026-11-30): the OWN bubble is the SOFT BLUE-GRAY
+ * tier (bg-sky-100/80 + sky border, dark slate text — AA legible) instead
+ * of the harsh saturated blue; incoming stays the neutral slate bubble.
  * - Right-aligned for own messages, left-aligned for others
  * - Timestamp right-aligned inside the bubble
  * - Menu renders via React Portal to document.body (escapes all overflow/stacking)
@@ -161,7 +165,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                         </div>
                     </div>
                 ) : (
-                    <div className={`px-3.5 py-1.5 rounded-2xl text-sm shadow-sm min-w-0 ${isMe ? 'bg-primary-600 text-white rounded-br-md' : 'bg-slate-100 dark:bg-zinc-800 text-slate-900 dark:text-white rounded-bl-md'}`}>
+                    <div className={`px-3.5 py-1.5 rounded-2xl text-sm shadow-sm min-w-0 ${isMe ? 'bg-sky-100/80 text-slate-900 border border-sky-200/80 dark:bg-sky-900/30 dark:text-slate-100 dark:border-sky-800/60 rounded-br-md' : 'bg-slate-100 dark:bg-zinc-800 text-slate-900 dark:text-white rounded-bl-md'}`}>
                         {/* break-words (NOT break-all): break-all makes the
                             browser treat ONE character as the minimum line
                             width, so short words like "WELL?" wrap mid-word
@@ -170,7 +174,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                             unbroken strings (URLs, hashes) without ever
                             splitting a normal word. */}
                         <p className="leading-snug whitespace-pre-wrap break-words">{content}</p>
-                        <span className={`block text-2xs mt-0.5 text-right ${isMe ? 'text-primary-200' : 'text-slate-400'}`}>
+                        <span className={`block text-2xs mt-0.5 text-right ${isMe ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400'}`}>
                             {isEdited && <span className="italic mr-1 opacity-80">edited</span>}
                             {timeStr}
                         </span>

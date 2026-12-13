@@ -144,9 +144,10 @@ const paginate = (rawHtml: string): string[] => {
 const PageSheet: React.FC<{
     html: string;
     zoomPercent: number;
+    selectable?: boolean;
     pageLabel?: string;
     totalPages?: number;
-}> = ({ html, zoomPercent, pageLabel, totalPages }) => {
+}> = ({ html, zoomPercent, selectable, pageLabel, totalPages }) => {
     const scale = zoomPercent / 100;
     // A4 dimensions in mm
     const widthMm = 210 * scale;
@@ -169,7 +170,7 @@ const PageSheet: React.FC<{
                 }}
             >
                 <div
-                    className="html-page-sheet"
+                    className={`html-page-sheet${selectable ? ' selectable' : ''}`}
                     dangerouslySetInnerHTML={{
                         __html: sanitize(html) || '<p style="color:#94a3b8;text-align:center;padding:40px;">No content on this page.</p>',
                     }}
@@ -363,6 +364,8 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             ) {
                 return;
             }
+            const isArrowKey = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key);
+            if (isFullScreen && isArrowKey && (e.shiftKey || window.getSelection()?.toString())) return;
             if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
                 e.preventDefault();
                 nextPage();
@@ -384,7 +387,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             } else if ((e.ctrlKey || e.metaKey) && e.key === '0') {
                 e.preventDefault();
                 zoomReset();
-            } else if (e.key === 'f' || e.key === 'F') {
+            } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) {
                 e.preventDefault();
                 setShowThumbnails(v => !v);
             } else if (e.key === 'r' || e.key === 'R') {
@@ -542,35 +545,37 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             <style>{pageSheetCss}</style>
 
             {/* ─── Top toolbar ─── */}
+            {/* MOBILE AUDIT (2026-11-28): the toolbar used to be a single
+                no-wrap row — the flex-shrink-0 page-nav and zoom groups
+                crushed the title paragraph to a ~1-character-wide column,
+                which wrapped "Motion on Notice" ONE LETTER PER LINE (the
+                reported red-circled stacking). Now the row wraps: on
+                phones the file title owns its own full-width line
+                (single-line, ellipsized) and the nav + zoom groups flow
+                onto the row below — nothing overflows the right edge
+                (the zoom-out button used to be clipped off-screen). */}
             <div
-                className={`flex items-center justify-between gap-2 px-3 py-2 border-b flex-shrink-0 ${
+                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
                     isDark
                         ? 'bg-zinc-900 border-zinc-800'
                         : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
                 }`}
             >
-                {/* Left: file info + close */}
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                    {isFullScreen && onRequestClose && (
-                        <button
-                            onClick={onRequestClose}
-                            className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                                isDark
-                                    ? 'text-zinc-300 hover:bg-zinc-800'
-                                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-700'
-                            }`}
-                            aria-label="Close"
-                        >
-                            <X className="w-4 h-4" />
-                        </button>
-                    )}
+                {/* Left: file info ONLY — no close button here anymore
+                    (2026-12-01 immersive-bar cleanup): the × lives in the
+                    right toolbar beside Print. Full row on phones so the
+                    title can never be crushed to one character per line. */}
+                <div className="flex items-center gap-2 min-w-0 basis-full sm:basis-auto sm:flex-1">
                     <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center">
                         <svg className="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                         </svg>
                     </div>
                     <div className="min-w-0">
-                        <p className={`text-xs font-bold truncate ${isDark ? 'text-zinc-200' : 'text-slate-700 dark:text-zinc-200'}`}>
+                        <p
+                            title={title || 'Document'}
+                            className={`text-xs font-bold truncate ${isDark ? 'text-zinc-200' : 'text-slate-700 dark:text-zinc-200'}`}
+                        >
                             {title || 'Document'}
                         </p>
                     </div>
@@ -701,6 +706,19 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         <Printer className="w-4 h-4" />
                     </button>
 
+                    {/* Exit Immersive Mode — the ONE close affordance, beside
+                        Print, exact toolbar-button styling (2026-12-01). */}
+                    {isFullScreen && onRequestClose && (
+                        <button
+                            onClick={onRequestClose}
+                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
+                            title="Exit Immersive Mode (Esc)"
+                            aria-label="Exit Immersive Mode"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    )}
+
                     {/* Download as HTML */}
                     <button
                         onClick={handleDownloadHtml}
@@ -710,12 +728,13 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         <Download className="w-4 h-4" />
                     </button>
 
-                    {/* Full-screen toggle (only when not already full-screen) */}
+                    {/* Immersive Mode toggle (only when not already immersive) */}
                     {!isFullScreen && onRequestFullScreen && (
                         <button
                             onClick={onRequestFullScreen}
                             className="w-7 h-7 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition-colors flex items-center justify-center"
-                            title="Open in full screen"
+                            title="Immersive Mode"
+                            aria-label="Open Immersive Mode"
                         >
                             <Maximize2 className="w-4 h-4" />
                         </button>
@@ -742,6 +761,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                                     <PageSheet
                                         html={pageHtml}
                                         zoomPercent={Math.round(actualScale * 100)}
+                                        selectable={isFullScreen}
                                         pageLabel={String(idx + 1)}
                                         totalPages={pageCount}
                                     />
@@ -761,6 +781,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                             <PageSheet
                                 html={pages[safeCurrentPage] || ''}
                                 zoomPercent={Math.round(actualScale * 100)}
+                                selectable={isFullScreen}
                                 pageLabel={String(safeCurrentPage + 1)}
                                 totalPages={pageCount}
                             />
@@ -834,6 +855,10 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             )}
 
             {/* ─── Bottom hint ─── */}
+            {/* MOBILE AUDIT (2026-11-28): keyboard chords (Ctrl +/-, ESC…)
+            are desktop vocabulary that overflowed and collided with the
+            floating ALOA FAB on phones — touch devices get the two
+            gestures that actually exist there. */}
             <div
                 className={`flex-shrink-0 px-4 py-1.5 border-t text-center ${
                     isDark
@@ -842,7 +867,8 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                 }`}
             >
                 <p className={`text-3xs ${isDark ? 'text-zinc-500' : 'text-slate-400 dark:text-zinc-500'}`}>
-                    ← → navigate • Ctrl +/− zoom • Ctrl 0 fit • F thumbnails • R reading • ESC exit
+                    <span className="md:hidden">Swipe / tap ← → to change pages — pinch to zoom</span>
+                    <span className="hidden md:inline">← → navigate • Ctrl +/− zoom • {isFullScreen ? 'Ctrl/Cmd+F find • continuous for all pages • ' : ''}Ctrl 0 fit • F thumbnails • R reading • ESC exit</span>
                 </p>
             </div>
         </div>

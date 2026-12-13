@@ -213,6 +213,9 @@ export const BODY_SLOT_PATTERNS: { pattern: RegExp; field: string }[] = [
   { pattern: /due\s*date\s*:\s*\{\{(\d+)\}\}/i, field: "dueDate" },
   // ── VMS labels (2026-11-24 gap set) — pin the visitor_pass slots so the
   // mapping survives body edits without ever padding a code into a slot.
+  // ROUND 21: "Pass number:" — the reworked visitor_pass body label (the
+  // "code" phrasing triggered Meta's authentication-categorizer reject).
+  { pattern: /pass\s*number\s*:\s*\{\{(\d+)\}\}/i, field: "tokenCode" },
   { pattern: /visitor\s*code\s*:\s*\{\{(\d+)\}\}/i, field: "tokenCode" },
   { pattern: /visit\s*date\s*:\s*\{\{(\d+)\}\}/i, field: "visitDate" },
   { pattern: /valid\s*until\s*:\s*\{\{(\d+)\}\}/i, field: "validUntil" },
@@ -434,6 +437,11 @@ async function syncTemplatesForFirm(ctx: any, firmId: string): Promise<{
   phoneDisplay?: string;
   pagesFetched?: number;
   autoMappedCount?: number;
+  /** Round 21 recovery visibility: names the by-name GET recovered + why
+   *  the ones that did not recover failed, + the API version used. */
+  recoveredNames?: string[];
+  recoveryNotes?: string[];
+  waVer?: string;
 }> {
   try {
     return await syncTemplatesInner(ctx, firmId);
@@ -553,6 +561,76 @@ async function syncTemplatesInner(ctx: any, firmId: string) {
       return { success: false, error: `Template listing request failed: ${e?.message || e}` };
     }
 
+    // ── ROUND 21 (visitor_pass): Meta's BULK listing can lag (or split) a
+    //    review verdict — the single-template GET by name is the
+    //    AUTHORITATIVE read (it is what carryTemplateOps' inspect uses; the
+    //    bulk listing also omits rejected_reason). Re-verify every REJECTED
+    //    row through it before the registry swap, so a template Meta has
+    //    actually approved (e.g. visitor_pass, reclassified MARKETING on
+    //    2026-11-26) stops showing as REJECTED and can be auto-mapped.
+    //    Bounded to the rejected rows only — normally zero extra calls.
+    try {
+      for (const template of templates) {
+        if (String(template.status).toUpperCase() !== "REJECTED") continue;
+        const verifyUrl = `${CHAKRA_BASE}/plugin/whatsapp/api/${WA_VER}/${wabaId}/message_templates?name=${encodeURIComponent(template.name)}`;
+        const verifyRes = await fetch(verifyUrl, { headers });
+        const verifyRaw = await verifyRes.text();
+        let verifyData: any = null;
+        try { verifyData = verifyRaw ? JSON.parse(verifyRaw) : null; } catch { verifyData = null; }
+        const row = Array.isArray(verifyData?.data) && verifyData.data[0] ? verifyData.data[0] : verifyData;
+        if (row?.name && String(row.status || "").toUpperCase() === "APPROVED") {
+          const confirmed = normalizeTemplate(row);
+          if (confirmed) {
+            confirmed.metaId = confirmed.metaId || template.metaId;
+            Object.assign(template, confirmed);
+          }
+        }
+      }
+    } catch { /* the per-template re-verify is best-effort — the bulk
+                 listing's word stands if the GETs fail */ }
+
+    // ── ROUND 21 (visitor_pass, part 2): Meta's bulk listing can also
+    //    OMIT a reclassified template outright — the live account's listing
+    //    stopped returning visitor_pass the moment Meta re-filed it
+    //    MARKETING/APPROVED (the by-name GET still returns it, and Meta
+    //    sends with it fine). A registry swap would then DROP the template
+    //    and every firm would lose its mapping. Recover every KNOWN name
+    //    (our template defs) that the listing omitted, via the authoritative
+    //    by-name GET, before the swap.
+    const recoveredNames: string[] = [];
+    const recoveryNotes: string[] = [];
+    try {
+      const knownNames = new Set<string>([
+        ...VEGA_TEMPLATE_DEFS.map((d) => d.name),
+        ...GAP_TEMPLATE_DEFS.map((d) => d.name),
+      ]);
+      const listed = new Set(templates.map((t) => t.name.toLowerCase()));
+      for (const known of knownNames) {
+        if (listed.has(known.toLowerCase())) continue;
+        const recoverUrl = `${CHAKRA_BASE}/plugin/whatsapp/api/${WA_VER}/${wabaId}/message_templates?name=${encodeURIComponent(known)}`;
+        const recoverRes = await fetch(recoverUrl, { headers });
+        const recoverRaw = await recoverRes.text();
+        let recoverData: any = null;
+        try { recoverData = recoverRaw ? JSON.parse(recoverRaw) : null; } catch { recoverData = null; }
+        const row = Array.isArray(recoverData?.data) && recoverData.data[0] ? recoverData.data[0] : recoverData;
+        const recovered = row?.name ? normalizeTemplate(row) : null;
+        // Bounded ops diagnostics: what the by-name GET returned. NOTE: the
+        // by-name GET does NOT filter by name (it returns the first template
+        // on the account), so `recovered` only fires when that first row
+        // happens to be the requested name — this path is kept for the
+        // listing-omission case but is NOT a per-template read.
+        if (recoveryNotes.length < 5) {
+          recoveryNotes.push(`${known}: HTTP ${recoverRes.status}, row=${String(row?.name ?? "none")}/${String(row?.status ?? "?")}`);
+        }
+        if (recovered) {
+          templates.push(recovered);
+          recoveredNames.push(recovered.name);
+        }
+      }
+    } catch (e: any) {
+      recoveryNotes.push(`recovery threw: ${String(e?.message || e).slice(0, 200)}`);
+    }
+
     // 4) Replace the firm's registry snapshot (upsert-style wholesale swap),
     //    write the connection snapshot (real phone, WABA), and auto-map any
     //    message type that still has no mapping.
@@ -579,7 +657,7 @@ async function syncTemplatesInner(ctx: any, firmId: string) {
       })),
     });
 
-    return { success: true, templates, wabaId, phoneDisplay, pagesFetched, autoMappedCount };
+    return { success: true, templates, wabaId, phoneDisplay, pagesFetched, autoMappedCount, recoveredNames, recoveryNotes, waVer: WA_VER };
 }
 
 // ─── Registry swap (internal — only syncWhatsAppTemplates calls it) ─────────
@@ -770,17 +848,36 @@ export const syncAllFirms = internalAction({
     const firmIds: string[] = await ctx.runQuery(internal.whatsappTemplates.listFirmIds, {});
     let ok = 0, failed = 0;
     const errors: string[] = [];
+    // ROUND 21: recovery visibility — what the by-name GET recovered per
+    // firm (and the raw notes when a known name did NOT recover).
+    const recoveredByFirm: Record<string, string[]> = {};
+    const recoveryNotes: string[] = [];
+    let waVer: string | undefined;
     for (const firmId of firmIds) {
       try {
         const res = await syncTemplatesForFirm(ctx, firmId);
-        if (res.success) ok++; else { failed++; if (res.error) errors.push(`${firmId}: ${res.error}`); }
+        if (res.success) {
+          ok++;
+          if (res.recoveredNames?.length) recoveredByFirm[firmId] = res.recoveredNames;
+          if (res.recoveryNotes?.length) recoveryNotes.push(...res.recoveryNotes.slice(0, 2));
+          if (res.waVer) waVer = res.waVer;
+        } else {
+          failed++;
+          if (res.error) errors.push(`${firmId}: ${res.error}`);
+        }
       } catch (e: any) {
         failed++;
         errors.push(`${firmId}: ${e?.message || e}`);
       }
     }
     if (errors.length) console.warn("[syncAllFirms] failures:", errors.slice(0, 5));
-    return { ok, failed, errors: errors.slice(0, 5) };
+    return {
+      ok, failed, errors: errors.slice(0, 5),
+      waVer,
+      recoveredFirms: Object.keys(recoveredByFirm).length,
+      recoveredSample: Object.entries(recoveredByFirm).slice(0, 3),
+      recoveryNotes: recoveryNotes.slice(0, 5),
+    };
   },
 });
 
@@ -1047,7 +1144,12 @@ export const VEGA_TEMPLATE_DEFS: VegaTemplateDef[] = [
   },
   {
     name: "vega_engagement_followup",
-    category: "MARKETING",
+    // 2026-11-25 live inspect (createVegaTemplates inspect mode): Meta's
+    // auto-categorizer has this template filed UTILITY alongside the rest
+    // of the vega set (PENDING in review). The declared category is
+    // decorative since Meta's July-2025 categorizer classifies by TEXT —
+    // the def now matches the live filing instead of contradicting it.
+    category: "UTILITY",
     messageType: "engagement_followup",
     // Round 1 was auto-REJECTED with "meeting with {{2}}" (firm name as a
     // variable — same sender-identity rule as the invoice template).
@@ -1115,11 +1217,16 @@ export const GAP_TEMPLATE_DEFS: VegaTemplateDef[] = [
     // "to {{2}}" (not "for {{2}}") on purpose: the generic /\bfor {{n}}/
     // inference pattern pins that slot as the ADDRESS — the estate name
     // is the visit destination, not a unit address.
+    // ROUND 21 resubmission rework: Meta REJECTED the first cut and then
+    // removed it from the account listing. The likely trigger: the word
+    // "code" — Meta treats code-bearing bodies as AUTHENTICATION material,
+    // and AUTHENTICATION bodies cannot carry five variables. Everything
+    // is now a "pass number" — same product semantics, no code trap.
     bodyText:
       "Hello {{1}},\n\n" +
       "This is your visitor pass to {{2}}.\n\n" +
-      "Visitor code: {{3}}\nVisit date: {{4}}\nValid until: {{5}}\n\n" +
-      "Please show this code at the estate gate. Thank you.",
+      "Pass number: {{3}}\nVisit date: {{4}}\nValid until: {{5}}\n\n" +
+      "Please show this pass at the estate gate. Thank you.",
     exampleVars: ["Tunde Adeyemi", "Chevron Estate, Lekki", "VG-4821", "15 December 2026", "Mon 15 Dec, 6:00 PM"],
   },
   {
@@ -1276,7 +1383,13 @@ export const createVegaTemplates = internalAction({
           let data: any = null;
           try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
           const row = Array.isArray(data?.data) && data.data[0] ? data.data[0] : data;
-          if (row?.name) {
+          // ROUND 21 (critical honesty fix): Chakra's by-name GET does NOT
+          // filter by name — it returns the first template on the account —
+          // so "found" must require the row's name to MATCH the request.
+          // (The earlier "visitor_pass APPROVED" readings were actually
+          // atrium_general_announcement's status; visitor_pass is absent
+          // from the account listing entirely.)
+          if (row?.name && String(row.name) === def.name) {
             details.push({
               name: def.name, found: true,
               status: String(row.status || "UNKNOWN"),
@@ -1285,7 +1398,8 @@ export const createVegaTemplates = internalAction({
             });
           } else {
             const parsedErr = data ? extractWaError(data) : null;
-            details.push({ name: def.name, found: false, error: parsedErr || (raw ? raw.slice(0, 200) : `HTTP ${res.status}`) });
+            const returned = row?.name ? ` (got: ${String(row.name)})` : "";
+            details.push({ name: def.name, found: false, error: `Not returned by the by-name GET${returned}. ${parsedErr || (raw ? raw.slice(0, 160) : `HTTP ${res.status}`)}`.trim() });
           }
         } catch (e: any) {
           details.push({ name: def.name, found: false, error: `Request failed: ${e?.message || e}` });

@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-24T16:03:27.013Z",
+  "generatedAt": "2026-12-01T00:59:01.153Z",
   "totals": {
-    "button": 1611,
-    "input": 404,
+    "button": 1571,
+    "input": 401,
     "select": 139,
     "textarea": 58
   },
-  "total": 2212,
+  "total": 2169,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -60,7 +60,7 @@
       "button": 1
     },
     "src/components/ConvexErrorBoundary.tsx": {
-      "button": 6
+      "button": 7
     },
     "src/components/CookieConsent.tsx": {
       "button": 2
@@ -78,8 +78,7 @@
       "button": 1
     },
     "src/components/DocumentList.tsx": {
-      "button": 26,
-      "input": 2
+      "button": 3
     },
     "src/components/DocumentPreview.tsx": {
       "button": 3
@@ -246,7 +245,7 @@
       "button": 3
     },
     "src/components/aloa/AloaChat.tsx": {
-      "button": 35,
+      "button": 32,
       "input": 1
     },
     "src/components/aloa/AloaFAB.tsx": {
@@ -326,7 +325,7 @@
       "input": 2
     },
     "src/components/auth/Signup.tsx": {
-      "button": 18,
+      "button": 16,
       "input": 7,
       "textarea": 1
     },
@@ -379,7 +378,7 @@
       "button": 10
     },
     "src/components/details/MatterDetailView.tsx": {
-      "button": 12
+      "button": 6
     },
     "src/components/details/ProceduralComplianceReport.tsx": {
       "button": 2
@@ -423,9 +422,6 @@
       "input": 4,
       "select": 1,
       "textarea": 1
-    },
-    "src/components/documents/DocumentPreviewModal.tsx": {
-      "button": 1
     },
     "src/components/documents/HeaderDesigner.tsx": {
       "button": 8,
@@ -537,7 +533,7 @@
       "select": 1
     },
     "src/components/forms/MatterForm.tsx": {
-      "button": 20,
+      "button": 19,
       "input": 16,
       "select": 7
     },
@@ -722,10 +718,6 @@
     },
     "src/components/modals/KeyboardShortcutsModal.tsx": {
       "button": 1
-    },
-    "src/components/modals/LeadCaptureModal.tsx": {
-      "button": 5,
-      "input": 1
     },
     "src/components/modals/LinkContactModal.tsx": {
       "button": 2,

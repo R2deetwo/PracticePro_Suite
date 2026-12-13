@@ -48,6 +48,10 @@ export interface AutoExpandingChatInputProps {
     showVoiceButton?: boolean;
     /** Callback when a voice note is recorded (receives the audio blob) */
     onVoiceRecorded?: (blob: Blob, duration: number) => void;
+    /** ROUND 42: compact control rendered at the head of the input row —
+     *  the context-aware Vox trigger (dictation + reformat) mounts here
+     *  without crowding the composer. Rendered only when non-null. */
+    leadingSlot?: React.ReactNode;
 }
 
 const LINE_HEIGHT_REM = 1.25;
@@ -75,6 +79,7 @@ export const AutoExpandingChatInput: React.FC<AutoExpandingChatInputProps> = ({
     onAttachClick,
     showVoiceButton = false,
     onVoiceRecorded,
+    leadingSlot,
 }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const [isRecording, setIsRecording] = useState(false);
@@ -272,6 +277,9 @@ export const AutoExpandingChatInput: React.FC<AutoExpandingChatInputProps> = ({
                 </div>
             )}
             <div className="flex items-end gap-2">
+                {/* ROUND 42: leading Vox slot — the compact dictation trigger
+                    sits before the attach button, inside the composer. */}
+                {leadingSlot}
                 {/* Attachment button — styled to match Send button */}
                 {onAttachClick && (
                     <button

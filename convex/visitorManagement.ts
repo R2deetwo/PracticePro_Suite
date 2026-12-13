@@ -33,6 +33,12 @@ import { api, internal } from "./_generated/api";
 import { paddedDigitCode, codeFromCharset } from "./secureRandom";
 import { checkRateLimit } from "./securityHelpers";
 import { requireFirmUser } from "./authHelpers";
+import { normaliseNgPhone } from "./ngPhone";
+import {
+  propertyHasActiveStations,
+  resolveStationSession,
+  touchStationSession,
+} from "./gatehouseAccounts";
 
 // ─── ROUND SENTRY 4: passRef (non-guessable pass identifier) ──────────────
 // 12 chars from an ambiguity-free 31-symbol alphabet (no I/L/O/0/1) drawn
@@ -44,6 +50,165 @@ const PASSREF_CHARSET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 23 letters + 8 dig
 const PASSREF_LENGTH = 12;
 function generatePassRef(): string {
   return codeFromCharset(PASSREF_CHARSET, PASSREF_LENGTH);
+}
+
+// ─── TASK 94 (2026-11-25): GATEHOUSE STATION ACCESS GUARD ────────────────
+// Once a property has ≥1 ACTIVE gatehouse station (provisioned by the
+// estate admin), every gate endpoint below requires a valid station
+// session token. Before any station exists, the endpoint keeps the legacy
+// anonymous behaviour (firms that never provisioned see no change).
+// A station session can ONLY reach this verification surface — the token
+// is accepted nowhere else in the platform.
+const GATEHOUSE_LOCKED_ERROR =
+  "GATEHOUSE_SESSION_REQUIRED: This estate's gate terminal is locked. Log in with your station PIN (your estate admin has it).";
+
+/** Query-safe check (no write): 'legacy' | 'station'. Throws the lock
+ *  error when the property is station-locked and the presented session
+ *  is missing/expired/revoked/cross-property — queries signal denial by
+ *  throwing; the terminal renders the message. */
+async function gatehouseAccessState(
+  ctx: any,
+  propertyId: string,
+  stationToken?: string,
+): Promise<"legacy" | "station"> {
+  if (!(await propertyHasActiveStations(ctx, propertyId))) return "legacy";
+  const station = await resolveStationSession(ctx, propertyId, stationToken);
+  if (!station) throw new Error(GATEHOUSE_LOCKED_ERROR);
+  return "station"; // no writes here — queries cannot patch lastSeenAt
+}
+
+/** Mutation guard — throws when the property is station-locked and the
+ *  presented station session is missing/expired/revoked/cross-property. */
+async function requireGatehouseAccess(
+  ctx: any,
+  propertyId: string,
+  stationToken?: string,
+): Promise<void> {
+  if (!(await propertyHasActiveStations(ctx, propertyId))) return;
+  const station = await resolveStationSession(ctx, propertyId, stationToken);
+  if (!station) throw new Error(GATEHOUSE_LOCKED_ERROR);
+  await touchStationSession(ctx, stationToken);
+}
+
+// ─── TASK 94: the canonical VMS add-on billing gate ──────────────────────
+// ─── 2026-11-27 RESTRUCTURE: capability + billing, enforced on EVERY VMS
+// query/mutation in this module (the owner's entitlement-gating brief).
+//
+// The gate is TWO layers, both server-side — never a plan-name check in a
+// UI component:
+//   1. PRODUCT SCOPE — Vega (legal-only) workspaces can never hold VMS.
+//   2. CAPABILITY — firms.vmsEnabled === true, granted ONLY by founder
+//      approval (decideVmsAccessRequest in myFunctions.ts) or by the
+//      one-off entitlement backfill (migrations.backfillVmsEntitlementFlags)
+//      that grandfathered firms already holding an active/trial add-on
+//      at cutover. Absent flag = not enabled. The platform founder's own
+//      firm keeps its historic bypass (dogfooding/testing path).
+//   3. BILLING — the separately-purchased add-on
+//      (firm.subscriptionAddons.vms) per the owner rule 2026-11-22: every
+//      plan, Komplete and Enterprise included. (Same rules as the former
+//      inline gate in generateVisitorToken — TASK 94 extracted it, this
+//      restructure adds the capability layer above it.)
+
+/** Resolves a firm by its custom `id` field, falling back to a raw Convex
+ *  _id (the established two-form lookup across this module's callers). */
+export async function resolveVmsFirm(ctx: any, firmId: string): Promise<any | null> {
+  let firm: any = await ctx.db
+    .query("firms")
+    .filter((q: any) => q.eq(q.field("id"), firmId))
+    .first();
+  if (!firm) {
+    try { firm = await ctx.db.get(firmId as any); } catch { /* not a valid Convex id */ }
+  }
+  return firm || null;
+}
+
+/** The platform founder's own firm — pre-dates the capability flags
+ *  (testing + dogfooding path); deliberately preserved. */
+function isFounderFirm(firm: any): boolean {
+  const founderEmail = (firm.email || '').toLowerCase();
+  return founderEmail.endsWith('@practicepro.ng')
+    || founderEmail === 'practiceprosystems@gmail.com'
+    || firm.id === 'practicepro'
+    || (firm.name || '').toLowerCase().includes('practicepro');
+}
+
+/** VEGA WORKSPACES — VMS is not applicable to legal-only products. */
+function isLegalOnlyProduct(firm: any): boolean {
+  const product = String(firm.product || '').toLowerCase();
+  return product === 'legal' || product === 'vega';
+}
+
+/** Core entitlement check. `allowWrites` MUST be false from Convex QUERIES
+ *  (queries cannot patch the trial-expiry transition; the mutation paths
+ *  perform it). Throwing surfaces the code to the client, which maps each
+ *  prefix to its tailored UI screen (VMS_NOT_AVAILABLE / VMS_NOT_ENABLED /
+ *  VMS_ADDON_REQUIRED / VMS_TRIAL_EXPIRED). */
+async function assertVmsEntitlementCore(
+  ctx: any,
+  firmId: string,
+  allowWrites: boolean,
+): Promise<void> {
+  const firm = await resolveVmsFirm(ctx, firmId);
+  if (!firm) return; // no firm record to enforce against — caller-level auth still applies
+
+  // 1. PRODUCT SCOPE — Vega never holds VMS (Forbidden, not paywall).
+  if (isLegalOnlyProduct(firm)) {
+    throw new Error(
+      "VMS_NOT_AVAILABLE: VMS (SentryPass) is not available on Vega legal workspaces. It is an Atrium estate-operations add-on."
+    );
+  }
+
+  // 2. CAPABILITY GATE — founder approval flag on the workspace record.
+  if (firm.vmsEnabled !== true && !isFounderFirm(firm)) {
+    throw new Error(
+      "VMS_NOT_ENABLED: VMS (SentryPass) is not enabled for this workspace. A firm admin can request access under Settings → Security & Access — the founder reviews each estate."
+    );
+  }
+
+  // ─── ADD-ON GATE (owner rule, 2026-11-22) ────────────────────────
+  // Sentry Pass (VMS) is ALWAYS a separately-purchased add-on for every
+  // plan — Komplete and Enterprise included. The Aug 2026 tier-based
+  // bypass ("included at no extra cost on Komplete") is REVERSED by the
+  // owner: "the sentry pass should always be an add-on that can be
+  // gotten by anybody if they want… it shouldn't come automatically
+  // with complete." Every firm passes the same add-on status check.
+  const vmsAddon = (firm.subscriptionAddons as any)?.vms;
+  if (!vmsAddon || vmsAddon.status === 'none' || vmsAddon.status === 'expired' || vmsAddon.status === 'suspended') {
+    if (!isFounderFirm(firm)) {
+      throw new Error("VMS_ADDON_REQUIRED: Your firm does not have an active Visitor Management System add-on. Please ask your firm admin to subscribe in Settings → Subscription → Add-ons.");
+    }
+  } else if (vmsAddon.status === 'trial' && vmsAddon.trialEndsAt && vmsAddon.trialEndsAt < Date.now()) {
+    // Trial has expired — auto-mark as expired (mutations only)
+    if (allowWrites) {
+      vmsAddon.status = 'expired';
+      await ctx.db.patch(firm._id, {
+        subscriptionAddons: { ...(firm.subscriptionAddons as any || {}), vms: vmsAddon },
+      });
+    }
+    throw new Error("VMS_TRIAL_EXPIRED: Your 30-day VMS trial has ended. Please subscribe to the VMS add-on in Settings → Subscription → Add-ons to continue generating visitor codes.");
+  }
+}
+
+/** Mutation-safe entitlement gate (performs the trial-expiry transition). */
+export async function assertVmsEntitlement(ctx: any, firmId: string): Promise<void> {
+  await assertVmsEntitlementCore(ctx, firmId, true);
+}
+
+/** Query-safe entitlement gate (no writes — Convex queries cannot patch). */
+export async function assertVmsEntitlementReadOnly(ctx: any, firmId: string): Promise<void> {
+  await assertVmsEntitlementCore(ctx, firmId, false);
+}
+
+/** Property-scoped variant for the gatehouse endpoints: resolves the
+ *  property row → its firm, then runs the SAME entitlement core. */
+async function assertVmsEntitlementForProperty(
+  ctx: any,
+  propertyId: string,
+  allowWrites: boolean,
+): Promise<void> {
+  const property: any = await ctx.db.get(propertyId as any).catch(() => null);
+  if (!property?.firmId) return; // unknown property — the token lookups below fail safely
+  await assertVmsEntitlementCore(ctx, String(property.firmId), allowWrites);
 }
 
 // ─── Token Code Generation ───────────────────────────────────────────────
@@ -156,47 +321,23 @@ export const generateVisitorToken = mutation({
       throw new Error("Not authorized: firm mismatch.");
     }
 
-    // ─── VMS ADD-ON BILLING GATE ──────────────────────────────────────
-    // VMS is a paid add-on. Before generating a token, verify the firm has
-    // an active or trial VMS add-on subscription. If the trial has expired
-    // or no subscription exists, block token generation with a clear
-    // upgrade prompt.
-    let firm: any = await ctx.db
-      .query("firms")
-      .filter((q: any) => q.eq(q.field("id"), args.firmId))
-      .first();
-    if (!firm) {
-      try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
-    }
-    if (firm) {
-      // ─── ADD-ON GATE (owner rule, 2026-11-22) ────────────────────────
-      // Sentry Pass (VMS) is ALWAYS a separately-purchased add-on for every
-      // plan — Komplete and Enterprise included. The Aug 2026 tier-based
-      // bypass ("included at no extra cost on Komplete") is REVERSED by the
-      // owner: "the sentry pass should always be an add-on that can be
-      // gotten by anybody if they want… it shouldn't come automatically
-      // with complete." Every firm now passes the same add-on status check.
-      const vmsAddon = (firm.subscriptionAddons as any)?.vms;
-      if (!vmsAddon || vmsAddon.status === 'none' || vmsAddon.status === 'expired' || vmsAddon.status === 'suspended') {
-        // Allow if founder firm (practicepro.ng) for testing
-        // 2026-11-24: the owner's real inbox (practiceprosystems@gmail.com)
-        // also clears the founder-firm check.
-        const founderEmail = (firm.email || '').toLowerCase();
-        const isFounderFirm = founderEmail.endsWith('@practicepro.ng')
-          || founderEmail === 'practiceprosystems@gmail.com'
-          || firm.id === 'practicepro'
-          || (firm.name || '').toLowerCase().includes('practicepro');
-        if (!isFounderFirm) {
-          throw new Error("VMS_ADDON_REQUIRED: Your firm does not have an active Visitor Management System add-on. Please ask your firm admin to subscribe in Settings → Subscription → Add-ons.");
-        }
-      } else if (vmsAddon.status === 'trial' && vmsAddon.trialEndsAt && vmsAddon.trialEndsAt < Date.now()) {
-        // Trial has expired — auto-mark as expired
-        vmsAddon.status = 'expired';
-        await ctx.db.patch(firm._id, {
-          subscriptionAddons: { ...(firm.subscriptionAddons as any || {}), vms: vmsAddon },
-        });
-        throw new Error("VMS_TRIAL_EXPIRED: Your 30-day VMS trial has ended. Please subscribe to the VMS add-on in Settings → Subscription → Add-ons to continue generating visitor codes.");
-      }
+    // ─── VMS ENTITLEMENT GATE (canonical, 2026-11-27) ──────────────
+    // Product scope (Vega forbidden) + capability (firms.vmsEnabled,
+    // founder approval) + add-on billing (owner rule 2026-11-22) — ONE
+    // shared gate for every VMS mutation/query in this module. The old
+    // inline copy lives on verbatim inside assertVmsEntitlementCore.
+    await assertVmsEntitlement(ctx, args.firmId);
+
+    // ─── TASK 94: canonical Nigerian phone normalisation at INSERT time ─
+    // "0801…", "+234801…", "234801…", the double-prefix shapes — all land
+    // in the row (and every WhatsApp send) as clean E.164 digits. An
+    // unrecognisable number is rejected UP FRONT with a clear message
+    // instead of failing silently at dispatch time.
+    const visitorPhoneE164 = normaliseNgPhone(args.visitorPhone);
+    if (!visitorPhoneE164) {
+      throw new Error(
+        `VISITOR_PHONE_INVALID: "${args.visitorPhone}" is not a valid Nigerian phone number. Use a local format (0801…, 0701…, 0812…, 0901…, 0913…, 020…) or international (+234… / 234…).`
+      );
     }
 
     // Fetch property details (for denormalized gate display)
@@ -262,7 +403,7 @@ export const generateVisitorToken = mutation({
       residentName,
       residentPhone,
       visitorName: args.visitorName,
-      visitorPhone: args.visitorPhone,
+      visitorPhone: visitorPhoneE164,
       expectedArrival,
       accessNote,
       tokenCode,
@@ -286,7 +427,7 @@ export const generateVisitorToken = mutation({
       await ctx.scheduler.runAfter(0, internal.visitorManagement.sendVisitorWhatsApp, {
         tokenId,
         visitorName: args.visitorName,
-        visitorPhone: args.visitorPhone,
+        visitorPhone: visitorPhoneE164,
         estateName: property.name || "the estate",
         tokenCode,
         visitDate: args.visitDate,
@@ -301,6 +442,7 @@ export const generateVisitorToken = mutation({
       tokenCode,
       passRef,
       expiresAt,
+      visitorPhone: visitorPhoneE164,
       message: args.deliveryMethod === "client_share"
         ? buildVisitorMessage(
             args.visitorName,
@@ -375,11 +517,15 @@ export const sendVisitorWhatsApp = internalAction({
         },
       });
 
-      // Update token with send result
+      // Update token with send result — including the failure class +
+      // message so the resident portal can show Delivered / Failed (reason)
+      // instead of a silent console.error (TASK 94 diagnostics).
       await ctx.runMutation(internal.visitorManagement.markWhatsAppSent, {
         tokenId: args.tokenId,
         success: result.success,
         sentAt: result.success ? Date.now() : undefined,
+        errorClass: result.success ? undefined : (result as any).errorClass,
+        error: result.success ? undefined : (result as any).error,
       });
 
       if (!result.success) {
@@ -390,6 +536,8 @@ export const sendVisitorWhatsApp = internalAction({
       await ctx.runMutation(internal.visitorManagement.markWhatsAppSent, {
         tokenId: args.tokenId,
         success: false,
+        errorClass: "service_unavailable",
+        error: err?.message || "WhatsApp dispatch crashed before sending.",
       });
     }
   },
@@ -400,25 +548,48 @@ export const markWhatsAppSent = internalMutation({
     tokenId: v.id("visitor_tokens"),
     success: v.boolean(),
     sentAt: v.optional(v.number()),
+    errorClass: v.optional(v.string()),   // TASK 94: persisted diagnostics —
+    error: v.optional(v.string()),        // the portal renders Failed (reason) per code
   },
   handler: async (ctx, args) => {
     await ctx.db.patch(args.tokenId, {
       whatsappSentAt: args.success ? args.sentAt : undefined,
+      whatsappErrorClass: args.success ? undefined : (args.errorClass || "unknown"),
+      whatsappError: args.success ? undefined : (args.error || "Send failed"),
       updatedAt: Date.now(),
     });
   },
 });
 
-// ─── Query: Verify Token (Gatekeeper) ────────────────────────────────────
+// ─── Verify Token (Gatekeeper) ────────────────────────────────────────
+// ROUND 20: this was a `query` and CRASHED IN PRODUCTION on every call —
+// Convex queries are strictly read-only, and the C8 throttle writes
+// (checkRateLimit inserts/patches the rateLimits table), so the calling
+// page rendered once and then fell into the error boundary (the gate
+// verify flow and the Security & Access estate pickers). It is a mutation
+// now: same args, same response, same throttle — writes are legal, and
+// the counter keeps the brute-force sweep cap real.
 
-export const verifyToken = query({
+export const verifyToken = mutation({
   args: {
     tokenCode: v.optional(v.string()),   // ROUND SENTRY: either identifier works
     passRef: v.optional(v.string()),     // alone — code OR passRef (not both needed)
     propertyId: v.string(),
+    stationToken: v.optional(v.string()), // TASK 94: required once the property has an active gatehouse station
   },
   handler: async (ctx, args) => {
     const now = Date.now();
+
+    // ─── VMS ENTITLEMENT GATE (2026-11-27): the estate's firm must hold
+    //    the capability + add-on — an unapproved estate's terminal shows
+    //    the gate error instead of verifying codes. Runs before the
+    //    station lock so an unapproved estate never reaches token data.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+
+    // ── TASK 94: gatehouse station lock. Thrown inside a query surfaces as
+    //    the terminal's error banner; the terminal UI in station mode
+    //    always carries the token so legitimate guards never see this.
+    await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
 
     // ROUND SENTRY 4: exactly one identifier must be presented, upper-cased
     // for passRef (case-insensitive typing at the gate).
@@ -531,12 +702,17 @@ export const verifyToken = query({
     // deliberately absent (ROUND A C8). ROUND SENTRY 1 adds the display-only
     // expectedArrival + accessNote (the gate instructions the Sentry brief §3
     // asks the gatehouse to see) — still nothing the visitor wasn't told.
+    // TASK 94 adds passCategory/staffRole so the gate shows a STAFF badge
+    // (worker movement, not a guest visit) on admin-issued passes.
     return {
       valid: true,
       visitorName: token.visitorName,
       estateName: token.propertyName,
       unitName: token.unitName,
       residentName: token.residentName,
+      passCategory: token.passCategory ?? "visitor",
+      staffRole: token.staffRole,
+      issuedByName: token.issuedByName,
       expectedArrival: token.expectedArrival,
       accessNote: token.accessNote,
       expiresAt: token.expiresAt,
@@ -555,6 +731,7 @@ export const checkInVisitor = mutation({
     propertyId: v.string(),
     gatekeeperId: v.optional(v.string()),
     gatekeeperName: v.optional(v.string()),
+    stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
   },
   handler: async (ctx, args) => {
     // ── ROUND A (C8): check-in now requires POSSESSION OF THE 6-DIGIT
@@ -570,6 +747,11 @@ export const checkInVisitor = mutation({
     if (!allowed) {
       throw new Error("Too many check-in attempts. Please wait a moment and try again.");
     }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on, before
+    //    the station lock: an unapproved estate cannot check visitors in.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+    // ── TASK 94: gatehouse station lock (throws when locked + no session).
+    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken);
     const ref = args.passRef?.trim().toUpperCase() || undefined;
     const code = args.tokenCode?.trim() || undefined;
     const failAudit = async (eventType: string, stage: string, extra?: Record<string, any>) => {
@@ -616,7 +798,99 @@ export const checkInVisitor = mutation({
       updatedAt: now,
     });
 
+    // ─── TASK VMS-E2E (2026-11-28): arrival notifications, WIRED ────────
+    // Security & Access ships two admin toggles — "Send WhatsApp to
+    // resident when visitor arrives" (vmsResidentNotifications) and the
+    // legacy gatekeeper toggle — that persisted settings NOTHING read:
+    // the advertised arrival notification never fired. Now, when the
+    // estate admin has the resident toggle ON, a check-in (a) lands an
+    // in-app bell notification on the host's account — visitor passes
+    // notify the RESIDENT, staff passes notify the ISSUING ADMIN — and
+    // (b) schedules the resident-arrival WhatsApp when the host's phone
+    // is on the pass. Best-effort: a notification failure must NEVER
+    // block or roll back a gate check-in.
+    try {
+      const settings: any = await ctx.db
+        .query("portal_settings")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", token.firmId))
+        .first();
+      if (settings?.vmsResidentNotifications === true) {
+        const isStaff = token.passCategory === "staff";
+        const gatekeeper = args.gatekeeperName || args.gatekeeperId || "the gatehouse";
+        try {
+          await ctx.db.insert("app_notifications", {
+            userId: String(token.residentId),
+            firmId: token.firmId,
+            title: isStaff ? "Worker checked in" : "Your visitor has arrived",
+            body: isStaff
+              ? `${token.visitorName}${token.staffRole ? ` (${token.staffRole})` : ""} checked in at ${token.propertyName || "the estate"} — gate: ${gatekeeper}.`
+              : `${token.visitorName} was checked in at ${token.propertyName || "the estate"} by ${gatekeeper}.`,
+            type: "security",
+            priority: "normal",
+            actionType: "dismiss",
+            isRead: false,
+            createdAt: now,
+          });
+        } catch { /* bell row is best-effort */ }
+        if (token.residentPhone) {
+          await ctx.scheduler.runAfter(0, internal.visitorManagement.sendResidentArrivalWhatsApp, {
+            firmId: token.firmId,
+            residentPhone: token.residentPhone,
+            visitorName: token.visitorName,
+            propertyName: token.propertyName || "the estate",
+            unitName: token.unitName,
+            staffRole: token.staffRole,
+            gatekeeperName: gatekeeper,
+            checkedInAt: now,
+            passCategory: token.passCategory ?? "visitor",
+          });
+        }
+      }
+    } catch { /* notifications never block the gate */ }
+
     return { success: true, checkedInAt: now };
+  },
+});
+
+// ─── Internal Action: Resident Arrival WhatsApp ─────────────────────────
+// The WhatsApp leg of the arrival notification (fired by checkInVisitor
+// via the scheduler when the admin toggle is ON and the host's phone is
+// on the pass). Free-form send; a failure is logged, never surfaced at
+// the gate — the in-app bell row above already carries the signal.
+
+export const sendResidentArrivalWhatsApp = internalAction({
+  args: {
+    firmId: v.string(), // sendWhatsAppCore binds the WhatsApp sender to the firm's own credentials
+    residentPhone: v.string(),
+    visitorName: v.string(),
+    propertyName: v.string(),
+    unitName: v.optional(v.string()),
+    staffRole: v.optional(v.string()),
+    gatekeeperName: v.string(),
+    checkedInAt: v.number(),
+    passCategory: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const time = new Date(args.checkedInAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    const isStaff = args.passCategory === "staff";
+    const messageText =
+      `🛡️ SENTRY PASS — ${isStaff ? "WORKER CHECKED IN" : "VISITOR ARRIVED"}\n` +
+      `----------------------------------------\n` +
+      `${isStaff ? "Worker" : "Visitor"}: ${args.visitorName}${args.staffRole ? ` (${args.staffRole})` : ""}\n` +
+      `Estate: ${args.propertyName}${args.unitName ? `, Unit ${args.unitName}` : ""}\n` +
+      `Checked in: ${time} by ${args.gatekeeperName}`;
+    try {
+      const result = await ctx.runAction(internal.communications.sendWhatsAppCore, {
+        firmId: args.firmId,
+        to: args.residentPhone,
+        messageText,
+      });
+      if (!result.success) {
+        console.error("[VMS] Resident arrival WhatsApp failed:", (result as any).error);
+      }
+    } catch (err: any) {
+      console.error("[VMS] Resident arrival WhatsApp error:", err?.message);
+    }
   },
 });
 
@@ -627,6 +901,7 @@ export const checkOutVisitor = mutation({
     tokenCode: v.optional(v.string()),
     passRef: v.optional(v.string()),
     propertyId: v.string(),
+    stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
   },
   handler: async (ctx, args) => {
     // ── ROUND A (C8): same code-possession requirement as checkInVisitor
@@ -636,6 +911,10 @@ export const checkOutVisitor = mutation({
     if (!allowed) {
       throw new Error("Too many check-out attempts. Please wait a moment and try again.");
     }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+    // ── TASK 94: gatehouse station lock.
+    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken);
     const ref = args.passRef?.trim().toUpperCase() || undefined;
     const code = args.tokenCode?.trim() || undefined;
     let token: any = null;
@@ -687,6 +966,10 @@ export const revokeVisitorToken = mutation({
 
     const token: any = await ctx.db.get(args.tokenId);
     if (!token) throw new Error("Token not found");
+
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — the token's firm must still
+    //    hold the capability + add-on (revocation is a VMS write).
+    await assertVmsEntitlement(ctx, String(token.firmId));
 
     // Only the resident who created it can revoke
     if (token.residentId !== args.residentId) {
@@ -746,6 +1029,11 @@ export const getResidentTokens = query({
       throw new Error(`Account suspended: ${suspension.reason || "Contact support."}`);
     }
 
+    // ─── VMS ENTITLEMENT GATE (2026-11-27, query-safe read variant) — the
+    //    firm must hold the capability; the resident portal maps the error
+    //    to its disabled state.
+    await assertVmsEntitlementReadOnly(ctx, args.firmId);
+
     let q = ctx.db
       .query("visitor_tokens")
       .withIndex("by_firm_resident", (q: any) => q.eq("firmId", args.firmId).eq("residentId", args.residentId));
@@ -768,10 +1056,13 @@ export const getResidentTokens = query({
 // propertyId was an information-disclosure hole. Only the fields the
 // gatehouse board actually renders are returned.
 
-export const getGatehouseLogs = query({
+export const getGatehouseLogs = mutation({
+  // ROUND 20: was a `query` — the write-based throttle below is illegal in
+  // a read-only Convex query and threw on every call in production.
   args: {
     propertyId: v.string(),
     date: v.optional(v.string()), // YYYY-MM-DD, defaults to today
+    stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
   },
   handler: async (ctx, args) => {
     // ── ROUND A (C8): same minimal projection as before (this board is
@@ -780,6 +1071,10 @@ export const getGatehouseLogs = query({
     if (!allowed) {
       throw new Error("Too many requests. Please wait a moment and try again.");
     }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+    // ── TASK 94: gatehouse station lock.
+    await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
     const targetDate = args.date || new Date().toISOString().split("T")[0];
     const dayStart = new Date(targetDate + "T00:00:00").getTime();
     const dayEnd = dayStart + 24 * 60 * 60 * 1000;
@@ -798,6 +1093,8 @@ export const getGatehouseLogs = query({
       _id: t._id,
       visitorName: t.visitorName,
       tokenCode: t.tokenCode,
+      passCategory: t.passCategory ?? "visitor",   // TASK 94: STAFF badge at the gate
+      staffRole: t.staffRole,
       checkedInAt: t.checkedInAt,
       checkedOutAt: t.checkedOutAt,
       status: t.status,
@@ -814,8 +1111,13 @@ export const getGatehouseLogs = query({
 
 // ─── Query: Get Properties for Gatekeeper ────────────────────────────────
 // Returns all properties for a firm so the gatekeeper can select their estate
+// ROUND 20: `query` → `mutation` — the throttle writes, and writes are
+// illegal in a Convex query, so every call threw in production and took
+// the whole Security & Access page (and the gatehouse estate picker)
+// into the error boundary after its first paint. Callers load it once
+// on mount instead of subscribing (src/hooks/useGatehouseProperties.ts).
 
-export const getGatekeeperProperties = query({
+export const getGatekeeperProperties = mutation({
   args: { firmId: v.string() },
   handler: async (ctx, args) => {
     // ── ROUND A (C8): this was a fully public directory of firm property
@@ -826,6 +1128,9 @@ export const getGatekeeperProperties = query({
     if (!allowed) {
       throw new Error("Too many requests. Please wait a moment and try again.");
     }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — the gatehouse estate picker is
+    //    a VMS surface: capability + add-on required.
+    await assertVmsEntitlement(ctx, args.firmId);
     const properties = await ctx.db
       .query("properties")
       .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
@@ -892,12 +1197,17 @@ export const recordDeniedEntry = mutation({
     visitorName: v.optional(v.string()),   // as announced at the gate
     reason: v.string(),                    // free text, ≤200 chars
     gatekeeperName: v.optional(v.string()),
+    stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
   },
   handler: async (ctx, args) => {
     const allowed = await checkRateLimit(ctx, `vms-denied:${args.propertyId}`, 30, 60_000);
     if (!allowed) {
       throw new Error("Too many requests. Please wait a moment and try again.");
     }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+    // ── TASK 94: gatehouse station lock.
+    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken);
 
     const code = args.tokenCode?.trim() || undefined;
     const ref = args.passRef?.trim().toUpperCase() || undefined;
@@ -944,17 +1254,24 @@ export const recordDeniedEntry = mutation({
 // (case-insensitive contains) or an exact/-prefix code|passRef. Returns
 // the same minimal projection as getGatehouseLogs plus expectedArrival +
 // accessNote (the "relevant access instructions" the brief asks for).
-export const searchExpectedVisitors = query({
+export const searchExpectedVisitors = mutation({
+  // ROUND 20: was a `query` — the write-based throttle is illegal in a
+  // read-only Convex query and threw on every search in production.
   args: {
     propertyId: v.string(),
     date: v.optional(v.string()),      // YYYY-MM-DD; defaults to today
     term: v.string(),                 // name / code / passRef (≥2 chars)
+    stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
   },
   handler: async (ctx, args) => {
     const allowed = await checkRateLimit(ctx, `vms-search:${args.propertyId}`, 30, 60_000);
     if (!allowed) {
       throw new Error("Too many searches. Please wait a moment and try again.");
     }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+    // ── TASK 94: gatehouse station lock.
+    await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
     const term = args.term.trim();
     if (term.length < 2) return [];
 
@@ -980,6 +1297,8 @@ export const searchExpectedVisitors = query({
         passRef: t.passRef,
         unitName: t.unitName,
         residentName: t.residentName,
+        passCategory: t.passCategory ?? "visitor",   // TASK 94: STAFF badge at the gate
+        staffRole: t.staffRole,
         status: t.status,
         expectedArrival: t.expectedArrival,
         accessNote: t.accessNote,
@@ -1010,7 +1329,7 @@ async function reportAudit(
     await ctx.db.insert("audit_logs", {
       firmId: user.firmId,
       actorId: user._id,
-      actorName: user.name || user.email,
+      actorName: user.name || user.email || "",
       actorRole: user.role || "firm_user",
       action: "read",
       resource: "sentry_report",
@@ -1051,6 +1370,8 @@ export const getSentryDailyReport = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — reports are VMS surfaces.
+    await assertVmsEntitlement(ctx, String(user.firmId || ''));
     await reportAudit(ctx, user, "daily", { propertyId: args.propertyId ?? "all", date: args.date });
 
     let rows: any[] = await ctx.db
@@ -1086,6 +1407,8 @@ export const getSentryOnSite = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — reports are VMS surfaces.
+    await assertVmsEntitlement(ctx, String(user.firmId || ''));
     await reportAudit(ctx, user, "on_site", { propertyId: args.propertyId ?? "all" });
 
     const rows: any[] = await ctx.db
@@ -1111,6 +1434,8 @@ export const getSentryHistorical = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — reports are VMS surfaces.
+    await assertVmsEntitlement(ctx, String(user.firmId || ''));
     const cap = Math.min(Math.max(args.limit ?? 200, 1), 500);
     await reportAudit(ctx, user, "historical", { from: args.from, to: args.to, propertyId: args.propertyId ?? "all", limit: cap });
 
@@ -1148,6 +1473,8 @@ export const getSentrySecurityReport = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — reports are VMS surfaces.
+    await assertVmsEntitlement(ctx, String(user.firmId || ''));
     await reportAudit(ctx, user, "security", { from: args.from, to: args.to, propertyId: args.propertyId ?? "all" });
 
     const events: any[] = await ctx.db
@@ -1208,5 +1535,228 @@ export const getSentrySecurityReport = mutation({
       throttled: parsed.filter((p: any) => p.eventType === "rate_limit_exceeded").length,
     };
     return { counts, events: parsed.slice(0, 300) };
+  },
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TASK 94 (2026-11-25) — QUIET IN-HOUSE STAFF TIME-TRACKING (Sentry Pass §2
+// repurposed per the owner's direction). Pass-request capability is NOT a
+// visitor-facing gate workflow any more: residents' guests get their pass
+// from the resident (the primary dispatch flow above), and code issuance
+// for workers/service staff lives HERE — quiet, estate-admin-scoped, no
+// WhatsApp, arrival + departure stamped by the SAME gate check-in /
+// check-out the visitor passes already use.
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ─── Mutation: issueStaffPass (estate admin, requireFirmUser) ────────────
+// Issues a worker's pass: a visitor_tokens row with passCategory 'staff',
+// minted through the IDENTICAL billing gate + unique-code + passRef rules
+// as the resident flow. The worker presents the 6-digit code (or passRef)
+// at the gate; check-in/check-out logs arrival/departure; the admin sees
+// the movement log via getStaffAttendance. residentId is bound to the
+// ISSUING ADMIN so they can revoke their own staff passes through the
+// existing revokeVisitorToken possession check.
+export const issueStaffPass = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    staffName: v.string(),
+    staffRole: v.optional(v.string()),       // 'Cleaner', 'Security', 'Technician'…
+    visitDate: v.string(),                   // YYYY-MM-DD
+    expiryWindowHours: v.number(),           // 1–24
+    accessNote: v.optional(v.string()),     // ≤120 chars, gate instructions
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (user.firmId && user.firmId !== args.firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
+
+    // Same VMS add-on billing gate as every other pass issuance.
+    await assertVmsEntitlement(ctx, args.firmId);
+
+    const property: any = await ctx.db.get(args.propertyId as any);
+    if (!property || property.firmId !== args.firmId) {
+      throw new Error("Property not found in this firm — pick one of your estates.");
+    }
+
+    const staffName = args.staffName?.trim().slice(0, 80);
+    if (!staffName) throw new Error("Worker name is required.");
+    const staffRole = args.staffRole?.trim().slice(0, 40) || undefined;
+    const accessNote = args.accessNote?.trim().slice(0, 120) || undefined;
+
+    const window = Math.min(Math.max(args.expiryWindowHours, 1), 24);
+    const tokenCode = await generateUniqueCode(ctx, args.propertyId);
+    let passRef = generatePassRef();
+    for (let i = 0; i < 3; i++) {
+      const clash = await ctx.db
+        .query("visitor_tokens")
+        .withIndex("by_property_passref", (q: any) => q.eq("propertyId", args.propertyId).eq("passRef", passRef))
+        .first();
+      if (!clash) break;
+      passRef = generatePassRef();
+    }
+
+    const visitStart = new Date(args.visitDate + "T00:00:00");
+    if (isNaN(visitStart.getTime())) throw new Error("Invalid visit date — use YYYY-MM-DD.");
+    const expiresAt = visitStart.getTime() + window * 60 * 60 * 1000;
+
+    const portalSettings = await ctx.db
+      .query("portal_settings")
+      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+      .first();
+    const gracePeriodMinutes = portalSettings?.vmsGracePeriodMinutes ?? 30;
+
+    const now = Date.now();
+    const tokenId = await ctx.db.insert("visitor_tokens", {
+      firmId: args.firmId,
+      propertyId: args.propertyId,
+      propertyName: property.name,
+      propertyAddress: property.address,
+      residentId: String(user._id),          // issuing admin (revocation possession)
+      residentName: `${user.name || user.email || ""} (estate admin)`,
+      residentPhone: undefined,
+      visitorName: staffName,                // the WORKER's name — shown at the gate
+      visitorPhone: "",                     // quiet: no WhatsApp dispatch, ever
+      passCategory: "staff",
+      issuedBy: String(user._id),
+      issuedByName: user.name || user.email || "",
+      staffRole,
+      expectedArrival: undefined,
+      accessNote,
+      tokenCode,
+      passRef,
+      deliveryMethod: "none",
+      status: "active",
+      visitDate: args.visitDate,
+      expiresAt,
+      expiryWindowHours: window,
+      gracePeriodMinutes,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "create",
+        resource: "sentry_staff_pass",
+        resourceId: String(tokenId),
+        metadata: { staffName, staffRole: staffRole ?? null, propertyId: args.propertyId, visitDate: args.visitDate },
+        timestamp: now,
+      });
+    } catch { /* best-effort audit */ }
+
+    return {
+      tokenId: String(tokenId),
+      tokenCode,
+      passRef,
+      staffName,
+      staffRole,
+      visitDate: args.visitDate,
+      expiresAt,
+    };
+  },
+});
+
+// ─── Mutation: getStaffAttendance (estate admin, requireFirmUser) ────────
+// The quiet movement/attendance log: every staff pass in a date range with
+// arrival (checkedInAt) / departure (checkedOutAt) + duration, plus a
+// per-worker-per-day rollup. Audit-logged like the §5 reports.
+export const getStaffAttendance = mutation({
+  args: {
+    firmId: v.string(),
+    from: v.string(),                        // YYYY-MM-DD inclusive
+    to: v.string(),                          // YYYY-MM-DD inclusive
+    propertyId: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (user.firmId && user.firmId !== args.firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
+    // ─── VMS ENTITLEMENT GATE (2026-11-27) — attendance is a VMS surface.
+    await assertVmsEntitlement(ctx, args.firmId);
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "read",
+        resource: "sentry_report",
+        resourceId: "staff_attendance",
+        metadata: { from: args.from, to: args.to, propertyId: args.propertyId ?? "all" },
+        timestamp: Date.now(),
+      });
+    } catch { /* best-effort audit */ }
+
+    const rows: any[] = await ctx.db
+      .query("visitor_tokens")
+      .withIndex("by_firm_category", (q: any) => q.eq("firmId", args.firmId).eq("passCategory", "staff"))
+      .collect();
+
+    const scoped = rows.filter(
+      (t: any) =>
+        t.visitDate >= args.from &&
+        t.visitDate <= args.to &&
+        (!args.propertyId || t.propertyId === args.propertyId),
+    );
+
+    const records = scoped
+      .sort((a: any, b: any) => (a.visitDate || "").localeCompare(b.visitDate || "") || (a.createdAt || 0) - (b.createdAt || 0))
+      .map((t: any) => ({
+        staffName: t.visitorName,
+        staffRole: t.staffRole,
+        propertyName: t.propertyName,
+        propertyId: t.propertyId,
+        tokenCode: t.tokenCode,
+        passRef: t.passRef,
+        visitDate: t.visitDate,
+        issuedByName: t.issuedByName,
+        status: t.status,
+        arrivedAt: t.checkedInAt ?? null,
+        departedAt: t.checkedOutAt ?? null,
+        durationMinutes:
+          t.checkedInAt && t.checkedOutAt
+            ? Math.round((t.checkedOutAt - t.checkedInAt) / 60000)
+            : null,
+        expiredAt: t.expiresAt,
+        revoked: t.status === "revoked",
+      }));
+
+    // Per worker per day rollup: first arrival, last departure, entries.
+    const rollup = new Map<string, {
+      staffName: string; visitDate: string; firstArrivedAt: number | null;
+      lastDepartedAt: number | null; entries: number;
+    }>();
+    for (const r of records) {
+      const key = `${r.staffName}|${r.visitDate}`;
+      const cur = rollup.get(key) ?? {
+        staffName: r.staffName, visitDate: r.visitDate,
+        firstArrivedAt: r.arrivedAt, lastDepartedAt: r.departedAt, entries: 0,
+      };
+      cur.entries += 1;
+      if (r.arrivedAt != null && (cur.firstArrivedAt == null || r.arrivedAt < cur.firstArrivedAt)) cur.firstArrivedAt = r.arrivedAt;
+      if (r.departedAt != null && (cur.lastDepartedAt == null || r.departedAt > cur.lastDepartedAt)) cur.lastDepartedAt = r.departedAt;
+      rollup.set(key, cur);
+    }
+
+    return {
+      from: args.from,
+      to: args.to,
+      total: records.length,
+      records,
+      rollup: [...rollup.values()].sort(
+        (a, b) => (a.visitDate || "").localeCompare(b.visitDate || "") || a.staffName.localeCompare(b.staffName),
+      ),
+    };
   },
 });

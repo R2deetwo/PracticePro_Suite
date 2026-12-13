@@ -3,7 +3,7 @@
 const fs = require('fs');
 const https = require('https');
 
-const REPO = 'R2deetwo/PracticeProVEGA';
+const REPO = 'R2deetwo/PracticePro_Suite';
 
 function token() {
   const raw = fs.readFileSync(`${process.env.HOME}/.git-credentials`, 'utf8');

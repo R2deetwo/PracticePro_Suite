@@ -509,6 +509,7 @@ const AutoPagination = Extension.create({
 import * as aiService from '../../../services/aiService';
 import { installBeforeUnloadGuard, shouldBlockNavigation, openInNewTab, buildRouteUrlWithHashContext } from '../../../utils/tabNavigation';
 import { Button } from '../../ui';
+import { Menu } from '../../ui/Menu';
 
 import { Z_CLASS } from '../../../overlays/constants';
 export interface DraftProEditorProps {
@@ -1114,7 +1115,17 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     // in-app tooltips clipped by the ribbon's overflow-x-auto container.
     // Now dropdowns only open on click, and the native title attribute
     // provides the hover tooltip.
+    // ROUND 47 (APK audit 2026-12-03): the ribbon panels themselves were
+    // `absolute` inside the ribbon's overflow-x-auto strip — the comment
+    // below claimed "fixed positioning via portal" but the markup never
+    // did it. They are now the shared Menu primitive: portaled to body,
+    // measured + clamped on all four sides — no container can clip them on
+    // the Android WebView, and the systemAlert tier keeps them above every
+    // overlay. Each anchors to its toolbar wrapper below.
     const [openDropdown, setOpenDropdown] = useState<'watermark' | 'pageNumber' | 'zoom' | null>(null);
+    const watermarkAnchorRef = useRef<HTMLDivElement | null>(null);
+    const pageNumberAnchorRef = useRef<HTMLDivElement | null>(null);
+    const zoomAnchorRef = useRef<HTMLDivElement | null>(null);
     const [modalInput, setModalInput] = useState('');
     const [targetPlaceholderLabel, setTargetPlaceholderLabel] = useState<string | null>(null);
     const [aiHelpLabel, setAiHelpLabel] = useState<string | null>(null);
@@ -2918,9 +2929,10 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             disabled={!editor}
                         />
                         {/* Watermark dropdown — click-to-toggle (not hover).
-                            Uses fixed positioning via portal to escape the
-                            ribbon's overflow-x-auto clipping. */}
-                        <div className="relative">
+                            ROUND 47: the shared Menu primitive — portaled to
+                            body, measured + clamped — the ribbon's
+                            overflow-x-auto strip can never clip it. */}
+                        <div ref={watermarkAnchorRef} className="relative">
                             <ToolbarBtn
                                 icon={Shield}
                                 label="Watermark"
@@ -2929,38 +2941,39 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 className={watermark ? 'text-red-500' : ''}
                                 disabled={!editor}
                             />
-                            {openDropdown === 'watermark' && (
-                                <>
-                                    {/* Click-outside overlay */}
-                                    <div className={`fixed inset-0 ${Z_CLASS.panelRaise}`} onClick={() => setOpenDropdown(null)} />
-                                    <div className={`absolute top-full mt-1 left-0 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-xl py-1 ${Z_CLASS.panelMenu} min-w-[140px]`}>
-                                        {['DRAFT', 'CONFIDENTIAL', 'WITHOUT PREJUDICE', 'PRIVATE & CONFIDENTIAL'].map(wm => (
-                                            <button
-                                                key={wm}
-                                                onClick={() => { setWatermark(watermark === wm ? null : wm); setOpenDropdown(null); }}
-                                                className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${watermark === wm ? 'font-bold text-red-500' : 'text-slate-600 dark:text-zinc-400'}`}
-                                            >
-                                                {wm}
-                                            </button>
-                                        ))}
-                                        {watermark && (
-                                            <>
-                                                <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
-                                                <button
-                                                    onClick={() => { setWatermark(null); setOpenDropdown(null); }}
-                                                    className="block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500"
-                                                >
-                                                    Remove Watermark
-                                                </button>
-                                            </>
-                                        )}
-                                    </div>
-                                </>
-                            )}
+                            <Menu
+                                anchorRef={watermarkAnchorRef}
+                                open={openDropdown === 'watermark'}
+                                onClose={() => setOpenDropdown(null)}
+                                minWidth={140}
+                                ariaLabel="Watermark"
+                            >
+                                {['DRAFT', 'CONFIDENTIAL', 'WITHOUT PREJUDICE', 'PRIVATE & CONFIDENTIAL'].map(wm => (
+                                    <button
+                                        key={wm}
+                                        onClick={() => { setWatermark(watermark === wm ? null : wm); setOpenDropdown(null); }}
+                                        className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${watermark === wm ? 'font-bold text-red-500' : 'text-slate-600 dark:text-zinc-400'}`}
+                                    >
+                                        {wm}
+                                    </button>
+                                ))}
+                                {watermark && (
+                                    <>
+                                        <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
+                                        <button
+                                            onClick={() => { setWatermark(null); setOpenDropdown(null); }}
+                                            className="block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500"
+                                        >
+                                            Remove Watermark
+                                        </button>
+                                    </>
+                                )}
+                            </Menu>
                         </div>
 
-                        {/* Page Number dropdown — click-to-toggle (not hover). */}
-                        <div className="relative">
+                        {/* Page Number dropdown — click-to-toggle (not hover).
+                            ROUND 47: shared Menu primitive (portal + clamp). */}
+                        <div ref={pageNumberAnchorRef} className="relative">
                             <ToolbarBtn
                                 icon={HashIcon}
                                 label="Page #"
@@ -2969,81 +2982,82 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 className={pageNumberConfig.enabled ? 'text-blue-600 dark:text-blue-400' : ''}
                                 disabled={!editor}
                             />
-                            {openDropdown === 'pageNumber' && (
-                                <>
-                                    <div className={`fixed inset-0 ${Z_CLASS.panelRaise}`} onClick={() => setOpenDropdown(null)} />
-                                    <div className={`absolute top-full mt-1 left-0 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-xl py-2 ${Z_CLASS.panelMenu} min-w-[200px]`}>
-                                        {/* Toggle on/off */}
-                                        <label className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={pageNumberConfig.enabled}
-                                                onChange={(e) => setPageNumberConfig(prev => ({ ...prev, enabled: e.target.checked }))}
-                                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                            />
-                                            <span className="font-semibold text-slate-700 dark:text-zinc-300">Show page numbers</span>
-                                        </label>
+                            <Menu
+                                anchorRef={pageNumberAnchorRef}
+                                open={openDropdown === 'pageNumber'}
+                                onClose={() => setOpenDropdown(null)}
+                                minWidth={200}
+                                ariaLabel="Page numbers"
+                            >
+                                {/* Toggle on/off */}
+                                <label className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={pageNumberConfig.enabled}
+                                        onChange={(e) => setPageNumberConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+                                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                    <span className="font-semibold text-slate-700 dark:text-zinc-300">Show page numbers</span>
+                                </label>
 
-                                        <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
+                                <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
 
-                                        {/* Position */}
-                                        <p className="px-3 py-1 text-2xs uppercase font-bold text-slate-400">Position</p>
-                                        {([
-                                            { val: 'bottom-center', label: 'Bottom Center' },
-                                            { val: 'bottom-right', label: 'Bottom Right' },
-                                            { val: 'bottom-left', label: 'Bottom Left' },
-                                            { val: 'none', label: 'Hidden' },
-                                        ] as const).map(pos => (
-                                            <button
-                                                key={pos.val}
-                                                onClick={() => setPageNumberConfig(prev => ({ ...prev, position: pos.val, enabled: pos.val !== 'none' }))}
-                                                className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${pageNumberConfig.position === pos.val ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'}`}
-                                            >
-                                                {pos.label}
-                                            </button>
-                                        ))}
+                                {/* Position */}
+                                <p className="px-3 py-1 text-2xs uppercase font-bold text-slate-400">Position</p>
+                                {([
+                                    { val: 'bottom-center', label: 'Bottom Center' },
+                                    { val: 'bottom-right', label: 'Bottom Right' },
+                                    { val: 'bottom-left', label: 'Bottom Left' },
+                                    { val: 'none', label: 'Hidden' },
+                                ] as const).map(pos => (
+                                    <button
+                                        key={pos.val}
+                                        onClick={() => setPageNumberConfig(prev => ({ ...prev, position: pos.val, enabled: pos.val !== 'none' }))}
+                                        className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${pageNumberConfig.position === pos.val ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'}`}
+                                    >
+                                        {pos.label}
+                                    </button>
+                                ))}
 
-                                        <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
+                                <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
 
-                                        {/* Format */}
-                                        <p className="px-3 py-1 text-2xs uppercase font-bold text-slate-400">Format</p>
-                                        {([
-                                            { val: 'page-of', label: 'Page 1 of 5' },
-                                            { val: 'page-only', label: 'Page 1' },
-                                            { val: 'dash', label: '- 1 -' },
-                                            { val: 'number-only', label: '1' },
-                                        ] as const).map(fmt => (
-                                            <button
-                                                key={fmt.val}
-                                                onClick={() => setPageNumberConfig(prev => ({ ...prev, format: fmt.val }))}
-                                                className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${pageNumberConfig.format === fmt.val ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'}`}
-                                            >
-                                                {fmt.label}
-                                            </button>
-                                        ))}
+                                {/* Format */}
+                                <p className="px-3 py-1 text-2xs uppercase font-bold text-slate-400">Format</p>
+                                {([
+                                    { val: 'page-of', label: 'Page 1 of 5' },
+                                    { val: 'page-only', label: 'Page 1' },
+                                    { val: 'dash', label: '- 1 -' },
+                                    { val: 'number-only', label: '1' },
+                                ] as const).map(fmt => (
+                                    <button
+                                        key={fmt.val}
+                                        onClick={() => setPageNumberConfig(prev => ({ ...prev, format: fmt.val }))}
+                                        className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${pageNumberConfig.format === fmt.val ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'}`}
+                                    >
+                                        {fmt.label}
+                                    </button>
+                                ))}
 
-                                        <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
+                                <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
 
-                                        {/* Start from */}
-                                        <p className="px-3 py-1 text-2xs uppercase font-bold text-slate-400">Start from</p>
-                                        <div className="flex items-center gap-2 px-3 py-1.5">
-                                            <button
-                                                onClick={() => setPageNumberConfig(prev => ({ ...prev, startFrom: Math.max(1, prev.startFrom - 1) }))}
-                                                className="w-6 h-6 rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 flex items-center justify-center text-xs font-bold"
-                                            >
-                                                −
-                                            </button>
-                                            <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300 w-6 text-center">{pageNumberConfig.startFrom}</span>
-                                            <button
-                                                onClick={() => setPageNumberConfig(prev => ({ ...prev, startFrom: prev.startFrom + 1 }))}
-                                                className="w-6 h-6 rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 flex items-center justify-center text-xs font-bold"
-                                            >
-                                                +
-                                            </button>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
+                                {/* Start from */}
+                                <p className="px-3 py-1 text-2xs uppercase font-bold text-slate-400">Start from</p>
+                                <div className="flex items-center gap-2 px-3 py-1.5">
+                                    <button
+                                        onClick={() => setPageNumberConfig(prev => ({ ...prev, startFrom: Math.max(1, prev.startFrom - 1) }))}
+                                        className="w-6 h-6 rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 flex items-center justify-center text-xs font-bold"
+                                    >
+                                        −
+                                    </button>
+                                    <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300 w-6 text-center">{pageNumberConfig.startFrom}</span>
+                                    <button
+                                        onClick={() => setPageNumberConfig(prev => ({ ...prev, startFrom: prev.startFrom + 1 }))}
+                                        className="w-6 h-6 rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 flex items-center justify-center text-xs font-bold"
+                                    >
+                                        +
+                                    </button>
+                                </div>
+                            </Menu>
                         </div>
                     </ToolbarGroup>
 
@@ -3472,7 +3486,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         <button onClick={() => setZoom(Math.max(0.3, zoom - 0.1))} className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300" aria-label="Zoom Out (Ctrl+-)" title="Zoom Out (Ctrl+-)">
                             <Minimize2 className="w-3 h-3" />
                         </button>
-                        <div className="relative">
+                        <div ref={zoomAnchorRef} className="relative">
                             <button
                                 onClick={() => setOpenDropdown(openDropdown === 'zoom' ? null : 'zoom')}
                                 className="font-bold w-12 text-center hover:text-blue-600"
@@ -3480,41 +3494,45 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             >
                                 {Math.round(zoom * 100)}%
                             </button>
-                            {/* Zoom presets dropdown — click-to-toggle */}
-                            {openDropdown === 'zoom' && (
-                                <>
-                                    <div className={`fixed inset-0 ${Z_CLASS.panelRaise}`} onClick={() => setOpenDropdown(null)} />
-                                    <div className={`absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-xl py-1 ${Z_CLASS.panelMenu} min-w-[100px]`}>
-                                        {[
-                                            { label: '50%', value: 0.5 },
-                                            { label: '75%', value: 0.75 },
-                                            { label: '100%', value: 1.0 },
-                                            { label: '125%', value: 1.25 },
-                                            { label: '150%', value: 1.5 },
-                                            { label: '200%', value: 2.0 },
-                                        ].map(preset => (
-                                            <button
-                                                key={preset.value}
-                                                onClick={() => { setZoom(preset.value); setOpenDropdown(null); }}
-                                                className={`block w-full text-left px-3 py-1 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${Math.abs(zoom - preset.value) < 0.01 ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'}`}
-                                            >
-                                                {preset.label}
-                                            </button>
-                                        ))}
-                                        <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
-                                        <button
-                                            onClick={() => {
-                                                const scrollArea = document.getElementById('draftpro-scroll-area');
-                                                if (scrollArea) setZoom((scrollArea.clientWidth - 40) / PAGE_WIDTH_PX);
-                                                setOpenDropdown(null);
-                                            }}
-                                            className="block w-full text-left px-3 py-1 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-400"
-                                        >
+                            {/* Zoom presets dropdown — click-to-toggle.
+                                ROUND 47: shared Menu primitive (portal +
+                                measured clamp) — the status bar can never
+                                clip it at the screen edges. */}
+                            <Menu
+                                anchorRef={zoomAnchorRef}
+                                open={openDropdown === 'zoom'}
+                                onClose={() => setOpenDropdown(null)}
+                                minWidth={100}
+                                ariaLabel="Zoom presets"
+                            >
+                                {[
+                                    { label: '50%', value: 0.5 },
+                                    { label: '75%', value: 0.75 },
+                                    { label: '100%', value: 1.0 },
+                                    { label: '125%', value: 1.25 },
+                                    { label: '150%', value: 1.5 },
+                                    { label: '200%', value: 2.0 },
+                                ].map(preset => (
+                                    <button
+                                        key={preset.value}
+                                        onClick={() => { setZoom(preset.value); setOpenDropdown(null); }}
+                                        className={`block w-full text-left px-3 py-1 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${Math.abs(zoom - preset.value) < 0.01 ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'}`}
+                                    >
+                                        {preset.label}
+                                    </button>
+                                ))}
+                                <div className="border-t border-slate-200 dark:border-zinc-700 my-1" />
+                                <button
+                                    onClick={() => {
+                                        const scrollArea = document.getElementById('draftpro-scroll-area');
+                                        if (scrollArea) setZoom((scrollArea.clientWidth - 40) / PAGE_WIDTH_PX);
+                                        setOpenDropdown(null);
+                                    }}
+                                    className="block w-full text-left px-3 py-1 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-400"
+                                >
                                     Fit Width
                                 </button>
-                                    </div>
-                                </>
-                            )}
+                            </Menu>
                         </div>
                         <button onClick={() => setZoom(Math.min(3.0, zoom + 0.1))} className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300" aria-label="Zoom In (Ctrl+=)" title="Zoom In (Ctrl+=)">
                             <Maximize2 className="w-3 h-3" />

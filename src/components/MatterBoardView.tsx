@@ -46,7 +46,7 @@ const MatterCard: React.FC<{ matter: EnrichedMatter; index: number; workflow: Wo
                     {...provided.draggableProps}
                     {...provided.dragHandleProps}
                     onClick={() => onViewDetails(matter.id)}
-                    className={`bg-white dark:bg-slate-800 p-3 rounded-lg shadow-sm border-l-4 mb-3 transition-all duration-200 cursor-pointer ${urgencyBorderClass} ${snapshot.isDragging ? 'shadow-2xl scale-105' : 'hover:shadow-md'}`}
+                    className={`group bg-white dark:bg-slate-800 p-3 rounded-lg shadow-sm border-l-4 mb-3 transition-all duration-200 cursor-pointer ${urgencyBorderClass} ${snapshot.isDragging ? 'shadow-2xl scale-105' : 'hover:shadow-md'}`}
                 >
                     <div className="flex justify-between items-start mb-1">
                         <Tooltip text={matter.title} checkForTruncation>

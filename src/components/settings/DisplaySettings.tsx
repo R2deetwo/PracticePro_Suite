@@ -7,6 +7,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAccentTheme } from '../../contexts/AccentThemeContext';
 import { ACCENT_THEME_OPTIONS } from '../../utils/accentTheme';
 import { Button } from '../ui';
+import { Select } from '../ui';
+import { getCalendarDayStartHour, setCalendarDayStartHour, DAY_START_HOUR_EVENT, DAY_START_HOUR_OPTIONS, dayStartHourLabel } from '../../utils/calendarPrefs';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { haptics } from '../../utils/haptics';
@@ -127,7 +129,7 @@ const ThemePicker: React.FC<{ theme: Theme; setTheme: (t: Theme) => void }> = ({
             <button
                 type="button"
                 onClick={() => setIsOpen(!isOpen)}
-                className="w-full h-11 px-4 py-2.5 rounded-md border transition-all duration-200 flex items-center justify-between cursor-pointer bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-700/80 hover:border-emerald-500/50 text-slate-800 dark:text-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full h-11 px-4 py-2.5 rounded-md border transition-all duration-200 flex items-center justify-between cursor-pointer bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-700/80 hover:border-primary-500/50 text-slate-800 dark:text-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500/30"
             >
                 <span className="flex items-center gap-2.5 min-w-0">
                     <span
@@ -168,8 +170,8 @@ const ThemePicker: React.FC<{ theme: Theme; setTheme: (t: Theme) => void }> = ({
                                         }}
                                         className={`w-full px-3 py-2 flex items-center justify-between rounded-lg transition-colors cursor-pointer text-left ${
                                             isActive
-                                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                                : 'hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 text-slate-700 dark:text-slate-200'
+                                                ? 'bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                                                : 'hover:bg-primary-500/10 hover:text-primary-700 dark:hover:text-primary-300 text-slate-700 dark:text-slate-200'
                                         }`}
                                     >
                                         <span className="flex items-center gap-2.5 min-w-0">
@@ -180,7 +182,7 @@ const ThemePicker: React.FC<{ theme: Theme; setTheme: (t: Theme) => void }> = ({
                                             <span className="text-sm font-medium truncate">{opt.label}</span>
                                         </span>
                                         {isActive && (
-                                            <svg className="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                                            <svg className="w-4 h-4 text-primary-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                                                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                                             </svg>
                                         )}
@@ -317,6 +319,43 @@ const StartupViewPicker: React.FC = () => {
     );
 };
 
+/** ROUND 37 (owner spec 2026-11-30): the Calendar "Day starts at" setting.
+ *  localStorage-backed (per-device), synced with the week toolbar's copy of
+ *  the same control via DAY_START_HOUR_EVENT. */
+const CalendarDayStartSetting: React.FC = () => {
+    const [hour, setHour] = useState<number>(() => getCalendarDayStartHour());
+
+    React.useEffect(() => {
+        const on = (event: Event) => {
+            setHour((event as CustomEvent).detail?.hour ?? getCalendarDayStartHour());
+        };
+        window.addEventListener(DAY_START_HOUR_EVENT, on);
+        return () => window.removeEventListener(DAY_START_HOUR_EVENT, on);
+    }, []);
+
+    return (
+        <div className="space-y-3">
+            <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-2">Day starts at</label>
+                <div className="max-w-[220px]">
+                    <Select
+                        aria-label="Day starts at"
+                        value={String(hour)}
+                        onChange={(e) => setHour(setCalendarDayStartHour(Number((e.target as HTMLSelectElement).value)))}
+                        options={DAY_START_HOUR_OPTIONS.map((h) => ({ value: String(h), label: dayStartHourLabel(h) }))}
+                    />
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                The Calendar week and day views open at this hour instead of midnight —
+                no scrolling through the empty overnight band to reach your morning
+                fixtures. The full 24-hour grid stays available; scroll up any time.
+                You can also change it from the Calendar's week toolbar.
+            </p>
+        </div>
+    );
+};
+
 const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, className }) => {
     const { fontSize, setFontSize } = useUI();
     const { currentUser, updateCurrentUser } = useAuth();
@@ -410,6 +449,15 @@ const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, clas
                     first on your phone.
                 </p>
                 <StartupViewPicker />
+            </SettingsCard>
+
+            {/* ─── Calendar (ROUND 37, 2026-11-30) ───────────────────────
+                The week/day time-grid opens at the user's day-start hour
+                (default 6 AM) instead of midnight. The same control also
+                lives in the week toolbar; both write the same preference
+                and stay in sync via the DAY_START_HOUR_EVENT. */}
+            <SettingsCard title="Calendar" className={className}>
+                <CalendarDayStartSetting />
             </SettingsCard>
 
             {/* ─── Vox & Voice ─────────────────────────────────────────────

@@ -17,6 +17,8 @@ import {
 } from '../constants';
 import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
+import { useAloa } from '../contexts/AloaProvider';
+import { useHapticFeedback } from '../hooks/useHapticFeedback';
 
 // V7 (A: initial payload): the onboarding checklist (~40 KB source) rode
 // the eager entry chunk via Sidebar's static import though it only renders
@@ -385,12 +387,12 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     utilities (Tasks, Messages, Calendar, Clients). Product
                     gating and every lock are unchanged — order only. */}
                 <NavSection title="MAIN MENU" isRetracted={isSidebarRetracted}>
-                    {/* VOX PILL REMOVED (owner direction 2026-11-20): "I
-                        don't think we need the quick capture pill to be in
-                        this main menu section. I think we can have it at the
-                        top where it already is. There's already a mic
-                        there." The Header mic button (and the mobile bottom
-                        nav's Vox tab) remain the voice entry points. */}
+
+                    {/* (ROUND 21, owner directive 2026-11-26: the sidebar
+                        Vox pill is REMOVED — voice capture is already
+                        reachable from the header mic. Voice entry points
+                        that remain: the header mic, the mobile bottom-nav
+                        Vox tab, and the in-panel chat mic.) */}
                     <NavItemLink
                         item={{ view: 'dashboard', text: 'Home', icon: <DashboardIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
@@ -517,6 +519,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 </NavSection>
 
             </div>
+
         </aside>
     );
 };

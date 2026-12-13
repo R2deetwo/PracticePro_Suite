@@ -554,6 +554,17 @@ export const OutboxTab: React.FC<OutboxTabProps> = ({ firmId }) => {
                           <span className={`text-2xs font-bold px-1.5 py-0.5 rounded-full uppercase ${CHANNEL_STYLES[log.channel] || CHANNEL_STYLES.sms}`}>
                             {log.channel}
                           </span>
+                          {/* ROUND 49: legal WhatsApp rows are matter-linked — the
+                              Matter chip makes the audit trail read against the
+                              matter instead of an anonymous recipient. */}
+                          {log.matterTitle && (
+                            <span
+                              className="text-2xs font-bold px-1.5 py-0.5 rounded-full bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 truncate max-w-[220px]"
+                              title={`Matter: ${log.matterTitle}`}
+                            >
+                              Matter: {log.matterTitle}
+                            </span>
+                          )}
                           <span
                             className={`text-2xs font-bold px-1.5 py-0.5 rounded-full ${st.chip}`}
                             title={log.status === 'failed' ? (mapped || summarizeError(log.errorMessage, 200)) : undefined}

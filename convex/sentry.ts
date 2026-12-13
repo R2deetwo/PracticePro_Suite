@@ -950,6 +950,12 @@ export const logAutomation = mutation({
     sessionToken: v.optional(v.string()),
     unitId: v.optional(v.string()),
     tenantId: v.optional(v.string()),
+    // ROUND 49 (owner spec 2026-12-03): legal-matter WhatsApp audit trail —
+    // court_reminder (automated 7/3/1-day hearing reminders) and court_update
+    // (manual post-court / adjournment / filing / fee-milestone client
+    // updates) log rows carry the matter id + title snapshot.
+    matterId: v.optional(v.string()),
+    matterTitle: v.optional(v.string()),
     // NOTE: receipt issuance flows (Quick Payment Drawer auto-issue +
     // ReceiptModal manual issue) log as "payment_receipt". A caller once
     // passed "receipt_issued" — NOT in this union — so Convex rejected the
@@ -967,6 +973,8 @@ export const logAutomation = mutation({
       v.literal("access_restriction"),
       v.literal("penalty_notice"),
       v.literal("lease_renewal"),
+      v.literal("court_reminder"),
+      v.literal("court_update"),
     ),
     channel: v.union(v.literal("whatsapp"), v.literal("email"), v.literal("sms"), v.literal("portal"), v.literal("in-app")),
     recipient: v.string(),

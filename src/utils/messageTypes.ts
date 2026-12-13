@@ -19,6 +19,9 @@ export const MSG_TYPE_LABELS: Record<AutomationMessageType, string> = {
   vendor_update: 'New Vendor Alert',
   general_announcement: 'General Announcement',
   maintenance_update: 'Maintenance Update',
+  // ROUND 49 — legal WhatsApp pipeline message types (same name everywhere).
+  court_reminder: 'Court Date Reminder',
+  court_update: 'Court Update',
 };
 
 /** Human label for any message type — falls back to Title-Case of the key. */
@@ -87,6 +90,9 @@ export const MSG_TYPE_FINANCE: Record<AutomationMessageType, TypeFinance> = {
   vendor_update:       { fields: [], total: [], note: 'No figures — free text' },
   general_announcement:{ fields: [], total: [], note: 'No figures — free text' },
   maintenance_update:  { fields: [], total: [], note: 'No figures — free text' },
+  // ROUND 49 — legal court messages never carry figures.
+  court_reminder:      { fields: [], total: [], note: 'No figures — court date facts only' },
+  court_update:        { fields: [], total: [], note: 'No figures — client-safe court update' },
 
   // Formal demands legitimately total everything owed.
   rent_reminder: {

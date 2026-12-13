@@ -2,8 +2,17 @@ import React from 'react';
 // FIX: Corrected relative import path for types.
 import { CalendarEvent, CustomEventType, Matter, User } from '../../types';
 import { getEventTypeBadgeClass, getInitials, getUserColor } from '../../utils/colorUtils';
-import { PlusIcon, CalendarIcon, ClockIcon, WarningIcon } from '../../constants';
+import { PlusIcon, CalendarIcon, ClockIcon, WarningIcon, MicrophoneIcon, BriefcaseIcon } from '../../constants';
 import { Button } from '../ui';
+// Round 19 — Court Mode entry point (court-type events on a matter).
+import { isCourtCalendarEvent } from '../aloa/courtModeUtils';
+import { useAloa } from '../../contexts/AloaProvider';
+import { useProduct } from '../../contexts/ProductContext';
+import { ScalesIcon } from '../../constants';
+// Vox provenance round (owner spec 2026-12-03): canonical COURT HEARING label,
+// traceability back to the dictated transcript / Vox, and one-click Create
+// Matter for events dictated before a matter file was opened.
+import { canonicalEventTypeName } from '../../utils/courtEventLabels';
 
 interface EventDetailModalProps {
   event: CalendarEvent;
@@ -17,6 +26,11 @@ interface EventDetailModalProps {
   onNavigateToCalendar?: (date: string, eventId: string) => void;
   openedFrom?: 'calendar' | 'matterDetail';
   hasConflict?: boolean;
+  /** Vox provenance round (owner spec 2026-12-03): one-click Create Matter
+   * for a court event dictated on the fly before a matter file was opened —
+   * the layer that owns the modal opens the New Matter form pre-populated
+   * from this event and links the created matter back to it. */
+  onCreateMatter?: (event: CalendarEvent) => void;
   /** Read-only mode for auto-generated events (Atrium lease/rent virtual
    * events): hides Edit/Delete/Assign, which would otherwise write phantom
    * rows to the events table for data that actually lives on the property
@@ -66,14 +80,32 @@ const safeFormatTime = (date: string | Date, options: Intl.DateTimeFormatOptions
     return d.toLocaleTimeString('en-US', options);
 }
 
-export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matters, users, eventTypes, onEdit, onDelete, onAssign, onNavigateToMatter, onNavigateToCalendar, openedFrom, hasConflict, readOnly, onDismissVirtual, isRecurringVirtual }) => {
+export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matters, users, eventTypes, onEdit, onDelete, onAssign, onNavigateToMatter, onNavigateToCalendar, openedFrom, hasConflict, readOnly, onDismissVirtual, isRecurringVirtual, onCreateMatter }) => {
     
   const getColorForEventType = (typeName: string) => {
     return eventTypes.find(et => et.name === typeName)?.color || 'gray';
   };
 
-  const eventTypeColor = getColorForEventType(event.type);
-  const isCourtEvent = event.type === 'Court Hearing' || event.type === 'Mention';
+  // Owner spec 2026-12-03: ONE canonical court label — the badge never mixes
+  // "COURT" and "COURT HEARING" across views. A legacy "Court" row (or an
+  // LLM-extracted alias) renders as the firm's "Court Hearing" type.
+  const displayType = canonicalEventTypeName(event.type, eventTypes);
+  const eventTypeColor = getColorForEventType(displayType);
+  const isCourtEvent = displayType === 'Court Hearing' || displayType === 'Mention' || /court|hearing|mention|trial|arraignment|ruling|adjourn/i.test(displayType);
+  // Round 19 — open this matter in ALOA Court Mode (Vega only, court-type
+  // events that belong to a matter).
+  const { openPanel } = useAloa();
+  const { isProperty } = useProduct();
+  const canOpenCourtMode = !isProperty && Boolean(event.matterId) && isCourtCalendarEvent(event);
+  // Vox provenance (owner spec 2026-12-03): this event came out of a dictated
+  // capture (quick capture or an inline Vox surface) — Event Details can
+  // trace it back to the raw transcript and re-run Vox for anything the
+  // extraction missed.
+  const voxProvenance = Boolean(event.rawTranscript || event.voxSurface);
+  // An event with no linked matter (e.g. an arraignment dictated on the fly
+  // for parties before a matter file was opened) gets the one-click Create
+  // Matter action — Vega only; virtual/property rows are excluded (readOnly).
+  const canCreateMatter = !isProperty && !readOnly && !event.matterId && Boolean(onCreateMatter);
   
   const timeOptions: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
   const startTime = safeFormatTime(event.date, timeOptions);
@@ -101,7 +133,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
         <div className="flex flex-col gap-1 border-b border-slate-100 dark:border-zinc-700/50 pb-4">
              <div className="flex items-center gap-2 mb-1">
                 <span className={`px-2 py-0.5 text-2xs font-black uppercase tracking-widest rounded-md ${getEventTypeBadgeClass(eventTypeColor)}`}>
-                    {event.type}
+                    {displayType}
                 </span>
                 {event.recurrence && (
                     <span className="px-2 py-0.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 text-2xs font-black uppercase tracking-widest rounded-md">
@@ -146,6 +178,28 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
             </div>
         )}
 
+        {/* ── VOX PROVENANCE (owner spec 2026-12-03) — traceability back to the
+            dictated capture: the raw transcript this entry was extracted from,
+            the surface that created it, and a one-tap re-run into Vox (the
+            "Re-run in Vox" action button lives in the footer actions row)
+            for anything the extraction missed. */}
+        {voxProvenance && !readOnly && (
+            <div className="space-y-2">
+                <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-wide-label flex items-center gap-1.5 px-1">
+                    <MicrophoneIcon className="w-3.5 h-3.5" />
+                    VOX — CAPTURED{event.voxSurface ? ` VIA ${String(event.voxSurface).replace(/_/g, ' ').toUpperCase()}` : ''}
+                </p>
+                {event.rawTranscript && (
+                    <div className="p-4 bg-primary-50/40 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/30 rounded-2xl">
+                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed italic whitespace-pre-line max-h-40 overflow-y-auto">{event.rawTranscript}</p>
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2 not-italic">
+                            The dictated transcript this entry was extracted from — re-run Vox if details were missed or need refinement.
+                        </p>
+                    </div>
+                )}
+            </div>
+        )}
+
         {event.matterTitle && (
             <div className="p-4 glass-premium rounded-2xl flex items-center justify-between border-l-4 border-l-primary-500">
                 <div className="min-w-0">
@@ -157,6 +211,34 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
                         OPEN
                     </button>
                 )}
+            </div>
+        )}
+
+        {/* ── UNLINKED EVENT → ONE-CLICK CREATE MATTER (owner spec 2026-12-03):
+            a hearing dictated on the fly (e.g. an arraignment for parties
+            before a matter file was opened) shows a clear Create Matter
+            affordance right where the matter link would sit. */}
+        {canCreateMatter && (
+            <div className="p-4 glass-premium rounded-2xl border-l-4 border-l-primary-500">
+                <div className="min-w-0">
+                    <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-wide-label mb-1">NO MATTER LINKED</p>
+                    <p className="text-sm font-bold text-slate-800 dark:text-white pr-4">
+                        {isCourtEvent ? 'This hearing was dictated on the fly — no matter file is open for it yet.' : 'This event is not linked to a matter yet.'}
+                    </p>
+                    <p className="text-xs text-slate-400 dark:text-zinc-500 mt-1 leading-snug">
+                        Create the matter now: we pre-fill it from this event and link it back automatically.
+                    </p>
+                </div>
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    icon={BriefcaseIcon}
+                    onClick={() => onCreateMatter!(event)}
+                    className="mt-3"
+                >
+                    Create Matter
+                </Button>
             </div>
         )}
 
@@ -238,6 +320,42 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, matte
                 <button type="button" onClick={onDelete} className="px-6 py-2.5 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all shadow-sm">Delete</button>
             )}
             <div className="flex flex-1 justify-end items-center gap-2 w-full sm:w-auto">
+                {canCreateMatter && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        icon={BriefcaseIcon}
+                        onClick={() => onCreateMatter!(event)}
+                        className="whitespace-nowrap"
+                    >
+                        Create Matter
+                    </Button>
+                )}
+                {voxProvenance && !readOnly && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        icon={MicrophoneIcon}
+                        onClick={() => openPanel('capture')}
+                        className="whitespace-nowrap"
+                    >
+                        Re-run in Vox
+                    </Button>
+                )}
+                {canOpenCourtMode && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        icon={ScalesIcon}
+                        onClick={() => openPanel('court', { matterId: event.matterId as string })}
+                        className="whitespace-nowrap"
+                    >
+                        Open in Court Mode
+                    </Button>
+                )}
                 {event.date && openedFrom !== 'calendar' && onNavigateToCalendar && (
                     <button type="button" onClick={() => onNavigateToCalendar(new Date(event.date).toISOString().split('T')[0], event.id)} className="px-4 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 rounded-lg font-black text-2xs uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all shadow-sm whitespace-nowrap">
                         View in Calendar

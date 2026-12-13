@@ -215,28 +215,10 @@ const OUR_WORK: Array<{
                 label: 'Customer portal — live order tracking',
             },
             {
-                src: '/assets/landing/work/kozy-invoice.jpg',
-                alt: 'A Kozy Care invoice — itemised in naira, printable and downloadable',
-                kind: 'browser',
-                label: 'The invoice',
-            },
-            {
                 src: '/assets/landing/work/kozy-membership-active.jpg',
                 alt: 'An active Kozy Circle membership on a live account, in the customer portal',
                 kind: 'phone',
                 label: 'Kozy Circle — an active membership',
-            },
-            {
-                src: '/assets/landing/work/kozy-admin-kanban.jpg',
-                alt: 'The Kozy Care admin console\u2019s order board',
-                kind: 'browser',
-                label: 'Admin console — the order board',
-            },
-            {
-                src: '/assets/landing/work/kozy-admin-crm.jpg',
-                alt: 'The Kozy Care admin CRM — customers with lifetime value and MEMBER badges',
-                kind: 'browser',
-                label: 'Admin console — the CRM',
             },
             {
                 src: '/assets/landing/work/kozy-book.jpg',

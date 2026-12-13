@@ -400,7 +400,7 @@ describe('V3 — portal identity survives merges and safe invitations (V-MATTER-
         (ctx as any).__tables = tables;
         const result = await call(ensureContactForClientInvite, ctx, {
             firmId: 'firm-1',
-            inviteeEmail: 'tunde84@gmail.com',
+            inviteeEmail: 'tunde84@example.com',
             inviteeName: 'Tunde Johnson', // a DIFFERENT Tunde Johnson
         });
         // The old name fallback would have linked the invite to the wrong
