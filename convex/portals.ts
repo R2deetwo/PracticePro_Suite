@@ -1565,6 +1565,15 @@ export const createPortalInvite = action({
     const inviteUrl = `${portalBase}?token=${token}`;
     const portalLabel = args.portalType === "client" ? "Client Portal" : "Residents' Portal";
     const productName = args.portalType === "client" ? "VEGA" : "ATRIUM";
+    const brandingCtx: any = await ctx.runQuery((internal as any).portals.getPortalBrandingContext, {
+      firmId: args.firmId,
+      propertyId: args.portalType === "resident" ? (args as any).propertyId || (args as any).entityId : undefined,
+    });
+    const estateOrPropertyName =
+      brandingCtx?.estateName ||
+      brandingCtx?.propertyName ||
+      brandingCtx?.firmName ||
+      "your property";
     const inviteeGreeting = resolvedInviteeName ? resolvedInviteeName : args.inviteeEmail;
     const personalMsg = args.message ? `\n\nPersonal message: ${args.message}` : "";
 
@@ -1601,8 +1610,9 @@ export const createPortalInvite = action({
               <h1 style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:24px;font-weight:800;color:#0f172a;margin:0 0 12px;line-height:1.3;">Set Up Your Portal Access</h1>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#475569;margin:0 0 28px;">
                 Hello ${inviteeGreeting},<br/><br/>
-                Your property manager has invited you to access the <strong style="color:#0f172a;">${portalLabel}</strong> on PracticePro.<br/><br/>
-                Through the portal, you can view your lease details, payment history, important notices, and communicate directly with your property management team.
+                ${args.portalType === "client"
+                  ? `Your legal team has invited you to access the <strong style="color:#0f172a;">${portalLabel}</strong> for <strong style="color:#0f172a;">${estateOrPropertyName}</strong>.<br/><br/>Through the portal, you can view matter updates, check invoices and payment history, review shared documents, and communicate directly with your legal team.`
+                  : `Your property manager has invited you to access the <strong style="color:#0f172a;">${portalLabel}</strong> for <strong style="color:#0f172a;">${estateOrPropertyName}</strong>.<br/><br/>Through the portal, you can view your payment history, check important notices, communicate directly with your property management team, and view your lease details, as the case may be.`}
               </p>
 
               <!-- CTA Button -->
@@ -1640,7 +1650,7 @@ export const createPortalInvite = action({
           <tr>
             <td style="background:#ffffff;border-radius:0 0 12px 12px;padding:20px 40px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;color:#94a3b8;text-align:center;margin:0 0 4px;">
-                PracticePro Systems Limited &middot; Lagos, Nigeria
+                Powered by PracticePro &middot; PracticePro Systems Limited
               </p>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:10px;color:#cbd5e1;text-align:center;margin:0;">
                 NDPA 2023 Compliant &middot; ISO 27001 Aligned &middot; AES-256 Encrypted
@@ -1657,7 +1667,7 @@ export const createPortalInvite = action({
       emailResult = await ctx.runAction(internal.communications.sendEmailCore, {
         to: args.inviteeEmail!,
         toName: resolvedInviteeName,
-        subject: `You're Invited: ${portalLabel} on PracticePro`,
+        subject: `You're Invited: ${portalLabel} — ${estateOrPropertyName}`,
         htmlContent: htmlBody,
         firmId: args.firmId,
       });
@@ -2024,6 +2034,15 @@ export const resendPortalInvite = action({
     const inviteUrl = `${portalBase}?token=${newToken}`;
     const portalLabel = existing.portalType === "client" ? "Client Portal" : "Residents' Portal";
     const productName = existing.portalType === "client" ? "VEGA" : "ATRIUM";
+    const brandingCtx: any = await ctx.runQuery(internal.portals.getPortalBrandingContext, {
+      firmId: existing.firmId,
+      propertyId: existing.propertyId,
+    });
+    const estateOrPropertyName =
+      brandingCtx?.estateName ||
+      brandingCtx?.propertyName ||
+      brandingCtx?.firmName ||
+      "your property";
     const channel = existing.channel || "email";
 
     let emailResult: any = { success: true, simulated: true };
@@ -2048,7 +2067,7 @@ export const resendPortalInvite = action({
               <h1 style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:22px;font-weight:700;color:#ffffff;margin:0 0 8px;">Reminder: ${portalLabel} Invitation</h1>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#94a3b8;margin:0 0 24px;">
                 Hello ${existing.inviteeName || existing.inviteeEmail},<br/><br/>
-                This is a reminder about your invitation to the <strong style="color:#e2e8f0;">${portalLabel}</strong>. Your secure link has been refreshed. Set up your password to gain access.
+                This is a reminder about your invitation to the <strong style="color:#e2e8f0;">${portalLabel}</strong> for <strong style="color:#e2e8f0;">${estateOrPropertyName}</strong>. Your secure link has been refreshed. Set up your password to gain access.
               </p>
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
@@ -2079,7 +2098,7 @@ export const resendPortalInvite = action({
           <tr>
             <td style="background:#0f172a;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid rgba(255,255,255,0.04);border-left:1px solid rgba(255,255,255,0.06);border-right:1px solid rgba(255,255,255,0.06);">
               <div style="text-align:center;">
-                <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;color:#475569;margin:0 0 4px;">PracticePro Systems Limited &middot; Lagos, Nigeria</p>
+                <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;color:#475569;margin:0 0 4px;">Powered by PracticePro &middot; PracticePro Systems Limited</p>
                 <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:10px;color:#334155;margin:0;">NDPA 2023 Compliant &middot; ISO 27001 Aligned &middot; AES-256 Encrypted</p>
               </div>
             </td>
@@ -2093,7 +2112,7 @@ export const resendPortalInvite = action({
       emailResult = await ctx.runAction(internal.communications.sendEmailCore, {
         to: existing.inviteeEmail!,
         toName: existing.inviteeName,
-        subject: `Reminder: ${portalLabel} Invitation on PracticePro`,
+        subject: `Reminder: ${portalLabel} Invitation — ${estateOrPropertyName}`,
         htmlContent: htmlBody,
         firmId: existing.firmId,
       });
@@ -7718,5 +7737,32 @@ export const getFirmTransferDetails = query({
       accountName: String(acct.accountName || firm?.name || ""),
       accountNumber: String(acct.accountNumber || ""),
     };
+  },
+});
+
+export const getPortalBrandingContext = internalQuery({
+  args: {
+    firmId: v.string(),
+    propertyId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    let property: any = null;
+    if (args.propertyId) {
+      property = await ctx.db.get(args.propertyId as any).catch(() => null);
+      if (!property) {
+        property = await ctx.db
+          .query("properties")
+          .withIndex("by_custom_id", (q) => q.eq("id", args.propertyId!))
+          .first()
+          .catch(() => null);
+      }
+    }
+    const estateName =
+      String(firm?.settings?.estateName || firm?.settings?.portalName || "").trim() || undefined;
+    const propertyName =
+      String(property?.estateName || property?.name || property?.address || "").trim() || undefined;
+    const firmName = String(firm?.name || "").trim() || undefined;
+    return { estateName, propertyName, firmName };
   },
 });

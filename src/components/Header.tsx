@@ -609,10 +609,17 @@ const Header: React.FC = React.memo(() => {
                             <div className="flex-1 overflow-y-auto custom-scrollbar">
                                 {(() => {
                                     // ─── Platform / Firm tabs (existing notification logic) ───────
+                                    // STRICT SURFACE ISOLATION: never render Aloa X platform ops alerts inside
+                                    // tenant workspaces (Vega, Atrium, Komplete).
+                                    const tenantVisibleNotifications = aggregatedNotifications.filter(n => {
+                                        const t = String((n as any).type || '');
+                                        const v = String((n as any).link?.view || '');
+                                        return !t.startsWith('alox_') && t !== 'founder_login' && v !== 'aloax';
+                                    });
                                     // Filter notifications by the selected tab
                                     const tabNotifications = notifTab === 'platform'
-                                        ? aggregatedNotifications.filter(n => (n as any)._isBroadcast)
-                                        : aggregatedNotifications.filter(n => !(n as any)._isBroadcast);
+                                        ? tenantVisibleNotifications.filter(n => (n as any)._isBroadcast)
+                                        : tenantVisibleNotifications.filter(n => !(n as any)._isBroadcast);
 
                                     // Platform tab also shows app/system notifications (APK updates etc.)
                                     const showAppNotifs = notifTab === 'platform' && appNotifications && appNotifications.length > 0;

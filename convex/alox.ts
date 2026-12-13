@@ -230,7 +230,7 @@ export function evaluateBackups(
       checkKey: "backups.stale", surface: "Backups", status: "problem",
       severity: "critical",
       title: `Last backup ${Math.floor(age / 86400000)} days ago`,
-      detail: "The nightly backup has not succeeded in over a week. Backups are the only recovery path for catastrophic data loss.",
+      detail: `The nightly 02:00 UTC backup has not succeeded in ${Math.floor(age / 86400000)} days. Open System Status in the Founder/Admin app to inspect target credentials and trigger a manual backup.`,
     };
   }
   if (age > ALOX_THRESHOLDS.BACKUP_STALE_WARNING_MS) {
@@ -238,7 +238,7 @@ export function evaluateBackups(
       checkKey: "backups.stale", surface: "Backups", status: "problem",
       severity: "warning",
       title: `Last backup ${Math.round(age / 3600000)}h ago`,
-      detail: "The nightly backup is late (expected daily at 02:00 UTC).",
+      detail: "The nightly 02:00 UTC backup is overdue. Check System Status in the Founder/Admin app for the latest run log.",
     };
   }
   return ok("backups.stale", "Backups");
@@ -710,10 +710,13 @@ export const runAloxWatchdog = internalMutation({
             console.warn("[alox] open-notify failed:", e?.message || e);
           }
         } else {
-          // Still open: refresh detail; re-notify on cadence (or if it worsened).
+          // Still open: refresh detail; deduplicate ongoing backup/ops alerts so
+          // the same unresolved incident updates lastSeenAt instead of spamming
+          // notifications every few hours.
+          const isBackupIncident = outcome.checkKey === "backups.stale";
           const worsened =
             outcome.severity === "critical" && existing.severity !== "critical";
-          const renotify = worsened || shouldRenotify(existing, now);
+          const renotify = isBackupIncident ? false : (worsened || shouldRenotify(existing, now));
           await ctx.db.patch(existing._id, {
             severity: outcome.severity || existing.severity,
             title: outcome.title || existing.title,

@@ -158,6 +158,7 @@ import TermsAcceptance, { hasAcceptedCurrentTerms } from './TermsAcceptance';
 import BottomNav from './BottomNav';
 import FullScreenSearch from './FullScreenSearch';
 import AloaFAB from './aloa/AloaFAB';
+import PwaInstallPrompt from './PwaInstallPrompt';
 import { useAppProductIdentity } from './marketing/brand/useProductBranding';
 import { useAloa } from '../contexts/AloaProvider';
 import OnboardingTour from './OnboardingTour';
@@ -796,6 +797,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                         hidden there (the ask bar already covers questions);
                         search + palette + modals remain available. */}
                     {!isQuickCapture && <AloaFAB />}
+                    {!isQuickCapture && <PwaInstallPrompt isAppActive={flowState === 'app'} />}
                     {!isQuickCapture && <React.Suspense fallback={null}><AloaPanel /></React.Suspense>}
                     <CommandPalette />
                     <FullScreenSearch />

@@ -461,6 +461,17 @@ export const getFirmData = query({
           .take(500);
 
         const combined = [...firmItems, ...systemItems];
+        // STRICT SURFACE ISOLATION: Aloa X platform ops alerts (alox_alert,
+        // alox_resolved) and founder ops notices belong ONLY in the Founder/Admin
+        // app — never inside tenant workspaces (Vega, Atrium, Komplete).
+        const filtered =
+          tableName === "notifications"
+            ? combined.filter((n: any) => {
+                const t = String(n?.type || "");
+                const v = String(n?.link?.view || "");
+                return !t.startsWith("alox_") && t !== "founder_login" && v !== "aloax";
+              })
+            : combined;
 
         // V7 (B: recovery full-scans REMOVED): the old step-3 scanned the
         // WHOLE table (take(1000)) on every getFirmData call for seven
@@ -474,7 +485,7 @@ export const getFirmData = query({
         // burn (up to 7 × 1000 extra document reads per invocation, per
         // reactive re-run) with zero recoverable rows. The index-failure
         // fallback below stays as the genuine error path.
-        const uniqueResults = Array.from(new Map(combined.map(item => [item._id, item])).values());
+        const uniqueResults = Array.from(new Map(filtered.map(item => [item._id, item])).values());
         return uniqueResults;
       } catch (e) {
         // Ultimate fallback: Full scan (safe for small firms)

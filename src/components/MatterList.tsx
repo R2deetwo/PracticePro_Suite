@@ -165,7 +165,7 @@ const MatterCardItem: React.FC<{
     return (
         <div
             onClick={() => selectionMode && onSelect ? onSelect(matter.id, !isSelected) : navigateTo('matterDetail', matter.id)}
-            className={`group relative p-3 mb-2 rounded-lg border-l-4 cursor-pointer transition-all duration-300 hover:shadow-lg hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
+            className={`group relative px-3 py-2 mb-1.5 rounded-lg border-l-4 cursor-pointer transition-all duration-200 hover:shadow-md hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
                 // UNIFORM SELECTION (owner brief 2026-11-24): selected rows
                 // share the Documents-list treatment (primary highlight +
                 // primary border) — previously Matters used indigo.
@@ -174,74 +174,45 @@ const MatterCardItem: React.FC<{
                 : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'
             }`}
         >
-            {/* SLIM FORM FACTOR (owner direction 2026-11-20): "the Matters
-                cards look kind of off — they don't have the same slim factor
-                the Properties one has. Emulate that style." The card now
-                matches PropertyListItem's anatomy exactly — p-3, no
-                min-height, 2 rows (title + one meta row), avatars inline in
-                the meta row instead of a third footer row with a divider.
-                All matter data (client, stage, adjourned date, overdue,
-                review reminder, close/reopen, delete, assignees) is kept. */}
-            <div className="flex items-start">
-                {/* Checkbox — a DEDICATED FLEX SLOT, not an overlay.
-                    SLIM-ROW HOVER FIX (owner report 2026-11-22): the checkbox
-                    used to float absolutely over the card's top-left corner and
-                    covered the first letters of the matter title on hover.
-                    It owns a real flex column so the title is never overlapped
-                    or clipped — the text column keeps min-w-0 + truncate.
-                    TOUCH-VISIBILITY FIX (2026-11-29): the slot used to collapse
-                    to w-0/opacity-0 outside hover — but "touch devices" get the
-                    desktop classes at ≥768px CSS width with NO hover, so the
-                    checkbox vanished on tablets/landscape WebViews. The slot is
-                    now always open at every breakpoint.
-                    Keyboard: the input is the real control (24px WCAG 2.2 AA). */}
-                <div
-                    className="shrink-0 self-start overflow-hidden transition-all duration-200 ease-in-out w-6 mr-2"
-                >
+            <div className="flex items-center gap-2">
+                <div className="shrink-0 flex items-center">
                     <input autoComplete="off" data-lpignore="true"
                         type="checkbox"
                         checked={!!isSelected}
                         onChange={() => { onSelect?.(matter.id, !isSelected); }}
                         onClick={e => e.stopPropagation()}
                         aria-label={`Select ${matter.title}`}
-                        className="shrink-0 w-6 h-6 rounded border-dim-300 text-primary-600 focus:ring-primary-500 focus:ring-2 cursor-pointer"
+                        className="shrink-0 w-4 h-4 rounded border-dim-300 text-primary-600 focus:ring-primary-500 focus:ring-2 cursor-pointer"
                     />
                 </div>
                 <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-start mb-1">
-                        <div className="flex-1 min-w-0 pr-2">
-                            <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-tight">{matter.title}</h3>
-                            <div className="flex items-center gap-2 mt-0.5">
+                    <div className="flex justify-between items-center gap-2">
+                        <div className="flex-1 min-w-0">
+                            <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-snug">{matter.title}</h3>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                 <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">
-                                    {/* TASK 64: clearer copy than the old "Deleted Client" —
-                                    an unresolvable id can also mean a legacy link (pre stable-id
-                                    era) or an offline-created matter whose client hasn't synced
-                                    yet; the Orphaned chip below carries the actionable hint. */}
-                                {client?.name || 'Client not linked'}
+                                    {client?.name || 'Client not linked'}
                                 </span>
                                 {client?.isArchived && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="This client has been archived — restore from Contacts to reactivate.">
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="This client has been archived — restore from Contacts to reactivate.">
                                         Archived
                                     </span>
                                 )}
                                 {!client && matter.clientId && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400" title="The client record was deleted. Use the 'Link Client' action on the matter detail page to reassign.">
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400" title="The client record was deleted. Use the 'Link Client' action on the matter detail page to reassign.">
                                         Orphaned
                                     </span>
                                 )}
-                                <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300">{matter.stage}</span>
+                                <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300">{matter.stage}</span>
                                 {matter.nextAdjournedDate && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center gap-1">
                                         <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                                         {new Date(matter.nextAdjournedDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}
                                     </span>
                                 )}
                                 {overdueTasks.length > 0 && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">{overdueTasks.length} overdue</span>
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">{overdueTasks.length} overdue</span>
                                 )}
-                                {/* SLIM: assignee avatars ride INLINE in the meta
-                                    row (Properties grammar) instead of a third
-                                    footer row with a border divider. */}
                                 {assignedUsers.length > 0 && (
                                     <span className="flex -space-x-1" aria-label={`${assignedUsers.length} assigned`}>
                                         {assignedUsers.slice(0, 4).map((user: any) => (
@@ -251,18 +222,7 @@ const MatterCardItem: React.FC<{
                                 )}
                             </div>
                         </div>
-                        {/* ACTION GROUP (owner brief 2026-11-24: "group the
-                            review reminder trigger and the delete action
-                            closely together"): close/reopen | review | delete,
-                            one tight gap-1.5 cluster on the right edge.
-                            TOUCH-VISIBILITY FIX (2026-11-29): every action here
-                            carried `md:opacity-0 md:group-hover:opacity-100` —
-                            a hover reveal that never fires on touch, so the
-                            whole cluster was invisible on WebViews ≥768px
-                            (owner report: "i still can only see the delete").
-                            All actions now render unconditionally at AA
-                            contrast. */}
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1 flex-shrink-0">
                             {isClosed ? (
                                 <Button
                                     variant="bare"

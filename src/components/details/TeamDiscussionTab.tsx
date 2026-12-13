@@ -6,6 +6,7 @@ import { getInitials, getUserColor } from '../../utils/colorUtils';
 import { CalendarIcon, TasksIcon, TrashIcon, PlusIcon, EditIcon, CheckIcon, XIcon, DocumentIcon, ChatAltIcon } from '../../constants';
 import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
+import { useExecutionState } from '../../contexts/ExecutionContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -13,6 +14,15 @@ import { sanitize } from '../../utils/sanitization';
 import { useStreamingVox } from '../../hooks/useStreamingVox';
 import { useEndorsementNotify } from '../../hooks/useEndorsementNotify';
 import { extractDatedMention, formatDatedMention, endorsementTitleFrom } from '../../utils/endorsementDateParser';
+import {
+    parseEndorsementFollowUps,
+    splitFollowUpStatements,
+    toggleFollowUpInContent,
+    extractNextAdjournedLine,
+    updateNextAdjournedInContent,
+    isAdjournedDateElapsed,
+    type ParsedFollowUpItem,
+} from '../../utils/endorsementFollowUps';
 import { VoxTrigger } from '../vox/VoxTrigger';
 // ROUND 49 (owner spec 2026-12-03): legal WhatsApp parity — one-click
 // client-only post-court / adjournment update from the Endorsements composer,
@@ -108,12 +118,51 @@ const EndorsementTimelineItem: React.FC<{
     /** ROUND 49 (owner spec, image_cddce7): "Move / Convert to Case Note" —
      *  never re-record when the entry was meant as a note. */
     onConvertToCaseNote: (note: NotePage) => void | Promise<void>;
+    onToggleFollowUp?: (note: NotePage, item: ParsedFollowUpItem) => void | Promise<void>;
+    onSplitFollowUp?: (note: NotePage, item: ParsedFollowUpItem) => void | Promise<void>;
+    onAddFollowUpItem?: (note: NotePage, text: string) => void | Promise<void>;
+    onUpdateAdjournedDate?: (note: NotePage, dateISO: string, purpose?: string) => void | Promise<void>;
+    matterNextAdjournedDate?: string;
     isLast: boolean;
-}> = ({ note, users, currentUser, onDelete, onUpdate, onConvertToCaseNote, isLast }) => {
+}> = ({
+    note,
+    users,
+    currentUser,
+    onDelete,
+    onUpdate,
+    onConvertToCaseNote,
+    onToggleFollowUp,
+    onSplitFollowUp,
+    onAddFollowUpItem,
+    onUpdateAdjournedDate,
+    matterNextAdjournedDate,
+    isLast,
+}) => {
 
     const [isEditing, setIsEditing] = useState(false);
     const [editContent, setEditContent] = useState(note.content);
+    const [newFollowUp, setNewFollowUp] = useState('');
+    const [addingFollowUp, setAddingFollowUp] = useState(false);
+    const [editingAdjourned, setEditingAdjourned] = useState(false);
+    const [adjournedDateInput, setAdjournedDateInput] = useState(
+        (matterNextAdjournedDate || '').slice(0, 10) || todayKey()
+    );
+    const [adjournedPurposeInput, setAdjournedPurposeInput] = useState('');
     const canManage = currentUser.id === note.authorId || currentUser.role === UserRole.Admin;
+
+    const followUps = useMemo(
+        () => (note.type === 'endorsement' ? parseEndorsementFollowUps(note.content || '') : []),
+        [note.content, note.type]
+    );
+    const nextAdjournedLine = useMemo(
+        () => (note.type === 'endorsement' ? extractNextAdjournedLine(note.content || '') : null),
+        [note.content, note.type]
+    );
+    const effectiveAdjournedForStatus = matterNextAdjournedDate || nextAdjournedLine;
+    const adjournedElapsed = useMemo(
+        () => isAdjournedDateElapsed(effectiveAdjournedForStatus),
+        [effectiveAdjournedForStatus]
+    );
 
     const authorName = authorNameOf(note, users);
     // The institutional record marks its own edit history: an updatedAt
@@ -241,6 +290,153 @@ const EndorsementTimelineItem: React.FC<{
                             {note.content}
                         </div>
                     )}
+
+                    {/* Interactive NEXT ADJOURNED DATE & ELAPSED badge */}
+                    {note.type === 'endorsement' && (nextAdjournedLine || matterNextAdjournedDate) && !isEditing && (
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-zinc-700/60">
+                            {!editingAdjourned ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Button
+                                        variant="bare"
+                                        size="sm"
+                                        onClick={() => {
+                                            setAdjournedDateInput((matterNextAdjournedDate || '').slice(0, 10) || todayKey());
+                                            setEditingAdjourned(true);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                                        title="Click to update Next Adjourned Date"
+                                    >
+                                        <CalendarIcon className="w-3.5 h-3.5" />
+                                        <span>Next Adjourned: {nextAdjournedLine || shortDateOf(matterNextAdjournedDate || '')}</span>
+                                    </Button>
+                                    {adjournedElapsed && (
+                                        <span className="px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                            ELAPSED
+                                        </span>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="flex flex-wrap items-end gap-2 bg-slate-50 dark:bg-zinc-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-zinc-700">
+                                    <Input
+                                        type="date"
+                                        label="New Adjourned Date"
+                                        value={adjournedDateInput}
+                                        onChange={(e) => setAdjournedDateInput(e.target.value)}
+                                        className="w-40"
+                                        containerClassName="!mb-0"
+                                    />
+                                    <Input
+                                        type="text"
+                                        label="Purpose / Stage (optional)"
+                                        placeholder="e.g. Hearing / Ruling"
+                                        value={adjournedPurposeInput}
+                                        onChange={(e) => setAdjournedPurposeInput(e.target.value)}
+                                        className="w-44"
+                                        containerClassName="!mb-0"
+                                    />
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={() => {
+                                            if (adjournedDateInput && onUpdateAdjournedDate) {
+                                                void onUpdateAdjournedDate(note, adjournedDateInput, adjournedPurposeInput);
+                                                setEditingAdjourned(false);
+                                            }
+                                        }}
+                                    >
+                                        Save Date
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => setEditingAdjourned(false)}>
+                                        Cancel
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Interactive Follow-Up Action Checkboxes */}
+                    {note.type === 'endorsement' && !isEditing && (followUps.length > 0 || onAddFollowUpItem) && (
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-zinc-700/60 space-y-1.5">
+                            {followUps.length > 0 && (
+                                <p className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500">
+                                    Follow-up tasks
+                                </p>
+                            )}
+                            {followUps.map((item) => {
+                                const canSplit = splitFollowUpStatements(item.text).length > 1;
+                                return (
+                                    <div key={item.id} className="flex items-start gap-2 group/fu">
+                                        <Button
+                                            variant="bare"
+                                            size="sm"
+                                            role="checkbox"
+                                            aria-checked={item.done}
+                                            onClick={() => onToggleFollowUp?.(note, item)}
+                                            aria-label={`Toggle follow-up: ${item.text}`}
+                                            className={`mt-0.5 w-4 h-4 p-0 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${
+                                                item.done
+                                                    ? 'bg-primary-600 border-primary-600 text-white'
+                                                    : 'border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-900'
+                                            }`}
+                                        >
+                                            {item.done ? <CheckIcon className="w-3 h-3" /> : null}
+                                        </Button>
+                                        <span className={`text-xs flex-1 leading-snug ${item.done ? 'line-through text-slate-400 dark:text-zinc-500' : 'text-slate-700 dark:text-zinc-200'}`}>
+                                            {item.text}
+                                        </span>
+                                        {canSplit && onSplitFollowUp && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => void onSplitFollowUp(note, item)}
+                                                className="text-3xs px-1.5 py-0.5 h-auto"
+                                                title="Split compound statement into separate follow-up tasks"
+                                            >
+                                                Split
+                                            </Button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                            {addingFollowUp ? (
+                                <div className="flex items-center gap-1.5 pt-1">
+                                    <Input
+                                        type="text"
+                                        placeholder="Add follow-up step(s)…"
+                                        value={newFollowUp}
+                                        onChange={(e) => setNewFollowUp(e.target.value)}
+                                        className="text-xs py-1 flex-1"
+                                        containerClassName="!mb-0 flex-1"
+                                    />
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={() => {
+                                            if (newFollowUp.trim() && onAddFollowUpItem) {
+                                                void onAddFollowUpItem(note, newFollowUp.trim());
+                                                setNewFollowUp('');
+                                                setAddingFollowUp(false);
+                                            }
+                                        }}
+                                    >
+                                        Add
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => setAddingFollowUp(false)}>
+                                        Cancel
+                                    </Button>
+                                </div>
+                            ) : onAddFollowUpItem ? (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setAddingFollowUp(true)}
+                                    className="text-2xs text-primary-600 dark:text-primary-400 px-1 py-0.5 h-auto"
+                                >
+                                    + Add follow-up task
+                                </Button>
+                            ) : null}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
@@ -257,8 +453,9 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
     const [content, setContent] = useState('');
     const { addToast } = useUI();
     const { coreState } = useCoreState();
+    const { executionState } = useExecutionState();
     const { matterState } = useMatterState();
-    const { addItem, handleAddTask, logActivity } = useDataActions();
+    const { addItem, handleUpdateMatter, handleAddTask, handleUpdateTaskStatus, logActivity } = useDataActions();
     const notifyEndorsement = useEndorsementNotify();
     // ROUND 49: legal WhatsApp parity — the manual one-click client update
     // runs through the SAME gated public action ComposeModal uses (session +
@@ -570,6 +767,89 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
     const lastEndorsement = endorsements[0] || null;
     const previousEndorsements = endorsements.slice(1);
 
+    const [headerAdjournedEditing, setHeaderAdjournedEditing] = useState(false);
+    const [headerAdjournedDate, setHeaderAdjournedDate] = useState(
+        (matter?.nextAdjournedDate || '').slice(0, 10) || todayKey()
+    );
+    const [headerAdjournedPurpose, setHeaderAdjournedPurpose] = useState('');
+    const headerAdjournedElapsed = useMemo(
+        () => isAdjournedDateElapsed(matter?.nextAdjournedDate),
+        [matter?.nextAdjournedDate]
+    );
+
+    const syncTaskCompletion = async (itemText: string, done: boolean) => {
+        const matterTasks = (executionState.tasks || []).filter((t: any) => t.matterId === matterId);
+        const norm = itemText.trim().toLowerCase();
+        const match = matterTasks.find((t: any) => String(t.title || '').trim().toLowerCase() === norm);
+        if (match) {
+            await handleUpdateTaskStatus(match.id, done ? TaskStatus.Done : TaskStatus.Todo);
+        }
+    };
+
+    const handleToggleFollowUp = async (note: NotePage, item: ParsedFollowUpItem) => {
+        const nextDone = !item.done;
+        const updatedContent = toggleFollowUpInContent(note.content || '', item.lineIndex, nextDone);
+        await onUpdateNote({ ...note, content: updatedContent, updatedAt: new Date().toISOString() });
+        await syncTaskCompletion(item.text, nextDone);
+    };
+
+    const handleSplitFollowUp = async (note: NotePage, item: ParsedFollowUpItem) => {
+        const parts = splitFollowUpStatements(item.text);
+        if (parts.length <= 1) return;
+        const lines = String(note.content || '').split(/\r?\n/);
+        lines[item.lineIndex] = parts.map((p) => `- [${item.done ? 'x' : ' '}] ${p}`).join('\n');
+        const updatedContent = lines.join('\n');
+        await onUpdateNote({ ...note, content: updatedContent, updatedAt: new Date().toISOString() });
+        for (const p of parts) {
+            await handleAddTask({
+                title: p,
+                status: item.done ? TaskStatus.Done : TaskStatus.Todo,
+                matterId,
+                assignedUsers: [currentUser.id],
+                creatorId: currentUser.id,
+                priority: TaskPriority.Medium,
+            });
+        }
+        addToast(`Split into ${parts.length} discrete follow-up tasks.`, { type: 'success' });
+    };
+
+    const handleAddFollowUpItem = async (note: NotePage, rawText: string) => {
+        const parts = splitFollowUpStatements(rawText);
+        const toAdd = parts.length > 0 ? parts : [rawText];
+        const additions = toAdd.map((p) => `- [ ] ${p}`).join('\n');
+        const hasSection = /^FOLLOW[- ]?UP/im.test(note.content || '');
+        const updatedContent = hasSection
+            ? `${(note.content || '').trim()}\n${additions}`
+            : `${(note.content || '').trim()}\n\nFOLLOW-UP:\n${additions}`;
+        await onUpdateNote({ ...note, content: updatedContent, updatedAt: new Date().toISOString() });
+        for (const p of toAdd) {
+            await handleAddTask({
+                title: p,
+                status: TaskStatus.Todo,
+                matterId,
+                assignedUsers: [currentUser.id],
+                creatorId: currentUser.id,
+                priority: TaskPriority.Medium,
+            });
+        }
+        addToast(`Added ${toAdd.length} follow-up task${toAdd.length === 1 ? '' : 's'} & synced to Tasks & Events.`, { type: 'success' });
+    };
+
+    const handleUpdateAdjournedDate = async (note: NotePage | null, dateISO: string, purpose?: string) => {
+        if (!dateISO || !matter) return;
+        handleUpdateMatter({
+            ...matter,
+            nextAdjournedDate: dateISO,
+            ...(purpose?.trim() ? { stage: purpose.trim() } : {}),
+        });
+        if (note) {
+            const updatedContent = updateNextAdjournedInContent(note.content || '', dateISO, purpose);
+            await onUpdateNote({ ...note, content: updatedContent, updatedAt: new Date().toISOString() });
+        }
+        logActivity(`Updated Next Adjourned Date to ${dateISO}`, 'Matter', matterId, matterTitle || 'Matter', matterId);
+        addToast('Next adjourned date updated.', { type: 'success' });
+    };
+
     const timelineItem = (note: NotePage, isLast: boolean) => (
         <EndorsementTimelineItem
             key={note.id}
@@ -579,20 +859,46 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
             onDelete={onDeleteNote}
             onUpdate={handleUpdateNoteWithAudit}
             onConvertToCaseNote={handleConvertToCaseNote}
+            onToggleFollowUp={handleToggleFollowUp}
+            onSplitFollowUp={handleSplitFollowUp}
+            onAddFollowUpItem={handleAddFollowUpItem}
+            onUpdateAdjournedDate={handleUpdateAdjournedDate}
+            matterNextAdjournedDate={matter?.nextAdjournedDate}
             isLast={isLast}
         />
     );
 
     return (
         <div className="max-w-3xl mx-auto py-2">
-            {/* 1. Header row — the section label + the NEW ENDORSEMENT trigger
-             *    (owner spec §2: the entry box is never permanently open). */}
-            <div className="flex items-center justify-between gap-2 mb-4">
-                <div className="flex items-center gap-2">
+            {/* 1. Header row — the section label + NEXT ADJOURNED DATE pill + NEW ENDORSEMENT trigger */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2">
                     <div className="w-1 h-5 bg-primary-500 rounded-full" />
                     <h3 className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400">
                         {filterType === 'user' ? 'Notes' : 'Endorsements'}
                     </h3>
+                    {filterType !== 'user' && matter?.nextAdjournedDate && !headerAdjournedEditing && (
+                        <div className="flex items-center gap-1.5 ml-2">
+                            <Button
+                                variant="bare"
+                                size="sm"
+                                onClick={() => {
+                                    setHeaderAdjournedDate((matter.nextAdjournedDate || '').slice(0, 10) || todayKey());
+                                    setHeaderAdjournedEditing(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-bold bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-100"
+                                title="Click to change Next Adjourned Date"
+                            >
+                                <CalendarIcon className="w-3 h-3" />
+                                <span>NEXT ADJOURNED DATE: {shortDateOf(matter.nextAdjournedDate) || matter.nextAdjournedDate}</span>
+                            </Button>
+                            {headerAdjournedElapsed && (
+                                <span className="px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                    ELAPSED
+                                </span>
+                            )}
+                        </div>
+                    )}
                 </div>
                 {filterType !== 'user' ? (
                     <Button
@@ -605,6 +911,42 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                     </Button>
                 ) : null}
             </div>
+            {headerAdjournedEditing && (
+                <div className="mb-4 flex flex-wrap items-end gap-2 bg-slate-50 dark:bg-zinc-900/60 p-3 rounded-xl border border-slate-200 dark:border-zinc-700">
+                    <Input
+                        type="date"
+                        label="Next Adjourned Date"
+                        value={headerAdjournedDate}
+                        onChange={(e) => setHeaderAdjournedDate(e.target.value)}
+                        className="w-40"
+                        containerClassName="!mb-0"
+                    />
+                    <Input
+                        type="text"
+                        label="Purpose / Stage (optional)"
+                        placeholder="e.g. Further Mention"
+                        value={headerAdjournedPurpose}
+                        onChange={(e) => setHeaderAdjournedPurpose(e.target.value)}
+                        className="w-44"
+                        containerClassName="!mb-0"
+                    />
+                    <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                            if (headerAdjournedDate) {
+                                void handleUpdateAdjournedDate(null, headerAdjournedDate, headerAdjournedPurpose);
+                                setHeaderAdjournedEditing(false);
+                            }
+                        }}
+                    >
+                        Save Date
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setHeaderAdjournedEditing(false)}>
+                        Cancel
+                    </Button>
+                </div>
+            )}
 
             {/* 2. The entry box — dropped down on demand only. */}
             {composerOpen ? (

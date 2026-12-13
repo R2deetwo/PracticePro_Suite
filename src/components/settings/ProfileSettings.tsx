@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { ALL_PROFESSIONAL_TITLES } from '../../utils/professionalIdentity';
 import { normalizeNigerianPhone } from '../../../convex/reminderUtils';
+import { useSettingsMode } from '../../contexts/SettingsModeContext';
 import FeedbackButton from '../FeedbackButton';
 // ui/ primitives (ADR-0004) — Task 61 reference migration. Every adopted
 // element is a zero-visual-change refactor; equivalence is proven by
@@ -68,6 +69,7 @@ interface ProfileSettingsProps {
 // guidance). Theme/typography live ONLY in Settings → Display.
 const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdateUser }) => {
     const { isLegal } = useProduct();
+    const { isAdvanced } = useSettingsMode();
     const { bearerToken } = useAuth();
     const { coreState } = useCoreState();
     const toast = useToastFeedback();
@@ -339,7 +341,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
                     </div>
                 </SettingsCard>
 
-                {isLegal && (currentUser.role === 'Lawyer' || currentUser.role === 'Admin') && complianceTrackingEnabled && (
+                {isAdvanced && isLegal && (currentUser.role === 'Lawyer' || currentUser.role === 'Admin') && complianceTrackingEnabled && (
                     <SettingsCard title="Professional Standards" id="professional-standards">
                         {/* The firm's Compliance & Professional Standards toggle
                             gates this card (owner brief 2026-11-25). Members
@@ -421,6 +423,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
                     </SettingsCard>
                 )}
 
+                {isAdvanced && (
                 <SettingsCard title="In-App Guidance">
                     <div className="space-y-4">
                         <NotificationToggle
@@ -450,6 +453,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({ currentUser, onUpdate
                         </div>
                     </div>
                 </SettingsCard>
+                )}
             </div>
             <FeedbackButton />
         </div>

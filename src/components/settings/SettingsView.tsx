@@ -73,7 +73,9 @@ import DisplaySettings from './DisplaySettings';
 import SecurityAccessView from '../SecurityAccessView';
 import EstateCommunitySettings from './EstateCommunitySettings';
 import { Input } from '../ui/Input';
+import { Button } from '../ui';
 import { filterSettingsGroups } from '../../utils/settingsSearch';
+import { SettingsModeProvider, useSettingsMode, AdvancedModeHint } from '../../contexts/SettingsModeContext';
 
 import { useFeatures } from '../../hooks/useFeatures';
 import { LegalIntelligenceHub } from './LegalIntelligenceHub';
@@ -226,79 +228,81 @@ const SidebarContents: React.FC<{
     // CRO AUDIT FIX — need openModal for the feedback button
     const { openModal: openModalFromUI } = useUI();
 
+    const { isAdvanced, setMode } = useSettingsMode();
     const canManageConfig = permissions.canManageFirmDetails || permissions.canManageTemplates;
 
-    type Child = { id: SettingsTab; label: string; visible: boolean };
+    type Child = { id: SettingsTab; label: string; visible: boolean; tier?: 'simple' | 'advanced' };
     type Group = {
         key: string; label: string; description?: string;
         icon: React.ReactNode; domId?: string;
         section: 'account' | 'practice' | 'system';
+        tier?: 'simple' | 'advanced';
         children: Child[];
     };
 
     const groups: Group[] = [
         {
             key: 'profile', label: 'My Profile', description: 'Your info & account details',
-            icon: <UserCircleIcon />, section: 'account',
+            icon: <UserCircleIcon />, section: 'account', tier: 'simple',
             children: [
-                { id: 'profile', label: 'Profile', visible: true },
-                { id: 'notifications', label: 'Notifications', visible: canManageConfig },
-                { id: 'display', label: 'Display', visible: canManageConfig },
-                { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin },
+                { id: 'profile', label: 'Profile', visible: true, tier: 'simple' },
+                { id: 'notifications', label: 'Notifications', visible: canManageConfig, tier: 'simple' },
+                { id: 'display', label: 'Display', visible: canManageConfig, tier: 'simple' },
+                { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin, tier: 'advanced' },
             ],
         },
         {
             key: 'agents', label: 'AI Settings', description: isProperty ? 'ARIA configuration' : 'ALOA configuration',
-            icon: <ZapIcon />, section: 'practice',
-            children: [{ id: 'agents', label: 'AI Settings', visible: canUseAI }],
+            icon: <ZapIcon />, section: 'practice', tier: 'advanced',
+            children: [{ id: 'agents', label: 'AI Settings', visible: canUseAI, tier: 'advanced' }],
         },
         {
             key: 'firm', label: isProperty ? 'Portfolio Details' : 'Firm Details', description: 'Identity, branding & comms',
-            icon: <OfficeBuildingIcon />, domId: 'settings-nav-firm', section: 'practice',
+            icon: <OfficeBuildingIcon />, domId: 'settings-nav-firm', section: 'practice', tier: 'simple',
             children: [
-                { id: 'firm', label: 'Details', visible: permissions.canManageFirmDetails },
-                { id: 'communications', label: 'Communications', visible: canManageConfig },
+                { id: 'firm', label: 'Details', visible: permissions.canManageFirmDetails, tier: 'simple' },
+                { id: 'communications', label: 'Communications', visible: canManageConfig, tier: 'advanced' },
             ],
         },
         {
             key: 'subscription', label: 'Billing & Plans', description: 'Subscription & add-ons',
-            icon: <div className="font-serif font-bold text-base">₦</div>, section: 'practice',
-            children: [{ id: 'subscription', label: 'Billing & Plans', visible: canManageConfig }],
+            icon: <div className="font-serif font-bold text-base">₦</div>, section: 'practice', tier: 'simple',
+            children: [{ id: 'subscription', label: 'Billing & Plans', visible: canManageConfig, tier: 'simple' }],
         },
         {
             key: 'portal', label: isUnified ? 'Portal Access' : isProperty ? "Residents' Portal" : 'Client Portal',
             description: 'Invitations & security',
-            icon: <ShieldCheckIcon className="text-primary-500" />, domId: 'portal-access', section: 'practice',
+            icon: <ShieldCheckIcon className="text-primary-500" />, domId: 'portal-access', section: 'practice', tier: 'simple',
             children: [
-                { id: 'portal', label: 'Portal', visible: canManageConfig },
+                { id: 'portal', label: 'Portal', visible: canManageConfig, tier: 'simple' },
                 // VMS ENTITLEMENT (2026-11-27): Security & Access is the VMS
                 // (SentryPass) surface — hidden on legal-only (Vega) products.
-                { id: 'securityAccess', label: 'Security & Access', visible: canManageConfig && (isProperty || isUnified) },
+                { id: 'securityAccess', label: 'Security & Access', visible: canManageConfig && (isProperty || isUnified), tier: 'advanced' },
             ],
         },
         {
             key: 'templates', label: isProperty ? 'Portfolio Configuration' : 'Firm Configuration',
             description: 'Workflows, templates & categories',
-            icon: <ClipboardListIcon />, section: 'practice',
+            icon: <ClipboardListIcon />, section: 'practice', tier: 'simple',
             children: [
-                { id: 'templates', label: 'Templates & Workflows', visible: permissions.canManageTemplates },
-                { id: 'categories', label: 'Categories & Types', visible: permissions.canManageTemplates },
+                { id: 'templates', label: 'Templates & Workflows', visible: permissions.canManageTemplates, tier: 'simple' },
+                { id: 'categories', label: 'Categories & Types', visible: permissions.canManageTemplates, tier: 'advanced' },
             ],
         },
         {
             key: 'security', label: 'Data & Security', description: 'Audit logs, backup & cleanup',
-            icon: canUseAuditLogs ? <ShieldCheckIcon /> : <LockClosedIcon />, section: 'system',
+            icon: canUseAuditLogs ? <ShieldCheckIcon /> : <LockClosedIcon />, section: 'system', tier: 'advanced',
             children: [
-                { id: 'security', label: 'Security', visible: true },
-                { id: 'data', label: 'Data & Export', visible: true },
+                { id: 'security', label: 'Security', visible: true, tier: 'advanced' },
+                { id: 'data', label: 'Data & Export', visible: true, tier: 'advanced' },
             ],
         },
         {
             key: 'help', label: 'Help & Updates', description: 'Guides, support & release notes',
-            icon: <HelpCircleIcon />, section: 'system',
+            icon: <HelpCircleIcon />, section: 'system', tier: 'simple',
             children: [
-                { id: 'help', label: 'Help', visible: true },
-                { id: 'changelog', label: 'What\'s New', visible: true },
+                { id: 'help', label: 'Help', visible: true, tier: 'simple' },
+                { id: 'changelog', label: 'What\'s New', visible: true, tier: 'simple' },
             ],
         },
     ];
@@ -306,10 +310,19 @@ const SidebarContents: React.FC<{
     if (isLegal && isEnterprise) {
         groups.push({
             key: 'legalIntel', label: 'Legal Intelligence', description: 'Statute library & research',
-            icon: <ShieldCheckIcon />, section: 'practice',
-            children: [{ id: 'legalIntel', label: 'Legal Intelligence', visible: true }],
+            icon: <ShieldCheckIcon />, section: 'practice', tier: 'advanced',
+            children: [{ id: 'legalIntel', label: 'Legal Intelligence', visible: true, tier: 'advanced' }],
         });
     }
+
+    const modeFilteredGroups: Group[] = isAdvanced
+        ? groups
+        : groups
+              .map((g) => ({
+                  ...g,
+                  children: g.children.filter((c) => c.tier !== 'advanced' || c.id === activeTab),
+              }))
+              .filter((g) => g.tier !== 'advanced' || g.children.some((c) => c.id === activeTab));
 
     // 2026-11-25 audit response (nav overload): quick-search the nav
     // itself — jump straight to a panel instead of scanning 9 groups / 20
@@ -318,7 +331,10 @@ const SidebarContents: React.FC<{
     // the matching panels, empty query passes through untouched.
     const [settingsQuery, setSettingsQuery] = useState('');
     const searching = settingsQuery.trim().length > 0;
-    const searchedGroups = filterSettingsGroups(groups, settingsQuery);
+    const searchedGroups = filterSettingsGroups(modeFilteredGroups, settingsQuery);
+    const hiddenAdvancedMatches = !isAdvanced && searching
+        ? filterSettingsGroups(groups, settingsQuery).length - searchedGroups.length
+        : 0;
 
     const renderGroup = (g: Group) => {
         const visibleChildren = g.children.filter(c => c.visible);
@@ -395,9 +411,27 @@ const SidebarContents: React.FC<{
             {searchedGroups.filter(g => g.section === 'system').map(renderGroup)}
             {/* No-match state for the quick search (2026-11-25). */}
             {searching && searchedGroups.length === 0 && (
-                <p className="px-3 py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
-                    No settings match &ldquo;{settingsQuery.trim()}&rdquo;.
-                </p>
+                <div className="px-3 py-6 text-center space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400">
+                        No {isAdvanced ? '' : 'Simple '}settings match &ldquo;{settingsQuery.trim()}&rdquo;.
+                    </p>
+                    {hiddenAdvancedMatches > 0 && (
+                        <Button variant="outline" size="sm" onClick={() => setMode('advanced')}>
+                            Show {hiddenAdvancedMatches} Advanced match{hiddenAdvancedMatches === 1 ? '' : 'es'}
+                        </Button>
+                    )}
+                </div>
+            )}
+            {!isAdvanced && !searching && (
+                <div className="mx-1 mt-2 p-2.5 rounded-lg bg-slate-100/80 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/60">
+                    <p className="text-2xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                        Showing essential settings.{' '}
+                        <Button variant="bare" size="sm" onClick={() => setMode('advanced')} className="text-2xs font-bold text-primary-600 dark:text-primary-400 underline p-0 h-auto">
+                            Switch to Advanced
+                        </Button>{' '}
+                        for API keys, integrations, audit logs &amp; data tools.
+                    </p>
+                </div>
             )}
             {/* CRO AUDIT FIX — Feedback button kept visible in the nav. */}
             <NavItem
@@ -529,13 +563,14 @@ const HelpOnboardingPanel: React.FC = () => {
     );
 };
 
-export const SettingsView: React.FC = () => {
+const SettingsViewInner: React.FC = () => {
     const { coreState } = useCoreState();
     const { theme, setTheme, settingsTargetId, navigateTo, currentHistoryEntry, openModal, addToast } = useUI();
     const { executionState } = useExecutionState();
     const { currentUser } = useAuth();
     const { handleUpdateUser, deleteItem, handleUpdateWorkflow, handleUpdateFirmDetails } = useDataActions();
     const { canUseAuditLogs, canUseAI, canUseAutomation } = useFeatures();
+    const { mode, setMode, isAdvanced } = useSettingsMode();
 
     const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
     const [activeSubTab, setActiveSubTab] = useState<TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint' | null>(null);
@@ -781,6 +816,40 @@ export const SettingsView: React.FC = () => {
                                 </p>
                             </div>
                         </div>
+
+                        {/* Suite-wide Simple | Advanced segmented toggle */}
+                        <div
+                            className="inline-flex items-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100/80 dark:bg-zinc-800/80 p-0.5 flex-shrink-0"
+                            role="group"
+                            aria-label="Settings complexity mode"
+                        >
+                            <Button
+                                variant="bare"
+                                size="sm"
+                                onClick={() => setMode('simple')}
+                                aria-pressed={mode === 'simple'}
+                                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
+                                    mode === 'simple'
+                                        ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-sm'
+                                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                                }`}
+                            >
+                                Simple
+                            </Button>
+                            <Button
+                                variant="bare"
+                                size="sm"
+                                onClick={() => setMode('advanced')}
+                                aria-pressed={mode === 'advanced'}
+                                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
+                                    mode === 'advanced'
+                                        ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-sm'
+                                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                                }`}
+                            >
+                                Advanced
+                            </Button>
+                        </div>
                     </div>
                 </div>
             </header>
@@ -882,6 +951,12 @@ export const SettingsView: React.FC = () => {
                             </button>
                         </div>
                         {renderContent()}
+                        {!isAdvanced && (
+                            <AdvancedModeHint
+                                className="mt-6"
+                                description="Need API keys, custom endpoints, webhooks, audit logs, category taxonomies, or database export tools? Switch to Advanced mode."
+                            />
+                        )}
                     </div>
                 </main>
             </div>
@@ -900,5 +975,11 @@ export const SettingsView: React.FC = () => {
         </div>
     );
 };
+
+export const SettingsView: React.FC = () => (
+    <SettingsModeProvider>
+        <SettingsViewInner />
+    </SettingsModeProvider>
+);
 
 export default SettingsView;

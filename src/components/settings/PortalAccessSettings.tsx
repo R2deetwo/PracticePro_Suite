@@ -21,6 +21,7 @@ import { useQuery, useMutation, useAction, useConvex } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
+import { useDataActions } from '../../contexts/DataContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { usePropertyGroups, PropertyGroup } from '../../hooks/usePropertyGroups';
 import { useUI } from '../../contexts/UIContext';
@@ -29,7 +30,7 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { translateError } from '../../utils/errorTranslator';
 import { whatsappShareUrl } from '../../utils/whatsappShare';
 import { portalInviteUrl, portalSetupPasswordBase } from '../../utils/portalOrigins';
-import { Button } from '../ui';
+import { Button, Input } from '../ui';
 import { ServiceRequestTypesConfig } from './ServiceRequestTypesConfig';
 import { InviteForm } from './InviteForm';
 import { Z_CLASS } from '../../overlays/constants';
@@ -566,7 +567,30 @@ export const PortalAccessSettings: React.FC = () => {
 
   // Check if firm has matters and properties
   const { coreState } = useCoreState();
+  const { handleUpdateFirmDetails } = useDataActions();
   const { matterState } = useMatterState();
+  const [estateNameInput, setEstateNameInput] = useState<string>(
+    String((coreState?.firmDetails as any)?.settings?.estateName || '')
+  );
+  const [savingEstateName, setSavingEstateName] = useState(false);
+
+  const handleSaveEstateName = async () => {
+    setSavingEstateName(true);
+    try {
+      const currentSettings = (coreState?.firmDetails as any)?.settings || {};
+      await handleUpdateFirmDetails({
+        settings: {
+          ...currentSettings,
+          estateName: estateNameInput.trim(),
+        },
+      } as any);
+      addToast('Estate / Portal name saved.', { type: 'success' });
+    } catch (e: any) {
+      addToast(e?.message || 'Could not save Estate / Portal name.', { type: 'error' });
+    } finally {
+      setSavingEstateName(false);
+    }
+  };
   const hasMatters = (matterState.matters || []).length > 0;
   const hasProperties = (coreState.properties || []).length > 0;
 
@@ -858,6 +882,36 @@ export const PortalAccessSettings: React.FC = () => {
         <div className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 p-5">
           <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-4">Portal Settings</h3>
           <div className="space-y-4">
+            {showResidentPortal && (
+              <div className="pb-4 border-b border-slate-100 dark:border-zinc-800">
+                <div className="flex flex-wrap items-end gap-2">
+                  <Input
+                    type="text"
+                    label="Estate / Portal Name"
+                    placeholder={coreState?.firmDetails?.name || 'e.g. Victoria Crest Estate'}
+                    value={estateNameInput}
+                    onChange={(e) => setEstateNameInput(e.target.value)}
+                    className="flex-1 min-w-[220px]"
+                    containerClassName="!mb-0 flex-1"
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={savingEstateName}
+                    onClick={() => void handleSaveEstateName()}
+                  >
+                    {savingEstateName ? 'Saving…' : 'Save Name'}
+                  </Button>
+                </div>
+                <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1.5">
+                  Residents see: &ldquo;invited you to access the Residents&apos; Portal for{' '}
+                  <strong className="text-slate-700 dark:text-zinc-200">
+                    {estateNameInput.trim() || coreState?.firmDetails?.name || 'your property'}
+                  </strong>
+                  &rdquo; (falls back to property name/address if blank).
+                </p>
+              </div>
+            )}
             {/* Resident Messaging Toggle */}
             {showResidentPortal && (
               <div className="flex items-center justify-between">

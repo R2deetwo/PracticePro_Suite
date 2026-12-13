@@ -14,6 +14,7 @@ import { VoxUpsellModal } from '../quickcapture/VoxUpsellModal';
 import { getAssistantName } from '../../utils/assistantIdentity';
 import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
+import { PWA_INSTALL_VISIBILITY_EVENT } from '../PwaInstallPrompt';
 
 import { Z_CLASS } from '../../overlays/constants';
 const AloaFAB: React.FC = () => {
@@ -55,6 +56,16 @@ const AloaFAB: React.FC = () => {
     // callout/style guards stop Android's long-press text-selection and
     // context menus from racing the gesture.
     const [showVoxUpsell, setShowVoxUpsell] = React.useState(false);
+    const [pwaPromptVisible, setPwaPromptVisible] = React.useState(false);
+
+    React.useEffect(() => {
+        const onPwaVisibility = (e: Event) => {
+            const next = Boolean((e as CustomEvent)?.detail?.visible);
+            setPwaPromptVisible(next);
+        };
+        window.addEventListener(PWA_INSTALL_VISIBILITY_EVENT, onPwaVisibility);
+        return () => window.removeEventListener(PWA_INSTALL_VISIBILITY_EVENT, onPwaVisibility);
+    }, []);
     const LONG_PRESS_MS = 450;
     const pressTimerRef = React.useRef<number | null>(null);
     const longPressedRef = React.useRef(false);
@@ -173,7 +184,12 @@ const AloaFAB: React.FC = () => {
 
     return (
         <>
-        <div className={`fixed bottom-20 md:bottom-8 right-6 ${Z_CLASS.bottomNavVeil} transition-all duration-200 ease-out ${visibilityClass}`}>
+        <div
+            style={{
+                transform: !isHidden && pwaPromptVisible ? 'translateY(-168px)' : undefined,
+            }}
+            className={`fixed bottom-20 md:bottom-8 right-6 ${Z_CLASS.bottomNavVeil} transition-transform duration-300 ease-out ${visibilityClass}`}
+        >
             <Tooltip text={`${accessibleName}${accessibleHint}`}>
                 <button
                     onClick={handleClick}
