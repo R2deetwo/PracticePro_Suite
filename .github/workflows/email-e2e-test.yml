@@ -21,12 +21,36 @@ name: Email E2E Test (Woosh live inbox)
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'single = one marker email; role_matrix = the REAL production templates to the 4 role inboxes'
+        required: false
+        default: 'single'
+        type: choice
+        options:
+          - single
+          - role_matrix
       to_email:
-        description: 'Recipient email (a Woosh test inbox, e.g. pp-vega-e2e-1@woosh.dpdns.org)'
+        description: 'Recipient email (single mode — a Woosh test inbox, e.g. pp-vega-e2e-1@woosh.dpdns.org)'
         required: true
         default: 'pp-vega-e2e-1@woosh.dpdns.org'
+      app_user_email:
+        description: 'role_matrix: app-user / property-manager inbox'
+        required: false
+        default: 'ra3vzda8ue@woosh.dpdns.org'
+      resident_email:
+        description: 'role_matrix: resident inbox'
+        required: false
+        default: 'vnasy955sy@woosh.dpdns.org'
+      client_email:
+        description: 'role_matrix: client inbox'
+        required: false
+        default: 'ezqnysz87u@woosh.dpdns.org'
+      landlord_email:
+        description: 'role_matrix: landlord inbox'
+        required: false
+        default: 'urkjdj3wdh@woosh.dpdns.org'
       subject:
-        description: 'Subject override (blank = marker-stamped default)'
+        description: 'Subject override (single mode only; blank = marker-stamped default)'
         required: false
         default: ''
       note:
@@ -79,7 +103,21 @@ jobs:
             exit 1
           }
 
-      - name: 2) The live send + Brevo delivery-event poll
+      - name: 2) Role-matrix send — the REAL production templates to the 4 role inboxes
+        if: ${{ inputs.mode == 'role_matrix' }}
+        run: |
+          ARGS=$(jq -n \
+            --arg app "${{ inputs.app_user_email }}" \
+            --arg resident "${{ inputs.resident_email }}" \
+            --arg client "${{ inputs.client_email }}" \
+            --arg landlord "${{ inputs.landlord_email }}" \
+            '{appUserEmail: $app, residentEmail: $resident, clientEmail: $client, landlordEmail: $landlord, eventPollSeconds: 15}')
+          echo "Role matrix target inboxes:"
+          echo "$ARGS"
+          npx convex run internal.emailE2ETest.sendLiveRoleEmails --prod "$ARGS" 2>&1 | tee email-role-matrix.log
+
+      - name: 2) The live send + Brevo delivery-event poll (single mode)
+        if: ${{ inputs.mode != 'role_matrix' }}
         run: |
           ARGS=$(jq -n --arg to "${{ inputs.to_email }}" --arg subject "${{ inputs.subject }}" --arg note "${{ inputs.note }}" \
             '{to: $to} + (if $subject != "" then {subject: $subject} else {} end) + (if $note != "" then {note: $note} else {} end) + {eventPollSeconds: 60}')
@@ -93,6 +131,10 @@ jobs:
             echo "## Email E2E Test — verdict"
             echo '```'
             grep -iE '"success"|brevoVerdict|"messageId"|delivered|blocked|bounce|spam|marker' email-send.log 2>/dev/null | head -12
+            if [ -f email-role-matrix.log ]; then
+              echo "--- role matrix (real production templates) ---"
+              grep -iE '"role"|"success"|brevoVerdict|"to"|"subject"|delivered|blocked|bounce|spam' email-role-matrix.log | head -30
+            fi
             if [ -f email-diagnose.log ]; then
               echo "--- diagnosed message ---"
               grep -iE 'verdict|delivered|blocked|bounce|spam|"events"' email-diagnose.log | head -8
@@ -109,6 +151,7 @@ jobs:
           path: |
             email-firm.log
             email-send.log
+            email-role-matrix.log
             email-diagnose.log
           retention-days: 30
           if-no-files-found: ignore
