@@ -1,5 +1,6 @@
 
 import { defineSchema, defineTable } from "convex/server";
+import { litigationPartyValidator } from "./litigationPartyContract";
 import { v } from "convex/values";
 import {
   legalScrapeQueue,
@@ -131,19 +132,40 @@ export default defineSchema({
     firmId: nullableString,
     name: nullableString,
     email: nullableString,
-    phone: nullableString,
-    whatsappNumber: nullableString,
-    notificationPreferences: v.optional(v.object({
-      inApp: v.boolean(),
-      email: v.boolean(),
-      whatsapp: v.boolean(),
-    })),
     role: nullableString,
     avatarUrl: nullableString,
     barNumber: nullableString,
     showProTips: nullableBoolean,
     professionalStandards: v.optional(v.any()),
     notificationSettings: v.optional(v.any()),
+    // ─── ROUND 53 (owner spec 2026-12-06): reminder delivery channels ──
+    // The assigned lawyer's WhatsApp destination + per-channel preferences.
+    // whatsappNumber/phone are stored in "+234…" E.164 display form
+    // (normalised server-side in updateItem via reminderChannels.ts —
+    // normaliseNgPhone repairs 080…/234…/double-prefix shapes and rejects
+    // unusable values outright). notificationPreferences is the three-key
+    // boolean bag { inApp, email, whatsapp } — ALL DEFAULT TRUE when a key
+    // or the whole object is absent (opt-out model: an unset preference
+    // must never silently disable a court-date reminder). The scheduled-
+    // message dispatcher consults whatsapp at DELIVERY time, so a late
+    // opt-out is honoured even for already-queued rows.
+    whatsappNumber: nullableString,
+    phone: nullableString,
+    notificationPreferences: v.optional(v.object({
+      inApp: v.optional(v.boolean()),
+      email: v.optional(v.boolean()),
+      whatsapp: v.optional(v.boolean()),
+    })),
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the
+    // opt-in / session state on the STAFF record. whatsappOptIn is absent
+    // = legacy default-TRUE parity (notificationPreferences governs); an
+    // explicit false is written by the inbound STOP keyword or the profile
+    // UI, and re-opting in (START keyword / one-click button) stamps
+    // whatsappOptInAt. lastInboundWhatsAppAt advances on EVERY inbound
+    // message — it is the 24h free-form session window's clock.
+    whatsappOptIn: v.optional(v.boolean()),
+    whatsappOptInAt: nullableString,
+    lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
@@ -288,6 +310,23 @@ export default defineSchema({
     courtRoom: nullableString,
     nextAdjournedDate: nullableString,
     originatingProcess: nullableString,
+    // ROUND 54 (owner spec 2026-12-07, matter-modal chunk): the NOMINAL
+    // COMPLAINANT — criminal matters only, internal metadata (who reported
+    // the offence when the prosecution is nominal). NEVER a party, never in
+    // the suit title; the matter form is the only writer.
+    nominalComplainant: nullableString,
+    // ROUND 57 (owner spec 2026-12-09, appeals chunk): multi-tier Nigerian
+    // appeal chains — appealNumber/whoAppealed/appealType live on the
+    // APPELLATE matter (its own Appeal No alongside the appellate court,
+    // division and status); parentMatterId links it to its originating/
+    // parent matter (High Court -> Court of Appeal -> Supreme Court); onAppeal
+    // is the ORIGINATING matter's "gone on appeal" marker (display state is
+    // derived from the linked chain so it never drifts).
+    appealNumber: nullableString,
+    appealType: nullableString,    // 'final' | 'interlocutory'
+    whoAppealed: nullableString,   // 'client' | 'opposing' | 'cross'
+    parentMatterId: nullableString,
+    onAppeal: nullableBoolean,
     cacAvailabilityCode: nullableString,
     rcNumber: nullableString,
     shareCapital: nullableNumber,
@@ -302,7 +341,15 @@ export default defineSchema({
     processTracking: v.optional(v.any()),
     reviewReminder: v.optional(v.any()),
     clientRemindersEnabled: nullableBoolean,
-    parties: v.optional(v.array(v.any())),
+    // ROUND 2 — D6: THE NARROW. The field was v.optional(v.array(v.any()))
+    // (the widen was implicit — v.any is maximally wide); the MIGRATE step
+    // (litigationParties.backfillMatterParties) rewrites every stored row
+    // into the typed shape, and this validator now REFUSES untyped parties:
+    // the LitigationParty contract (src/types.ts:432) is the only shape the
+    // schema believes. The optional flags keep the criminal-representative
+    // strip (Round 54) valid; contactId/capacity are null-or-string (the
+    // normalized writer shape).
+    parties: v.optional(v.array(litigationPartyValidator)),
     specialtyData: v.optional(v.any()),
     // ─── V3 MATTER LIFECYCLE INTEGRITY (2026-11-11) ─────────────────────
     // Additive audit fields for the server-enforced lifecycle (V-MATTER-1).
@@ -321,6 +368,13 @@ export default defineSchema({
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .index("by_status", ["firmId", "status"])
     .index("by_client", ["firmId", "clientId"])
+    // ROUND 1-A1 (private-matter visibility): scope lookups seek a firm's
+    // private matters directly instead of scanning the firm's rows —
+    // optional-boolean index, docs without the field are excluded.
+    .index("by_firm_private", ["firmId", "isPrivate"])
+    // ROUND 57 (appeals chunk): parent-chain lookups — appellate matters
+    // linked to their originating/parent matter (multi-tier appeal chains).
+    .index("by_parent", ["firmId", "parentMatterId"])
     // Phase 4 (perf): retainer billing cron scans every 30 min — seek only
     // matters with auto-billing explicitly enabled instead of a full table
     // read. Optional-boolean index: docs without the field are excluded.
@@ -369,6 +423,21 @@ export default defineSchema({
     // — an auditable, reversible tombstone instead of a silent hard delete.
     mergedIntoId: nullableString,
     mergedAt: nullableString,
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the
+    // WhatsApp opt-in / session state on the CLIENT/RESIDENT record
+    // (clients and residents are contacts in this model; residents also
+    // resolve through their tenancy's contactId). whatsappNumber is the
+    // dedicated WhatsApp number (falls back to phone); whatsappOptIn
+    // absent = legacy default-allowed (message_opt_outs still governs),
+    // explicit true = the handshake/opt-in button or the inbound START
+    // keyword ran (whatsappOptInAt stamps the moment), explicit false = the
+    // inbound STOP/UNSUBSCRIBE keyword or an explicit opt-out. 
+    // lastInboundWhatsAppAt advances on every inbound message — it is the
+    // 24h free-form session window's clock for this recipient.
+    whatsappNumber: nullableString,
+    whatsappOptIn: v.optional(v.boolean()),
+    whatsappOptInAt: nullableString,
+    lastInboundWhatsAppAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .searchIndex("search_name", { searchField: "name" })
     // Phase 4 (perf): inbound WhatsApp/SMS tenant matching (sentry.ts)
@@ -411,6 +480,10 @@ export default defineSchema({
     matterId: nullableString,
     propertyId: nullableString,
     categoryId: nullableString,
+    tag: nullableString,
+    processType: nullableString,
+    aldiaReport: v.optional(v.any()),
+    aldiaTransmission: v.optional(v.any()),
     dateFiled: nullableString,
     assignedUsers: v.optional(v.array(v.string())),
     file: v.optional(v.any()),
@@ -439,6 +512,7 @@ export default defineSchema({
     signerId: nullableString,
     metadata: v.optional(v.any()),
     isCourtProcess: nullableBoolean,
+    isOriginatingProcess: nullableBoolean,
     litigationStatus: nullableString,
     /** 2026-11-22 litigation lifecycle (the CPR deadline engine): the
      *  registry filing event (date + receipt) captured when a court process
@@ -637,6 +711,11 @@ export default defineSchema({
     voxSurface: v.optional(v.string()),
     voxMode: v.optional(v.string()),
     courtModeEligible: v.optional(v.boolean()),
+    // ROUND 54 (owner spec 2026-12-07, unified dates): provenance for the
+    // canonical court-date row created by utils/courtDateSync — marks the
+    // event as the matter's synced next-date record (cleared dates cancel
+    // ONLY these rows, never a sitting the lawyer scheduled by hand).
+    source: v.optional(v.string()),
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]),
 
   timeEntries: defineTable({
@@ -683,6 +762,298 @@ export default defineSchema({
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"]),
+
+  // ─── ROUND 1 — Workstream B1 (court proceedings) ────────────────────────
+  // The hearing record. Every change to a matter's nextAdjournedDate is a
+  // recorded proceeding (convex/proceedings.ts recordProceeding — the
+  // field's sole writer): a SITTING (the court met; the endorsement note,
+  // the diary row, the next date and the audit trail land in ONE
+  // transaction) or an administrative RE-FIX (the date moved without a
+  // sitting — the matter form, a diary edit, a re-fixing registry notice).
+  // Rows carry the CALLER's matter-id convention (the app surfaces pass the
+  // legacy custom UUID; A2's filterByMatter blocks both conventions).
+  proceedings: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // 'sitting' (a real court sitting — endorsement recorded) | 'refix'
+    // (administrative date move — no sitting is claimed).
+    kind: nullableString,
+    // The day the court sat, YYYY-MM-DD. Required for 'sitting' (must be
+    // today or in the past — you cannot record a sitting that has not
+    // happened); null for 'refix'.
+    sittingDate: nullableString,
+    // ISO instant the proceeding was recorded.
+    recordedAt: nullableString,
+    // The endorsement/case note this proceeding created (notePages._id).
+    endorsementNoteId: nullableString,
+    // The diary row for the recorded next date (events._id) — the EXISTING
+    // row's id when one already occupied that day (no duplicate sittings),
+    // null when no event was requested/needed.
+    eventId: nullableString,
+    // What THIS proceeding set the matter's next date to ('' = cleared —
+    // concluded or adjourned sine die).
+    nextAdjournedDate: nullableString,
+    // HH:mm Lagos wall clock of the recorded next date, when timed.
+    nextAdjournedTime: nullableString,
+    // Hearing purpose ('Hearing', 'Mention', … — free label, never
+    // interpreted by the server).
+    purpose: nullableString,
+    // The jacket's Appearances line ('sitting' rows).
+    appearances: nullableString,
+    // Court / division / judge snapshots taken at record time.
+    court: nullableString,
+    judicialDivision: nullableString,
+    judge: nullableString,
+    // Which surface recorded it: court_mode | triage | inline_edit |
+    // matter_form | event_form | date_sync.
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"])
+    .index("by_firm_sitting", ["firmId", "sittingDate"]),
+
+  // ─── ROUND 1 — Workstream C1 (court orders) ────────────────────────────
+  // The structured order the court made, with its own compliance deadline
+  // and an APPEND-ONLY status chain (docs/audit/court-orders.md is the
+  // audit). Before C1 an order lived only as prose inside the
+  // endorsement/case note — nothing computed "comply by X+N", nothing
+  // tracked whether compliance happened. Status transitions NEVER mutate
+  // history: every change inserts a court_order_events row carrying a
+  // MANDATORY reason (convex/courtOrders.ts is the status's only writer).
+  court_orders: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The sitting's proceeding row this order was recorded at
+    // (proceedings._id) — null when recorded standalone.
+    proceedingId: nullableString,
+    // What the court handed down — a free label ('Order', 'Ruling',
+    // 'Judgment', 'Direction', 'Decree', … — never interpreted server-side).
+    orderType: nullableString,
+    // The order VERBATIM — the lawyer's dictated/typed text, inserted as
+    // received (the B1 determinism rule: the server never re-words legal
+    // content).
+    description: nullableString,
+    // The day the court made the order (YYYY-MM-DD, today-or-past — the
+    // Round 22 backdating discipline).
+    madeOn: nullableString,
+    // The compliance deadline (YYYY-MM-DD) — client-computed by the
+    // deterministic engine (src/legal/courtOrderDeadlines.ts, C2) or set
+    // manually by counsel; ''/null = no deadline tracked.
+    complianceDeadline: nullableString,
+    // 'verbatim' (the order's own stated window — the court's term, typed
+    // by the lawyer) | 'manual' (counsel set the deadline by hand) | null.
+    deadlineSource: nullableString,
+    // The order's own window as recorded verbatim: windowDays + counting
+    // ('days' | 'months') — kept alongside the computed deadline so the
+    // C2 engine can mechanically verify the arithmetic, and the entry can
+    // recompute if the deadline is ever corrected.
+    windowDays: nullableNumber,
+    counting: nullableString,
+    // 'active' (compliance outstanding — the birth status, the only value
+    // recordCourtOrder ever writes) | 'complied' | 'vacated'. Changes land
+    // ONLY through updateOrderStatus → an appended court_order_events row.
+    status: nullableString,
+    // When compliance was recorded (YYYY-MM-DD), 'complied' rows only.
+    compliedOn: nullableString,
+    // Which surface recorded it: court_mode | triage | matter_detail |
+    // inline_edit (source vocabulary mirrors the proceedings convention).
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_deadline", ["firmId", "complianceDeadline"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
+  // The append-only status chain of a court order — one row per transition
+  // (birth included). History is never edited: a correction is a NEW row
+  // with a reason, so the audit trail always tells the truth about what
+  // the firm believed and when.
+  court_order_events: defineTable({
+    firmId: nullableString,
+    // The order this event belongs to (court_orders._id).
+    orderId: nullableString,
+    // The status BEFORE the transition (null on the birth event).
+    fromStatus: nullableString,
+    // The status AFTER the transition.
+    toStatus: nullableString,
+    // MANDATORY — why the status changed. The transition is refused
+    // without it (the owner rule: no silent status changes).
+    reason: nullableString,
+    // Compliance date, when the transition is to 'complied'.
+    compliedOn: nullableString,
+    actorId: nullableString,
+    actorName: nullableString,
+    createdAt: nullableString,
+  })
+    .index("by_order", ["orderId"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── ROUND 2 — Workstream D2: matter applications ─────────────────────────
+  // The structured record of an application the firm files in a matter
+  // ("Motion on Notice", "Ex Parte", "Summon"…) — until D2 these lived only
+  // as PROSE (endorsement notes, diary-event titles, tasks; the D0 audit's
+  // A1-A5). The description/outcome are the lawyer's VERBATIM text, inserted
+  // as received (the B1 determinism rule); the application type is a firm-
+  // authored label, never interpreted server-side.
+  matter_applications: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The sitting's proceeding row this application was recorded at
+    // (proceedings._id) — null when recorded standalone.
+    proceedingId: nullableString,
+    // 2026-12-12 (the four-chunk Applications & Orders brief): WHO filed
+    // the application — 'ours' (the firm, on its client's behalf) |
+    // 'opposing' (the other party — the ones that require a response).
+    // null = unspecified (legacy rows + surfaces that don't ask). The
+    // field is recorded at birth and never re-interpreted server-side.
+    party: nullableString,
+    // What was filed — a free label ('Motion on Notice', 'Ex Parte',
+    // 'Originating Motion', 'Summon', 'Bail Application', … — bounded
+    // length, never interpreted server-side).
+    applicationType: nullableString,
+    // The application VERBATIM — the lawyer's dictated/typed text
+    // (what was moved and on what grounds), inserted as received.
+    description: nullableString,
+    // The day the application was filed (YYYY-MM-DD, today-or-past —
+    // the Round 22 backdating discipline).
+    filedOn: nullableString,
+    // The return/adjourned date the court gave the application
+    // (YYYY-MM-DD; null = none given). May be future (the hearing to
+    // come) or past (recorded later); never before filedOn.
+    returnDate: nullableString,
+    // 'pending' (before the court — the birth status, the only value
+    // recordApplication ever writes) | 'decided' | 'withdrawn'. Changes
+    // land ONLY through updateApplicationStatus → an appended
+    // application_events row.
+    status: nullableString,
+    // When the court decided it (YYYY-MM-DD), 'decided' rows only.
+    decidedOn: nullableString,
+    // What the court ruled — verbatim, 'decided' rows only.
+    outcome: nullableString,
+    // Which surface recorded it: court_mode | matter_detail (the
+    // proceedings source vocabulary).
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
+  // The append-only status chain of an application — one row per
+  // transition (birth included). History is never edited: a correction is
+  // a NEW row with a reason (the C1 discipline verbatim).
+  application_events: defineTable({
+    firmId: nullableString,
+    // The application this event belongs to (matter_applications._id).
+    applicationId: nullableString,
+    // The status BEFORE the transition (null on the birth event).
+    fromStatus: nullableString,
+    // The status AFTER the transition.
+    toStatus: nullableString,
+    // MANDATORY — why the status changed. The transition is refused
+    // without it (the owner rule: no silent status changes).
+    reason: nullableString,
+    // Decision date, when the transition is to 'decided'.
+    decidedOn: nullableString,
+    actorId: nullableString,
+    actorName: nullableString,
+    createdAt: nullableString,
+  })
+    .index("by_application", ["applicationId"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── ROUND 2 — Workstream D3: kobo fee templates + fee entries ───────────
+  // The firm's own fee schedule and the per-matter fee record. MONEY
+  // DISCIPLINE (the house rule, made enforceable): every amount is an
+  // INTEGER KOBO — the client converts naira with toKobo (src/utils/money.ts)
+  // before submit, the server REJECTS non-integers and negatives — no float
+  // money ever lands. The schedules are FIRM-AUTHORED and seeded EMPTY: the
+  // court filing fees of Nigeria are NOT hardcoded here (the anti-
+  // fabrication rule — an invented fee is worse than no fee). The invoice
+  // fence (convex/invoiceFence.ts) and the estate charge-types module are
+  // untouched: a fee entry is a RECORD, never a ledger write.
+  fee_templates: defineTable({
+    firmId: nullableString,
+    // What the fee is — a free label ('Filing fee', 'Service fee',
+    // 'Registry search', … — bounded length, never interpreted server-side).
+    name: nullableString,
+    // A free grouping label ('Filing', 'Registry', 'Counsel', …).
+    category: nullableString,
+    // Classification and timing are firm-authored workflow labels, not tax
+    // or statutory determinations.
+    feeKind: nullableString,
+    billingTiming: nullableString,
+    // The fee amount in INTEGER KOBO (₦50,000.00 → 5_000_000).
+    amountKobo: nullableNumber,
+    description: nullableString,
+    // Soft-disable only: a template that entries reference is never
+    // hard-deleted (the ledger-only-grows spirit).
+    isActive: nullableBoolean,
+    createdById: nullableString,
+    createdByName: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_active", ["firmId", "isActive"]),
+
+  // One recorded fee on a matter — a record of money the matter incurs,
+  // never a ledger movement (F4: the invoice fence is untouched).
+  fee_entries: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The template this entry came from (fee_templates._id) — null when
+    // the lawyer typed a one-off amount.
+    templateId: nullableString,
+    // What the fee was — defaults from the template's name, editable.
+    label: nullableString,
+    // The fee amount in INTEGER KOBO.
+    amountKobo: nullableNumber,
+    // The day the fee was incurred (YYYY-MM-DD, today-or-past — the
+    // Round 22 backdating discipline).
+    incurredOn: nullableString,
+    // The day it was paid (YYYY-MM-DD, today-or-past, ≥ incurredOn);
+    // null = unpaid.
+    paidOn: nullableString,
+    notes: nullableString,
+    feeKind: nullableString,
+    billingTiming: nullableString,
+    requiresPreAppearance: nullableBoolean,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
 
   chatMessages: defineTable({
     firmId: nullableString,
@@ -781,6 +1152,13 @@ export default defineSchema({
     // dictationMode: 'vega_dual' | 'atrium_single' | null. Records which mode
     //   was used when the note was dictated. Used to render the correct toggle UI.
     dictationMode: nullableString,
+    followUpActionStates: v.optional(v.array(v.object({
+      actionIndex: v.number(),
+      actionText: v.string(),
+      completed: v.boolean(),
+      completedAt: nullableString,
+      completedBy: nullableString,
+    }))),
   })
     .index("by_notebook", ["notebookId"])
     .index("by_firm", ["firmId"])
@@ -1809,7 +2187,15 @@ export default defineSchema({
       // court_update: post-court / adjournment / filing / fee-milestone
       // client updates (manual one-click sends + future automations).
       v.literal("court_reminder"),
-      v.literal("court_update")
+      v.literal("court_update"),
+      // ROUND 53 — lawyer calendar-event reminders (the 7/3/1 sendEvent-
+      // Reminders scan in proactive.ts; logged alongside its WhatsApp send
+      // exactly like court_reminder rows are).
+      v.literal("event_reminder"),
+      // ROUND 1 — C3: order-compliance deadline reminders (the 7/2/0-day
+      // pre-deadline + overdue pass — sendOrderDeadlineReminders in
+      // proactive.ts; logged exactly like court_reminder rows are).
+      v.literal("order_deadline")
     ),
     // 'in-app' added 2026-09-08: ComposeModal's in-app channel previously
     // failed logAutomation validation (the union rejected it), so in-app
@@ -1821,7 +2207,7 @@ export default defineSchema({
     direction: v.optional(v.union(v.literal("outbound"), v.literal("inbound"))),
     senderName: v.optional(v.string()),
     sentAt: v.number(),
-    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"), v.literal("sending"), v.literal("logged")),
+    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"), v.literal("sending"), v.literal("logged"), v.literal("skipped")),
     errorMessage: v.optional(v.string()),
     // MAPPED failure reason (2026-09-12, Task 39/Item 1): the machine-
     // readable error class (see WHATSAPP_ERROR_CLASS_MESSAGES) — e.g.
@@ -1830,7 +2216,18 @@ export default defineSchema({
     // behind the admin-only Details toggle.
     errorClass: v.optional(v.string()),
     messageId: v.optional(v.string()),
+    // OWNER-VISIBILITY CC (owner report 2026-12-08): the firm owner/admin
+    // email that also received this automated fallback copy — so the audit
+    // trail shows exactly who saw what, and the Sent row is self-explaining.
+    ccEmail: v.optional(v.string()),
     triggeredBy: v.optional(v.string()),
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): why a
+    // message was never sent (recipient_opted_out | outside_24h_window |
+    // no_approved_template | no_email_for_fallback) and — when the Brevo
+    // email fallback fired — which channel carried the message instead.
+    // The Sent tab renders both directly on the row.
+    skipReason: v.optional(v.string()),
+    fallbackChannel: v.optional(v.string()),
     // MESSAGES UX FIX (2026-09-14): user asked to manage the Sent tab —
     // rows can be archived (hidden from the main list, restorable) or
     // hard-deleted. Archiving keeps the audit trail intact for compliance.
@@ -2093,6 +2490,10 @@ export default defineSchema({
       firmName: v.optional(v.string()),
       dueDate: v.optional(v.string()),
       messageText: v.optional(v.string()),
+      // ROUND 53 — the matter title for the legal template retries
+      // (vega_court_update renders "an update on your matter {{2}}");
+      // event reminders carry the event title in messageText.
+      matterTitle: v.optional(v.string()),
     })),
     automationLogId: v.optional(v.id("automation_logs")),
     createdAt: v.number(),
@@ -3830,13 +4231,142 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_firm_citation", ["firmId", "citation"]),
 
-  // ─── CALENDAR & HEARING REMINDER LOGS (idempotency + audit) ─────────
-  // Records every in-app, Brevo email, and Chakra WhatsApp reminder
-  // attempt for upcoming calendar events and matter hearing dates
-  // (7, 3, and 1 day(s) before in Africa/Lagos WAT).
+// PHASE 0 REVERT: schemaValidation must stay false until all inserts are
+// audited. Enabling it broke signup because many existing mutations insert
+// data that doesn't conform to the strict schema validators (missing
+// createdAt/updatedAt, wrong timestamp types, extra fields not in schema).
+// To enable safely: run a full audit pass fixing every insert, THEN flip.
+
+  // ─── ROUND 55 (owner spec Chunk 5.2): SECURE FILE LINKS — the authorized
+  // download proxy for document files. The client asks for a link to a
+  // DOCUMENT (authed, firm-verified, per-file ownership enforced — closing
+  // the deferred gap noted on getFileUrl); the server hands back
+  // /api/file/<one-time-token> on the APP origin, so the user-facing
+  // download never exposes the raw Convex deployment/storage origin, and
+  // the served filename is the clean document name. Only the SHA-256 HASH
+  // of each token is stored — a leaked row is not a usable capability.
+  // Tokens are single-use and expire in 5 minutes.
+  secure_file_links: defineTable({
+    tokenHash: v.string(),
+    storageId: v.string(),
+    firmId: v.string(),
+    documentId: v.optional(v.string()),
+    fileName: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_expiresAt", ["expiresAt"]),
+
+  tax_profiles: defineTable({
+    firmId: v.string(),
+    tin: v.optional(v.string()),
+    entityType: v.optional(v.string()),
+    annualTurnoverKobo: v.optional(v.number()),
+    fixedAssetsIndicator: v.optional(v.string()),
+    vatRegistrationStatus: v.optional(v.string()),
+    taxAuthority: v.optional(v.string()),
+    stateOfTaxRegistration: v.optional(v.string()),
+    propertyRole: v.optional(v.string()),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_firm", ["firmId"]),
+
+  tax_rules: defineTable({
+    firmId: v.string(),
+    ruleKey: v.string(),
+    label: v.string(),
+    rateBasisPoints: v.optional(v.number()),
+    thresholdKobo: v.optional(v.number()),
+    sourceName: v.string(),
+    sourceReference: v.string(),
+    effectiveFrom: v.string(),
+    effectiveTo: v.optional(v.string()),
+    verificationStatus: v.string(),
+    verifiedBy: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_key", ["firmId", "ruleKey"]),
+
+  tax_entries: defineTable({
+    firmId: v.string(),
+    product: v.string(),
+    kind: v.string(),
+    amountKobo: v.number(),
+    taxBaseKobo: v.optional(v.number()),
+    transactionDate: v.optional(v.string()),
+    taxAmountKobo: v.optional(v.number()),
+    treatment: v.string(),
+    propertyRole: v.optional(v.string()),
+    sourceType: v.optional(v.string()),
+    sourceRecordId: v.optional(v.string()),
+    externalReference: v.optional(v.string()),
+    evidenceReferences: v.array(v.object({
+      sourceType: v.union(v.literal("invoice"), v.literal("receipt"), v.literal("payment"), v.literal("ledger_entry"), v.literal("service_charge"), v.literal("trust_transaction"), v.literal("expense"), v.literal("credit_note"), v.literal("property"), v.literal("manual")),
+      sourceRecordId: v.optional(v.string()),
+      reference: v.optional(v.string()),
+      description: v.optional(v.string()),
+    })),
+    tinPresent: v.optional(v.boolean()),
+    creditDocumentationPresent: v.optional(v.boolean()),
+    mixedLinesSeparated: v.optional(v.boolean()),
+    trustNature: v.optional(v.string()),
+    boundaryOrClassificationNeedsReview: v.optional(v.boolean()),
+    ruleId: v.optional(v.id("tax_rules")),
+    reviewFlags: v.array(v.object({ code: v.string(), message: v.string() })),
+    status: v.string(),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    reversalOfId: v.optional(v.string()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_product", ["firmId", "product"])
+    .index("by_firm_source", ["firmId", "sourceRecordId"]),
+
+  tax_disposals: defineTable({
+    firmId: v.string(),
+    product: v.literal("property"),
+    propertyRole: v.string(),
+    sourceRecordId: v.string(),
+    externalReference: v.string(),
+    proceedsKobo: v.number(),
+    acquisitionCostKobo: v.number(),
+    improvementCostsKobo: v.number(),
+    disposalCostsKobo: v.number(),
+    gainKobo: v.number(),
+    reviewRequired: v.literal(true),
+    description: v.string(),
+    createdAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_source", ["firmId", "sourceRecordId"])
+    .index("by_firm_reference", ["firmId", "externalReference"]),
+
+  tax_audit_log: defineTable({
+    firmId: v.string(),
+    action: v.string(),
+    recordType: v.string(),
+    recordId: v.string(),
+    actorId: v.string(),
+    actorEmail: v.optional(v.string()),
+    reason: v.string(),
+    beforeState: v.optional(v.any()),
+    afterState: v.optional(v.any()),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_record", ["firmId", "recordId"]),
+
   reminderLogs: defineTable({
     firmId: v.string(),
-    dedupKey: v.string(), // `${entityType}:${entityId}:${targetDateISO}:${offsetDays}:${recipientId}:${channel}`
+    dedupKey: v.string(),
     entityType: v.union(v.literal("matter"), v.literal("event")),
     entityId: v.string(),
     targetDateISO: v.string(),
@@ -3853,10 +4383,4 @@ export default defineSchema({
   })
     .index("by_dedup_key", ["dedupKey"])
     .index("by_firm", ["firmId"]),
-
-// PHASE 0 REVERT: schemaValidation must stay false until all inserts are
-// audited. Enabling it broke signup because many existing mutations insert
-// data that doesn't conform to the strict schema validators (missing
-// createdAt/updatedAt, wrong timestamp types, extra fields not in schema).
-// To enable safely: run a full audit pass fixing every insert, THEN flip.
 }, { schemaValidation: false });
