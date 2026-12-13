@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import { computeServiceDeadlines } from '../../../legal/cprWindows';
 
 /**
  * VegaWhyNigeria — R56: "Built for Nigerian practice", the differentiator
@@ -23,41 +24,41 @@ import React from 'react';
  * supporting pillars sit as ruled entries beside it. Owner copy kept
  * verbatim; only the composition changed.
  *
+ * 2026-12-13 (the claims-cleanup chunk): the ledger was STATIC demo rows
+ * that implied workflow states the app doesn't run (a "Reminder cadence
+ * armed" chronology row, an "Appellate period computed" entry triggered
+ * from nothing). The exhibit now runs the REAL deadline engine — the same
+ * computeServiceDeadlines() the app's Pipeline tab uses — as a live
+ * mini-demo: the visitor picks the state (the built-in-window courts:
+ * Lagos, FCT, Federal High Court, Court of Appeal) and the service date,
+ * and the ledger renders the ACTUAL computed deadlines with the rule
+ * citation and the computation note the app itself shows. Nothing is
+ * hard-coded; the only demo data is the input, under the same quiet
+ * Preview chip. The 7 · 3 · 1 cadence strip stays — it is the real cron
+ * (convex/proactive.ts, courtDateReminders) and states exactly what runs.
+ * Unbacked rows are gone: what the app does not compute, the exhibit
+ * does not claim.
+ *
  * Light ruled surfaces on the white ground: delicate slate rules,
  * indigo interactive accents, navy headline accents (R56 palette).
  */
 
-const LEDGER_ROWS: Array<{
-    event: string;
-    detail: string;
-    window: string;
-    cite: string;
-}> = [
-    {
-        event: 'Originating process served',
-        detail: 'Recorded against the matter, 12 May',
-        window: 'Response window computed',
-        cite: 'Lagos · HCCPR 2019',
-    },
-    {
-        event: 'Motion on notice filed',
-        detail: 'Chronology updated, 28 May',
-        window: 'Return date recorded',
-        cite: 'FCT · rule cited on entry',
-    },
-    {
-        event: 'Hearing listed',
-        detail: 'Court 3, 17 Jun',
-        window: 'Reminder cadence armed',
-        cite: '7 · 3 · 1 · WhatsApp',
-    },
-    {
-        event: 'Notice of appeal',
-        detail: 'Filed against judgment, 02 Jul',
-        window: 'Appellate period computed',
-        cite: 'Appellate · rule cited on entry',
-    },
-];
+/** The demo matter label — explicitly a demo (never a real-looking
+ *  matter), matching the Preview chip's honesty contract. */
+const DEMO_MATTER = 'Demo matter — service event';
+
+/** The courts with built-in verified windows (the engine's own coverage);
+ *  the copy's honest fallback ("one manual entry for any other court")
+ *  stays in the paragraph, and the picker carries a fifth option that
+ *  demonstrates the app's real no-coverage behaviour instead of implying
+ *  a window exists. */
+const COURT_OPTIONS = [
+    { key: 'High Court of Lagos State', label: 'Lagos State High Court' },
+    { key: 'High Court of the Federal Capital Territory', label: 'FCT High Court' },
+    { key: 'Federal High Court', label: 'Federal High Court' },
+    { key: 'Court of Appeal', label: 'Court of Appeal (final decision)' },
+    { key: 'High Court of Oyo State', label: 'Another court (Oyo)' },
+] as const;
 
 const SUPPORT_PILLARS = [
     {
@@ -84,7 +85,26 @@ const SUPPORT_PILLARS = [
     },
 ];
 
-export const VegaWhyNigeria: React.FC = () => (
+export const VegaWhyNigeria: React.FC = () => {
+    // ── The live computation demo state (the claims-cleanup chunk) ──────
+    // The same engine the app's Pipeline tab runs (src/legal/cprWindows.ts),
+    // demonstrated honestly: pick the court + the service date, the ledger
+    // renders the real computed deadlines — first-day-excluded, weekend /
+    // public-holiday rollover, the rule cited on every entry.
+    const [courtKey, setCourtKey] = useState<string>(COURT_OPTIONS[0].key);
+    const [serviceDate, setServiceDate] = useState<string>('2026-05-12');
+
+    const computed = useMemo(
+        () => computeServiceDeadlines({
+            court: courtKey,
+            fromDate: serviceDate || '2026-05-12',
+            originatingProcess: 'Writ of Summons',
+        }),
+        [courtKey, serviceDate]
+    );
+    const isCourtOfAppeal = courtKey === 'Court of Appeal';
+
+    return (
     <section
         id="why-nigeria"
         aria-labelledby="vega-why-heading"
@@ -134,16 +154,20 @@ export const VegaWhyNigeria: React.FC = () => (
                     </p>
 
                     {/* The computation ledger — the agent's own surface, in
-                        miniature: the recorded event, the computed window,
-                        the rule cited on every entry. Demo chronology under
-                        the page's quiet Preview chip. */}
+                        miniature, RUNNING THE REAL ENGINE: the visitor picks
+                        the court and the service date; the computed windows
+                        below are computeServiceDeadlines()'s actual output —
+                        the same function the app's Pipeline tab runs. The
+                        fifth option (a court without built-in windows) shows
+                        the app's real no-coverage behaviour. Demo input only,
+                        under the page's quiet Preview chip. */}
                     <figure className="m-0">
                         <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                            {/* Card head — the matter strip. */}
+                            {/* Card head — the demo matter strip + Preview chip. */}
                             <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-200/80 bg-slate-50/70">
                                 <div className="flex items-center gap-2.5 min-w-0">
                                     <span className="font-mono text-2xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                                        Adeyemi v. Larra Ltd.
+                                        {DEMO_MATTER}
                                     </span>
                                 </div>
                                 <span className="flex-shrink-0 inline-flex items-center gap-1.5">
@@ -152,35 +176,80 @@ export const VegaWhyNigeria: React.FC = () => (
                                     </span>
                                 </span>
                             </div>
-                            {/* The entries — the recorded event, the computed
-                                window, the rule cited. */}
-                            <ul className="divide-y divide-slate-200/80">
-                                {LEDGER_ROWS.map((r) => (
-                                    <li
-                                        key={r.event}
-                                        className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
+                            {/* The input row — the service event the visitor
+                                controls (a select + a date, the app's own
+                                form furniture in miniature). */}
+                            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 bg-slate-50/40 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
+                                <label className="flex items-center gap-2 text-2xs font-semibold uppercase tracking-[0.14em] text-slate-500 flex-shrink-0">
+                                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-indigo-500" aria-hidden="true" />
+                                    {isCourtOfAppeal ? 'Judgment delivered' : 'Originating process served'}
+                                </label>
+                                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                                    <select
+                                        value={courtKey}
+                                        onChange={(e) => setCourtKey(e.target.value)}
+                                        aria-label="The matter's court"
+                                        className="flex-1 min-w-0 sm:flex-none max-w-full text-[13px] font-medium text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-colors cursor-pointer"
                                     >
-                                        <div className="min-w-0 sm:w-[38%]">
-                                            <p className="text-[13px] font-semibold leading-snug text-slate-900">
-                                                {r.event}
-                                            </p>
-                                            <p className="font-mono text-2xs tracking-wide text-slate-400 mt-0.5">
-                                                {r.detail}
-                                            </p>
-                                        </div>
-                                        <div className="min-w-0 flex-1 flex items-center justify-between gap-3">
-                                            <p className="text-[13px] leading-snug text-slate-700">
-                                                <span className="inline-block h-1.5 w-1.5 rounded-full bg-indigo-500 mr-2 align-middle" aria-hidden="true" />
-                                                {r.window}
-                                            </p>
-                                            <span className="flex-shrink-0 font-mono text-2xs font-medium tracking-wide text-slate-500 bg-slate-100 border border-slate-200 rounded-full px-2.5 py-1">
-                                                {r.cite}
-                                            </span>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                            {/* The cadence strip — the 7 · 3 · 1 reminders. */}
+                                        {COURT_OPTIONS.map((c) => (
+                                            <option key={c.key} value={c.key}>{c.label}</option>
+                                        ))}
+                                    </select>
+                                    <input
+                                        type="date"
+                                        value={serviceDate}
+                                        onChange={(e) => setServiceDate(e.target.value)}
+                                        aria-label={isCourtOfAppeal ? 'Judgment date' : 'Service date'}
+                                        className="text-[13px] font-medium text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-colors cursor-pointer"
+                                    />
+                                </div>
+                            </div>
+                            {/* The entries — the ENGINE's output: each computed
+                                window with its due date, citation and the
+                                computation note the app itself renders. */}
+                            {computed.length > 0 ? (
+                                <ul className="divide-y divide-slate-200/80">
+                                    {computed.map((d) => (
+                                        <li
+                                            key={d.window.id}
+                                            className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4"
+                                        >
+                                            <div className="min-w-0 sm:w-[46%]">
+                                                <p className="text-[13px] font-semibold leading-snug text-slate-900">
+                                                    {d.window.action}
+                                                </p>
+                                                <p className="text-2xs leading-relaxed text-slate-500 mt-1">
+                                                    {d.note}
+                                                </p>
+                                            </div>
+                                            <div className="min-w-0 flex-1 flex flex-wrap items-center justify-between gap-2">
+                                                <p className="text-[13px] font-bold leading-snug text-slate-900">
+                                                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-indigo-500 mr-2 align-middle" aria-hidden="true" />
+                                                    Due {new Date(d.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                                </p>
+                                                <span className="flex-shrink-0 font-mono text-2xs font-medium tracking-wide text-slate-500 bg-slate-100 border border-slate-200 rounded-full px-2.5 py-1">
+                                                    {d.window.citation}
+                                                </span>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                /* The honest no-coverage row — exactly what the
+                                    app's Pipeline tab shows for a court
+                                    without verified windows: no invented
+                                    window, the manual fallback stated. */
+                                <div className="px-4 sm:px-5 py-4">
+                                    <p className="text-[13px] leading-relaxed text-slate-600">
+                                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500 mr-2 align-middle" aria-hidden="true" />
+                                        No built-in window for this court yet — this is precisely what the app does:
+                                        no deadline is invented; the entry is set manually, and counsel verifies it
+                                        against the court&rsquo;s own rules.
+                                    </p>
+                                </div>
+                            )}
+                            {/* The cadence strip — the 7 · 3 · 1 reminders (the
+                                real cron: convex/proactive.ts). */}
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-5 py-3 border-t border-slate-200/80 bg-slate-50/70">
                                 <span className="font-mono text-2xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                     Reminders
@@ -201,8 +270,9 @@ export const VegaWhyNigeria: React.FC = () => (
                             </div>
                         </div>
                         <figcaption className="sr-only">
-                            The Court Rules Agent's chronology — recorded events, computed
-                            windows and the rule cited on every entry (demo matter).
+                            The Court Rules Agent&rsquo;s computation — pick the court and the service
+                            date; the windows, due dates and rule citations are computed live by the
+                            same engine the app runs (demo input only).
                         </figcaption>
                     </figure>
                 </div>
@@ -235,4 +305,5 @@ export const VegaWhyNigeria: React.FC = () => (
             </div>
         </div>
     </section>
-);
+    );
+};

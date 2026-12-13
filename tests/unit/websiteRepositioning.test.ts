@@ -1518,7 +1518,13 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaAIDrafting).toContain("The deadline computer");
     expect(vegaAIDrafting).toContain("The drafting studio");
     expect(vegaAIDrafting).toContain("7 · 3 · 1 cadence");
-    expect(vegaAIDrafting).toContain("HCCPR 2019");
+    // 2026-13-12 (the claims-cleanup chunk): the ledger now runs the REAL
+    // deadline engine (computeServiceDeadlines from src/legal/cprWindows.ts)
+    // instead of hard-coded rows — the section imports the engine and the
+    // verified citation strings (e.g. "Order 17 Rule 1(2) of the High
+    // Court of Lagos State (Civil Procedure) Rules 2019") are asserted in
+    // the cprWindows unit tests, not duplicated into the page source.
+    expect(vegaAIDrafting).toContain("computeServiceDeadlines");
   });
 
   it("R40: the stat-chip row and the mono index line are both retired", () => {

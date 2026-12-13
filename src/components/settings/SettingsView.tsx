@@ -74,6 +74,8 @@ import SecurityAccessView from '../SecurityAccessView';
 import EstateCommunitySettings from './EstateCommunitySettings';
 import { Input } from '../ui/Input';
 import { filterSettingsGroups } from '../../utils/settingsSearch';
+import { SettingsModeToggle } from './SettingsModeToggle';
+import { useSettingsMode } from '../../hooks/useSettingsMode';
 
 import { useFeatures } from '../../hooks/useFeatures';
 import { LegalIntelligenceHub } from './LegalIntelligenceHub';
@@ -540,6 +542,16 @@ export const SettingsView: React.FC = () => {
     const { handleUpdateUser, deleteItem, handleUpdateWorkflow, handleUpdateFirmDetails } = useDataActions();
     const { canUseAuditLogs, canUseAI, canUseAutomation } = useFeatures();
 
+    // ── The Simple / Advanced mode (owner spec 2026-13-12) ─────────────────
+    // SIMPLE (default): essential everyday controls only — granular
+    // technical surfaces (AI provider/base-URL/model ladders, memory &
+    // legal-knowledge index tools, agents registry…) stay hidden until
+    // Advanced is switched on. Per-user preference, persisted in
+    // localStorage; the toggle renders in the header so it is reachable
+    // from every settings tab.
+    const { mode: settingsMode, isAdvanced, setMode: setSettingsMode, setUserId } = useSettingsMode();
+    useEffect(() => { setUserId(currentUser?.id); }, [currentUser?.id, setUserId]);
+
     const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
     const [activeSubTab, setActiveSubTab] = useState<TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint' | null>(null);
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -685,7 +697,7 @@ export const SettingsView: React.FC = () => {
             case 'agents':
                 return isDemo
                     ? demoGate(isProperty ? "ARIA Brain" : "ALOA™ AI Architecture", isProperty ? "Configure your property AI agents, document parsers, and custom model parameters in your own workspace." : "Configure personalized AI personalities, agency settings, and model parameters in your own workspace.")
-                    : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} />;
+                    : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} advanced={isAdvanced} />;
             case 'data': return <DataManagementSettings onEnableDevMode={props.onEnableDevMode} />;
             case 'templates':
                 if (isDemo && (activeSubTab === 'automations' || activeSubTab === 'workflows')) {
@@ -783,6 +795,25 @@ export const SettingsView: React.FC = () => {
                                         : 'Manage your firm preferences and system configurations.'}
                                 </p>
                             </div>
+                        </div>
+                        {/* The Simple / Advanced mode toggle (owner spec 2026-13-12) —
+                            reachable from every tab; Simple is the default. */}
+                        <div className="flex-shrink-0 flex items-center gap-2.5">
+                            <span className="hidden xl:block text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                                {isAdvanced ? 'Advanced mode' : 'Simple mode'}
+                            </span>
+                            <SettingsModeToggle
+                                isAdvanced={isAdvanced}
+                                onChange={(adv) => {
+                                    setSettingsMode(adv ? 'advanced' : 'simple');
+                                    addToast(
+                                        adv
+                                            ? 'Advanced mode — granular technical settings are now visible.'
+                                            : 'Simple mode — advanced technical settings are hidden.',
+                                        { type: 'info' }
+                                    );
+                                }}
+                            />
                         </div>
                     </div>
                 </div>
