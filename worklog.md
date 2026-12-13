@@ -24477,3 +24477,65 @@ Work Log:
   those pins and strengthened the bearer check to cover every remaining upload
   call; the six affected suites pass locally (105 tests). Fresh remote CI must
   pass before any production promotion.
+
+---
+Task: Notification template & CTA routing overhaul (Atrium/Vega role matrix)
+Date: 2026-12-13
+
+Work Log:
+- OWNER SPEC ("fix the bug where email/WhatsApp buttons redirect to the
+  generic public marketing landing page"): audited every automated email +
+  WhatsApp template across the pipeline and enforced strict CTA routing by
+  audience type — internal staff get "Log In" → the product-scoped workspace
+  deep link; Residents/Clients get "Go to Portal" → their portal login with
+  email prefilled; no CTA ever lands on the marketing landing page.
+- convex/emailBranding.ts: new shared CTA helpers (loginParamForFirmProduct,
+  workspaceLoginUrl, portalLoginUrl, emailCtaButton, portalCtaForMessageType
+  + RESIDENT/CLIENT message-type sets); buildAutomatedEmailHtml gained the
+  optional portalCta button.
+- myFunctions.createTask: the external task email CTA pointed at the bare
+  marketing origin — now the assignee's own portal login; NEW internal-staff
+  task email ("Log In" → /tasks/<taskId>?login=<product>, smart-delivery
+  push gate); product-aware footers (Atrium/Vega/Komplete). sendTaskReminder
+  and sendJoinRequestEmailFallback got branded shells + correct CTAs.
+- portals.submitPaymentProof: portal_payment_proof was defined but NEVER
+  fired — the property manager was never notified of a submitted proof.
+  Now notifyFirmAdmins fires with the RESIDENT as the submitter (fixing the
+  inverted "(landlord) submitted a payment proof" actor bug — a landlord
+  receives rent remittances; a tenant submits payment proofs).
+- portals.sendAdminNotificationEmail: staff greeting + per-type "Log In" CTA
+  (payment proofs → /billing?billingTab=inbox&login=<product>). Maintenance
+  status-update email: branded + "Go to Portal". processScheduledMessages:
+  branded shell by message type (receipts included) + portal CTA for
+  resident/client types.
+- retainerBilling.processOutboxEntry: the fee note is now a proper law-firm
+  client email — "Dear Mr./Mrs. <client>", itemized rows (fee note / covers /
+  amount due / due date), Vega badge, "Pay Invoice in Portal" CTA → the
+  Client Portal login (replacing "reply to this email with your payment
+  evidence").
+- communications.sendWhatsAppCore Brevo fallback: branded shell + portal
+  CTA by message type (was bare unbranded <p> paragraphs).
+- Frontend: emailActions.ts pending-redirect allowlist extended to the
+  workspace deep links (/tasks/<id>, /billing with validated billingTab,
+  /messaging) with strict query validation; BillingView honours
+  ?billingTab= on mount so the Payment Proofs CTA lands on the right tab.
+- E2E role matrix (emailE2ETest.ts): fixtures now mirror the POST-overhaul
+  templates — 7 sends across the 4 owner inboxes: internal task ("Log In"),
+  payment-proof notification (Resident submitter + "Log In — Review in
+  Payment Proofs"), portal invite (Set Up My Password → /setup-password),
+  rent reminder (branded + payment link + "Go to Portal"), payment receipt
+  (branded, transactional + "Go to Portal"), client fee note ("Dear Mr.
+  Emeka Okafor" + "Pay Invoice in Portal"), landlord rent-collection notice
+  (correctly NO portal CTA — landlords are not portal users; the PM handles
+  remittance).
+- Verification: root tsc --noEmit clean; convex typecheck clean; production
+  build passes. Deployed to production (promote run 49075557480, sha
+  d6818d7d, version.json healthy); all CTA routes verified HTTP 200 on
+  live production; the new deep-link allowlist regexes confirmed in the
+  deployed bundle; Woosh role-matrix E2E run 49076077360 sent all 7
+  templates through the production pipeline with real Brevo messageIds
+  (7/7 success). All 7 templates rendered and visually verified (VLM):
+  correct greetings, roles, buttons, branding, naira symbols, no layout
+  breakage. Brevo event-feed verdicts stayed NO-EVENTS-YET within the
+  poll windows (feed lag); inbox arrival is verified on the owner's side
+  in the woosh.dpdns.org inboxes.
