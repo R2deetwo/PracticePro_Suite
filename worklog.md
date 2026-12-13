@@ -24670,3 +24670,29 @@ dispatched on the pinned SHA 994e3443 (run 49122944336).
 Lesson recorded: source-assertion suites cannot catch runtime-context
 mismatches (action vs db context). The new guard is the structural
 answer — the whole bug class, not just this instance.
+
+HOTFIX DEPLOY + LIVE VERIFICATION (same day):
+- Convex production deploy run 49122944336 (pinned SHA 994e3443):
+  quality gate (root tsc 0, convex tsc 0, identity audit, ADR-0004
+  ratchet, vitest 5365+1/0) + deploy + env re-rotation + live ping probe
+  — ALL GREEN.
+- DIRECT ACTION PROBE (ConvexHttpClient against
+  gregarious-malamute-537): verifyLogin with a nonexistent account now
+  returns the clean business result
+  {"success":false,"message":"Account not found. Please sign up."}
+  — no TypeError; the action executes end-to-end.
+- FULL UI PROBE (Playwright, the owner's exact flow): /vega → Log In →
+  modal "Log in to Vega" → nonexistent email + password → Enter. The
+  dialog renders "Account not found. Please sign up." The
+  "Login error [CONVEX A(myFunctions:verifyLogin)] Server Error
+  Uncaught TypeError: Cannot read properties of undefined (reading
+  'query')" banner is GONE. Screenshot: /tmp/render/vega-login-result.png
+  (session-local).
+- Frontend untouched (backend-only fix — the targeted Convex deploy is
+  the repo's sanctioned path for backend fixes; version.json still
+  reports the last frontend SHA 96f10fdd, healthy). The APK talks to the
+  same production Convex deployment, so APK logins are restored with no
+  APK rebuild.
+- Owner's account (prototypechigo@gmail.com) was NEVER probed — no
+  wrong-password attempts were made against any real account, so no
+  lockout budget was consumed. The owner can simply log in again.
