@@ -24610,3 +24610,16 @@ Stage Summary:
   post-sign-in, web-only, product/portal-scoped, cooldown-respecting,
   and honest (no offline claims). APK and installed-standalone sessions
   never see it.
+- Deploy record: pushed 96f10fdd -> main (CI on the commit: Tests,
+  Staging, E2E smoke, CodeQL, Build Android APK ALL GREEN — the APK
+  build confirms the new manifest/icons break nothing in the Capacitor
+  shell, where the card is gated off anyway). Production promote run
+  49119948025 (pinned to 96f10fdd): quality gate + Vercel + Convex all
+  green. LIVE-VERIFIED on practice-pro-vega.vercel.app: version.json
+  sha=96f10fdd status=healthy; <link rel=manifest> present in the
+  served HTML; all 6 manifests + all icon sizes HTTP 200; all 5 card
+  titles + the shared subtitle + the cooldown LS key + both portal
+  manifest refs confirmed inside the live main bundle. Cloudflare
+  mirror SKIPPED by its own token check (CLOUDFLARE_API_TOKEN not
+  usable — standing secret issue, needs an owner-side rotation; the
+  mirror still serves an older build, unchanged by this round).
