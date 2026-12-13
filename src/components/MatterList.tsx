@@ -182,7 +182,7 @@ const MatterCardItem: React.FC<{
                         onChange={() => { onSelect?.(matter.id, !isSelected); }}
                         onClick={e => e.stopPropagation()}
                         aria-label={`Select ${matter.title}`}
-                        className="shrink-0 w-4 h-4 rounded border-dim-300 text-primary-600 focus:ring-primary-500 focus:ring-2 cursor-pointer"
+                        className="shrink-0 w-6 h-6 rounded border-dim-300 text-primary-600 focus:ring-primary-500 focus:ring-2 cursor-pointer"
                     />
                 </div>
                 <div className="flex-1 min-w-0">

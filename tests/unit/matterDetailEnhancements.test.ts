@@ -35,11 +35,10 @@ describe("matter detail workflow enhancements", () => {
     const schema = read("convex/schema.ts");
     const types = read("src/types.ts");
 
-    expect(discussion).toContain("nextHearingDay < lagosToday()");
-    expect(discussion).toContain(">Elapsed</span>");
-    expect(discussion).toContain("aria-pressed={completed}");
-    expect(discussion).toContain("completedAt: null");
-    expect(discussion).toContain("completedBy: null");
+    expect(discussion).toContain("isAdjournedDateElapsed");
+    expect(discussion).toContain("ELAPSED");
+    expect(discussion).toContain("aria-checked={item.done}");
+    expect(discussion).toContain("onToggleFollowUp");
     expect(backend).toContain('if (table === "notePages" && Array.isArray(patchData.followUpActionStates))');
     expect(backend).toContain("completedBy: String(callerUser?.name || \"\") || null");
     expect(schema).toContain("followUpActionStates: v.optional");

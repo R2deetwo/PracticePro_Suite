@@ -12,6 +12,7 @@
     "voiceCaptureInternal": "read — the gated extraction projection carries the matter's parties",
     "voxSessions": "read — an unrelated session/case structure carrying an empty parties field",
     "landingChat": "unrelated — landing-page prompt prose containing the word",
-    "legalCorpus": "unrelated — corpus prose strings containing the word"
+    "legalCorpus": "unrelated — corpus prose strings containing the word",
+    "reminderUtils": "unrelated — reminder audience filtering prose/types (never writes matters.parties)"
   }
 }

@@ -344,7 +344,6 @@ interface FolderRowProps {
 
 const FolderRow: React.FC<FolderRowProps> = ({ node, isDropTarget, onOpen, onMenu, onDropOnFolder }) => {
     const iconColor = FOLDER_ICON_COLORS[node.kind] || 'text-slate-400';
-    const tile = FOLDER_TILES[node.kind] || 'bg-slate-100 dark:bg-zinc-700/60';
     return (
         <div
             role="button"
@@ -354,35 +353,39 @@ const FolderRow: React.FC<FolderRowProps> = ({ node, isDropTarget, onOpen, onMen
             onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
             onDrop={(e) => { e.preventDefault(); onDropOnFolder(); }}
             title={node.label}
-            className={`${CARD} flex items-center gap-3 px-3.5 py-3 cursor-pointer ${isDropTarget ? 'ring-2 ring-primary-400 border-primary-400' : ''}`}
+            className={`group flex items-center gap-3.5 px-2 py-3.5 cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 ${isDropTarget ? 'ring-2 ring-primary-400 rounded-lg bg-primary-50/40 dark:bg-primary-900/15' : ''}`}
         >
-            {/* Round 41: icon in a soft tile + right chevron affordance. */}
-            <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${tile}`}>
-                <LargeFolderIcon className={`w-6 h-6 ${iconColor}`} />
+            <div className="flex items-center justify-center flex-shrink-0">
+                <LargeFolderIcon className={`w-5 h-5 ${iconColor}`} />
             </div>
             <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-2 break-words">{node.label}</p>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2 break-words">{node.label}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
                     {node.suitNumber && (
                         <Tooltip text={node.suitNumber}>
-                            <span className={`${ACTION_NOWRAP} px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-bold max-w-[160px] truncate`}>
+                            <span className={`${ACTION_NOWRAP} px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-semibold text-slate-600 dark:text-zinc-300 max-w-[160px] truncate`}>
                                 {node.suitNumber}
                             </span>
                         </Tooltip>
                     )}
-                    <span className="font-bold">{node.totalDocs} item{node.totalDocs !== 1 ? 's' : ''}</span>
-                    {node.totalDocs === 0 && <span className="truncate">· {node.kind === 'matter' ? 'empty matter' : 'empty'}</span>}
-                    {node.lastModified && <span className="truncate">· modified {formatDateSafe(node.lastModified)}</span>}
+                    <span className="font-medium">{node.totalDocs} item{node.totalDocs !== 1 ? 's' : ''}</span>
+                    {node.totalDocs === 0 && <span className="truncate">· {node.kind === 'matter' ? 'Empty matter' : 'Empty'}</span>}
+                    {node.lastModified && <span className="truncate">· Modified {formatDateSafe(node.lastModified)}</span>}
                 </div>
             </div>
-            <span aria-hidden="true" className="flex-shrink-0">
-                <ChevronRightIcon className="w-4 h-4 text-slate-300 dark:text-zinc-600" />
-            </span>
-            <Button variant="bare"  onClick={(e) => { e.stopPropagation(); onMenu(e.currentTarget as HTMLElement); }} className={KEBAB} aria-label="Folder options">
+            <Button
+                variant="bare"
+                onClick={(e) => { e.stopPropagation(); onMenu(e.currentTarget as HTMLElement); }}
+                className={`${KEBAB} opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity`}
+                aria-label="Folder options"
+            >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
                 </svg>
             </Button>
+            <span aria-hidden="true" className="flex-shrink-0">
+                <ChevronRightIcon className="w-4 h-4 text-slate-400 dark:text-zinc-500" />
+            </span>
         </div>
     );
 };
@@ -491,7 +494,7 @@ export const FolderRowsContent: React.FC<FolderRowsContentProps> = ({
                         count={visibleFolders.length}
                         hint={current.kind === 'root' ? `auto-organized by ${matterLabel.toLowerCase()}` : undefined}
                     />
-                    <div className="space-y-3">
+                    <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 border-b border-slate-100 dark:border-zinc-800/80">
                         {visibleFolders.map(node => (
                             <FolderRow
                                 key={node.id}
@@ -508,7 +511,7 @@ export const FolderRowsContent: React.FC<FolderRowsContentProps> = ({
             {docFiles.length > 0 ? (
                 <div>
                     <SectionLabel label="Files" count={docFiles.length} />
-                    <div className="space-y-3">
+                    <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 border-b border-slate-100 dark:border-zinc-800/80">
                         {docFiles.map(doc => (
                             <DocRow
                                 key={doc.id}
@@ -590,7 +593,7 @@ export const SearchResults: React.FC<SearchResultsProps> = ({ hits, folderHits, 
             {folderHits.length > 0 && (
                 <div>
                     <SectionLabel label="Matching Folders" count={folderHits.length} />
-                    <div className="space-y-3">
+                    <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 border-b border-slate-100 dark:border-zinc-800/80">
                         {folderHits.map(node => (
                             <Button variant="bare"  key={node.id} onClick={() => onOpenFolder(node)}
                                 className={`w-full flex items-center gap-3 p-3 sm:px-4 ${CARD} text-left`}>
@@ -637,7 +640,7 @@ export const SearchResults: React.FC<SearchResultsProps> = ({ hits, folderHits, 
                             ))}
                         </div>
                     ) : (
-                        <div className="space-y-3">
+                        <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 border-b border-slate-100 dark:border-zinc-800/80">
                             {g.hits.map(h => (
                                 <DocRow
                                     key={h.doc.id}

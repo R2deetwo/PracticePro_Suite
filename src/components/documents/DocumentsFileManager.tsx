@@ -7,7 +7,7 @@ import {
 import { useUI } from '../../contexts/UIContext';
 import { usePaneWidth } from '../../hooks/usePaneWidth';
 import { useDocumentState } from '../../contexts/DocumentContext';
-import { Button, Input, Menu, MenuItem, MenuLabel } from '../ui';
+import { Button, Input, Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui';
 import { dateSortKeySafe } from '../../utils/formatting';
 import {
     buildFolderTree, flattenTree, breadcrumbNodes, searchDocuments, searchFolders,
@@ -55,6 +55,13 @@ export interface DocumentsFileManagerProps {
     onUploadFiles: (files: File[], ctx: { matterId?: string; categoryId?: string }) => void;
     onCreateDocument: (ctx: { matterId?: string; categoryId?: string }) => void;
     onQuickPreview: (doc: Document) => void;
+    actionsRef?: React.MutableRefObject<DocumentsManagerActions | null>;
+}
+
+export interface DocumentsManagerActions {
+    openCreateDocument: () => void;
+    triggerUpload: () => void;
+    openNewFolder: () => void;
 }
 
 /** ROUND 45: the four sort choices the owner listed by name — one constant
@@ -73,7 +80,7 @@ const isTouchDevice = () => {
 
 export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
     documents, matters, categories, folders, currentUser, matterLabel,
-    onViewDetails, onDownload, onEdit, onDelete, onUploadFiles, onCreateDocument, onQuickPreview,
+    onViewDetails, onDownload, onEdit, onDelete, onUploadFiles, onCreateDocument, onQuickPreview, actionsRef,
 }) => {
     const { addToast } = useUI();
     const { documentActions } = useDocumentState();
@@ -361,6 +368,24 @@ export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
         if (doc) performMove(doc, node);
     }, [scopedDocuments, performMove]);
 
+    // Expose header +New actions to DocumentList's Row 1 button
+    useEffect(() => {
+        if (!actionsRef) return;
+        actionsRef.current = {
+            openCreateDocument: () => onCreateDocument({ matterId: currentMatterId }),
+            triggerUpload,
+            openNewFolder: () => {
+                if (!canCreateFolder) {
+                    addToast(`Matter folders organize themselves — custom folders live at the top level or inside General.`, { type: 'info' });
+                    return;
+                }
+                setNewFolderName('');
+                setFolderRenameTarget(null);
+                setNewFolderOpen(true);
+            },
+        };
+    }, [actionsRef, onCreateDocument, currentMatterId, triggerUpload, canCreateFolder, addToast]);
+
     // ═════════════════════════════ RENDER ═════════════════════════════════
     // ROUND 46 (Phase 1): pane-width-driven chrome. The toolbar adapts to
     // the MEASURED master-pane width, never the viewport — a 340px pane on
@@ -378,10 +403,10 @@ export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
                 inputClassName="hidden" multiple accept=".pdf,.docx,.doc,.txt,.jpg,.jpeg,.png"
             />
 
-            {/* ─── Breadcrumb bar ─── */}
-            <div className={`flex items-center gap-1 ${panePad} py-2 border-b border-slate-100 dark:border-zinc-800 flex-shrink-0 overflow-x-auto custom-scrollbar`}>
-                {path.length > 0 && (
-                    <Button variant="bare" 
+            {/* ─── Breadcrumb bar (only shown when inside a subfolder) ─── */}
+            {path.length > 0 && (
+                <div className={`flex items-center gap-1 ${panePad} py-2 border-b border-slate-100 dark:border-zinc-800 flex-shrink-0 overflow-x-auto custom-scrollbar`}>
+                    <Button variant="bare"
                         onClick={() => navigateTo(path.length >= 2 ? path[path.length - 2] : 'root')}
                         className="flex-shrink-0 p-1.5 rounded-lg text-slate-500 hover:text-primary-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
                         aria-label="Back"
@@ -389,220 +414,137 @@ export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
                     >
                         <ChevronLeftIcon className="w-4 h-4" />
                     </Button>
-                )}
-                <Button variant="bare" 
-                    onClick={() => { setPath([]); setSearch(''); }}
-                    className={`flex-shrink-0 px-2 py-1 rounded-md text-sm font-bold transition-colors ${path.length === 0
-                        ? 'text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/30'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800'}`}
-                >
-                    Documents
-                </Button>
-                {crumbs.map(node => (
-                    <React.Fragment key={node.id}>
-                        <ChevronRightIcon className="w-3.5 h-3.5 text-slate-300 dark:text-zinc-600 flex-shrink-0" />
-                        <Button variant="bare" 
-                            onClick={() => navigateTo(node.id)}
-                            title={node.label}
-                            className="flex-shrink-0 max-w-[42%] truncate px-2 py-1 rounded-md text-sm font-bold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
-                        >
-                            {node.label}
-                        </Button>
-                    </React.Fragment>
-                ))}
-            </div>
+                    <Button variant="bare"
+                        onClick={() => { setPath([]); setSearch(''); }}
+                        className="flex-shrink-0 px-2 py-1 rounded-md text-sm font-bold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                        Documents
+                    </Button>
+                    {crumbs.map(node => (
+                        <React.Fragment key={node.id}>
+                            <ChevronRightIcon className="w-3.5 h-3.5 text-slate-300 dark:text-zinc-600 flex-shrink-0" />
+                            <Button variant="bare"
+                                onClick={() => navigateTo(node.id)}
+                                title={node.label}
+                                className="flex-shrink-0 max-w-[42%] truncate px-2 py-1 rounded-md text-sm font-bold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+                            >
+                                {node.label}
+                            </Button>
+                        </React.Fragment>
+                    ))}
+                </div>
+            )}
 
-            {/* ─── Toolbar (Round 40: one search control + one compact control
-                cluster — no more six pill clusters fighting for width).
-                ROUND 46 (Phase 1): FLUID WRAP grammar — the search keeps a
-                real width floor (min 240px), + New sits beside it (a primary
-                action never lives inside a horizontal scroll strip), and the
-                secondary cluster (sort · view · My/All) wraps to its own row,
-                capped at max-w-full, whenever the pane can't fit everything
-                on one line. Zero viewport variants; the MEASURED pane width
-                (usePaneWidth) drives the chrome padding. ─── */}
-            <div className={`flex-shrink-0 ${panePad} py-2 border-b border-slate-100 dark:border-zinc-800`}>
-                <div className="flex flex-wrap items-center gap-2">
-                    {/* Search + scope — ONE control: input with an attached
-                        All/Folder suffix inside the same bordered container. */}
-                    <div className="flex-1 min-w-[240px] flex items-stretch bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
-                        <div className="relative flex-1 min-w-0">
-                            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                            <Input styleVariant="bare"  autoComplete="off" data-lpignore="true"
-                                type="text"
-                                placeholder={`Search ${searchScope === 'folder' ? 'this folder' : 'all documents'} — titles, parties, suit numbers…`}
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                inputClassName="w-full pl-9 pr-2 py-2 text-sm bg-transparent border-0 focus:ring-0"
-                            />
-                        </div>
-                        {/* Round 41: clear affordance inside the search control
-                            (the Stitch mockup's ✕) — one tap resets the query. */}
+            {/* ─── Row 2: Single Clean Search & Filter Bar ─── */}
+            <div className={`flex-shrink-0 ${panePad} pb-3 pt-1 border-b border-slate-100 dark:border-zinc-800/80`}>
+                <div className="flex items-center gap-2">
+                    {/* Clean full-pill search bar at 36px height */}
+                    <div className="relative flex-1 min-w-0 h-9 flex items-center bg-slate-50 dark:bg-zinc-800/90 border border-slate-200 dark:border-zinc-700/80 rounded-full focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
+                        <SearchIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <Input
+                            styleVariant="bare"
+                            autoComplete="off"
+                            data-lpignore="true"
+                            type="text"
+                            placeholder="Search folders and documents..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            inputClassName="w-full h-9 pl-10 pr-8 text-sm bg-transparent border-0 focus:ring-0"
+                        />
                         {search.length > 0 && (
-                            <Button variant="bare" 
+                            <Button
+                                variant="bare"
                                 onClick={() => setSearch('')}
-                                aria-label="Clear search" title="Clear search"
-                                className="flex-shrink-0 px-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors"
+                                aria-label="Clear search"
+                                title="Clear search"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors"
                             >
                                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                                 </svg>
                             </Button>
                         )}
-                        {/* ROUND 45: the scope toggle is now a real VIEW
-                            filter, not just a search-scope hint — with no
-                            search, "All" = flat all-documents list and
-                            "Folder" = the folder browse. */}
-                        <div className="flex items-center gap-0.5 px-1.5 border-l border-slate-200 dark:border-zinc-700 flex-shrink-0">
-                            <Button variant="bare" 
-                                onClick={() => setSearchScope('all')}
-                                className={`px-2 py-1 text-3xs font-black uppercase tracking-wide rounded transition-colors ${searchScope === 'all' ? 'bg-primary-600 text-white' : 'text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'}`}
-                                title="Every document across all folders — flat list (and search scope)"
-                            >All</Button>
-                            <Button variant="bare" 
-                                onClick={() => setSearchScope('folder')}
-                                className={`px-2 py-1 text-3xs font-black uppercase tracking-wide rounded transition-colors ${searchScope === 'folder' ? 'bg-primary-600 text-white' : 'text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'}`}
-                                title="Browse by folder — tiles + this folder's files (and search scope)"
-                            >Folder</Button>
-                        </div>
                     </div>
 
-                    {/* + New — ROUND 45: the shared Menu primitive (portal to
-                        body): the old absolute panel inside this
-                        overflow-x-auto cluster was clipped on desktop.
-                        ROUND 46: a SEPARATE wrap item beside the search — a
-                        primary action never lives inside a horizontal scroll
-                        strip (it wraps to its own visible row instead). */}
-                    <div ref={newAnchorRef} className="flex-shrink-0">
-                        <Button variant="bare" 
-                            onClick={() => setNewMenuOpen(o => !o)}
-                            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-600 text-white text-xs font-bold hover:bg-primary-700 shadow-sm transition-colors"
+                    {/* Compact "Newest first ▾" sort & filter pill button */}
+                    <div ref={sortAnchorRef} className="flex-shrink-0">
+                        <Button
+                            variant="bare"
+                            onClick={() => setSortMenuOpen(o => !o)}
                             aria-haspopup="menu"
-                            aria-expanded={newMenuOpen}
+                            aria-expanded={sortMenuOpen}
+                            aria-label="Sort and filter documents"
+                            title="Sort, filter, and layout options"
+                            className="h-9 flex items-center gap-1.5 px-3.5 text-xs font-semibold bg-slate-50 dark:bg-zinc-800/90 border border-slate-200 dark:border-zinc-700/80 rounded-full text-slate-700 dark:text-zinc-200 hover:border-primary-400 transition-colors"
                         >
-                            <PlusIcon className="w-3.5 h-3.5" /> New
+                            <span>{SORT_OPTIONS.find(o => o.key === sortKey && o.dir === sortDir)?.label || 'Newest first'}</span>
+                            <ChevronDownIcon className="w-3.5 h-3.5 opacity-60" />
                         </Button>
                         <Menu
-                            anchorRef={newAnchorRef}
-                            open={newMenuOpen}
-                            onClose={() => setNewMenuOpen(false)}
+                            anchorRef={sortAnchorRef}
+                            open={sortMenuOpen}
+                            onClose={() => setSortMenuOpen(false)}
                             align="end"
-                            minWidth={224}
-                            ariaLabel="New"
+                            minWidth={210}
+                            ariaLabel="Sort and filter documents"
                         >
+                            <MenuLabel>Sort by</MenuLabel>
+                            {SORT_OPTIONS.map(option => (
+                                <MenuItem
+                                    key={`${option.key}:${option.dir}`}
+                                    active={sortKey === option.key && sortDir === option.dir}
+                                    onClick={() => {
+                                        setSortKey(option.key);
+                                        setSortDir(option.dir);
+                                        setSortMenuOpen(false);
+                                    }}
+                                >
+                                    {option.label}
+                                </MenuItem>
+                            ))}
+                            <MenuSeparator />
+                            <MenuLabel>Ownership</MenuLabel>
                             <MenuItem
-                                icon={<EditIcon className="w-4 h-4 text-primary-500" />}
-                                onClick={() => { setNewMenuOpen(false); onCreateDocument({ matterId: currentMatterId }); }}
+                                active={assignmentFilter === 'all'}
+                                onClick={() => { setAssignmentFilter('all'); setSortMenuOpen(false); }}
                             >
-                                Create Document
+                                All Firm Documents
                             </MenuItem>
                             <MenuItem
-                                icon={<UploadIcon className="w-4 h-4 text-blue-500" />}
-                                onClick={() => { setNewMenuOpen(false); triggerUpload(); }}
+                                active={assignmentFilter === 'my'}
+                                onClick={() => { setAssignmentFilter('my'); setSortMenuOpen(false); }}
                             >
-                                Upload File
+                                My Documents
+                            </MenuItem>
+                            <MenuSeparator />
+                            <MenuLabel>Browse & Search Scope</MenuLabel>
+                            <MenuItem
+                                active={searchScope === 'folder'}
+                                onClick={() => { setSearchScope('folder'); setSortMenuOpen(false); }}
+                            >
+                                Browse by Folder
                             </MenuItem>
                             <MenuItem
-                                icon={<LargeFolderIcon className="w-4 h-4 text-amber-500" />}
-                                disabled={!canCreateFolder}
-                                description={canCreateFolder ? undefined : 'Matter folders organize themselves — custom folders live at the top level or inside General.'}
-                                onClick={() => {
-                                    setNewMenuOpen(false);
-                                    if (!canCreateFolder) {
-                                        addToast(`Matter folders organize themselves — custom folders live at the top level or inside General.`, { type: 'info' });
-                                        return;
-                                    }
-                                    setNewFolderName('');
-                                    setFolderRenameTarget(null);
-                                    setNewFolderOpen(true);
-                                }}
+                                active={searchScope === 'all'}
+                                onClick={() => { setSearchScope('all'); setSortMenuOpen(false); }}
                             >
-                                Create Folder
+                                All Documents (Flat)
+                            </MenuItem>
+                            <MenuSeparator />
+                            <MenuLabel>Layout</MenuLabel>
+                            <MenuItem
+                                active={view === 'rows'}
+                                onClick={() => { setView('rows'); setSortMenuOpen(false); }}
+                            >
+                                List Rows
+                            </MenuItem>
+                            <MenuItem
+                                active={view === 'grid'}
+                                onClick={() => { setView('grid'); setSortMenuOpen(false); }}
+                            >
+                                Grid Tiles
                             </MenuItem>
                         </Menu>
-                    </div>
-
-                    {/* Secondary control cluster: sort · view · My/All.
-                        ROUND 46: this cluster is SECONDARY only — + New
-                        moved out beside the search so no primary action ever
-                        rides a horizontal scroll strip. The cluster wraps to
-                        its own row (max-w-full) and scrolls internally only
-                        as the backstop on very narrow panes.
-                        ROUND 45: the sort control and the New menu are the
-                        shared Menu primitive (portal + clamping) — the old
-                        absolute dropdowns were CLIPPED by this very
-                        overflow-x-auto cluster on desktop (one of the
-                        owner's "still clipped on the desktop" reports). */}
-                    <div className="flex items-center gap-1.5 flex-shrink-0 max-w-full overflow-x-auto custom-scrollbar">
-                        {/* Sort — ROUND 45: a Menu (one dropdown grammar across
-                            the app, native <select> look retired here); the
-                            trigger shows the LIVE choice so the control's
-                            effect is always visible. */}
-                        <div ref={sortAnchorRef} className="flex-shrink-0">
-                            <Button variant="bare"
-                                onClick={() => setSortMenuOpen(o => !o)}
-                                aria-haspopup="menu"
-                                aria-expanded={sortMenuOpen}
-                                aria-label="Sort documents"
-                                title="Sort — folders and files follow this"
-                                className="flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-slate-600 dark:text-zinc-300 hover:border-primary-400 transition-colors"
-                            >
-                                {SORT_OPTIONS.find(o => o.key === sortKey && o.dir === sortDir)?.label || 'Newest first'}
-                                <ChevronDownIcon className="w-3.5 h-3.5 opacity-60" />
-                            </Button>
-                            <Menu
-                                anchorRef={sortAnchorRef}
-                                open={sortMenuOpen}
-                                onClose={() => setSortMenuOpen(false)}
-                                align="start"
-                                minWidth={180}
-                                ariaLabel="Sort documents"
-                            >
-                                <MenuLabel>Sort by</MenuLabel>
-                                {SORT_OPTIONS.map(option => (
-                                    <MenuItem
-                                        key={`${option.key}:${option.dir}`}
-                                        active={sortKey === option.key && sortDir === option.dir}
-                                        onClick={() => {
-                                            setSortKey(option.key);
-                                            setSortDir(option.dir);
-                                            setSortMenuOpen(false);
-                                        }}
-                                    >
-                                        {option.label}
-                                    </MenuItem>
-                                ))}
-                            </Menu>
-                        </div>
-
-                        {/* Rows / Grid switcher */}
-                        <div className="flex items-center bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg overflow-hidden flex-shrink-0">
-                            <Button variant="bare" 
-                                onClick={() => setView('rows')}
-                                title="Rows view (default)" aria-label="Rows view"
-                                className={`p-2 transition-colors ${view === 'rows' ? 'bg-white dark:bg-zinc-700 text-primary-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                            ><ListIcon className="w-4 h-4" /></Button>
-                            <Button variant="bare" 
-                                onClick={() => setView('grid')}
-                                title="Grid view" aria-label="Grid view"
-                                className={`p-2 transition-colors ${view === 'grid' ? 'bg-white dark:bg-zinc-700 text-primary-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                            ><GridIcon className="w-4 h-4" /></Button>
-                        </div>
-
-                        {/* My / All */}
-                        <div className="flex items-center bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg overflow-hidden flex-shrink-0">
-                            <Button variant="bare" 
-                                onClick={() => setAssignmentFilter('my')}
-                                className={`px-2.5 py-1.5 text-3xs font-black uppercase tracking-wide transition-colors ${assignmentFilter === 'my' ? 'bg-primary-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}
-                                title="Only documents I uploaded or am assigned to"
-                            >My</Button>
-                            <Button variant="bare" 
-                                onClick={() => setAssignmentFilter('all')}
-                                className={`px-2.5 py-1.5 text-3xs font-black uppercase tracking-wide transition-colors ${assignmentFilter === 'all' ? 'bg-primary-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}
-                                title="All documents in the firm"
-                            >All</Button>
-                        </div>
-
                     </div>
                 </div>
             </div>

@@ -18,9 +18,8 @@ describe('ROUND 23 §1 — the redundant quick-notes pencil mode and the Endorse
     expect(chat).not.toContain("'quickNote'");
     expect(chat).not.toContain('Quick Note mode');
     expect(chat).not.toContain('>New Note<');
-    // ROUND 24 (§2.1): the chat mic is gone too — redundant with the panel's
-    // Vox segment. The segment owns the voice entry now.
-    expect(chat).not.toContain('icon={MicrophoneIcon}');
+    // Any voice/mic trigger inside ALOA routes directly into Aloa Vox.
+    expect(chat).toContain('icon={MicrophoneIcon}');
     const panel = read('src/components/aloa/AloaPanel.tsx');
     expect(panel).toContain("{ value: 'capture', label: 'Vox' }");
   });

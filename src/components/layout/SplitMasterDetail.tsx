@@ -29,6 +29,8 @@ interface SplitControlsApi {
 
 const SplitControlsContext = React.createContext<SplitControlsApi | null>(null);
 
+export const useSplitControls = () => React.useContext(SplitControlsContext);
+
 /** The pair of pane collapse/focus-preview buttons, ready to drop into a
  * header's flex row. Renders null outside an inline-controls split (or on
  * mobile, where the split shell swaps panes — `hidden md:flex`). */

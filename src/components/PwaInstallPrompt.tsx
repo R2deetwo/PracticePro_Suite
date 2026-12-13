@@ -130,7 +130,7 @@ export const PwaInstallPrompt: React.FC<{ isAppActive?: boolean }> = ({ isAppAct
         <img
           src="/icon-192.png"
           alt="PracticePro"
-          className="w-12 h-12 rounded-xl object-contain flex-shrink-0 border border-slate-100 dark:border-zinc-800 bg-white"
+          className="w-12 h-12 rounded-lg object-contain flex-shrink-0 border border-slate-100 dark:border-zinc-800 bg-white"
         />
         <div className="flex-1 min-w-0">
           <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">

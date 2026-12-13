@@ -57,7 +57,7 @@ describe('ALOA Vox — the desktop recording place (Task 92 → Round 21 removal
     expect(panel).toContain('onOpenCourt={legalPanesAllowed ? openCourtMode : undefined}');
     expect(chat).toContain('onOpenCapture?: () => void');
     expect(panel).toContain("{ value: 'capture', label: 'Vox' }");
-    expect(chat).not.toContain('icon={MicrophoneIcon}');
+    expect(chat).toContain('icon={MicrophoneIcon}');
   });
 });
 

@@ -352,19 +352,23 @@ const MessagesView: React.FC = () => {
         setActiveTab('inbox');
         setSelectedInboxId(idStr);
         const explicitSection = mapLegacyInboxType(ctx?.selectedInboxType);
-        if (explicitSection) {
-            setSelectedSection(explicitSection);
+        if (explicitSection === 'client_tenant') {
+            setSelectedSection('client_tenant');
             setCollapsedSections(prev => {
                 const next = new Set(prev);
-                if (explicitSection === 'team') next.delete('team');
-                if (explicitSection === 'client_tenant') {
-                    next.delete('portal_residents');
-                    next.delete('portal_clients');
-                }
+                next.delete('portal_residents');
+                next.delete('portal_clients');
                 return next;
             });
-            defaultsAppliedRef.current = true;
+        } else {
+            setSelectedSection('team');
+            setCollapsedSections(prev => {
+                const next = new Set(prev);
+                next.delete('team');
+                return next;
+            });
         }
+        defaultsAppliedRef.current = true;
         // Same mark-read the accordion row click performs — arriving via the
         // link counts as reading this conversation's unread badges.
         const myId = String(currentUser?.id || currentUser?._id || '');
@@ -549,8 +553,8 @@ const MessagesView: React.FC = () => {
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) {
             return mapLegacyInboxType(ctx?.selectedInboxType as string) || 'client_tenant';
         }
-        // Let the reactive deep-link effect resolve portal vs team once data settles
-        if (ctx?.activeConversationId) return mapLegacyInboxType(ctx?.selectedInboxType as string) || null;
+        if (ctx?.selectedInboxType === 'conversation') return 'client_tenant';
+        if (ctx?.activeConversationId) return 'team';
         return null;
     });
     const [inboxReply, setInboxReply] = useState('');

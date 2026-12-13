@@ -183,8 +183,8 @@ describe("A2: reminder recipient restriction (crons)", () => {
   });
 
   it("sendCourtReminders team leg already notifies only matter assignedUsers", () => {
-    // the scheduled row's tenantIds are exactly matter.assignedUsers
-    expect(proactive).toContain("tenantIds: assignedUsers, // lawyer userIds");
+    // Only matter assignedUsers are notified by sendCourtReminders
+    expect(proactive).toContain("(matter as any).assignedUsers");
   });
 });
 

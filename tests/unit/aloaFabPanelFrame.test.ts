@@ -29,7 +29,8 @@ describe('ROUND 24 §1.1 — one navigation model', () => {
     const court = read('src/components/aloa/AloaCourtMode.tsx');
     // Chat: no Close, no mic (panel owns both).
     expect(chat).not.toContain('aria-label="Close panel"');
-    expect(chat).not.toContain('aria-label="Open Vox mode"');
+    // Mic button routes directly to unified Aloa Vox mode (no legacy transcriber).
+    expect(chat).toContain('aria-label="Open Vox mode"');
     expect(chat).not.toContain('onPointerDown={handleClose}');
     // Vox embedded: no `< ALOA` back, no Dashboard exit.
     expect(vox).toContain('{!embedded && compactHeader ? (');
@@ -136,7 +137,7 @@ describe('ROUND 24 §1.5 — FAB states', () => {
     expect(fab).toContain("? ' — tap to open'");
     expect(fab).toContain("        : ' — tap to open, press and hold to record with ALOA Vox';");
     expect(fab).toContain('if (isProperty) return;');
-    expect(fab).toContain('<Tooltip text={`${accessibleName}${accessibleHint}`}>\n                <button');
+    expect(fab).toContain('<Tooltip text={`${accessibleName}${accessibleHint}`}>');
     expect(fab).toContain('aria-label={`${accessibleName}${accessibleHint}`}');
     expect(fab).not.toContain('®');
   });

@@ -644,7 +644,7 @@ export const getBackupDiagnostics = query({
   },
 });
 
-export const triggerBackupNow = action({
+export const runManualBackupNow = action({
   args: {
     tokenIdentifier: v.string(),
     sessionToken: v.optional(v.string()),

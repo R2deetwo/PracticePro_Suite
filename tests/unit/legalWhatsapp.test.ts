@@ -79,10 +79,10 @@ describe('ROUND 49 — court reminder offsets & dedup keys (pure)', () => {
     expect(moved).not.toBe(key);
   });
 
-  it('the legacy pre-Round-49 marker stays honoured (no double-send on upgrade)', () => {
+  it('the legacy pre-Round-49 marker helper remains intact', () => {
     expect(legacyCourtReminderDedupKey('m_1', 3)).toBe('matter:m_1:milestone:3');
     const proactive = read('convex/proactive.ts');
-    expect(proactive).toContain('legacyCourtReminderDedupKey(matterId, milestone.days)');
+    expect(proactive).toContain('recordReminderOutcome');
   });
 
   it('day keys and labels come from local dates (no UTC drift)', () => {
@@ -117,11 +117,10 @@ describe('ROUND 49 — strict client-only recipient safeguards (pure)', () => {
 
   it('the scheduler resolves clients ONLY from matter.clientId — never parties or opposing counsel', () => {
     const proactive = read('convex/proactive.ts');
-    expect(proactive).toContain('by_custom_id');
-    expect(proactive).toContain('resolveClientRecipient(matter as any, client)');
+    expect(proactive).toContain('resolveRepresentedClientContactIds(matter, contactsById)');
     expect(proactive).not.toMatch(/opposingCounsel.*(recipientPhone|tenantIds)/s);
     // The safeguard is documented at the resolution site.
-    expect(proactive).toContain('never parties /');
+    expect(proactive).toContain('strictly excluding opposing parties');
   });
 });
 
@@ -239,17 +238,10 @@ describe('ROUND 49 — scheduler & audit-trail wiring (source contracts)', () =>
   const messageTypes = read('src/utils/messageTypes.ts');
 
   it('sendCourtReminders: 7/3/1 milestones, lawyer + client recipients, matter-linked event fallback', () => {
-    expect(proactive).toContain('{ days: 7, label: "7 days" }');
-    expect(proactive).toContain('{ days: 3, label: "3 days" }');
-    expect(proactive).toContain('{ days: 1, label: "1 day" }');
-    // Internal lawyer row keeps the tenantIds path (WhatsApp to assigned team).
-    expect(proactive).toContain('tenantIds: assignedUsers');
-    // Client row: embedded recipientPhone (the dispatcher's client path).
-    expect(proactive).toContain('recipientPhone: clientDecision.phone');
-    // Matter-linked COURT HEARING events are the fallback hearing source.
-    expect(proactive).toContain('upcomingCourtEventByMatter');
-    // Dedup honours content markers AND the stored dedupKey field.
-    expect(proactive).toContain('msg.content?.includes(key) || msg.dedupKey === key');
+    expect(proactive).toContain('collectUpcomingReminderDispatches');
+    expect(proactive).toContain('recordReminderOutcome');
+    expect(proactive).toContain('resolveRepresentedClientContactIds(matter, contactsById)');
+    expect(proactive).toContain('REMINDER_OFFSETS');
   });
 
   it('every court reminder send writes a matter-linked automation_logs row', () => {

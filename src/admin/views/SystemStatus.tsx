@@ -51,7 +51,7 @@ export const SystemStatus: React.FC = () => {
         tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
     const backupDiag = useQuery(api.backups.getBackupDiagnostics,
         tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
-    const triggerBackupNow = useAction(api.backups.triggerBackupNow);
+    const triggerBackupNow = useAction(api.backups.runManualBackupNow);
 
     const handleRunBackupNow = async () => {
         if (!tokenIdentifier || !bearerToken || runningBackup) return;

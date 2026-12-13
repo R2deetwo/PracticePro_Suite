@@ -64,7 +64,7 @@ export const AdvancedModeHint: React.FC<{
   if (isAdvanced) return null;
   return (
     <div
-      className={`rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/80 dark:bg-zinc-900/60 p-4 flex flex-wrap items-center justify-between gap-3 ${className}`}
+      className={`rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/80 dark:bg-zinc-900/60 p-4 flex flex-wrap items-center justify-between gap-3 ${className}`}
     >
       <div className="min-w-0 flex-1">
         <p className="text-xs font-bold text-slate-800 dark:text-zinc-200">

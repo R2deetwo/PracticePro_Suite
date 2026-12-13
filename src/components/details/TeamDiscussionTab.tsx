@@ -912,7 +912,7 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                 ) : null}
             </div>
             {headerAdjournedEditing && (
-                <div className="mb-4 flex flex-wrap items-end gap-2 bg-slate-50 dark:bg-zinc-900/60 p-3 rounded-xl border border-slate-200 dark:border-zinc-700">
+                <div className="mb-4 flex flex-wrap items-end gap-2 bg-slate-50 dark:bg-zinc-900/60 p-3 rounded-lg border border-slate-200 dark:border-zinc-700">
                     <Input
                         type="date"
                         label="Next Adjourned Date"

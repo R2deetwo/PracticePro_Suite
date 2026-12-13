@@ -30,6 +30,7 @@
     "services/voice/draftUtils.ts": "read — the endorsement draft projection (NEXT ADJOURNED DATE line)",
     "services/voice/voiceCaptureService.ts": "read — the extraction type declaration",
     "types.ts": "read — the Matter interface field",
-    "utils/legalMessageTemplates.ts": "read — the message-template args type + the day label"
+    "utils/legalMessageTemplates.ts": "read — the message-template args type + the day label",
+    "components/details/TeamDiscussionTab.tsx": "read — inline NEXT ADJOURNED DATE picker & dynamic ELAPSED status in Endorsements tab"
   }
 }

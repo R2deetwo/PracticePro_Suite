@@ -58,6 +58,7 @@ import AutomationSettings from './AutomationSettings';
 import SubscriptionSettings from './SubscriptionSettings';
 import SecuritySettings from './SecuritySettings';
 import AgentSettings from './AgentSettings';
+import SettingsModeToggle from './SettingsModeToggle';
 import DataManagementSettings from './DataManagementSettings';
 import ChangelogSettings from './ChangelogSettings';
 import AccountRecoverySettings from './AccountRecoverySettings';
@@ -717,7 +718,7 @@ const SettingsViewInner: React.FC = () => {
             case 'agents':
                 return isDemo
                     ? demoGate(isProperty ? "ARIA Brain" : "ALOA™ AI Architecture", isProperty ? "Configure your property AI agents, document parsers, and custom model parameters in your own workspace." : "Configure personalized AI personalities, agency settings, and model parameters in your own workspace.")
-                    : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} />;
+                    : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} advanced={isAdvanced} />;
             case 'data': return <DataManagementSettings onEnableDevMode={props.onEnableDevMode} />;
             case 'templates':
                 if (isDemo && (activeSubTab === 'automations' || activeSubTab === 'workflows')) {
@@ -818,37 +819,11 @@ const SettingsViewInner: React.FC = () => {
                         </div>
 
                         {/* Suite-wide Simple | Advanced segmented toggle */}
-                        <div
-                            className="inline-flex items-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100/80 dark:bg-zinc-800/80 p-0.5 flex-shrink-0"
-                            role="group"
-                            aria-label="Settings complexity mode"
-                        >
-                            <Button
-                                variant="bare"
-                                size="sm"
-                                onClick={() => setMode('simple')}
-                                aria-pressed={mode === 'simple'}
-                                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
-                                    mode === 'simple'
-                                        ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-sm'
-                                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
-                                }`}
-                            >
-                                Simple
-                            </Button>
-                            <Button
-                                variant="bare"
-                                size="sm"
-                                onClick={() => setMode('advanced')}
-                                aria-pressed={mode === 'advanced'}
-                                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
-                                    mode === 'advanced'
-                                        ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-sm'
-                                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
-                                }`}
-                            >
-                                Advanced
-                            </Button>
+                        <div className="flex-shrink-0">
+                            <SettingsModeToggle
+                                isAdvanced={isAdvanced}
+                                onChange={(adv) => setMode(adv ? 'advanced' : 'simple')}
+                            />
                         </div>
                     </div>
                 </div>

@@ -521,9 +521,11 @@ describe("backup pipeline: gzip fallback (CompressionStream is absent in the Con
     expect(backups).not.toMatch(/await gzip\(jsonStr\)/);
   });
 
-  it("the backup key reflects the ACTUAL format shipped (.json when uncompressed)", () => {
+  it("the backup key reflects the ACTUAL format shipped (.json.gz when gzipped, .json when uncompressed)", () => {
     const backups = read("convex/backups.ts");
-    expect(backups).toContain("convex-backup-${timeStr}.${ext}");
+    const backupsNode = read("convex/backupsNode.ts");
+    expect(backups).toContain("convex-backup-${timeStr}");
+    expect(backupsNode).toContain(".json.gz");
     expect(backups).not.toContain("convex-backup-${timeStr}.json.gz`;");
   });
 });

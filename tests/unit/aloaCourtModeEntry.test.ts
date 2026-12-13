@@ -97,9 +97,9 @@ describe('ALOA Court Mode — panel deep-link plumbing', () => {
     expect(chat).not.toContain('onOpenCourtMode');
     expect(chat).not.toContain('Open ALOA Court Mode');
     expect(chat).not.toContain('ScalesIcon');
-    // §2.1: the mic was redundant with the new Vox segment — removed.
-    expect(chat).not.toContain('icon={MicrophoneIcon}');
-    expect(chat).not.toContain('aria-label="Open Vox mode"');
+    // Any mic trigger inside ALOA routes directly into unified Aloa Vox.
+    expect(chat).toContain('icon={MicrophoneIcon}');
+    expect(chat).toContain('aria-label="Open Vox mode"');
     // The panel top row owns the voice entry:
     const panel = read('src/components/aloa/AloaPanel.tsx');
     expect(panel).toContain("{ value: 'capture', label: 'Vox' }");
