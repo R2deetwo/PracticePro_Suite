@@ -1776,6 +1776,28 @@ export const getUserForAuth = internalQuery({
 });
 
 /**
+ * 2026-12-13 HOTFIX — production login outage.
+ *
+ * The portal-isolation round taught verifyLogin to resolve ALL matching
+ * records (portal-first classification) but called findUserMatches
+ * DIRECTLY on the ACTION context — and Convex actions have no ctx.db.
+ * Every login in production died with:
+ *   "Uncaught TypeError: Cannot read properties of undefined (reading 'query')"
+ *
+ * findUserMatches needs a database context, so the ACTION now routes
+ * through THIS internalQuery (the getUserForAuth pattern, list-shaped):
+ * the SAME raw records, the SAME resolution semantics, callable only
+ * from server code (ctx.runQuery). verifyLogin's portal-first
+ * classification itself is unchanged.
+ */
+export const findUserMatchesForAuth = internalQuery({
+  args: { tokenIdentifier: v.string() },
+  handler: async (ctx, args) => {
+    return findUserMatches(ctx, args.tokenIdentifier);
+  },
+});
+
+/**
  * ROUND D (D8) — DELETION RECORD (Wave 3b, R81, 2026-11-10).
  *
  * dumpAll removed: the original full-database dump, already neutered to a no-op stub ({users:[],firms:[]}) in a prior round but still a PUBLIC endpoint. Zero product callers — the only references were the dead scripts/checkDB*.ts probes against a long-retired Convex deployment (keen-jaguar-204; deleted with this round). A public no-op is pure attack surface; exports go through scoped user/firm surfaces.
@@ -2110,7 +2132,16 @@ export const verifyLogin = action({
     //     setupPortalPassword overwrote the admin record's hash) the portal
     //     record stands: ambiguous NEVER defaults into the workspace.
     //   • Pure staff accounts (no portal record) → unchanged behavior.
-    const allMatches: any[] = await findUserMatches(ctx, token);
+    // 2026-12-13 HOTFIX: findUserMatches reads ctx.db, which is UNDEFINED in
+    // an action — the outage ("Cannot read properties of undefined (reading
+    // 'query')" on every login). The lookup now runs inside the
+    // findUserMatchesForAuth internalQuery and returns the SAME raw records
+    // (Task-21 rule intact: auth flows read full fields; internalQuery is
+    // server-only, never client-callable).
+    const allMatches: any[] = await ctx.runQuery(
+      internal.myFunctions.findUserMatchesForAuth,
+      { tokenIdentifier: token }
+    );
     const nonPendingMatches = allMatches.filter((u: any) => u.role !== "Pending");
     const pool = nonPendingMatches.length > 0 ? nonPendingMatches : allMatches;
     const isPortalRole = (u: any) => u.role === "Client" || u.role === "Tenant";
