@@ -38,7 +38,7 @@ export interface AuthContextType {
     isAccountRevoked: boolean;
     /** R13: server-issued bearer token for the current login (null = legacy email session). */
     bearerToken: string | null;
-    login: (email: string, password?: string, mfaCode?: string, rememberMe?: boolean, portalType?: 'tenant' | 'client') => Promise<{ success: boolean, message?: string, isLocked?: boolean, isRevoked?: boolean, requiresMfa?: boolean, mfaType?: string }>;
+    login: (email: string, password?: string, mfaCode?: string, rememberMe?: boolean, portalType?: 'tenant' | 'client') => Promise<{ success: boolean, message?: string, isLocked?: boolean, isRevoked?: boolean, requiresMfa?: boolean, mfaType?: string, portalRedirect?: string }>;
     signup: (firmName: string, fullName: string, email: string, password?: string, mode?: AppMode, inviteCode?: string, plan?: SubscriptionPlan, product?: 'legal' | 'property' | 'unified') => Promise<{ success: boolean, message?: string, requiresConfirmation?: boolean, debugCode?: string, code?: string }>;
     verifyEmail: (email: string, code: string, password?: string) => Promise<{ success: boolean, message?: string }>;
     resendConfirmation: (email: string) => Promise<{ success: boolean, message?: string }>;
@@ -272,24 +272,31 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const verifyLoginAction = useAction(api.myFunctions.verifyLogin);
     const revokeSessionMutation = useMutation(api.sessions.revokeSession);
     const startImpersonationSessionMutation = useMutation(api.myFunctions.startImpersonationSession);
+    const endImpersonationSessionMutation = useMutation(api.myFunctions.endImpersonationSession);
     const leaveFirmMutation = useMutation(api.myFunctions.leaveFirm);
     const deleteFirmMutation = useMutation(api.myFunctions.deleteFirm);
     const repairAccountConnectionMutation = useMutation(api.myFunctions.repairAccountConnection);
 
     // Fetch user data based on the active session token (email).
-    // CRITICAL: When on a portal route (/portal/*), pass preferPortalRole=true
-    // so getUser returns the portal-role record (Tenant/Client) when the same
-    // email exists as BOTH an admin record AND a portal record. This is the
-    // fix for the "residents see admin dashboard" bug — without this flag,
-    // getUser returned the first matching record (usually the older Admin
-    // record) and the user ended up in the admin dashboard after logging in
-    // via /portal/tenant/login.
+    // PORTAL-FIRST, ALWAYS (2026-12-13 portal-isolation round):
+    // preferPortalRole=true on EVERY session load — not only on /portal/*
+    // routes. The old flag (isPortalRoute()) left a hole exactly where the
+    // reported bug lived: a Resident's STALE APP session (stored before
+    // the fix, or by the old main-login path) reloaded on a workspace URL
+    // → getUser resolved the duplicate/first record (often the older
+    // Admin twin) → the shell booted the internal workspace. With the flag
+    // always on, getUser resolves the PORTAL record whenever one exists for
+    // the email: currentUser.role becomes Tenant/Client, App.tsx's
+    // portal-boundary guard hard-redirects to /portal/<type>, and the
+    // workspace never renders. Clean staff accounts (no portal twin) are
+    // unaffected — no portal record exists, so pool[0] (their own staff
+    // record) is returned exactly as before.
     //
     // REQUIRES: npx convex deploy (Task 8 backend changes must be live).
     const userData = useQuery(
         api.myFunctions.getUser,
         sessionToken
-            ? { tokenIdentifier: sessionToken, preferPortalRole: isPortalRoute() }
+            ? { tokenIdentifier: sessionToken, preferPortalRole: true }
             : "skip"
     );
 
@@ -768,8 +775,20 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             
             const sessionData = JSON.stringify({ token });
             
+            // ── PORTAL ROUTING (2026-12-13 portal-isolation round) ──────────────
+            // verifyLogin now returns portalRedirect when the authenticated
+            // account is a Resident/Client that came through the MAIN entry
+            // flow (web login modal / APK Log In — no portalType). The backend
+            // resolved and authenticated their PORTAL record (never a staff
+            // twin), so the session is stored as a PORTAL session and the
+            // caller (Login.tsx) hard-navigates to the returned path. The
+            // resident/client lands directly in their dedicated portal —
+            // zero internal chrome, zero staff controls.
+            const portalRedirect: string | null = (verifyResult as any).portalRedirect || null;
+
             // Store in appropriate key based on portal context
-            const isPortal = sessionStorage.getItem('practicepro_portal_type') ||
+            const isPortal = portalRedirect ||
+                sessionStorage.getItem('practicepro_portal_type') ||
                 (typeof window !== 'undefined' && window.location.pathname.startsWith('/portal/'));
             
             if (isPortal) {
@@ -782,6 +801,17 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 // Clear app session to prevent conflict
                 sessionStorage.removeItem(LOCAL_STORAGE_USER_KEY);
                 localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+                // Persist the portal type so refresh/deep-link/restart boots
+                // the portal session (isPortalRoute() reads this flag).
+                if (portalRedirect) {
+                    const type = portalRedirect.includes('client') ? 'client' : 'tenant';
+                    sessionStorage.setItem('practicepro_portal_type', type);
+                    if (rememberMe) {
+                        localStorage.setItem('practicepro_portal_type', type);
+                    } else {
+                        localStorage.removeItem('practicepro_portal_type');
+                    }
+                }
             } else {
                 sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, sessionData);
                 if (rememberMe) {
@@ -800,7 +830,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             }
             
             setOriginalSessionToken(null);
-            return { success: true };
+            return { success: true, ...(portalRedirect ? { portalRedirect } : {}) };
 
         } catch (error: any) {
             // Login verification failed
@@ -1143,13 +1173,22 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     };
 
     // Impersonation Logic
-    // SECURITY: Impersonation is an Admin-only action and can only target
-    // portal users (Client/Tenant). Non-admin callers are silently rejected,
-    // and attempting to impersonate a non-portal user is also rejected.
+    // SECURITY: Impersonation is an Admin/Founder-only action and can only
+    // target portal users (Client/Tenant). Non-admin callers are silently
+    // rejected, and attempting to impersonate a non-portal user is also
+    // rejected server-side (startImpersonationSession).
+    // 2026-12-13 (Settings "Log In As" rewire): the server mutation now
+    // resolves the target by EMAIL — the invite rows in Settings → Portal
+    // Access carry emails, not Convex ids, so the old targetUserId-only
+    // signature failed args validation and killed EVERY impersonation from
+    // Settings before the handler ran. The server returns the resolved
+    // target's name/role/firm so the swapped portal user object reflects
+    // the REAL user record, not a guessed shape.
     const loginAsUser = async (user: User) => {
-        // Only Admins can impersonate. If we somehow get here from a non-admin
-        // session (e.g. a UI bug, an attacker calling the function), bail out.
-        if (currentUser?.role !== UserRole.Admin) {
+        // Only Admins (and the Founder) can impersonate. If we somehow get
+        // here from a non-admin session (e.g. a UI bug, an attacker calling
+        // the function), bail out. The server re-verifies this too.
+        if (currentUser?.role !== UserRole.Admin && currentUser?.role !== UserRole.Founder) {
             console.warn('[Auth] Impersonation blocked: caller is not an Admin.', currentUser?.email);
             return;
         }
@@ -1170,16 +1209,46 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // strict mode — every guarded call would reject it). The server
         // mutation verifies: admin bearer session, portal-only target,
         // same firm; then issues a session for the target (audited in
-        // securityEvents) and returns its token exactly once.
+        // securityEvents — impersonation_started) and returns its token
+        // exactly once. The target is passed by Convex _id when we have
+        // one, otherwise by email (the Settings invite-row case).
         let impersonationToken: string | null = null;
+        let effectiveTarget = user;
         try {
+            const rawId = (user as any)._id || (user as any).id;
+            const looksLikeConvexId = typeof rawId === 'string' && /^[kj][a-z0-9]{17,32}$/.test(rawId);
             const result: any = await startImpersonationSessionMutation({
                 sessionToken: bearerToken ?? undefined,
-                targetUserId: (user as any)._id || (user as any).id,
+                // `as any` — the generated arg type is Id<"users"> while the
+                // runtime value is a string that passed the Convex-id regex.
+                ...(looksLikeConvexId ? { targetUserId: rawId as any } : { targetEmail: String(user.email).toLowerCase() }),
             });
             impersonationToken = result?.sessionToken || null;
+            // Trust the SERVER-resolved record over the caller-supplied shape
+            // (name/role/firm from the real user row — the invite row can drift).
+            if (result?.targetEmail) {
+                effectiveTarget = {
+                    ...user,
+                    email: String(result.targetEmail).toLowerCase(),
+                    name: result.targetName || user.name,
+                    role: (result.targetRole as any) || user.role,
+                    firmId: result.targetFirmId || user.firmId,
+                };
+            }
         } catch (e: any) {
             console.warn('[Auth] Impersonation session could not be minted:', e?.message);
+            // Surface the server's exact reason to the operator via the same
+            // window event App.tsx toasts — a silent death here was exactly why
+            // the Settings "Log In As" appeared dead with no explanation.
+            try {
+                window.dispatchEvent(new CustomEvent('practicepro:impersonation-rejected', {
+                    detail: {
+                        targetEmail: user.email,
+                        targetRole: (user as any).role,
+                        reason: e?.message || 'The portal preview session could not be started.',
+                    },
+                }));
+            } catch {}
             return;
         }
 
@@ -1205,14 +1274,14 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // will use this instead of the target user's actual DB role, so the
         // admin sees the TenantPortal even if the DB role has drifted to
         // 'Admin' or is null/undefined.
-        setImpersonationRoleOverride(user.role);
+        setImpersonationRoleOverride(effectiveTarget.role);
         try {
-            sessionStorage.setItem('practicepro_impersonation_role', user.role);
+            sessionStorage.setItem('practicepro_impersonation_role', effectiveTarget.role);
         } catch {
             // Non-critical
         }
-        setSessionToken(user.email.toLowerCase());
-        sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify({ token: user.email.toLowerCase() }));
+        setSessionToken(effectiveTarget.email.toLowerCase());
+        sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify({ token: effectiveTarget.email.toLowerCase() }));
         // Swap the bearer to the impersonation session (guarded calls now
         // resolve as the target user — exactly the impersonation semantics).
         if (impersonationToken) {
@@ -1222,6 +1291,23 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     };
 
     const revertToOriginalUser = () => {
+        // 2026-12-13 (owner spec: audit-log the END of every portal
+        // troubleshooting session): record impersonation_ended BEFORE any
+        // state swap — the call is authenticated with the ORIGINAL admin
+        // bearer (persisted at start time; the current bearer at this point
+        // resolves as the TARGET portal user and would be rejected). Fire-
+        // and-forget: a failed audit write must never trap the admin in the
+        // portal — the exit always proceeds.
+        try {
+            const auditBearer = sessionStorage.getItem('practicepro_original_bearer') || (originalSessionToken ? null : bearerToken);
+            if (auditBearer && sessionToken) {
+                endImpersonationSessionMutation({
+                    sessionToken: auditBearer,
+                    targetEmail: String(sessionToken).toLowerCase(),
+                }).catch(() => {});
+            }
+        } catch {}
+
         // R16: revoke the impersonation session (it was minted for the target
         // user — leaving it live would leave a usable bearer around).
         if (bearerToken) {

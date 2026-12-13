@@ -7,6 +7,10 @@ import { resolveCaller, assertSameFirm } from "./callerAuth";
 import { buildAutomatedWhatsAppSuffix } from "./emailBranding";
 import { normaliseNgPhone, formatNgPhoneE164 } from "./ngPhone";
 import { userWhatsAppNumber } from "./reminderChannels";
+// GATEWAY SELECTION (2026-12-13, owner request: "cut out Chakra"): direct
+// Meta (Cloud API) via META_WA_* env vars OR the legacy Chakra plugin —
+// one resolver, one URL builder, identical payload contract both ways.
+import { resolveWhatsAppProvider, whatsappMessagesUrl, whatsappProviderLabel } from "./whatsappProvider";
 // ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the 24h session
 // window rule (pure) + the skip/fallback log writers.
 import { isWithin24hWindow } from "./whatsappOptIn";
@@ -579,17 +583,21 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       };
     }
 
-    const TOKEN     = process.env.CHAKRA_ACCESS_TOKEN;
-    const PLUGIN_ID = process.env.CHAKRA_PLUGIN_ID;
-    const PHONE_ID  = process.env.CHAKRA_PHONE_NUMBER_ID;
-    const WA_VER    = process.env.CHAKRA_WA_API_VERSION || "v19.0";
-
-    if (!TOKEN || !PLUGIN_ID || !PHONE_ID) {
-      const missing = [!TOKEN && "CHAKRA_ACCESS_TOKEN", !PLUGIN_ID && "CHAKRA_PLUGIN_ID", !PHONE_ID && "CHAKRA_PHONE_NUMBER_ID"].filter(Boolean).join(", ");
+    // ── GATEWAY SELECTION (2026-12-13, owner request: "cut out Chakra") ──
+    // Direct Meta (WhatsApp Cloud API) when META_WA_ACCESS_TOKEN +
+    // META_WA_PHONE_NUMBER_ID are set — no Chakra account, no Chakra
+    // subscription, no Chakra 402 "upgrade to a paid plan" gate; Meta
+    // bills per conversation directly. Chakra vars otherwise. The payload
+    // contract is identical (Chakra's plugin API passes the Cloud API shape
+    // through), so every downstream path — template retries, the 24h
+    // window, the Brevo fallback, the error classification — is unchanged.
+    const WA_CREDS = resolveWhatsAppProvider();
+    if ("error" in WA_CREDS) {
       // Return error instead of throwing — throwing crashes the calling action
       // (e.g. createPortalInvite) even after the invite record is already created.
-      return { success: false, simulated: true, errorClass: "not_configured", error: `WhatsApp not configured. Missing: ${missing}.` };
+      return { success: false, simulated: true, errorClass: "not_configured", error: WA_CREDS.error };
     }
+    const TOKEN = WA_CREDS.token;
 
     // Normalise phone to E.164 digits (no "+") for Meta's API.
     // Handles the shapes actually stored in the DB: "+234801...", "234801...",
@@ -709,9 +717,11 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       } as any;
     }
 
-    // Raw Chakra send — one helper used by the first attempt AND every
+    // Raw gateway send — one helper used by the first attempt AND every
     // retry (template/locale) so quota is charged once per logical message.
-    const url = `https://api.chakrahq.com/v1/ext/plugin/whatsapp/${PLUGIN_ID}/api/${WA_VER}/${PHONE_ID}/messages`;
+    // The URL is the resolved provider's /messages endpoint (Meta Graph or
+    // Chakra's pass-through of the same).
+    const url = whatsappMessagesUrl(WA_CREDS);
     const doSend = async (payload: any): Promise<{
       ok: boolean; httpStatus: number; data: any; raw: string;
       error?: string; errorClass?: string; messageId?: string;
@@ -725,9 +735,9 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           },
           body: JSON.stringify(payload),
         });
-        // Parse defensively: Chakra sometimes returns non-JSON bodies (HTML
-        // error pages, empty bodies on 502s). response.json() would THROW on
-        // those and hide the HTTP status.
+        // Parse defensively: the gateway sometimes returns non-JSON bodies
+        // (HTML error pages, empty bodies on 502s). response.json() would THROW
+        // on those and hide the HTTP status.
         const raw = await response.text();
         let data: any = null;
         try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
@@ -735,23 +745,24 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           const parsed = extractWaError(data);
           const errText = parsed ?? (raw && raw.length > 0 ? raw.slice(0, 300) : null);
           await logError(ctx, {
-            scope: "messaging", name: "communications:whatsapp:chakraApiError",
-            error: new Error(`Chakra API error (HTTP ${response.status})`),
+            scope: "messaging", name: `communications:whatsapp:${WA_CREDS.provider}ApiError`,
+            error: new Error(`${whatsappProviderLabel(WA_CREDS)} API error (HTTP ${response.status})`),
             severity: "warning",
             context: { status: response.status, body: raw.slice(0, 500) },
           });
           // 402 is Chakra's billing gate (template sends disabled on the
           // current plan) — classify it so the admin UI can show the upgrade
-          // banner and disabled send instead of a cryptic raw error.
+          // banner and disabled send instead of a cryptic raw error. (Direct
+          // Meta never returns 402 — the classification is simply inert there.)
           const errorClass = classifyWhatsAppError(errText, response.status);
           return {
             ok: false, httpStatus: response.status, data, raw,
             errorClass,
             error: explainWhatsAppError(errText, response.status) ??
-              `Chakra/WhatsApp gateway error (HTTP ${response.status})${errText ? `: ${errText}` : " — empty response body"}`,
+              `${whatsappProviderLabel(WA_CREDS)} gateway error (HTTP ${response.status})${errText ? `: ${errText}` : " — empty response body"}`,
           };
         }
-        // STRICT success verification: a 200 from Chakra is NOT proof of
+        // STRICT success verification: a 200 from the gateway is NOT proof of
         // delivery. Meta's contract returns messages[0].id for every accepted
         // send; anything else is a failure so logs never claim a phantom send.
         const messageId = data?.messages?.[0]?.id;
@@ -759,7 +770,7 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           const parsed = extractWaError(data);
           await logError(ctx, {
             scope: "messaging", name: "communications:whatsapp:noMessageId",
-            error: new Error("Chakra 200 but no Meta message id — treating as failure"),
+            error: new Error("Gateway 200 but no Meta message id — treating as failure"),
             severity: "warning",
             context: { body: raw.slice(0, 500) },
           });

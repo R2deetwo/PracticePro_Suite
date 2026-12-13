@@ -31,6 +31,10 @@ import { v } from "convex/values";
 import { internal, api } from "./_generated/api";
 import { requireFirmUser } from "./authHelpers";
 import { extractWaError, explainWhatsAppError, normalisePhoneForMeta } from "./communications";
+// GATEWAY SELECTION (2026-12-13, "cut out Chakra" round): the TEST send follows
+// the production send's provider resolution — META_WA_* vars send straight to
+// Meta's Cloud API; CHAKRA_* vars keep the legacy gateway.
+import { resolveWhatsAppProvider, whatsappMessagesUrl } from "./whatsappProvider";
 
 // ─── Env (same vars sendWhatsApp uses) ──────────────────────────────────────
 function chakraCreds() {
@@ -1056,9 +1060,9 @@ export const testWhatsAppTemplate = action({
     messageId?: string;
   }> => {
     await requireFirmUser(ctx, args.userEmail, args.sessionToken);
-    const { TOKEN, PLUGIN_ID, PHONE_ID, WA_VER } = chakraCreds();
-    if (!TOKEN || !PLUGIN_ID || !PHONE_ID) {
-      return { success: false, error: "WhatsApp gateway not configured (missing Chakra env vars)." };
+    const creds = resolveWhatsAppProvider();
+    if ("error" in creds) {
+      return { success: false, error: creds.error };
     }
     const to = normalisePhoneForMeta(args.testPhone);
     if (!to) {
@@ -1076,11 +1080,11 @@ export const testWhatsAppTemplate = action({
           : [],
       },
     };
-    const url = `${CHAKRA_BASE}/plugin/whatsapp/${PLUGIN_ID}/api/${WA_VER}/${PHONE_ID}/messages`;
+    const url = whatsappMessagesUrl(creds);
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Authorization": `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+        headers: { "Authorization": `Bearer ${creds.token}`, "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const raw = await res.text();

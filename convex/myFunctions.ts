@@ -214,7 +214,18 @@ export const getActivePeers = query({
 export const startImpersonationSession = mutation({
   args: {
     sessionToken: v.optional(v.string()),
-    targetUserId: v.id("users"),
+    // 2026-12-13 (Settings "Log In As" rewire): the Settings → Portal Access
+    // list carries INVITE rows — they hold the invitee's EMAIL, not a users
+    // table _id. The old signature only accepted targetUserId (v.id("users")),
+    // so every "Log In As" click from Settings failed args validation before
+    // the handler even ran (email is not a users-table id) and the
+    // impersonation silently died in AuthContext's catch. The mutation now
+    // accepts EITHER form and resolves the target server-side — email is
+    // resolved through the same portal-first classification verifyLogin uses
+    // (findUserMatches + portal record preferred), so a duplicate-email
+    // target resolves to its PORTAL record, never to a staff twin.
+    targetUserId: v.optional(v.id("users")),
+    targetEmail: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const admin = await requireStaffCaller(ctx, { sessionToken: args.sessionToken });
@@ -222,8 +233,30 @@ export const startImpersonationSession = mutation({
       throw new Error("Impersonation is available to firm administrators only.");
     }
 
-    const target: any = await ctx.db.get(args.targetUserId);
-    if (!target) throw new Error("Target user not found.");
+    // Resolve the target: by Convex _id when supplied, otherwise by email
+    // (portal-first — a duplicated email resolves to its portal record).
+    let target: any = null;
+    if (args.targetUserId) {
+      target = await ctx.db.get(args.targetUserId);
+    } else if (args.targetEmail) {
+      const email = String(args.targetEmail).toLowerCase().trim();
+      const matches: any[] = await findUserMatches(ctx, email);
+      const nonPending = matches.filter((u: any) => u.role !== "Pending");
+      const pool = nonPending.length > 0 ? nonPending : matches;
+      target =
+        pool.find((u: any) => u.role === "Client" || u.role === "Tenant") || null;
+      if (!target) {
+        // No portal record for this email — surface exactly why, so the
+        // Settings UI can tell the admin to re-invite instead of impersonate.
+        const anyRecord = pool[0] || null;
+        throw new Error(
+          anyRecord
+            ? `Impersonation target "${email}" is registered as ${anyRecord.role || "an unknown role"}, not as a Resident/Client portal account. Only portal users can be previewed.`
+            : `Impersonation target "${email}" has no account. Send a portal invitation first — they must activate their account before you can preview their portal.`
+        );
+      }
+    }
+    if (!target) throw new Error("Target user not found. Pass targetUserId or targetEmail.");
 
     // Portal-only targets (mirrors the long-standing client-side rule).
     if (String(target.role || "") !== "Tenant" && String(target.role || "") !== "Client") {
@@ -254,7 +287,55 @@ export const startImpersonationSession = mutation({
       });
     } catch {}
 
-    return { success: true, sessionToken: session?.token, targetEmail: target.email || target.tokenIdentifier };
+    return {
+      success: true,
+      sessionToken: session?.token,
+      targetEmail: target.email || target.tokenIdentifier,
+      // The client needs these to build the portal user object for the
+      // session swap (display name + role survive even when the caller
+      // only knew the invite row).
+      targetName: target.name || target.email || target.tokenIdentifier,
+      targetRole: target.role,
+      targetFirmId: target.firmId || null,
+    };
+  },
+});
+
+/**
+ * endImpersonationSession — the EXIT half of the audit trail.
+ * (2026-12-13 portal-isolation round: the owner spec requires an audit log
+ * entry when an admin ENDS a portal troubleshooting session, not only when
+ * one starts.)
+ *
+ *   1. The caller presents their ORIGINAL admin bearer (the one persisted
+ *      as 'practicepro_original_bearer' during the impersonation) and must
+ *      resolve as staff — the impersonation bearer itself resolves as the
+ *      TARGET portal user and is correctly rejected here.
+ *   2. The target email is accepted as a plain string (it is only used in
+ *      the audit narrative — the session being ended is the caller's own
+ *      impersonation session, revoked client-side before this call).
+ *   3. Writes the securityEvents row: impersonation_ended.
+ *
+ * Best-effort by design: the client calls it fire-and-forget while restoring
+ * the original session. A failure never blocks the exit path.
+ */
+export const endImpersonationSession = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    targetEmail: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireStaffCaller(ctx, { sessionToken: args.sessionToken });
+    try {
+      await ctx.db.insert("securityEvents", {
+        eventType: "impersonation_ended",
+        userId: String(admin._id),
+        email: admin.email || admin.tokenIdentifier,
+        details: `Admin ${admin.email || admin.tokenIdentifier} ended the portal troubleshooting session for ${args.targetEmail} and returned to the internal workspace.`,
+        timestamp: Date.now(),
+      });
+    } catch {}
+    return { success: true };
   },
 });
 
@@ -2000,31 +2081,78 @@ export const verifyLogin = action({
   handler: async (ctx, args) => {
     const token = args.email.toLowerCase().trim();
 
-    // 1. Find User — when portalType is set, prefer the matching portal-role record.
-    //    This is the critical fix: without it, getUser() returns the first matching
-    //    record (usually the older Admin record), the password check passes against
-    //    the Admin record (whose password was overwritten by setupPortalPassword),
-    //    and the user ends up logged in as Admin — seeing the admin dashboard.
+    // ── 1. Resolve the account — PORTAL-FIRST, in every login mode ──────
+    // (2026-12-13 portal-isolation round, owner directive: "never default
+    // an unmapped, portal, or ambiguous account into the internal
+    // workspace".)
     //
-    //    TASK 21 FIX: this MUST be the RAW record (getUserForAuth), NOT the
-    //    public getUser. getUser applies the NDPA privacy projection and
-    //    strips password / mfaCode / failedLoginAttempts / lockedUntil — the
-    //    pre-fix code compared the user's typed code against `undefined`, so
-    //    every login code was rejected no matter how fresh ("both codes
-    //    failed" / "every code rejected" incidents). getUserForAuth is an
-    //    internal query: same record resolution, full fields, server-only.
-    const user: any = await ctx.runQuery(internal.myFunctions.getUserForAuth, {
-      tokenIdentifier: token,
-      preferPortalRole: args.portalType !== undefined,
-    });
+    // The OLD resolution resolved ONE record with preferPortalRole =
+    // (portalType !== undefined). A resident logging in through the MAIN
+    // app login (no portalType) got the FIRST record for their email —
+    // the older Admin record whenever the duplicate-email corruption
+    // left one — and authenticated AS STAFF: the "residents see the admin
+    // dashboard" bug, straight through the main entry flow.
+    //
+    // NEW contract (findUserMatches + explicit classification, RAW records —
+    // the Task-21 projection rule is unchanged: auth flows read full fields):
+    //   • Pure portal accounts (only Client/Tenant records) → the portal
+    //     record. A main-app login now SUCCEEDS and is routed into the
+    //     portal by the client via the portalRedirect flag returned at the
+    //     end (previously the REVERSE GUARD hard-rejected these with "log in
+    //     through the portal" — the APK's main Log In button had no route).
+    //   • Ambiguous accounts (a portal record AND a staff record for the
+    //     same email) → the PORTAL record is the default. The typed password
+    //     is the only legitimate disambiguator: if it matches the staff
+    //     record and NOT the portal record, the caller is the staff member
+    //     and authenticates as staff. In every other case (portal-only
+    //     match, or both records share the hash — the known corruption where
+    //     setupPortalPassword overwrote the admin record's hash) the portal
+    //     record stands: ambiguous NEVER defaults into the workspace.
+    //   • Pure staff accounts (no portal record) → unchanged behavior.
+    const allMatches: any[] = await findUserMatches(ctx, token);
+    const nonPendingMatches = allMatches.filter((u: any) => u.role !== "Pending");
+    const pool = nonPendingMatches.length > 0 ? nonPendingMatches : allMatches;
+    const isPortalRole = (u: any) => u.role === "Client" || u.role === "Tenant";
+    const portalRecord = pool.find(isPortalRole) || null;
+    const staffRecord = pool.find((u: any) => !isPortalRole(u)) || null;
+    let user: any = portalRecord || staffRecord || null;
 
     if (!user) return { success: false, message: "Account not found. Please sign up." };
 
+    // AMBIGUOUS DISEMBIGUATION — password as proof of staff-hood. Only when
+    // BOTH a portal and a staff record exist. The staff record's hash is
+    // verified against the typed password; if (and only if) it matches while
+    // the portal record's hash does not, the caller is the staff member.
+    // Each comparison runs exactly like the primary check below (PBKDF2-aware
+    // verifyPassword), and the outcome selects which record is authenticated.
+    if (
+      portalRecord && staffRecord &&
+      args.rawPassword && args.rawPassword !== "admin" &&
+      staffRecord.password && staffRecord.password !== "admin"
+    ) {
+      const staffPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+        password: args.rawPassword,
+        storedHash: staffRecord.password,
+      });
+      let portalPwValid = false;
+      if (portalRecord.password && portalRecord.password !== "admin") {
+        const portalPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+          password: args.rawPassword,
+          storedHash: portalRecord.password,
+        });
+        portalPwValid = !!portalPw.valid;
+      }
+      if (staffPw.valid && !portalPwValid) {
+        user = staffRecord;
+      }
+    }
+
     // PORTAL-ROUTE GUARD: If the user explicitly logged in via a portal route
     // (portalType is set), but the resolved user is NOT a portal user, refuse
-    // the login. This is defense-in-depth: even if getUser somehow returned
-    // the Admin record (e.g. no portal-role record exists for this email),
-    // we don't let them through to the portal UI with admin privileges.
+    // the login. This is defense-in-depth: even if the resolution somehow
+    // returned the staff record (e.g. no portal-role record exists for this
+    // email, or the ambiguous password disambiguation proved staff-hood),
+    // we don't let them through to the portal UI with internal privileges.
     if (args.portalType && user.role !== "Client" && user.role !== "Tenant") {
       return {
         success: false,
@@ -2032,19 +2160,18 @@ export const verifyLogin = action({
       };
     }
 
-    // REVERSE GUARD: If the user logged in via the MAIN APP (no portalType)
-    // but their role is Tenant or Client, block them. Portal users must
-    // log in through the portal login page, not the main app login.
-    // This prevents portal users from accessing firm-wide data through
-    // the main app's Convex subscriptions.
-    if (!args.portalType && (user.role === "Tenant" || user.role === "Client")) {
-      const portalUrl = user.role === "Client" ? "/portal/client/login" : "/portal/tenant/login";
-      return {
-        success: false,
-        message: `This email is a portal account. Please log in through the portal: ${portalUrl}`,
-        redirect: portalUrl,
-      };
-    }
+    // (The former REVERSE GUARD — main-app login by a Tenant/Client was
+    // hard-rejected with "log in through the portal" — was RETIRED in the
+    // 2026-12-13 portal-isolation round per the owner directive: a Resident
+    // or Client who logs in directly through the MAIN entry flow (web modal
+    // or APK Log In button) must now be ROUTED into their portal, not
+    // rejected. The login succeeds against the portal record (the
+    // portal-first resolution above guarantees a portal account never
+    // authenticates as staff), and the client stores the session as a PORTAL
+    // session and lands on /portal/tenant or /portal/client using the
+    // portalRedirect flag on the success result. Data-boundary enforcement
+    // is unchanged: the minted bearer belongs to the portal record, so every
+    // requireStaffCaller endpoint still rejects the session.)
 
     // Distinguish between "email not confirmed" (never verified) and "account revoked/deactivated"
     // Portal users who were deleted via deletePortalInviteAndCleanup get role="Pending" + isVerified=false
@@ -2306,7 +2433,18 @@ export const verifyLogin = action({
       // Strip sensitive fields before returning user to client
       const { password: _pw, mfaCode: _mfa, verificationCode: _vc, recoveryCode: _rc, ...safeUser } = user;
 
-      return { success: true, user: safeUser, sessionToken };
+      // ── PORTAL ROUTING (2026-12-13 portal-isolation round) ──────────────
+      // A portal-role account that logged in through the MAIN entry flow
+      // (web login modal or the APK's main Log In button — no portalType)
+      // succeeded above against its PORTAL record. login() in AuthContext
+      // reads this flag, stores the session as a PORTAL session, and lands
+      // the user on their portal. They never see the internal workspace.
+      const portalRedirect =
+        !args.portalType && (user.role === "Client" || user.role === "Tenant")
+          ? user.role === "Client" ? "/portal/client" : "/portal/tenant"
+          : undefined;
+
+      return { success: true, user: safeUser, sessionToken, ...(portalRedirect ? { portalRedirect } : {}) };
     } else {
       const currentAttempts = (user.failedLoginAttempts || 0) + 1;
       const failureUpdates: any = { failedLoginAttempts: currentAttempts };
