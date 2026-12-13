@@ -229,6 +229,18 @@ describe("D3: saveFeeTemplate — the firm authors its own schedule", () => {
     expect(tables.firmActivity[0].action).toBe("Added a fee template");
   });
 
+  it("persists firm-selected charge type and billing timing", async () => {
+    const { ctx, tables } = world();
+    await call(saveFeeTemplate, ctx, TPL({
+      feeKind: "professional_fee",
+      billingTiming: "pre_appearance",
+    }));
+    expect(tables.fee_templates[0]).toMatchObject({
+      feeKind: "professional_fee",
+      billingTiming: "pre_appearance",
+    });
+  });
+
   it("updates an existing template (firm-owned only)", async () => {
     const { ctx, tables } = world();
     const res = await call(saveFeeTemplate, ctx, TPL());
@@ -297,6 +309,28 @@ describe("D3: recordFeeEntry — the per-matter record", () => {
     expect(e.paidOn).toBe("2026-01-20");
     expect(e.recordedByName).toBe("Cue Ada");
     expect(tables.firmActivity[0].action).toBe("Recorded a fee");
+  });
+
+  it("persists pre-appearance requirements and rejects unknown workflow labels", async () => {
+    const { ctx, tables } = world();
+    await call(recordFeeEntry, ctx, ENTRY({
+      feeKind: "professional_fee",
+      billingTiming: "pre_appearance",
+    }));
+    expect(tables.fee_entries[0]).toMatchObject({
+      feeKind: "professional_fee",
+      billingTiming: "pre_appearance",
+      requiresPreAppearance: true,
+    });
+
+    await expect(call(recordFeeEntry, ctx, ENTRY({
+      idempotencyKey: "bad-kind",
+      feeKind: "unknown",
+    }))).rejects.toThrow(/Choose Professional fee or Reimbursable disbursement/);
+    await expect(call(recordFeeEntry, ctx, ENTRY({
+      idempotencyKey: "bad-timing",
+      billingTiming: "unknown",
+    }))).rejects.toThrow(/valid billing timing/);
   });
 
   it("is idempotent — a retried double-submit writes nothing new", async () => {

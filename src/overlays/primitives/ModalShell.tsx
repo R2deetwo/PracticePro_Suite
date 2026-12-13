@@ -236,7 +236,10 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         )}
 
         {!hideHeader && (
-          <div className="flex-shrink-0 flex justify-between items-center px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 sm:backdrop-blur-md z-10">
+          <div
+            className="flex-shrink-0 flex justify-between items-center px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 sm:backdrop-blur-md z-10"
+            style={{ paddingTop: 'calc(var(--safe-area-top, env(safe-area-inset-top, 0px)) + 0.75rem)' }}
+          >
             <div className="flex flex-col min-w-0">
               {title && (
                 <h2

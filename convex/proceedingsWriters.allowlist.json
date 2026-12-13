@@ -23,6 +23,7 @@
     "overlays/layers/ModalLayer.tsx": "read — MatterForm prefill propagation",
     "components/modals/DockedModal.tsx": "read — MatterForm prefill propagation",
     "components/MatterList.tsx": "read — the matter list's next-date chip",
+    "components/details/FeesCard.tsx": "read — the optional payment reminder uses the matter's upcoming hearing date",
     "components/client/ClientDashboard.tsx": "read — the client dashboard deadline line",
     "components/dashboard/FocusMatterWidget.tsx": "read — the D1 posture chip feeds the field into the matterStatusEngine (never writes)",
     "legal/matterStatusEngine.ts": "read — the D1 posture engine derives posture FROM the field (pure, no writes)",

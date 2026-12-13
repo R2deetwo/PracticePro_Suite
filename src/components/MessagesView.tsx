@@ -2262,7 +2262,7 @@ const MessagesView: React.FC = () => {
                                             )}
                                         />
                                         {/* Reply input — uses .chat-input-dock for correct bottom-nav spacing */}
-                                        <div className="flex-shrink-0 p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
+                                        <div className="flex-shrink-0 p-2 sm:p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
                                             {/* Hidden file input for attachments */}
                                             <input
                                                 type="file"
@@ -2285,20 +2285,6 @@ const MessagesView: React.FC = () => {
                                                 multiple
                                                 className="hidden"
                                             />
-                                            {/* Pending attachment chips */}
-                                            {teamAttachments.length > 0 && (
-                                                <div className="flex flex-wrap gap-2 mb-2">
-                                                    {teamAttachments.map((att, i) => (
-                                                        <div key={i} className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-700 rounded-lg px-2.5 py-1.5 text-xs max-w-full min-w-0">
-                                                            <DocumentIcon className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                                            <span className="max-w-[120px] truncate text-slate-700 dark:text-zinc-300 min-w-0">{att.name}</span>
-                                                            <button onClick={() => setTeamAttachments(prev => prev.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500 ml-0.5 flex-shrink-0">
-                                                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
                                             <AutoExpandingChatInput
                                                     value={teamReplyText}
                                                     onChange={setTeamReplyText}
@@ -2307,36 +2293,13 @@ const MessagesView: React.FC = () => {
                                                             vox={teamVox}
                                                             ariaLabelPrefix="Team message"
                                                             reformatAvailable={!!teamReplyText.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
                                                         />
                                                     }
                                                     attachments={teamAttachments}
                                                     onRemoveAttachment={(i) => setTeamAttachments(prev => prev.filter((_, j) => j !== i))}
                                                     onAttachClick={() => teamFileInputRef.current?.click()}
-                                                    showVoiceButton={true}
-                                                    onVoiceRecorded={async (blob, duration) => {
-                                                        try {
-                                                            const postUrl = await generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined });
-                                                            const res = await fetch(postUrl, { method: 'POST', body: blob });
-                                                            if (res.ok) {
-                                                                const { storageId } = await res.json();
-                                                                if (storageId && selectedInboxId) {
-                                                                    await sendChatMessageMutation({
-                                                                        conversationId: selectedInboxId,
-                                                                        content: `🎤 Voice note (${duration}s)`,
-                                                                        authorId: currentUser?._id || currentUser?.id || '',
-                                                                        authorName: currentUser?.name || '',
-                                                                        userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
-                                                                        attachments: [storageId],
-                                                                        attachmentNames: [`voice-note-${duration}s.webm`],
-                                                                        idempotencyKey: uuidv4(),
-                                                                    });
-                                                                    addToast('Voice note sent.', { type: 'success' });
-                                                                }
-                                                            }
-                                                        } catch (e: any) {
-                                                            surfaceUploadError(addToast, { name: `voice-note-${duration}s.webm`, size: blob.size }, e);
-                                                        }
-                                                    }}
                                                     onSend={async () => {
                                                         if (!teamReplyText.trim() && teamAttachments.length === 0) return;
                                                         if (!selectedInboxId) { addToast('No conversation selected. Please select a conversation first.', { type: 'info' }); return; }
@@ -2370,7 +2333,7 @@ const MessagesView: React.FC = () => {
                                                     sendDisabled={!teamReplyText.trim() && teamAttachments.length === 0}
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send team message"
-                                                    containerClassName="flex-1"
+                                                    containerClassName="flex-1 min-w-0"
                                                 />
                                         </div>
                                     </>
@@ -2686,7 +2649,7 @@ const MessagesView: React.FC = () => {
 
                                     {/* Reply Input — sticky bottom action tray, card-based
                                         Uses .chat-input-dock for correct bottom-nav spacing. */}
-                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 chat-input-dock">
+                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 sm:p-3 chat-input-dock">
                                         <div className="max-w-2xl mx-auto w-full box-border">
                                             {/* Pending file attachments for admin reply */}
                                             {adminAttachments.length > 0 && (
@@ -2765,6 +2728,8 @@ const MessagesView: React.FC = () => {
                                                             vox={inboxVox}
                                                             ariaLabelPrefix="Inbox reply"
                                                             reformatAvailable={!!inboxReply.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
                                                         />
                                                     }
                                                     placeholder={selectedInboundMsg._inboxType === 'conversation'
@@ -2776,7 +2741,7 @@ const MessagesView: React.FC = () => {
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send reply"
                                                     containerClassName="flex-1 min-w-0"
-                                                    textareaClassName="text-base px-4 py-3"
+                                                    textareaClassName="text-sm px-3 py-2"
                                                 />
                                             </div>
                                         </div>

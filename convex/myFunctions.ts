@@ -1102,19 +1102,45 @@ export const getMatterDetails = query({
       const snapId = snap && typeof snap === "object" ? snap.id : snap;
       return snapId ? canonicalIds.has(String(snapId)) : false;
     };
+    const fetchByMatterAliases = async (
+      fetchRows: (reference: string) => Promise<any[]>,
+      limit: number
+    ) => {
+      const groups = await Promise.all(
+        [...canonicalIds].map(fetchRows)
+      );
+      const seen = new Set<string>();
+      return groups.flat()
+        .filter((row: any) => {
+          const rowId = String(row._id);
+          if (seen.has(rowId) || String(row.firmId || "") !== String(firmId) || !matchMatterRef(row)) return false;
+          seen.add(rowId);
+          return true;
+        })
+        .slice(0, limit);
+    };
     const [notes, firmDocuments, tasks, events, timeEntries, expenses] = await Promise.all([
-      ctx.db.query("notePages")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", matterId))
-        .take(200),
+      fetchByMatterAliases(
+        (reference) => ctx.db.query("notePages")
+          .withIndex("by_matter", (q) => q.eq("matterId", reference))
+          .take(200),
+        200
+      ),
       ctx.db.query("documents")
         .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
         .take(2000),
-      ctx.db.query("tasks")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", matterId))
-        .take(100),
-      ctx.db.query("events")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", matterId))
-        .take(100),
+      fetchByMatterAliases(
+        (reference) => ctx.db.query("tasks")
+          .withIndex("by_matter", (q) => q.eq("matterId", reference))
+          .take(100),
+        100
+      ),
+      fetchByMatterAliases(
+        (reference) => ctx.db.query("events")
+          .withIndex("by_matter", (q) => q.eq("matterId", reference))
+          .take(100),
+        100
+      ),
       ctx.db.query("timeEntries")
         .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
         .take(500)
@@ -6107,6 +6133,36 @@ export const updateItem = mutation({
       if (val === null) continue;
 
       patchData[key] = sanitizeForConvex(val);
+    }
+
+    if (table === "notePages" && Array.isArray(patchData.followUpActionStates)) {
+      const currentNote: any = await ctx.db.get(docId);
+      if (currentNote?.type !== "endorsement") {
+        throw new Error("Follow-up completion can only be updated on an endorsement.");
+      }
+      const previousStates = Array.isArray(currentNote.followUpActionStates)
+        ? currentNote.followUpActionStates
+        : [];
+      patchData.followUpActionStates = patchData.followUpActionStates.map((state: any) => {
+        const previous = previousStates.find(
+          (item: any) => item.actionIndex === state.actionIndex && item.actionText === state.actionText
+        );
+        if (!state.completed) {
+          return { ...state, completedAt: null, completedBy: null };
+        }
+        if (previous?.completed) {
+          return {
+            ...state,
+            completedAt: previous.completedAt ?? null,
+            completedBy: previous.completedBy ?? null,
+          };
+        }
+        return {
+          ...state,
+          completedAt: new Date().toISOString(),
+          completedBy: String(callerUser?.name || "") || null,
+        };
+      });
     }
 
     if (table === "matters") {

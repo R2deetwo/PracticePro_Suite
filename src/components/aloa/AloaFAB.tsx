@@ -19,7 +19,7 @@ import { Z_CLASS } from '../../overlays/constants';
 const AloaFAB: React.FC = () => {
     const { togglePanel, isPanelOpen, aloaState } = useAloa();
     const { coreState } = useCoreState();
-    const { modal, dockedModalType, isMobileSearchOpen, openModal, navigateTo } = useUI();
+    const { modal, dockedModalType, isMobileSearchOpen, openModal, navigateTo, view } = useUI();
     const { isProperty } = useProduct();
     const { canUseAI, canUseVox } = useFeatures();
     const { currentUser, bearerToken } = useAuth();
@@ -111,6 +111,7 @@ const AloaFAB: React.FC = () => {
 
     // HIDE FAB IF ANY MODAL OR SEARCH IS OPEN
     if (modal || dockedModalType || isMobileSearchOpen) return null;
+    if (view === 'messaging') return null;
 
     // ADR-0007 (one door): the FAB no longer self-hides in ANY view.
     // It used to vanish in research/messaging — exactly the views where a

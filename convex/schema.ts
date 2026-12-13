@@ -510,6 +510,7 @@ export default defineSchema({
     signerId: nullableString,
     metadata: v.optional(v.any()),
     isCourtProcess: nullableBoolean,
+    isOriginatingProcess: nullableBoolean,
     litigationStatus: nullableString,
     /** 2026-11-22 litigation lifecycle (the CPR deadline engine): the
      *  registry filing event (date + receipt) captured when a court process
@@ -999,6 +1000,10 @@ export default defineSchema({
     name: nullableString,
     // A free grouping label ('Filing', 'Registry', 'Counsel', …).
     category: nullableString,
+    // Classification and timing are firm-authored workflow labels, not tax
+    // or statutory determinations.
+    feeKind: nullableString,
+    billingTiming: nullableString,
     // The fee amount in INTEGER KOBO (₦50,000.00 → 5_000_000).
     amountKobo: nullableNumber,
     description: nullableString,
@@ -1033,6 +1038,9 @@ export default defineSchema({
     // null = unpaid.
     paidOn: nullableString,
     notes: nullableString,
+    feeKind: nullableString,
+    billingTiming: nullableString,
+    requiresPreAppearance: nullableBoolean,
     recordedById: nullableString,
     recordedByName: nullableString,
     // Double-submit guard (client UUID; one row per firm+key).
@@ -1142,6 +1150,13 @@ export default defineSchema({
     // dictationMode: 'vega_dual' | 'atrium_single' | null. Records which mode
     //   was used when the note was dictated. Used to render the correct toggle UI.
     dictationMode: nullableString,
+    followUpActionStates: v.optional(v.array(v.object({
+      actionIndex: v.number(),
+      actionText: v.string(),
+      completed: v.boolean(),
+      completedAt: nullableString,
+      completedBy: nullableString,
+    }))),
   })
     .index("by_notebook", ["notebookId"])
     .index("by_firm", ["firmId"])

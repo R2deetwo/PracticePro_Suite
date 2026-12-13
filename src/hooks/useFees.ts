@@ -24,12 +24,17 @@ import { api } from "../../convex/_generated/api";
 import { useAuth } from "../contexts/AuthContext";
 import { toKobo } from "../utils/money";
 
+export type FeeKind = "professional_fee" | "disbursement";
+export type FeeBillingTiming = "standard" | "pre_appearance" | "post_appearance";
+
 // ─── The reads ──────────────────────────────────────────────────────────────
 
 export interface FeeTemplateRow {
   _id: string;
   name?: string | null;
   category?: string | null;
+  feeKind?: FeeKind | null;
+  billingTiming?: FeeBillingTiming | null;
   amountKobo?: number | null;
   description?: string | null;
   isActive?: boolean | null;
@@ -46,6 +51,9 @@ export interface FeeEntryRow {
   incurredOn?: string | null;
   paidOn?: string | null;
   notes?: string | null;
+  feeKind?: FeeKind | null;
+  billingTiming?: FeeBillingTiming | null;
+  requiresPreAppearance?: boolean | null;
   recordedByName?: string | null;
   createdAt?: string | null;
   [key: string]: unknown;
@@ -94,6 +102,8 @@ export type SaveFeeTemplateInput = {
   templateId?: string;
   name: string;
   category?: string;
+  feeKind?: FeeKind;
+  billingTiming?: FeeBillingTiming;
   /** NAIRA — converted to integer kobo with toKobo BEFORE submit. */
   amountNaira: number;
   description?: string;
@@ -115,6 +125,8 @@ export function useSaveFeeTemplate() {
         templateId: args.templateId,
         name: args.name,
         category: args.category,
+        feeKind: args.feeKind,
+        billingTiming: args.billingTiming,
         // The kobo discipline, client side: naira never travels.
         amountKobo: toKobo(args.amountNaira),
         description: args.description,
@@ -158,6 +170,8 @@ export type RecordFeeEntryInput = {
   /** YYYY-MM-DD — the day it was paid (today-or-past, ≥ incurredOn). */
   paidOn?: string;
   notes?: string;
+  feeKind?: FeeKind;
+  billingTiming?: FeeBillingTiming;
   idempotencyKey?: string;
 };
 
@@ -182,6 +196,8 @@ export function useRecordFeeEntry() {
         incurredOn: args.incurredOn,
         paidOn: args.paidOn,
         notes: args.notes,
+        feeKind: args.feeKind,
+        billingTiming: args.billingTiming,
         idempotencyKey: args.idempotencyKey ?? crypto.randomUUID(),
       } as any);
     },

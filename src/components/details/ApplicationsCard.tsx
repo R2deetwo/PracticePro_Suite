@@ -36,12 +36,13 @@ import { useProcessFiling, findProcessDocument, responseStepsOf, buildResponseDr
 import { lagosToday, formatLagosDayKeyLong } from "../../utils/lagosDate";
 import { useDocumentState } from "../../contexts/DocumentContext";
 import { useUI } from "../../contexts/UIContext";
-import type { Matter } from "../../types";
+import type { Document, Matter } from "../../types";
 
 interface ApplicationsCardProps {
   matterId: string;
   /** 2026-12-12: the matter record — the DraftPro prefill's context. */
   matter?: Matter;
+  documents?: Document[];
 }
 
 /** Status badge tone + label (the D2 vocabulary). */
@@ -81,13 +82,13 @@ const PROCESS_CLASS_LABELS: Record<string, string> = {
   other: "other process",
 };
 
-export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, matter }) => {
+export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, matter, documents }) => {
   const { applications, events, overflow } = useApplications(matterId);
   const recordApplication = useRecordApplication();
   const updateStatus = useUpdateApplicationStatus();
   const { archiveProcessDocument } = useProcessFiling();
   const { documentState } = useDocumentState();
-  const { openModal } = useUI();
+  const { openModal, navigateTo } = useUI();
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [expandedApplicationId, setExpandedApplicationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -215,9 +216,37 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
 
   const pendingCount = applications.filter((a) => (a.status || "pending") === "pending").length;
   const opposingCount = applications.filter((a) => a.party === "opposing").length;
+  const matterIds = new Set([matterId, String((matter as (Matter & { _id?: string }) | undefined)?._id || "")].filter(Boolean));
+  const originatingProcesses = Array.from(
+    new Map([...(documents || []), ...documentState.documents].map((document) => [document.id, document])).values()
+  ).filter((document) => {
+    if (!document.isOriginatingProcess) return false;
+    const linkedMatterId = document.matterId || document.matter?.id;
+    return Boolean(linkedMatterId && matterIds.has(String(linkedMatterId)));
+  });
 
   return (
     <div className="rounded-lg border border-hairline bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      {originatingProcesses.length > 0 ? (
+        <section className="mb-4 rounded-lg border border-primary-200 bg-primary-50/70 p-3 dark:border-primary-900/50 dark:bg-primary-950/20" aria-labelledby="originating-process-heading">
+          <h4 id="originating-process-heading" className="mb-2 text-xs font-black uppercase tracking-wider text-primary-800 dark:text-primary-300">Originating Process</h4>
+          <ul className="space-y-1">
+            {originatingProcesses.map((document) => (
+              <li key={document.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm font-semibold text-primary-800 hover:bg-primary-100 dark:text-primary-200 dark:hover:bg-primary-900/40"
+                  onClick={() => navigateTo("documentDetail", document.id, { document })}
+                  aria-label={`Open originating process: ${document.title}`}
+                >
+                  <span className="min-w-0 truncate">{document.title}</span>
+                  <span className="flex-shrink-0 text-xs">Open document →</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-100">Applications</h3>
