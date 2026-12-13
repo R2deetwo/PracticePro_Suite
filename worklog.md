@@ -24623,3 +24623,50 @@ Stage Summary:
   mirror SKIPPED by its own token check (CLOUDFLARE_API_TOKEN not
   usable — standing secret issue, needs an owner-side rotation; the
   mirror still serves an older build, unchanged by this round).
+
+## HOTFIX (2026-12-13, afternoon) — production login outage: verifyLogin called a ctx.db helper from an ACTION
+
+Incident (owner screenshot, practice-pro-vega.vercel.app/vega): EVERY
+login — web modal and APK — failed with
+  "Login error [CONVEX A(myFunctions:verifyLogin)] Server Error
+   Uncaught TypeError: Cannot read properties of undefined (reading 'query')"
+
+Root cause: the morning's portal-isolation round (db51c8bf) rewrote
+verifyLogin's account resolution to call findUserMatches(ctx, token)
+DIRECTLY. findUserMatches reads ctx.db — but verifyLogin is a Convex
+ACTION, and actions have no ctx.db (it is undefined), so
+ctx.db.query("users") threw before any credential was ever checked. All
+five findUserMatches call sites were mapped: startImpersonationSession
+(mutation), getUser (query), getUserForAuth (internalQuery) are safe;
+verifyLogin (action) was the sole crasher. The morning's unit suites
+stayed green because they are source-text assertions — they never execute
+the Convex action runtime, so the missing ctx.db was invisible.
+
+Fix (994e3443, behaviour-preserving; portal-first contract untouched):
+- NEW findUserMatchesForAuth internalQuery — the list-shaped sibling of
+  getUserForAuth (same Task-21 pattern: RAW records, server-only,
+  never client-callable). It runs findUserMatches in a real database
+  context.
+- verifyLogin now resolves its matches through
+  ctx.runQuery(internal.myFunctions.findUserMatchesForAuth, ...) — the
+  same routing resetPassword has used safely since Task 21. The
+  portal-first classification, the ambiguous-password staff-hood proof
+  and the portalRedirect routing are byte-identical.
+
+Regression guard (tests/unit/actionCtxDbGuard.test.ts, static repo
+pattern): (1) no ctx.db inside ANY action block across convex/*.ts —
+balanced-brace scanner, comments stripped, 101 actions scanned, with a
+scanner self-check so a parser regression cannot silently empty the
+suite; (2) findUserMatches is never called with an action ctx (the
+outage shape) and verifyLogin must route through findUserMatchesForAuth;
+(3) findUserMatchesForAuth must exist as an internalQuery.
+
+Gates (literal): vitest run 5365 passed + 1 skipped / 0 failed (incl.
+actionCtxDbGuard 4/4, userResolution 18/18, portalIsolation 11/11);
+root tsc --noEmit 0 errors; convex tsc --noEmit 0 errors. Frontend files
+untouched — no Vercel redeploy needed; Convex production deploy
+dispatched on the pinned SHA 994e3443 (run 49122944336).
+
+Lesson recorded: source-assertion suites cannot catch runtime-context
+mismatches (action vs db context). The new guard is the structural
+answer — the whole bug class, not just this instance.
