@@ -12,22 +12,41 @@
  *     fees), and this card never creates an invoice or touches a ledger.
  */
 import React, { useMemo, useState } from "react";
-import { Badge, Button, Input, Select, Textarea } from "../ui";
+import { Badge, Button, Input, Select } from "../ui";
 import {
   useFeeTemplates,
   useFeeEntriesForMatter,
   useSaveFeeTemplate,
   useSetFeeTemplateActive,
   useRecordFeeEntry,
+  type FeeBillingTiming,
+  type FeeKind,
   type FeeTemplateRow,
 } from "../../hooks/useFees";
 import { fromKobo } from "../../utils/money";
 import { formatNaira } from "../../utils/formatting";
-import { lagosToday, formatLagosDayKeyLong } from "../../utils/lagosDate";
+import { lagosDayKeyOf, lagosToday, formatLagosDayKeyLong } from "../../utils/lagosDate";
+import type { Matter } from "../../types";
+import { useUI } from "../../contexts/UIContext";
 
 interface FeesCardProps {
   matterId: string;
+  matter?: Matter;
 }
+
+const STARTER_TEMPLATES: {
+  name: string;
+  category: string;
+  feeKind: FeeKind;
+  billingTiming: FeeBillingTiming;
+}[] = [
+  { name: "Appearance Fee", category: "Counsel", feeKind: "professional_fee", billingTiming: "pre_appearance" },
+  { name: "Filing Fee", category: "Court filing", feeKind: "disbursement", billingTiming: "standard" },
+  { name: "Service / Bailiff Fee", category: "Service", feeKind: "disbursement", billingTiming: "standard" },
+  { name: "Registry Search", category: "Registry", feeKind: "disbursement", billingTiming: "standard" },
+  { name: "Drafting / Motion Fee", category: "Drafting", feeKind: "professional_fee", billingTiming: "standard" },
+  { name: "Consultation / Retainer Fee", category: "Consultation", feeKind: "professional_fee", billingTiming: "standard" },
+];
 
 /** Integer-kobo formatting — the one display path. */
 function koboLabel(amountKobo?: number | null): string {
@@ -35,16 +54,19 @@ function koboLabel(amountKobo?: number | null): string {
   return formatNaira(fromKobo(amountKobo), { withSymbol: true });
 }
 
-export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
+export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
   const { entries, overflow } = useFeeEntriesForMatter(matterId);
   const { templates } = useFeeTemplates();
   const recordFeeEntry = useRecordFeeEntry();
   const saveFeeTemplate = useSaveFeeTemplate();
   const setFeeTemplateActive = useSetFeeTemplateActive();
+  const { openModal } = useUI();
 
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [starterTemplate, setStarterTemplate] = useState("");
 
   // ── the record-entry form state ───────────────────────────────────────
   const [form, setForm] = useState({
@@ -54,6 +76,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
     incurredOn: lagosToday(),
     paidOn: "",
     notes: "",
+    feeKind: "professional_fee" as FeeKind,
+    billingTiming: "standard" as FeeBillingTiming,
   });
 
   // ── the templates manager state ───────────────────────────────────────
@@ -63,6 +87,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
     category: "",
     amountNaira: "",
     description: "",
+    feeKind: "professional_fee" as FeeKind,
+    billingTiming: "standard" as FeeBillingTiming,
   });
 
   const activeTemplates = templates.filter((t: FeeTemplateRow) => t.isActive !== false);
@@ -103,6 +129,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
       templateId,
       label: form.label || String(template.name || ""),
       amountNaira: form.amountNaira || String(fromKobo(Number(template.amountKobo || 0))),
+      feeKind: template.feeKind || "professional_fee",
+      billingTiming: template.billingTiming || "standard",
     });
   };
 
@@ -119,6 +147,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
         incurredOn: form.incurredOn,
         paidOn: form.paidOn || undefined,
         notes: form.notes || undefined,
+        feeKind: form.feeKind,
+        billingTiming: form.billingTiming,
       });
       setShowRecordForm(false);
       setForm({
@@ -128,6 +158,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
         incurredOn: lagosToday(),
         paidOn: "",
         notes: "",
+        feeKind: "professional_fee",
+        billingTiming: "standard",
       });
     } catch (error) {
       // Surface the server's verbatim rejection (a float that slipped
@@ -157,12 +189,17 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
     setBusy(true);
     try {
       await saveFeeTemplate({
+        templateId: editingTemplateId || undefined,
         name: templateForm.name.trim(),
         category: templateForm.category.trim() || undefined,
         amountNaira: Number(templateForm.amountNaira),
         description: templateForm.description.trim() || undefined,
+        feeKind: templateForm.feeKind,
+        billingTiming: templateForm.billingTiming,
       });
-      setTemplateForm({ name: "", category: "", amountNaira: "", description: "" });
+      setTemplateForm({ name: "", category: "", amountNaira: "", description: "", feeKind: "professional_fee", billingTiming: "standard" });
+      setEditingTemplateId(null);
+      setStarterTemplate("");
     } catch (error) {
       const message =
         error && typeof error === "object" && "message" in error
@@ -172,6 +209,42 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const selectStarterTemplate = (name: string) => {
+    setStarterTemplate(name);
+    const starter = STARTER_TEMPLATES.find((item) => item.name === name);
+    if (!starter) return;
+    setEditingTemplateId(null);
+    setTemplateForm({ ...starter, amountNaira: "", description: "" });
+  };
+
+  const editTemplate = (template: FeeTemplateRow) => {
+    setEditingTemplateId(String(template._id));
+    setStarterTemplate("");
+    setTemplateForm({
+      name: String(template.name || ""),
+      category: String(template.category || ""),
+      amountNaira: String(fromKobo(Number(template.amountKobo || 0))),
+      description: String(template.description || ""),
+      feeKind: template.feeKind || "professional_fee",
+      billingTiming: template.billingTiming || "standard",
+    });
+  };
+
+  const upcomingHearingDay = lagosDayKeyOf(matter?.nextAdjournedDate);
+  const hasUpcomingHearing = Boolean(upcomingHearingDay && upcomingHearingDay > lagosToday());
+
+  const sendPreAppearanceReminder = (entry: (typeof entries)[number]) => {
+    if (!matter || !upcomingHearingDay) return;
+    openModal("composeEmail", null, {
+      matterId,
+      subject: `Payment reminder before hearing: ${matter.title}`,
+      body:
+        `Dear Client,\n\n` +
+        `This is a reminder that ${entry.label} (${koboLabel(entry.amountKobo)}) remains unpaid ahead of the upcoming hearing on ${formatLagosDayKeyLong(upcomingHearingDay)}.\n\n` +
+        `Please contact our office to arrange payment or let us know if you have already paid.\n\nRegards`,
+    });
   };
 
   return (
@@ -186,10 +259,18 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
           </Badge>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" type="button" onClick={() => setShowTemplates((v) => !v)}>
+          <Button variant="ghost" size="sm" type="button" onClick={() => {
+            setShowTemplates((v) => !v);
+            setShowRecordForm(false);
+            setFormError(null);
+          }}>
             {showTemplates ? "Hide templates" : "Templates"}
           </Button>
-          <Button variant="secondary" size="sm" type="button" onClick={() => setShowRecordForm((v) => !v)}>
+          <Button variant="secondary" size="sm" type="button" onClick={() => {
+            setShowRecordForm((v) => !v);
+            setShowTemplates(false);
+            setFormError(null);
+          }}>
             {showRecordForm ? "Close" : "+ Record fee"}
           </Button>
         </div>
@@ -210,10 +291,19 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
       {showTemplates ? (
         <div className="mb-4 space-y-2 rounded-md border border-hairline bg-slate-50 p-3 dark:border-zinc-800 dark:bg-zinc-800/50">
           <p className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">
-            The firm's fee schedule — authored here, reusable on every matter. Amounts are the firm's own figures; nothing is preset.
+            Starter labels are provided for convenience; nothing is preset as a legal rate. Enter the firm&apos;s own amounts. Professional fees and reimbursable disbursements are recorded separately.
           </p>
+          <Select
+            label="Start from a legal fee type"
+            value={starterTemplate}
+            onChange={(e) => selectStarterTemplate(e.target.value)}
+            selectClassName="h-[38px] text-sm"
+          >
+            <option value="">Choose a starter (optional)</option>
+            {STARTER_TEMPLATES.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+          </Select>
           {templates.length === 0 ? (
-            <p className="text-xs text-subtle">No fee templates yet — add the fees this firm charges most.</p>
+            <p className="text-xs text-subtle">No saved fee templates yet. Choose a starter or create a firm-specific template below.</p>
           ) : (
             <ul className="space-y-1">
               {templates.map((t: FeeTemplateRow) => (
@@ -228,9 +318,12 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
                       {String(t.name || "")}
                     </span>
                     {t.category ? <span className="text-2xs text-subtle">{String(t.category)}</span> : null}
+                    <Badge tone="neutral" size="sm">{t.feeKind === "disbursement" ? "Disbursement" : t.feeKind === "professional_fee" ? "Professional fee" : "Type not set"}</Badge>
+                    {t.billingTiming === "pre_appearance" ? <Badge tone="warning" size="sm">Before appearance</Badge> : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-slate-600 dark:text-zinc-300">{koboLabel(t.amountKobo)}</span>
+                    <Button variant="ghost" size="sm" type="button" onClick={() => editTemplate(t)}>Edit</Button>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -276,10 +369,29 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
               onChange={(e) => setTemplateForm({ ...templateForm, description: e.target.value })}
               inputClassName="text-sm"
             />
+            <Select
+              label="Charge type"
+              value={templateForm.feeKind}
+              onChange={(e) => setTemplateForm({ ...templateForm, feeKind: e.target.value as FeeKind })}
+              selectClassName="h-[38px] text-sm"
+            >
+              <option value="professional_fee">Professional / matter fee</option>
+              <option value="disbursement">Reimbursable expense / disbursement</option>
+            </Select>
+            <Select
+              label="Billing timing"
+              value={templateForm.billingTiming}
+              onChange={(e) => setTemplateForm({ ...templateForm, billingTiming: e.target.value as FeeBillingTiming })}
+              selectClassName="h-[38px] text-sm"
+            >
+              <option value="standard">Standard billing</option>
+              <option value="pre_appearance">Required before appearance / hearing</option>
+              <option value="post_appearance">After appearance</option>
+            </Select>
           </div>
           <div className="flex justify-end">
             <Button variant="primary" size="sm" type="button" disabled={!canSubmitTemplate || busy} onClick={submitTemplate}>
-              Save template
+              {editingTemplateId ? "Save changes" : "Save template"}
             </Button>
           </div>
         </div>
@@ -339,6 +451,25 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
               inputClassName="text-sm"
             />
+            <Select
+              label="Charge type"
+              value={form.feeKind}
+              onChange={(e) => setForm({ ...form, feeKind: e.target.value as FeeKind })}
+              selectClassName="h-[38px] text-sm"
+            >
+              <option value="professional_fee">Professional / matter fee</option>
+              <option value="disbursement">Reimbursable expense / disbursement</option>
+            </Select>
+            <Select
+              label="Billing timing"
+              value={form.billingTiming}
+              onChange={(e) => setForm({ ...form, billingTiming: e.target.value as FeeBillingTiming })}
+              selectClassName="h-[38px] text-sm"
+            >
+              <option value="standard">Standard billing</option>
+              <option value="pre_appearance">Required before appearance / hearing</option>
+              <option value="post_appearance">After appearance</option>
+            </Select>
           </div>
           {amountKoboPreview !== null ? (
             <p className="text-xs font-medium text-status-info">
@@ -368,12 +499,25 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId }) => {
                 ) : (
                   <Badge tone="warning" size="sm">Unpaid</Badge>
                 )}
+                <Badge tone="neutral" size="sm">{entry.feeKind === "professional_fee" ? "Professional fee" : entry.feeKind === "disbursement" ? "Disbursement" : "Type not set"}</Badge>
+                {entry.requiresPreAppearance || entry.billingTiming === "pre_appearance" ? (
+                  <Badge tone="warning" size="sm">Required before appearance</Badge>
+                ) : entry.billingTiming === "post_appearance" ? (
+                  <Badge tone="neutral" size="sm">Post-appearance</Badge>
+                ) : null}
                 <span className="text-2xs text-subtle">
                   incurred {formatLagosDayKeyLong(String(entry.incurredOn || "").slice(0, 10))}
                 </span>
                 {entry.notes ? <span className="min-w-0 max-w-full truncate text-2xs text-subtle">{String(entry.notes)}</span> : null}
               </div>
-              <span className="text-xs font-bold text-slate-600 dark:text-zinc-300">{koboLabel(entry.amountKobo)}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-600 dark:text-zinc-300">{koboLabel(entry.amountKobo)}</span>
+                {!entry.paidOn && (entry.requiresPreAppearance || entry.billingTiming === "pre_appearance") && hasUpcomingHearing ? (
+                  <Button variant="secondary" size="sm" type="button" onClick={() => sendPreAppearanceReminder(entry)}>
+                    Send payment reminder
+                  </Button>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

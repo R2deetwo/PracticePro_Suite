@@ -65,6 +65,17 @@ const TEMPLATE_NAME_LIMIT = 200;
 const CATEGORY_LIMIT = 100;
 const DESCRIPTION_LIMIT = 2000;
 const NOTES_LIMIT = 2000;
+const FEE_KINDS = new Set(["professional_fee", "disbursement"]);
+const BILLING_TIMINGS = new Set(["standard", "pre_appearance", "post_appearance"]);
+
+function validateFeeClassification(feeKind?: string, billingTiming?: string) {
+  if (feeKind && !FEE_KINDS.has(feeKind)) {
+    throw new Error("Choose Professional fee or Reimbursable disbursement.");
+  }
+  if (billingTiming && !BILLING_TIMINGS.has(billingTiming)) {
+    throw new Error("Choose a valid billing timing.");
+  }
+}
 
 // ─── saveFeeTemplate — the firm authors its own schedule ────────────────────
 
@@ -78,6 +89,8 @@ export const saveFeeTemplate = mutation({
     templateId: v.optional(v.string()),
     name: v.string(),
     category: v.optional(v.string()),
+    feeKind: v.optional(v.string()),
+    billingTiming: v.optional(v.string()),
     /** INTEGER KOBO — the client converts with toKobo before submit. */
     amountKobo: v.number(),
     description: v.optional(v.string()),
@@ -106,6 +119,7 @@ export const saveFeeTemplate = mutation({
       throw new Error(`The description exceeds the ${DESCRIPTION_LIMIT}-character limit.`);
     }
     const amountKobo = assertKoboAmount(args.amountKobo, "The fee amount");
+    validateFeeClassification(args.feeKind, args.billingTiming);
 
     const viewerId = String(auth.userId || "");
     const viewerName = String((auth.user as any).name || "");
@@ -119,6 +133,8 @@ export const saveFeeTemplate = mutation({
       await ctx.db.patch(args.templateId as any, {
         name,
         category: category || null,
+        feeKind: args.feeKind || null,
+        billingTiming: args.billingTiming || null,
         amountKobo,
         description: description || null,
         updatedAt: now,
@@ -130,6 +146,8 @@ export const saveFeeTemplate = mutation({
       firmId: String(args.firmId),
       name,
       category: category || null,
+      feeKind: args.feeKind || null,
+      billingTiming: args.billingTiming || null,
       amountKobo,
       description: description || null,
       isActive: true,
@@ -239,6 +257,8 @@ export const recordFeeEntry = mutation({
     /** The day it was paid (YYYY-MM-DD, today-or-past, ≥ incurredOn). */
     paidOn: v.optional(v.string()),
     notes: v.optional(v.string()),
+    feeKind: v.optional(v.string()),
+    billingTiming: v.optional(v.string()),
     /** Double-submit guard — client UUID; one row per firm+key. */
     idempotencyKey: v.optional(v.string()),
   },
@@ -289,6 +309,7 @@ export const recordFeeEntry = mutation({
       throw new Error(`The fee label exceeds the ${TEMPLATE_NAME_LIMIT}-character limit.`);
     }
     const amountKobo = assertKoboAmount(args.amountKobo, "The fee amount");
+    validateFeeClassification(args.feeKind, args.billingTiming);
     const notes = String(args.notes || "").trim();
     if (notes.length > NOTES_LIMIT) {
       throw new Error(`The notes exceed the 2,000-character limit.`);
@@ -345,6 +366,9 @@ export const recordFeeEntry = mutation({
       incurredOn,
       paidOn,
       notes: notes || null,
+      feeKind: args.feeKind || null,
+      billingTiming: args.billingTiming || null,
+      requiresPreAppearance: args.billingTiming === "pre_appearance",
       recordedById: viewerId,
       recordedByName: viewerName,
       idempotencyKey: args.idempotencyKey || null,
@@ -363,7 +387,7 @@ export const recordFeeEntry = mutation({
         targetId: String((matter as any).id || matter._id),
         targetName: (matter as any).title || "",
         matterId: String(args.matterId),
-        metadata: { label, amountKobo, incurredOn, paidOn, templateId: args.templateId || null },
+        metadata: { label, amountKobo, incurredOn, paidOn, templateId: args.templateId || null, feeKind: args.feeKind || null, billingTiming: args.billingTiming || null },
       });
     } catch {
       // Non-blocking: the entry landed.

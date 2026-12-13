@@ -726,6 +726,80 @@ describe('V3 — document matter links: fence, readers, backfill (V-MATTER-13)',
         expect(tables.documents.find((d: any) => d.title === 'Snapshot-only').matterId).toBeUndefined();
     });
 
+    it('matter detail reads child records under either id convention without crossing firms', async () => {
+        const { ctx } = makeWorld({
+            notePages: [
+                { _id: 'note-custom', firmId: 'firm-1', matterId: 'cust-m-1', title: 'Custom-id note' },
+                { _id: 'note-convex', firmId: 'firm-1', matterId: 'm-convex-1', title: 'Convex-id note' },
+                { _id: 'note-other-firm', firmId: 'firm-2', matterId: 'cust-m-1', title: 'Private to another firm' },
+            ],
+            tasks: [
+                { _id: 'task-custom', firmId: 'firm-1', matterId: 'cust-m-1', title: 'Custom-id task' },
+                { _id: 'task-convex', firmId: 'firm-1', matterId: 'm-convex-1', title: 'Convex-id task' },
+            ],
+            events: [
+                { _id: 'event-convex', firmId: 'firm-1', matterId: 'm-convex-1', title: 'Convex-id hearing' },
+            ],
+        });
+        const details = await call(getMatterDetails, ctx, {
+            matterId: 'cust-m-1', firmId: 'firm-1', requestUserId: 'u-lawyer',
+            userEmail: 'lawyer@example.com', sessionToken: 'tok-lawyer',
+        });
+
+        expect(details.notes.map((row: any) => row.title)).toEqual(expect.arrayContaining([
+            'Custom-id note', 'Convex-id note',
+        ]));
+        expect(details.notes.map((row: any) => row.title)).not.toContain('Private to another firm');
+        expect(details.tasks.map((row: any) => row.title)).toEqual(expect.arrayContaining([
+            'Custom-id task', 'Convex-id task',
+        ]));
+        expect(details.events.map((row: any) => row.title)).toContain('Convex-id hearing');
+    });
+
+    it('server-stamps endorsement follow-up completion instead of trusting client attribution', async () => {
+        const { ctx, tables } = makeWorld({
+            notePages: [{
+                _id: 'note-follow-up', id: 'note-follow-up', firmId: 'firm-1',
+                type: 'endorsement', title: 'Court endorsement', content: 'Endorsement: Matter adjourned.',
+                followUpActionStates: [],
+            }],
+        });
+        const saveState = (completed: boolean) => call(updateItem, ctx, {
+            table: 'notePages',
+            id: 'note-follow-up',
+            data: {
+                id: 'note-follow-up',
+                firmId: 'firm-1',
+                type: 'endorsement',
+                followUpActionStates: [{
+                    actionIndex: 0,
+                    actionText: 'Obtain appeal number.',
+                    completed,
+                    completedAt: '1999-01-01T00:00:00.000Z',
+                    completedBy: 'Forged name',
+                }],
+            },
+            userEmail: 'lawyer@example.com',
+            sessionToken: 'tok-lawyer',
+        });
+
+        await saveState(true);
+        const completed = tables.notePages[0].followUpActionStates[0];
+        expect(completed.completedBy).toBe('Bola Lawyer');
+        expect(Date.parse(completed.completedAt)).toBeGreaterThan(Date.now() - 60_000);
+
+        await saveState(true);
+        expect(tables.notePages[0].followUpActionStates[0].completedAt).toBe(completed.completedAt);
+        expect(tables.notePages[0].followUpActionStates[0].completedBy).toBe('Bola Lawyer');
+
+        await saveState(false);
+        expect(tables.notePages[0].followUpActionStates[0]).toMatchObject({
+            completed: false,
+            completedAt: null,
+            completedBy: null,
+        });
+    });
+
     it('the additive backfill: dry-run reports, real run links, re-run is a no-op, unresolvable is never guessed', async () => {
         const base = () => makeWorld({
             documents: [

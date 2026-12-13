@@ -372,7 +372,15 @@ const DocumentDetailViewContent: React.FC = () => {
     const { isProperty } = useProduct();
     const { confirm: confirmDialog } = useConfirm();
 
-    const document = React.useMemo(() => documentState.documents.find(d => d.id === selectedId), [documentState.documents, selectedId]);
+    const document = React.useMemo(() => {
+        const loadedDocument = documentState.documents.find(d => d.id === selectedId);
+        const routedDocument = currentHistoryEntry?.context?.document;
+        return loadedDocument || (
+            routedDocument && String(routedDocument.id) === String(selectedId)
+                ? routedDocument as Document
+                : undefined
+        );
+    }, [currentHistoryEntry?.context, documentState.documents, selectedId]);
 
     // ─── ALL HOOKS MUST RUN BEFORE ANY EARLY RETURN ──────────────────
     // Previously, useState was called AFTER the `if (!document) return`

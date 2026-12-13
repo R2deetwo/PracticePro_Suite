@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { courtPresentableEndorsement } from '../../src/utils/courtPresentableEndorsement';
+import { courtPresentableEndorsement, nextAdjournedDayKey } from '../../src/utils/courtPresentableEndorsement';
 
 const OWNER_EXAMPLE = `Date: 03/12/2026
 
@@ -33,6 +33,14 @@ I need to report on what is happening with this matter. uh, the court did not si
 Next Adjourned Date: 04/12/2026 — For Hearing`;
 
 describe('jacket parsing — the standard Nigerian file record', () => {
+  it('parses ISO and Nigerian day/month/year dates without locale guessing', () => {
+    expect(nextAdjournedDayKey('2026-12-04')).toBe('2026-12-04');
+    expect(nextAdjournedDayKey('04/12/2026 — For Hearing')).toBe('2026-12-04');
+    expect(nextAdjournedDayKey('04-12-2026')).toBe('2026-12-04');
+    expect(nextAdjournedDayKey('31/02/2026')).toBeNull();
+    expect(nextAdjournedDayKey('not a date')).toBeNull();
+  });
+
   it('parses Date, Appearances and Next Adjourned Date', () => {
     const p = courtPresentableEndorsement(OWNER_EXAMPLE);
     expect(p.dateLabel).toBe('03/12/2026');

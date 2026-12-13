@@ -113,14 +113,16 @@ const MatterDetailViewContent: React.FC = () => {
     // Omitting it (as before) let any firm member deep-link into a private
     // matter's full details.
     const onDemandMatter = useQuery(
-        api.myFunctions.getMatterDetails, 
-        (!matterState.matters.find(m => m.id === selectedId) && selectedId && currentUser?.firmId) 
+        api.myFunctions.getMatterDetails,
+        (selectedId && currentUser?.firmId)
             ? { matterId: selectedId, firmId: currentUser.firmId, requestUserId: currentUser?.id, sessionToken: (bearerToken ?? undefined) } 
             : 'skip'
     );
 
-    // Track whether the on-demand query is still loading (undefined = loading, null = not found)
-    const isOnDemandLoading = selectedId && onDemandMatter === undefined && !matterState.matters.find(m => m.id === selectedId);
+    // Load the matter-scoped records even when the matter itself is already
+    // in the firm list: that list is intentionally bounded and may carry
+    // records under either the legacy UUID or Convex _id convention.
+    const isOnDemandLoading = Boolean(selectedId && currentUser?.firmId && onDemandMatter === undefined);
 
     // TASK: Timeout fallback — if the on-demand query takes more than 8 seconds,
     // stop showing the skeleton and show a "not found" message instead.
@@ -147,9 +149,13 @@ const MatterDetailViewContent: React.FC = () => {
     
     const matterData = useMemo(() => {
         const inState = matterState.matters.find(m => m.id === selectedId);
-        if (inState) return inState;
-        return onDemandMatter ? onDemandMatter : null;
+        if (onDemandMatter !== undefined) return onDemandMatter || null;
+        return inState || null;
     }, [matterState.matters, selectedId, onDemandMatter]);
+    const matterReferenceIds = useMemo(
+        () => new Set([selectedId, matterData?.id, String((matterData as any)?._id || "")].filter(Boolean).map(String)),
+        [selectedId, matterData],
+    );
     
     // Filtered data for this matter — all computed unconditionally so hooks always fire in same order
     // V3 (V-MATTER-13): documents match EITHER convention — the legacy
@@ -158,43 +164,43 @@ const MatterDetailViewContent: React.FC = () => {
     const documents = useMemo(() => {
         if (onDemandMatter?.documents) return onDemandMatter.documents;
         return documentState.documents.filter(d =>
-            d.matterId === selectedId || (d as any).matter?.id === selectedId
+            matterReferenceIds.has(String(d.matterId || "")) || matterReferenceIds.has(String(d.matter?.id || ""))
         );
-    }, [documentState.documents, selectedId, onDemandMatter]);
+    }, [documentState.documents, matterReferenceIds, onDemandMatter]);
 
     const tasks = useMemo(() => {
         if (onDemandMatter?.tasks) return onDemandMatter.tasks;
-        return executionState.tasks.filter(t => t.matterId === selectedId);
-    }, [executionState.tasks, selectedId, onDemandMatter]);
+        return executionState.tasks.filter(t => matterReferenceIds.has(String(t.matterId || "")));
+    }, [executionState.tasks, matterReferenceIds, onDemandMatter]);
 
     const timeEntries = useMemo(() => {
         if (onDemandMatter?.timeEntries) return onDemandMatter.timeEntries;
-        return financeState.timeEntries.filter(t => t.matterId === selectedId);
-    }, [financeState.timeEntries, selectedId, onDemandMatter]);
+        return financeState.timeEntries.filter(t => matterReferenceIds.has(String(t.matterId || "")));
+    }, [financeState.timeEntries, matterReferenceIds, onDemandMatter]);
 
     const expenses = useMemo(() => {
         if (onDemandMatter?.expenses) return onDemandMatter.expenses;
-        return financeState.expenses.filter(e => e.matterId === selectedId);
-    }, [financeState.expenses, selectedId, onDemandMatter]);
+        return financeState.expenses.filter(e => matterReferenceIds.has(String(e.matterId || "")));
+    }, [financeState.expenses, matterReferenceIds, onDemandMatter]);
 
     const events = useMemo(() => {
         if (onDemandMatter?.events) return onDemandMatter.events;
-        return executionState.events.filter(e => e.matterId === selectedId);
-    }, [executionState.events, selectedId, onDemandMatter]);
+        return executionState.events.filter(e => matterReferenceIds.has(String(e.matterId || "")));
+    }, [executionState.events, matterReferenceIds, onDemandMatter]);
 
     const invoices = useMemo(() => {
         // V3 (V-MATTER-14): invoices relate to matters via EITHER the new
         // `matterId` column or the legacy `matter: {id}` snapshot — the old
         // snapshot-only filter hid every invoice created with the new link.
         return financeState.invoices.filter(i =>
-            (i.matter && i.matter.id === selectedId) || (i as any).matterId === selectedId
+            (i.matter && matterReferenceIds.has(String(i.matter.id || ""))) || matterReferenceIds.has(String((i as any).matterId || ""))
         );
-    }, [financeState.invoices, selectedId]);
+    }, [financeState.invoices, matterReferenceIds]);
 
     const notePages = useMemo(() => {
         if (onDemandMatter?.notes) return onDemandMatter.notes;
-        return documentState.notePages.filter(n => n.matterId === selectedId);
-    }, [documentState.notePages, selectedId, onDemandMatter]);
+        return documentState.notePages.filter(n => matterReferenceIds.has(String(n.matterId || "")));
+    }, [documentState.notePages, matterReferenceIds, onDemandMatter]);
 
     const resolveTab = (t?: string): MatterTab => {
         if (t === 'endorsements_logs' || t === 'endorsements') return 'notes';
@@ -766,7 +772,7 @@ const MatterDetailViewContent: React.FC = () => {
                                 its uploaded process document, ALDIA's read
                                 of it (classification, response timing) and
                                 the DraftPro response launch. */}
-                            <ApplicationsCard matterId={matterData.id} matter={matterData} />
+                            <ApplicationsCard matterId={matterData.id} matter={matterData} documents={documents} />
                             {/* ROUND 1 — C4: the structured court orders — the order the
                                 court made, its own compliance window computed by the
                                 deterministic engine, and its append-only status chain
@@ -820,7 +826,7 @@ const MatterDetailViewContent: React.FC = () => {
                         !canViewBilling ? null : (
                             <div className="space-y-4">
                                 <BillingSummaryWidget matter={matterData} timeEntries={timeEntries} expenses={expenses} invoices={invoices} openModal={openModal} onDeleteTimeEntry={onDeleteTimeEntry} onDeleteExpense={onDeleteExpense} navigateTo={navigateTo} />
-                                <FeesCard matterId={matterData.id} />
+                                <FeesCard matterId={matterData.id} matter={matterData} />
                             </div>
                         )
                     ) : activeTab === 'documents' ? (

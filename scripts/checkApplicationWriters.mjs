@@ -31,7 +31,7 @@
  * Exit 0 = green; exit 1 prints the offending files with instructions.
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -73,7 +73,7 @@ for (const f of readdirSync(convexDir)) {
 const srcFound = new Set();
 for (const f of collectFiles(srcDir, [".ts", ".tsx"])) {
   const src = stripComments(readFileSync(f, "utf8"));
-  if (src.includes("api.applications")) srcFound.add(f.slice(srcDir.length + 1));
+  if (src.includes("api.applications")) srcFound.add(relative(srcDir, f).split(sep).join("/"));
 }
 
 // ── 2. diff against the registers ────────────────────────────────────────

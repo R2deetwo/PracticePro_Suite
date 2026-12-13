@@ -24454,3 +24454,21 @@ Work Log:
   tests, but exposed one time-dependent reminder test failure at the current
   Lagos day boundary. Its fixture now anchors test dates to the Lagos calendar
   day; the 16-test file passes locally. A new full remote run is still required.
+
+---
+Task: Matter workflows and Messages composer
+Date: 2026-12-13
+
+Work Log:
+- Added safe-area spacing to modal shells; improved matter fee categories,
+  starter templates, exclusive entry modes and pre-hearing reminders.
+- Added editable originating-process metadata and a pinned Applications &
+  Orders entry that opens the document detail view, including route-context
+  fallback when the document is not in the global document list.
+- Added alias-aware matter-detail reads and elapsed adjourned-date and
+  attributed follow-up completion states.
+- Removed the ALOA FAB from Messages and consolidated dictation and Vox polish
+  into one responsive composer flow.
+- Verification: 55 focused tests pass; root and Convex TypeScript checks pass;
+  lint has zero errors and all configured gates pass (79 existing warnings);
+  production build passes. No authenticated visual viewport check was run.

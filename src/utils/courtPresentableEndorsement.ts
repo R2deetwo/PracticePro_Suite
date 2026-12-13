@@ -46,6 +46,34 @@ export interface PresentableEndorsement {
   hadStrippedFiller: boolean;
 }
 
+/** Parse a date in an endorsement's displayed date line without relying on
+ * the viewer's locale. Slash dates are Nigerian day/month/year dates. */
+export function nextAdjournedDayKey(value?: string | null): string | null {
+  const text = String(value || "").trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  let year: number;
+  let month: number;
+  let day: number;
+  if (iso) {
+    year = Number(iso[1]);
+    month = Number(iso[2]);
+    day = Number(iso[3]);
+  } else {
+    const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/.exec(text);
+    if (!dmy) return null;
+    day = Number(dmy[1]);
+    month = Number(dmy[2]);
+    year = Number(dmy[3]);
+  }
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 // ── Deterministic throat-clearing frames ────────────────────────────────────
 // Every pattern is anchored to a sentence boundary (start of body or after a
 // terminal punctuation mark) and matches whole phrases that can never carry

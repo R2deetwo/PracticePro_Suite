@@ -11,7 +11,7 @@ import { useMatterState } from '../../contexts/MatterContext';
 import { useExecutionState } from '../../contexts/ExecutionContext';
 // ROUND 54 (owner spec 2026-12-07, unified dates): Lagos-anchored composition
 // + the duplicate-sitting guard for the one-click endorsement→event path.
-import { composeLagosEventDate } from '../../utils/lagosDate';
+import { composeLagosEventDate, formatLagosDayKeyLong, lagosDayKeyOf, lagosToday } from '../../utils/lagosDate';
 import { findActiveCourtEventOnDay, isCourtTypeLike } from '../../utils/courtDateSync';
 import { useAuth } from '../../contexts/AuthContext';
 import { sanitize } from '../../utils/sanitization';
@@ -35,7 +35,7 @@ import {
 // typed endorsement — jacket sections parsed, spoken filler/throat-clearing
 // stripped, follow-up actions pulled out — while the raw record stays one
 // click away and remains what the edit box edits.
-import { courtPresentableEndorsement } from '../../utils/courtPresentableEndorsement';
+import { courtPresentableEndorsement, nextAdjournedDayKey } from '../../utils/courtPresentableEndorsement';
 // Vox provenance round (owner spec 2026-12-03): court appearances
 // canonicalize to the firm's "Court Hearing" type — never a bare "Court".
 import { canonicalEventTypeName, isCourtTypeName } from '../../utils/courtEventLabels';
@@ -131,7 +131,8 @@ const EndorsementTimelineItem: React.FC<{
     // app's deleteConfirmation modal showing the endorsement date, the
     // appearances and the opening of the summary, with a permanent-record
     // warning (same grammar as bulk-close/delete everywhere else).
-    const { openModal, closeModal } = useUI();
+    const { openModal, closeModal, addToast } = useUI();
+    const [updatingActionIndex, setUpdatingActionIndex] = useState<number | null>(null);
     const canManage = currentUser.id === note.authorId || currentUser.role === UserRole.Admin;
 
     const handleDeleteWithConfirm = () => {
@@ -186,6 +187,35 @@ const EndorsementTimelineItem: React.FC<{
     const handleCancel = () => {
         setEditContent(note.content);
         setIsEditing(false);
+    };
+
+    const handleToggleFollowUp = async (actionText: string, actionIndex: number) => {
+        if (updatingActionIndex !== null) return;
+        const existing = (note.followUpActionStates || []).find(
+            (state) => state.actionIndex === actionIndex && state.actionText === actionText,
+        );
+        const completed = !existing?.completed;
+        const actionState = {
+            actionIndex,
+            actionText,
+            completed,
+            completedAt: null,
+            completedBy: null,
+        };
+        const followUpActionStates = [
+            ...(note.followUpActionStates || []).filter(
+                (state) => state.actionIndex !== actionIndex || state.actionText !== actionText,
+            ),
+            actionState,
+        ];
+        setUpdatingActionIndex(actionIndex);
+        try {
+            await onUpdate({ ...note, followUpActionStates, updatedAt: new Date().toISOString() });
+        } catch {
+            addToast("Could not update this follow-up action.", { type: "error" });
+        } finally {
+            setUpdatingActionIndex(null);
+        }
     };
 
     return (
@@ -300,9 +330,11 @@ const EndorsementTimelineItem: React.FC<{
                          * away and is what Edit edits — nothing is rewritten
                          * on disk, only presented. */
                         <EndorsementCourtView
-                            content={note.content}
+                            note={note}
                             showRaw={showRawEndorsement}
                             onToggleRaw={() => setShowRawEndorsement((v) => !v)}
+                            onToggleAction={handleToggleFollowUp}
+                            updatingActionIndex={updatingActionIndex}
                         />
                     ) : (
                         <div className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
@@ -319,11 +351,16 @@ const EndorsementTimelineItem: React.FC<{
  *  Pure presentation over the parsed jacket — the record on disk is never
  *  rewritten; Edit keeps editing the raw text. */
 const EndorsementCourtView: React.FC<{
-    content: string;
+    note: NotePage;
     showRaw: boolean;
     onToggleRaw: () => void;
-}> = ({ content, showRaw, onToggleRaw }) => {
+    onToggleAction: (actionText: string, actionIndex: number) => void;
+    updatingActionIndex: number | null;
+}> = ({ note, showRaw, onToggleRaw, onToggleAction, updatingActionIndex }) => {
+    const content = note.content;
     const presentable = useMemo(() => courtPresentableEndorsement(content), [content]);
+    const nextHearingDay = nextAdjournedDayKey(presentable.nextAdjourned);
+    const isElapsed = Boolean(nextHearingDay && nextHearingDay < lagosToday());
 
     if (showRaw) {
         return (
@@ -367,21 +404,44 @@ const EndorsementCourtView: React.FC<{
                 <div className="rounded-lg border border-amber-100 dark:border-amber-900/30 bg-amber-50/70 dark:bg-amber-900/10 px-3 py-2">
                     <p className="text-2xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-1">Follow-up actions</p>
                     <ul className="space-y-0.5">
-                        {presentable.actionItems.map((item, i) => (
-                            <li key={i} className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed flex gap-1.5">
-                                <span className="flex-shrink-0">•</span>
-                                <span className="min-w-0">{item}</span>
+                        {presentable.actionItems.map((item, i) => {
+                            const state = note.followUpActionStates?.find(
+                                (candidate) => candidate.actionIndex === i && candidate.actionText === item,
+                            );
+                            const completed = Boolean(state?.completed);
+                            return (
+                            <li key={`${i}:${item}`} className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed flex items-start gap-1.5">
+                                <Button
+                                    variant="bare"
+                                    aria-label={`${completed ? "Mark incomplete" : "Mark completed"}: ${item}`}
+                                    aria-pressed={completed}
+                                    disabled={updatingActionIndex !== null}
+                                    onClick={() => onToggleAction(item, i)}
+                                    className="mt-0.5 flex-shrink-0 rounded-sm p-0.5 text-amber-800 dark:text-amber-200"
+                                >
+                                    <span className={`flex h-4 w-4 items-center justify-center rounded border ${completed ? "border-emerald-600 bg-emerald-600 text-white" : "border-amber-700 dark:border-amber-300"}`}>
+                                        {completed ? <CheckIcon className="h-3 w-3" /> : null}
+                                    </span>
+                                </Button>
+                                <span className={`min-w-0 ${completed ? "text-slate-500 line-through dark:text-zinc-400" : ""}`}>{item}</span>
+                                {completed && state?.completedAt ? (
+                                    <span className="flex-shrink-0 text-2xs text-slate-500 dark:text-zinc-400">
+                                        Completed{state.completedBy ? ` by ${state.completedBy}` : ""} · {formatLagosDayKeyLong(lagosDayKeyOf(state.completedAt))}
+                                    </span>
+                                ) : null}
                             </li>
-                        ))}
+                            );
+                        })}
                     </ul>
                 </div>
             )}
 
             {/* Next adjourned date — the diary fact, highlighted. */}
             {presentable.nextAdjourned && (
-                <div className="flex items-center gap-2 rounded-lg border border-primary-100 dark:border-primary-900/30 bg-primary-50/60 dark:bg-primary-900/10 px-3 py-2">
+                <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 ${isElapsed ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/40 dark:bg-rose-950/20" : "border-primary-100 bg-primary-50/60 dark:border-primary-900/30 dark:bg-primary-900/10"}`}>
                     <span className="text-2xs font-black uppercase tracking-wider text-primary-700 dark:text-primary-400 flex-shrink-0">Next Adjourned Date</span>
-                    <span className="text-xs font-semibold text-primary-800 dark:text-primary-300">{presentable.nextAdjourned}</span>
+                    <span className={`text-xs font-semibold ${isElapsed ? "text-rose-800 dark:text-rose-300" : "text-primary-800 dark:text-primary-300"}`}>{presentable.nextAdjourned}</span>
+                    {isElapsed ? <span className="flex-shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-2xs font-black uppercase text-rose-800 dark:bg-rose-900/50 dark:text-rose-200">Elapsed</span> : null}
                 </div>
             )}
 

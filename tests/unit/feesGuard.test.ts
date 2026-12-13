@@ -115,7 +115,7 @@ describe("D3: the surfaces", () => {
     expect(card).toContain('from "../ui"');
     const view = read("src/components/details/MatterDetailView.tsx");
     expect(view).toContain("import { FeesCard } from './FeesCard';");
-    expect(view).toContain("<FeesCard matterId={matterData.id} />");
+    expect(view).toContain("<FeesCard matterId={matterData.id} matter={matterData} />");
   });
 
   it("the card never formats money without the kobo converters", () => {
@@ -135,5 +135,24 @@ describe("D3: the surfaces", () => {
     const card = read("src/components/details/FeesCard.tsx");
     expect(card).toContain("nothing is preset");
     expect(card).toContain('placeholder="Filing fee / Service fee / Registry search"');
+  });
+
+  it("offers standard fee labels, exclusive modes, and an upcoming-hearing reminder", () => {
+    const card = read("src/components/details/FeesCard.tsx");
+    for (const label of [
+      "Appearance Fee",
+      "Filing Fee",
+      "Service / Bailiff Fee",
+      "Registry Search",
+      "Drafting / Motion Fee",
+      "Consultation / Retainer Fee",
+    ]) {
+      expect(card).toContain(label);
+    }
+    expect(card).toContain("setShowRecordForm(false)");
+    expect(card).toContain("setShowTemplates(false)");
+    expect(card).toContain("openModal(\"composeEmail\"");
+    expect(card).toContain("Send payment reminder");
+    expect(card).toContain('billingTiming: "pre_appearance"');
   });
 });
