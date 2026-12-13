@@ -1,0 +1,226 @@
+/**
+ * pwaInstall.ts — pure logic for the Add-to-Home-Screen install prompt.
+ *
+ * The interactive half lives in src/hooks/usePwaInstallPrompt.ts and the
+ * card in src/components/InstallPromptCard.tsx; everything testable
+ * without a DOM lives HERE so the deploy gate can lock it in.
+ *
+ * OWNER DIRECTION (2026-12-13):
+ *   - The prompt is STRICTLY post-sign-in and web-browser-only — never on
+ *     the Capacitor APK, never in an already-installed standalone shell,
+ *     never for anonymous visitors.
+ *   - The card is product-scoped: workspace users get
+ *     "Add PracticePro Atrium / Vega / Komplete to Home Screen";
+ *     residents and clients get their OWN portal-scoped cards —
+ *     "Add Resident Portal to Home Screen" /
+ *     "Add Client Portal to Home Screen".
+ *   - Copy stays honest: no offline/access claims (there is no service
+ *     worker); the subtitle promises one-tap access only.
+ */
+
+// ─── Persistence keys + cooldown ────────────────────────────────────────
+
+/** localStorage: epoch-ms timestamp of the last "Not now" dismissal. */
+export const LS_DISMISSED_AT = 'pp_pwa_install_dismissed_at_v1';
+/** localStorage: '1' once the app was installed from THIS browser (appinstalled). */
+export const LS_INSTALLED = 'pp_pwa_installed_v1';
+
+/** 21 days — the middle of the 14–30 day cooldown the spec calls for. */
+export const INSTALL_COOLDOWN_MS = 21 * 24 * 60 * 60 * 1000;
+
+/** Has a "Not now" cooldown not yet expired? (Pure — clock injected.) */
+export function cooldownActive(nowMs: number, dismissedAtMs: number | null): boolean {
+  if (dismissedAtMs === null) return false;
+  if (!Number.isFinite(dismissedAtMs)) return false;
+  return nowMs - dismissedAtMs < INSTALL_COOLDOWN_MS;
+}
+
+// ─── Install variant resolution ─────────────────────────────────────────
+
+export type InstallVariant =
+  | 'atrium'
+  | 'vega'
+  | 'komplete'
+  | 'resident-portal'
+  | 'client-portal';
+
+export interface InstallCopy {
+  /** Card title (exact owner-approved strings). */
+  title: string;
+  /** Card subtitle — shared, honest (one-tap access only). */
+  subtitle: string;
+  /** Manifest the browser should install under this context. */
+  manifestUrl: string;
+  /** 180px product mark shown in the card tile. */
+  markUrl: string;
+  markAlt: string;
+  /** Primary action label for Chromium-class browsers. */
+  installLabel: string;
+}
+
+const SUBTITLE = 'Quick one-tap access from your home screen or app drawer.';
+
+export const INSTALL_COPY: Record<InstallVariant, InstallCopy> = {
+  atrium: {
+    title: 'Add PracticePro Atrium to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/atrium/manifest.webmanifest',
+    markUrl: '/brand/atrium/apple-touch-icon.png',
+    markAlt: 'Atrium mark',
+    installLabel: 'Install',
+  },
+  vega: {
+    title: 'Add PracticePro Vega to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/vega/manifest.webmanifest',
+    markUrl: '/brand/vega/apple-touch-icon.png',
+    markAlt: 'Vega mark',
+    installLabel: 'Install',
+  },
+  komplete: {
+    title: 'Add PracticePro Komplete to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/komplete/manifest.webmanifest',
+    markUrl: '/brand/komplete/apple-touch-icon.png',
+    markAlt: 'Komplete mark',
+    installLabel: 'Install',
+  },
+  'resident-portal': {
+    title: 'Add Resident Portal to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/atrium/manifest-resident.webmanifest',
+    markUrl: '/brand/atrium/apple-touch-icon.png',
+    markAlt: 'Atrium mark',
+    installLabel: 'Install',
+  },
+  'client-portal': {
+    title: 'Add Client Portal to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/vega/manifest-client.webmanifest',
+    markUrl: '/brand/vega/apple-touch-icon.png',
+    markAlt: 'Vega mark',
+    installLabel: 'Install',
+  },
+};
+
+/**
+ * Resolve which install variant the CURRENT signed-in user should see.
+ *
+ * Portal roles win first — a resident of an Atrium estate and a client of
+ * a Vega firm get the PORTAL cards regardless of what their owning firm
+ * runs (a Komplete firm's tenants are still residents of its properties).
+ * Workspace users resolve off ProductContext's canonical product:
+ * 'atrium' | 'vega' | 'unified' (unified = Komplete).
+ *
+ * Returns null when the context cannot be trusted yet (hydration default
+ * or an unresolved role) — the caller must NOT render a card then.
+ */
+export function resolveInstallVariant(
+  role: string | undefined | null,
+  product: string | undefined | null,
+  isProductResolved: boolean,
+): InstallVariant | null {
+  const r = (role ?? '').toLowerCase();
+  if (r === 'tenant') return 'resident-portal';
+  if (r === 'client') return 'client-portal';
+  // Pending accounts are signed in but not approved — the workspace they
+  // would install is not one they can use yet. No prompt.
+  if (r === 'pending' || r === '') return null;
+
+  if (!isProductResolved) return null;
+  const p = (product ?? '').toLowerCase();
+  if (p === 'atrium' || p === 'property') return 'atrium';
+  if (p === 'vega' || p === 'legal') return 'vega';
+  if (p === 'unified' || p === 'komplete') return 'komplete';
+  return null;
+}
+
+// ─── Platform / environment detection ───────────────────────────────────
+
+/** Already running as an installed PWA (standalone display-mode / iOS)? */
+export function isStandaloneDisplay(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const mql = window.matchMedia?.('(display-mode: standalone)');
+    if (mql?.matches) return true;
+    // iOS Safari pre-13 standalone flag (still honoured for safety).
+    if ((window.navigator as any).standalone === true) return true;
+    // Minimal-ui also counts as "installed" — no prompt needed there.
+    const minimal = window.matchMedia?.('(display-mode: minimal-ui)');
+    if (minimal?.matches) return true;
+  } catch {
+    /* matchMedia unavailable — assume not standalone */
+  }
+  return false;
+}
+
+/**
+ * iOS / iPadOS browser (all engines are WebKit; beforeinstallprompt never
+ * fires) — these get the Share → Add to Home Screen hint instead of a
+ * native prompt button.
+ */
+export function isIOSWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iphone|ipod/i.test(ua)) return true;
+  // iPadOS 13+ masquerades as desktop Safari — the touch-point probe is
+  // the standard tell.
+  if (/ipad/i.test(ua)) return true;
+  if (/Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1) {
+    return true;
+  }
+  return false;
+}
+
+/** Desktop Safari (16.4+ supports Add to Dock; no beforeinstallprompt). */
+export function isDesktopSafari(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (isIOSWebKit()) return false;
+  const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(ua);
+  return isSafari;
+}
+
+export type InstallPlatform =
+  /** Chromium-class: beforeinstallprompt fires; native install UI. */
+  | 'chromium'
+  /** iOS/iPadOS: manual Share → Add to Home Screen hint. */
+  | 'ios'
+  /** Desktop Safari: File → Add to Dock hint. */
+  | 'safari-desktop'
+  /** No install path (e.g. Firefox desktop) — suppress cleanly. */
+  | 'unsupported';
+
+export function classifyInstallPlatform(hasDeferredPrompt: boolean): InstallPlatform {
+  if (isIOSWebKit()) return 'ios';
+  if (hasDeferredPrompt) return 'chromium';
+  if (isDesktopSafari()) return 'safari-desktop';
+  return 'unsupported';
+}
+
+// ─── Manifest href management ───────────────────────────────────────────
+
+const BUILD_SHA = (import.meta as any).env?.VITE_BUILD_SHA || 'pwa1';
+
+/** Cache-busted manifest href for a variant (fresh fetch per deploy). */
+export function manifestHrefFor(variant: InstallVariant): string {
+  const url = INSTALL_COPY[variant].manifestUrl;
+  return `${url}?v=${BUILD_SHA}`;
+}
+
+/** The default (company) manifest href, cache-busted the same way. */
+export function defaultManifestHref(): string {
+  return `/manifest.webmanifest?v=${BUILD_SHA}`;
+}
+
+/** Point <link rel="manifest"> at `href`; create the link if absent. */
+export function setManifestLink(href: string): void {
+  if (typeof document === 'undefined') return;
+  let link = document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'manifest');
+    document.head.appendChild(link);
+  }
+  if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+}

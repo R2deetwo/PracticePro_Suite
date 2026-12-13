@@ -24539,3 +24539,74 @@ Work Log:
   breakage. Brevo event-feed verdicts stayed NO-EVENTS-YET within the
   poll windows (feed lag); inbox arrival is verified on the owner's side
   in the woosh.dpdns.org inboxes.
+
+---
+Task ID: r91-pwa-install-prompt (2026-12-13)
+Task: Owner brief — add a non-intrusive, brand-styled Add-to-Home-Screen
+/ PWA install prompt card in the bottom-right across PracticePro (Atrium,
+Vega, Komplete), strictly gated to signed-in WEB BROWSER sessions (never
+the Capacitor APK, never an already-installed standalone shell), with
+product-scoped titles; follow-up owner direction the same day: residents
+and clients get their own portal-scoped cards ("Add Client/Resident
+Portal to Home Screen"). Then push to production.
+
+Work Log:
+- Installability foundations (the site had NO manifest at all):
+  scripts/generate-pwa-icons.cjs (sharp) renders 192/512 "any" +
+  maskable PNGs from the brand marks (public/icons/* for the company,
+  public/brand/{vega,atrium,komplete}/*); 6 manifests committed —
+  /manifest.webmanifest (PracticePro), per-product manifests, and the
+  two PORTAL manifests (Atrium Resident Portal / Vega Client Portal,
+  matching the portal document titles) — all standalone display, 4-icon
+  sets; <link rel=manifest> added to index.html.
+- src/utils/pwaInstall.ts (pure, unit-gated): role-FIRST variant
+  resolution — Tenant → resident-portal, Client → client-portal
+  (regardless of what the owning firm runs; a Komplete firm's tenant is
+  still a resident), workspace users off the RESOLVED ProductContext
+  (unresolved 'unified' hydration default never flashes a Komplete
+  card; Pending accounts suppressed); exact owner-approved titles
+  (Add PracticePro Atrium/Vega/Komplete… / Add Resident Portal… / Add
+  Client Portal to Home Screen); shared one-tap subtitle with NO
+  offline claims (no service worker exists to back them); 21-day
+  "Not now" cooldown arithmetic; standalone/iOS/desktop-Safari
+  detection; manifest href management (per-variant + cache-bust).
+- src/hooks/usePwaInstallPrompt.ts: beforeinstallprompt captured FROM
+  BOOT (Chromium fires it pre-auth; the event cannot be re-captured
+  after an unmount, so the card stays mounted and mutes visually
+  instead), appinstalled + standalone display-mode → permanent
+  suppression, visibilitychange re-check (iOS manual install path),
+  native-dialog dismissal starts the same cooldown, 8s appearance
+  delay after all gates pass.
+- src/components/InstallPromptCard.tsx: the card — ApkUpdateBanner's
+  proven register (brand accent bar, white/zinc-900 surface, shadow-2xl,
+  rounded-2xl) with the product mark tile, Button primitives (ui/
+  ratchet: zero new raw elements), Chromium [Install]+[Not now] vs
+  iOS/desktop-Safari hint rows (Share → Add to Home Screen / File →
+  Add to Dock — never a dead button); placement clears the BottomNav +
+  ALOA FAB (workspace) and the portal nav (portals) per context; keeps
+  <link rel=manifest> pointed at the current variant so the browser
+  installs what the card advertised; impersonation-safe (an admin
+  previewing a portal is not the portal's device).
+- Z-ladder: new installPrompt tier (1090 — above nav/FAB veil, below
+  the bulk-action bar) in BOTH Z_TIERS and Z_CLASS (the zTiers 1:1
+  governance test caught the first attempt that touched only Z_CLASS).
+- tests/unit/pwaInstall.test.ts (19 cases): variant resolution matrix,
+  exact titles + honest-copy assertions, cooldown boundaries
+  (21d expiry, NaN corruption), platform classification, and a
+  manifest-asset audit — every manifest referenced by a variant exists
+  on disk with 192/512 any+maskable icons present.
+- Local QA (pre-commit, harness since removed): built + served dist —
+  unauthenticated landing shows NO card after 10s with zero page
+  errors (DOM-level check); all 5 variants screenshotted desktop +
+  mobile (pixel-verified: card surface + green primary button present
+  in the bottom-right region).
+- Gates: root tsc --noEmit 0; vitest suite green (zTiers + pwaInstall
+  25/25; full run pre-fix caught only the Z_TIERS mapping); npm run
+  lint green (ui-primitives ratchet held at 2156); production build
+  green.
+
+Stage Summary:
+- The web app is now genuinely installable, and the prompt is strictly
+  post-sign-in, web-only, product/portal-scoped, cooldown-respecting,
+  and honest (no offline claims). APK and installed-standalone sessions
+  never see it.

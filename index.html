@@ -30,6 +30,12 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="mobile-web-app-capable" content="yes">
+  <!-- PWA install (2026-12-13): the base PracticePro manifest. Chromium
+       fires beforeinstallprompt off this + the icons; the app swaps the
+       href per resolved product/portal context at runtime (see
+       src/components/InstallPromptCard.tsx) so what the user installs
+       carries the right name and mark. -->
+  <link rel="manifest" href="/manifest.webmanifest" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="PracticePro">

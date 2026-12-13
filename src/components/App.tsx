@@ -153,6 +153,7 @@ import ToastContainer from './ToastContainer';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
+import InstallPromptCard from './InstallPromptCard';
 import TermsAcceptance, { hasAcceptedCurrentTerms, expectedTermsVersionFor, TERMS_VERSION } from './TermsAcceptance';
 
 import BottomNav from './BottomNav';
@@ -2367,6 +2368,17 @@ export const App: React.FC = () => {
                 prompt when a new APK build is available and verified healthy.
                 Auth-gated — only shown to logged-in users. */}
             {currentUser && <ApkUpdateBanner />}
+            {/* PWA install card (2026-12-13) — the OPPOSITE gate: web
+                browser only, never the APK. Self-gating (auth + product
+                context + installability + cooldown all live inside), but
+                it must stay MOUNTED from boot — Chromium fires
+                beforeinstallprompt before anyone signs in and the event
+                cannot be re-captured after an unmount — so `hidden` is a
+                visual mute for the splash and the Vox capture view, not
+                an unmount. Product-scoped: workspace users get "Add
+                PracticePro Atrium/Vega/Komplete…", residents and clients
+                get "Add Resident/Client Portal to Home Screen". */}
+            <InstallPromptCard hidden={isQuickCapture || flowState === 'splash'} />
             {/* V7 (B: overflow markers) — visible truncation notice. When a
                 firm table hits getFirmData's 1000-row cap the rows beyond it
                 are NOT synced; this banner says so instead of letting the

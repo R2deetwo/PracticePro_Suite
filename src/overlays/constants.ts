@@ -89,6 +89,9 @@ const MOBILE = {
   bottomNavVeil: 1001,
   /** Sheets above the nav. */
   bottomNavSheet: 1002,
+  /** PWA install card (2026-12-13) — above nav + FAB veil, below the
+   *  bulk-action bar: a passive nudge never outranks a working surface. */
+  installPrompt: 1090,
   /** Bulk-action bar. */
   bulkBar: 1100,
 } as const;
@@ -218,6 +221,11 @@ export const Z_CLASS = {
   bottomNav: 'z-[1000]',
   bottomNavVeil: 'z-[1001]',
   bottomNavSheet: 'z-[1002]',
+  // PWA install card (2026-12-13): floats above the bottom nav and the
+  // ALOA FAB veil (its offsets clear them physically), below the bulk
+  // action bar and every modal — a passive nudge must never outrank a
+  // working surface.
+  installPrompt: 'z-[1090]',
   bulkBar: 'z-[1100]',
   // DOCKED
   panelVeil: 'z-[1999]',
