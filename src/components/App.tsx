@@ -155,6 +155,9 @@ import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
 import InstallPromptCard from './InstallPromptCard';
+// Standalone plan Phase 2: the product-mode flag (default OFF — Atrium
+// deployments see nothing change; ON = the default route is /sentry).
+import { standaloneDefaultRoute } from '../utils/sentryStandalone';
 import TermsAcceptance, { hasAcceptedCurrentTerms, expectedTermsVersionFor, TERMS_VERSION } from './TermsAcceptance';
 
 import BottomNav from './BottomNav';
@@ -1775,6 +1778,16 @@ export const App: React.FC = () => {
 
     const renderAppContent = () => {
         const portalRoute = parsePortalRoute(location.pathname);
+
+        // ── STANDALONE PRODUCT MODE (standalone plan Phase 2) ────────────
+        // VITE_SENTRY_STANDALONE=1: the default route becomes /sentry (the
+        // Sentry Access portal) — for anonymous visitors AND signed-in
+        // users alike. OFF by default: Atrium deployments see nothing change
+        // (every existing route keeps working; direct navigation unaffected).
+        if (location.pathname === '/' && standaloneDefaultRoute()) {
+            navigate('/sentry', { replace: true });
+            return null;
+        }
 
         // ── SECURITY: Portal user boundary guard ──
         // If a portal user (Client/Tenant) is authenticated but NOT on a portal route,

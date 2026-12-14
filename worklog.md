@@ -25111,3 +25111,27 @@ no lease workflow touched.
   (rows ready / bad rows) + the 4-field Quick add form. No new routes.
 - GATES: vitest 5,423+1 skipped (4 new sentryOnboarding tests); tsc x2
   clean; identity / tokens / ratchet 2152 / audit-gate all held.
+
+## r98-sentry-standalone-phase2 (2026-12-15) — the VITE_SENTRY_STANDALONE product flag
+
+The standalone plan's Phase 2 (the visible "standalone product"). The
+/sentry shell itself (own layout/branding, all three role surfaces) was
+already built in the CSO round — this phase is the flag + the landmark.
+
+- src/utils/sentryStandalone.ts: isSentryStandalone() /
+  standaloneDefaultRoute() — reads VITE_SENTRY_STANDALONE (1/true/on),
+  OFF BY DEFAULT (the plan's rule 2: Atrium users see nothing change).
+- App.tsx: flag ON → '/' redirects to /sentry (replace) for anonymous AND
+  signed-in users. Only the DEFAULT route moves — every existing route
+  keeps working by direct navigation (flipping back = unsetting one env
+  var). Later, per the plan: sentry.yourdomain.com → same Vercel project
+  with a rewrite to /sentry — zero code change.
+- LANDMARK TEST (tests/unit/sentryStandalone.test.ts): default OFF pinned
+  (unset env → no redirect); the ON redirect wired exactly once; the
+  /sentry path fully configures an estate (CSO + rotation + onboarding +
+  verify + gate log) with the import graph provably free of Atrium
+  financial/legal surfaces, and the portal renders no workspace chrome.
+- .env.example documents VITE_SENTRY_STANDALONE (build-time: set in
+  Vercel's env before build).
+- GATES: full suite green (5,426+1 skipped — 3 new); tsc x2 clean;
+  identity / tokens / ratchet 2152 / audit-gate all held.
