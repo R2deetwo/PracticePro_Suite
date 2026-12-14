@@ -1382,6 +1382,8 @@ export const getSentryEstateSettingsAdmin = query({
         rotationSchedule: r.rotationSchedule ?? "manual",
         nextRotationAt: r.nextRotationAt ?? null,
         lastRotationAt: r.lastRotationAt ?? null,
+        // SENTRY EXTERNAL SYNC (Phase 1): the outbound gate-event webhook URL.
+        outboundWebhookUrl: r.outboundWebhookUrl ?? null,
         activeShift: shift
           ? {
               number: shift.shiftNumber,
@@ -1407,6 +1409,9 @@ export const saveSentryEstateSettings = mutation({
     csoEmail: v.optional(v.string()),
     csoPhone: v.optional(v.string()),
     rotationSchedule: v.optional(v.string()),
+    // SENTRY EXTERNAL SYNC (Phase 1): outbound gate-event webhook URL
+    // (https?:// only; empty clears it).
+    outboundWebhookUrl: v.optional(v.string()),
     userEmail: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
   },
@@ -1436,6 +1441,10 @@ export const saveSentryEstateSettings = mutation({
     if (!ROTATION_SCHEDULES.includes(schedule as any)) {
       throw new Error("Rotation schedule must be one of: manual only, every 12 hours, every 24 hours, weekly.");
     }
+    const webhookUrl = (args.outboundWebhookUrl || "").trim();
+    if (webhookUrl && !/^https?:\/\//i.test(webhookUrl)) {
+      throw new Error("Outbound webhook URL must start with http:// or https://.");
+    }
 
     const now = Date.now();
     const estateName = String(property.name || property.address || "estate");
@@ -1451,6 +1460,7 @@ export const saveSentryEstateSettings = mutation({
         estateName,
         rotationSchedule: schedule,
         nextRotationAt: nextRotationAt ?? undefined,
+        outboundWebhookUrl: webhookUrl || undefined,
         updatedAt: now,
       });
     } else {
@@ -1464,6 +1474,7 @@ export const saveSentryEstateSettings = mutation({
         csoPhone: csoPhone || undefined,
         rotationSchedule: schedule,
         nextRotationAt: nextRotationAt ?? undefined,
+        outboundWebhookUrl: webhookUrl || undefined,
         createdAt: now,
         updatedAt: now,
       });

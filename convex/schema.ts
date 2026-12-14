@@ -438,11 +438,20 @@ export default defineSchema({
     whatsappOptIn: v.optional(v.boolean()),
     whatsappOptInAt: nullableString,
     lastInboundWhatsAppAt: nullableString,
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // The resident's id in an EXTERNAL PMS/FM system (set via CSV import or
+    // the sync webhook) + the estate-side suspension flag. Never used for
+    // auth — only for the external-matching fields on gate-event webhooks
+    // and the enforceActiveUnitStatus pass-minting gate.
+    externalResidentId: nullableString,
+    accessStatus: v.optional(v.union(v.literal('active'), v.literal('suspended'))),
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .searchIndex("search_name", { searchField: "name" })
     // Phase 4 (perf): inbound WhatsApp/SMS tenant matching (sentry.ts)
     // previously full-scanned contacts on EVERY message. Exact-match seek.
-    .index("by_phone", ["phone"]),
+    .index("by_phone", ["phone"])
+    // Sentry external sync: resident lookup by the PMS's own id.
+    .index("by_firm_external_resident", ["firmId", "externalResidentId"]),
 
   tasks: defineTable({
     firmId: nullableString,
@@ -1433,6 +1442,11 @@ export default defineSchema({
     remindersEnabled: nullableBoolean,
     // Max consecutive reminders before auto-pause (default 7)
     reminderCoolOffDays: nullableNumber,
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // Default false. When true AND a synced accessStatus is 'suspended',
+    // NEW pass creation for that unit's resident is blocked — while
+    // verification of EXISTING passes stays fast (the Gemini spec split).
+    enforceActiveUnitStatus: v.optional(v.boolean()),
     id: nullableString, // Legacy ID from frontend
     userId: nullableString, // Legacy ID from frontend
     createdAt: nullableString,
@@ -1499,6 +1513,15 @@ export default defineSchema({
     notes: nullableString,
     source: nullableString,              // 'allocation' | 'record_existing' | 'renewal' | 'transfer'
     idempotencyKey: nullableString,      // concurrent-submission duplicate guard
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // The unit's + resident's ids in an EXTERNAL PMS/FM system, and the
+    // estate-side suspension flag synced from it. When the estate turns on
+    // properties.enforceActiveUnitStatus, a 'suspended' tenancy blocks NEW
+    // pass creation for that unit's resident (verification of EXISTING
+    // passes stays fast — exactly the Gemini spec's split).
+    externalUnitId: nullableString,
+    externalResidentId: nullableString,
+    accessStatus: v.optional(v.union(v.literal('active'), v.literal('suspended'))),
     // ── Legacy arrears fields (retained from the original schema). ──
     arrearsFrom: nullableString,
     arrearsTo: nullableString,
@@ -1513,7 +1536,9 @@ export default defineSchema({
     .index("by_firm_unit_key", ["firmId", "unitKey"])
     .index("by_tenant_user", ["tenantUserId"])
     .index("by_tenant_contact", ["tenantContactId"])
-    .index("by_idempotency", ["idempotencyKey"]),
+    .index("by_idempotency", ["idempotencyKey"])
+    // Sentry external sync: the external PMS's unit id → tenancy lookup.
+    .index("by_property_external_unit", ["propertyId", "externalUnitId"]),
 
   // 4. Pre-typed / System Tables (Maintained as-is)
   memories: defineTable({
@@ -3292,6 +3317,14 @@ export default defineSchema({
     rotationSchedule: v.optional(v.string()),
     lastRotationAt: v.optional(v.number()),
     nextRotationAt: v.optional(v.number()),  // null while 'manual'
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // Outbound gate-event webhook (check-in / check-out): when set, every
+    // check-in/out POSTs the event payload (with externalUnitId /
+    // externalResidentId when the tenancy carries them) to this URL,
+    // signed X-Sentry-Sync-Signature-256 (HMAC-SHA256 of the raw body with
+    // SENTRY_SYNC_WEBHOOK_SECRET). Best-effort delivery — never blocks the
+    // gate transaction.
+    outboundWebhookUrl: v.optional(v.string()),
     // ── In-flight CSO OTP (login codes) ────────────────────────────────
     // sha256 of the 6-digit code; TTL + attempt rules from
     // codeVerification.ts (the shared login-code rules — no second copy).

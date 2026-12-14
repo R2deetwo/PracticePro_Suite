@@ -45,6 +45,9 @@ import {
   touchPortalSession,
   type ResolvedPortalSession,
 } from "./sentryPortalCore";
+// SENTRY EXTERNAL SYNC (standalone plan Phase 1): the outbound gate-event
+// webhook payload builder (pure) — dispatched from check-in/check-out.
+import { buildGateEventPayload } from "./sentryExternalSync";
 
 // ─── ROUND SENTRY 4: passRef (non-guessable pass identifier) ──────────────
 // 12 chars from an ambiguity-free 31-symbol alphabet (no I/L/O/0/1) drawn
@@ -399,6 +402,31 @@ export const generateVisitorToken = mutation({
     // Fetch property details (for denormalized gate display)
     const property: any = await ctx.db.get(args.propertyId as any);
     if (!property) throw new Error("Property not found");
+
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, the Gemini spec) ──
+    // When the estate turns on enforceActiveUnitStatus, a unit whose synced
+    // accessStatus is 'suspended' (pushed by the external PMS via
+    // syncExternalUnitStatus) blocks NEW pass creation for its resident.
+    // Verification of EXISTING passes stays fast — nothing below the mint
+    // path changes.
+    if (property.enforceActiveUnitStatus === true) {
+      const tenancies: any[] = await ctx.db
+        .query("tenancies")
+        .withIndex("by_tenant_user", (q: any) => q.eq("tenantUserId", args.residentId))
+        .collect();
+      const mine = tenancies.filter(
+        (t) => String(t.propertyId) === String(args.propertyId) && t.status === "active",
+      );
+      const suspendedTenancy = mine.find((t) => t.accessStatus === "suspended");
+      const suspendedContact: any = suspendedTenancy?.tenantContactId
+        ? await ctx.db.get(suspendedTenancy.tenantContactId).catch(() => null)
+        : null;
+      if (suspendedTenancy || suspendedContact?.accessStatus === "suspended") {
+        throw new Error(
+          "UNIT_ACCESS_SUSPENDED: your unit's access is currently suspended at this estate (synced from your property manager's system). Contact your property manager — existing passes are unaffected."
+        );
+      }
+    }
 
     // Fetch resident user record by _id
     const resident: any = await ctx.db.get(args.residentId as any);
@@ -1053,6 +1081,39 @@ export const checkInVisitor = mutation({
       }
     } catch { /* notifications never block the gate */ }
 
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1): the outbound
+    //    gate-event webhook. Best-effort — scheduled, never blocking. The
+    //    payload carries externalUnitId / externalResidentId when the
+    //    resident's tenancy has them, so the external PMS can match the
+    //    event to its own records.
+    try {
+      const residentTenancies: any[] = await ctx.db
+        .query("tenancies")
+        .withIndex("by_tenant_user", (q: any) => q.eq("tenantUserId", String(token.residentId)))
+        .collect();
+      const tenancy = residentTenancies.find(
+        (t) => String(t.propertyId) === String(args.propertyId) && t.status === "active",
+      );
+      await ctx.scheduler.runAfter(0, internal.sentryExternalSync.dispatchGateEventWebhook, {
+        propertyId: args.propertyId,
+        payload: buildGateEventPayload({
+          event: "check_in",
+          estateId: args.propertyId,
+          estateName: token.propertyName,
+          unitId: token.unitId ?? null,
+          unitName: token.unitName ?? null,
+          externalUnitId: tenancy?.externalUnitId ?? null,
+          externalResidentId: tenancy?.externalResidentId ?? null,
+          residentId: String(token.residentId),
+          residentName: token.residentName,
+          visitorName: token.visitorName,
+          visitType: token.visitType ?? "personal",
+          timestamp: now,
+          shiftLabel,
+        }),
+      });
+    } catch { /* the webhook is best-effort — never blocks the gate */ }
+
     return { success: true, checkedInAt: now };
   },
 });
@@ -1151,6 +1212,36 @@ export const checkOutVisitor = mutation({
       checkedInBy: token.checkedInBy ?? (portalSession?.shiftLabel ?? undefined),
       updatedAt: now,
     });
+
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1): the outbound
+    //    check-out webhook — same shape as check-in, external ids included.
+    try {
+      const residentTenancies: any[] = await ctx.db
+        .query("tenancies")
+        .withIndex("by_tenant_user", (q: any) => q.eq("tenantUserId", String(token.residentId)))
+        .collect();
+      const tenancy = residentTenancies.find(
+        (t) => String(t.propertyId) === String(args.propertyId) && t.status === "active",
+      );
+      await ctx.scheduler.runAfter(0, internal.sentryExternalSync.dispatchGateEventWebhook, {
+        propertyId: args.propertyId,
+        payload: buildGateEventPayload({
+          event: "check_out",
+          estateId: args.propertyId,
+          estateName: token.propertyName,
+          unitId: token.unitId ?? null,
+          unitName: token.unitName ?? null,
+          externalUnitId: tenancy?.externalUnitId ?? null,
+          externalResidentId: tenancy?.externalResidentId ?? null,
+          residentId: String(token.residentId),
+          residentName: token.residentName,
+          visitorName: token.visitorName,
+          visitType: token.visitType ?? "personal",
+          timestamp: now,
+          shiftLabel: portalSession?.shiftLabel ?? token.checkedInBy ?? null,
+        }),
+      });
+    } catch { /* best-effort — never blocks the gate */ }
 
     return { success: true, checkedOutAt: now };
   },

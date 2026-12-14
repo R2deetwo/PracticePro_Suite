@@ -2,6 +2,9 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { handleChakraWebhook } from "./sentryWebhook";
+// SENTRY EXTERNAL SYNC (standalone plan Phase 1): the external PMS's
+// HMAC-signed push door for unit/resident accessStatus.
+import { handleSentrySyncWebhook } from "./sentryExternalSync";
 import { handlePaystackWebhookImpl } from "./paystack";
 import { decodeUnsubscribeToken } from "./emailBranding";
 import { verifyReplyToken } from "./pushReplyAuth";
@@ -43,6 +46,15 @@ http.route({
   path: "/chakra/webhook",
   method: "POST",
   handler: handleChakraWebhook,
+});
+
+// Sentry external sync — the external PMS pushes unit/resident accessStatus.
+// Fail-closed HMAC (X-Sentry-Sync-Signature-256 over the raw body with
+// SENTRY_SYNC_WEBHOOK_SECRET) — the same contract as /chakra/webhook.
+http.route({
+  path: "/sentry/sync",
+  method: "POST",
+  handler: handleSentrySyncWebhook,
 });
 
 // Paystack webhook — receives payment confirmation events.

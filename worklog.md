@@ -25039,3 +25039,49 @@ Portal PWAs — strictly isolated from PracticePro hub and Vega.
 - ENV: no new vars. WOOSH_API_KEY (already documented in .env.example)
   activates the gatehouse identity provisioning + password reveal; the
   portal hides those affordances cleanly until it is set.
+
+## r98-sentry-standalone-phase1 (2026-12-15) — external PMS sync hooks (no UI yet)
+
+Owner brief: the SENTRY-ACCESS-STANDALONE-PLAN.md, Phase 1 (backend
+decoupling + external PMS/FM hooks), rolled out in the plan's order
+(Phase 1 → 3 → 2; Phase 4 monetization deferred to its own PR).
+
+- ADDITIVE SCHEMA (never rename/delete; no signature changes):
+  - tenancies + contacts: externalUnitId / externalResidentId /
+    accessStatus ('active'|'suspended') + the by_property_external_unit /
+    by_firm_external_resident indexes. (The plan's "units table" maps to
+    THIS repo's tenancies ledger — units are untyped embedded arrays on
+    properties; the tenancy is the canonical unit+resident record.)
+  - properties: enforceActiveUnitStatus (default false).
+  - sentry_estate_settings: outboundWebhookUrl (+ admin save/get wired,
+    https?://-validated; empty clears it).
+- INBOUND sync — two doors into one internal mutation:
+  - POST /sentry/sync (http.ts): fail-closed HMAC (X-Sentry-Sync-
+    Signature-256 over the RAW body with SENTRY_SYNC_WEBHOOK_SECRET —
+    unset → 503, missing header → 400, bad HMAC → 401; the same contract
+    as /chakra/webhook). Body {estateId, externalUnitId|unitId,
+    externalResidentId?, accessStatus} — matches tenancies by the PMS's
+    unit id AND/OR the internal id shapes, patches accessStatus, keeps
+    the tenancy's contact in step, writes an audit row.
+  - api.sentryExternalSync.syncExternalUnitStatus (admin session,
+    throttled 120/min) — the CSV-import / manual-sync door for Phase 3.
+- OUTBOUND gate-event webhook: every check-in/check-out schedules
+  dispatchGateEventWebhook (best-effort, never blocks the gate). Payload
+  carries the plan's required externalUnitId / externalResidentId when
+  the tenancy has them (+ estate, unit, resident, visitor, visitType,
+  timestamp, admitting shift label). Delivery diagnostics land in
+  audit_logs (delivered (status) / failed: reason).
+- ENFORCEMENT (the Gemini spec split): generateVisitorToken now blocks
+  NEW pass creation when properties.enforceActiveUnitStatus && the
+  resident's active tenancy is synced 'suspended' (clear
+  UNIT_ACCESS_SUSPENDED error) — verification of EXISTING passes is
+  untouched and fast. Flag off (the default) = nothing changes.
+- MODULE BOUNDARY (plan rule 1): sentry modules import only shared
+  auth/crypto helpers — pinned by the extended module-boundary test.
+- GATES: vitest 5,419+1 skipped (6 new sentryExternalSync tests: inbound
+  flip by external+internal id, enforcement split, payload builder,
+  webhook scheduling, module boundary); tsc x2 clean; identity audit,
+  design tokens, ui-primitives ratchet (2152), audit-gate all held.
+- ENV: new optional SENTRY_SYNC_WEBHOOK_SECRET documented in
+  .env.example (inbound sync + outbound signing; unset = the sync
+  webhook stays OFF — fail-closed 503, and outbound delivers unsigned).
