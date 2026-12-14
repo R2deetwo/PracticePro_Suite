@@ -25135,3 +25135,28 @@ already built in the CSO round — this phase is the flag + the landmark.
   Vercel's env before build).
 - GATES: full suite green (5,426+1 skipped — 3 new); tsc x2 clean;
   identity / tokens / ratchet 2152 / audit-gate all held.
+
+## r98-sentry-standalone-closeout (2026-12-15) — production state + ops notes
+
+- ALL THREE PHASES LIVE (each own commit → CI green → own promote):
+  - Phase 1 (995acef3 → promote run 49382823957) — v1.0.1021, build-1449
+  - Phase 3 (46865374 → promote run 49385142074) — v1.0.1022, build-1450
+  - Phase 2 (38087977 → promote run 49387137674) — v1.0.1023, build-1451
+    family; live-verified healthy on practice-pro-vega.vercel.app:
+    /sentry HTTP 200, the sync webhook live + fail-closed at
+    https://gregarious-malamute-537.convex.cloud/http/sentry/sync
+    (503 until SENTRY_SYNC_WEBHOOK_SECRET is set — probed live).
+  - The r96-stage (CSO round) promoted earlier: v1.0.1020, build-1448.
+- Phase 4 (addonCatalog/paystack monetization) deliberately DEFERRED to
+  its own future PR per the plan ("do this after Phases 1-3 are live");
+  nothing here gates on it.
+- Pre-existing failure carried through every CI run this session: the
+  Cloudflare "Workers Builds: practiceprovega" check — the expired
+  CLOUDFLARE_API_TOKEN first observed in the r89 round (documented there);
+  it fails identically on the r96 commit that has been live for days. The
+  owner must rotate that token; nothing in this session caused it and the
+  Vercel + Convex production legs are green.
+- ENV (all optional, documented in .env.example): WOOSH_API_KEY (gatehouse
+  identity provisioning + password reveal), SENTRY_SYNC_WEBHOOK_SECRET
+  (inbound sync + outbound signing — 503/unset), VITE_SENTRY_STANDALONE
+  (build-time product flag, OFF by default).
