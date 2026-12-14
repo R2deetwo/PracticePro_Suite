@@ -11,6 +11,7 @@ import { useDataActions } from '../../contexts/DataContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { getAssistantName } from '../../utils/assistantIdentity';
 import { useMatterState } from '../../contexts/MatterContext';
+import { isNativePlatform } from '../../utils/capacitor';
 
 interface ContactFormProps {
     onAddContact: (contact: Omit<Contact, 'id'>, createPortalAccount: boolean) => void;
@@ -104,18 +105,59 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
     }, [addToast]);
 
     useEffect(() => {
+        // CHUNK 5: import works on BOTH desktop (Chromium Web Contact Picker
+        // API) and mobile/APK (Capacitor Contacts plugin — the WebView has no
+        // navigator.contacts, so support is declared via isNativePlatform()).
         if ('contacts' in navigator && 'ContactsManager' in window) {
             (navigator as any).contacts.getProperties().then((props: string[]) => {
                 setPickerSupport({
                     isSupported: true,
                     availableProperties: props
                 });
-            });
+            }).catch(() => { /* picker probe failed — leave unsupported */ });
+        } else if (isNativePlatform()) {
+            setPickerSupport({ isSupported: true, availableProperties: [] });
         }
     }, []);
 
     const handlePickContact = async () => {
         try {
+            // ─── Native (APK) path: Capacitor Contacts plugin ───
+            if (isNativePlatform()) {
+                const { Contacts } = await import('@capacitor-community/contacts');
+                const perm = await Contacts.requestPermissions();
+                if (perm.contacts && perm.contacts !== 'granted') {
+                    addToast('Contact permission denied — enable it in app settings to import.', { type: 'error' });
+                    return;
+                }
+                const { contact } = await Contacts.pickContact({
+                    projection: {
+                        name: true,
+                        emails: true,
+                        phones: true,
+                        urls: true,
+                        postalAddresses: true,
+                        organization: true,
+                    },
+                });
+                // Map every available field; OPTIONAL fields (website,
+                // company, job title, address) are only applied when the
+                // device contact actually carries them — never forced.
+                if (contact.name?.display) setName(contact.name.display);
+                if (contact.emails?.[0]?.address) setEmail(contact.emails[0].address!);
+                if (contact.phones?.[0]?.number) setPhone(contact.phones[0].number!);
+                if (contact.urls && contact.urls.length > 0 && contact.urls[0]) setWebsite(String(contact.urls[0]));
+                const addr = contact.postalAddresses?.[0];
+                if (addr) {
+                    setAddress([addr.street, addr.city, addr.region, addr.country].filter(Boolean).join(', '));
+                }
+                if (contact.organization?.company) setCompanyName(contact.organization.company);
+                if (contact.organization?.jobTitle) setJobTitle(contact.organization.jobTitle);
+                addToast('Contact details imported from device.', { type: 'success' });
+                return;
+            }
+
+            // ─── Web path: Chromium Contact Picker API ───
             const props = ['name', 'email', 'tel', 'address'].filter(
                 p => pickerSupport.availableProperties.includes(p)
             );
@@ -135,6 +177,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             }
         } catch (error) {
             console.error('Contact picker error:', error);
+            addToast('Could not import from device contacts.', { type: 'error' });
         }
     };
 
@@ -325,14 +368,13 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                         </div>
                         <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">General info</h3>
                         {pickerSupport.isSupported && !isEditing && (
-                            <button 
+                            <button
                                 type="button"
                                 onClick={handlePickContact}
-                                className="ml-auto px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-primary-600 to-indigo-600 text-white text-3xs font-black uppercase tracking-wide-label rounded-lg shadow-xl shadow-primary-500/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 border border-white/10 group overflow-hidden relative"
+                                className="ml-auto px-4 py-2 bg-primary-600 text-white text-3xs font-black uppercase tracking-wide-label rounded-lg shadow-md shadow-primary-600/25 hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2"
                             >
-                                <div className="absolute inset-0 bg-white/20 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 ease-in-out skew-x-12" />
-                                <PhoneIcon className="w-3.5 h-3.5 relative z-10" /> 
-                                <span className="relative z-10">Import from Device</span>
+                                <PhoneIcon className="w-3.5 h-3.5" />
+                                <span>Import from Device</span>
                             </button>
                         )}
                     </div>

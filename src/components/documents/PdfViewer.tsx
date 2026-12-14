@@ -3,6 +3,7 @@ import { Button } from '../ui';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
     ChevronLeft,
+    ChevronDown,
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
@@ -62,6 +63,10 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
     // ─── UI state ─────────────────────────────────────────────────────
     const [viewMode, setViewMode] = useState<ViewMode>('single');
     const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-page' });
+    // Collapsible viewer tools strip (design-token merge): the controls row
+    // (page nav, zoom, rotate, thumbnails, print, download) is hidden by
+    // default so the document sheet gets maximum vertical breathing room.
+    const [toolsOpen, setToolsOpen] = useState(false);
     // Viewer rotation in 90° clockwise steps (0 | 90 | 180 | 270). Shared by
     // all pages; per viewer session only — nothing persisted.
     const [rotation, setRotation] = useState(0);
@@ -524,11 +529,12 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
             onTouchEnd={handleTouchEnd}
         >
             {/* ─── Top toolbar ─── */}
-            {/* flex-wrap: at 390px the three clusters (file info / page nav /
-                view-zoom-rotate-print controls) exceed one row; without
-                wrap the rightmost controls were clipped by the viewer's
-                overflow-hidden frame. On wrap, controls flow to a second
-                row instead of being cut off. */}
+            {/* Row 1 (always visible): file info on the left; page indicator +
+                compact "Tools" toggle pill on the right. The full controls
+                strip (page nav, view modes, zoom, rotate, thumbnails, print,
+                download) expands in a second row only when Tools is open,
+                giving the document sheet maximum vertical breathing room by
+                default. flex-wrap retained for narrow panes. */}
             <div
                 className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
                     isDark
@@ -538,7 +544,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
             >
                 {/* Left: file info ONLY — no close button here anymore
                     (2026-12-01 immersive-bar cleanup): the × lives in the
-                    right toolbar beside Print, matching its styling. Left
+                    tools strip beside Print, matching its styling. Left
                     side = file type badge + document name, nothing else. */}
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-red-50 dark:bg-red-900/20 flex items-center justify-center">
@@ -557,6 +563,42 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                     </div>
                 </div>
 
+                {/* Right: right-aligned page indicator + Tools toggle pill */}
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <span
+                        className={`text-2xs font-bold w-16 text-center tabular-nums ${
+                            isDark ? 'text-zinc-400' : 'text-slate-500 dark:text-zinc-400'
+                        }`}
+                    >
+                        {currentPage} / {numPages || '–'}
+                    </span>
+                    <button
+                        onClick={() => setToolsOpen(o => !o)}
+                        className={`h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 transition-colors ${
+                            toolsOpen
+                                ? 'bg-primary-600 text-white hover:bg-primary-700'
+                                : 'bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600'
+                        }`}
+                        aria-expanded={toolsOpen}
+                        aria-controls="pdf-tools-strip"
+                        title="Toggle viewer tools"
+                    >
+                        Tools
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                </div>
+            </div>
+
+            {/* ─── Collapsible viewer tools strip (expanded state) ─── */}
+            {toolsOpen && (
+            <div
+                id="pdf-tools-strip"
+                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
+                    isDark
+                        ? 'bg-zinc-900 border-zinc-800'
+                        : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
+                }`}
+            >
                 {/* Center: page navigation */}
                 <div className="flex items-center gap-1 flex-shrink-0">
                     <button
@@ -575,13 +617,6 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                     >
                         <ChevronLeft className="w-4 h-4" />
                     </button>
-                    <span
-                        className={`text-2xs font-bold w-16 text-center ${
-                            isDark ? 'text-zinc-400' : 'text-slate-500 dark:text-zinc-400'
-                        }`}
-                    >
-                        {currentPage} / {numPages || '–'}
-                    </span>
                     <button
                         onClick={nextPage}
                         disabled={currentPage >= numPages}
@@ -740,6 +775,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                     )}
                 </div>
             </div>
+            )}
 
             {/* ─── Page area ─── */}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">

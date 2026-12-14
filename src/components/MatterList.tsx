@@ -213,14 +213,21 @@ const MatterCardItem: React.FC<{
                                 {overdueTasks.length > 0 && (
                                     <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">{overdueTasks.length} overdue</span>
                                 )}
-                                {assignedUsers.length > 0 && (
+                            </div>
+                            {/* Assignee avatars on their OWN consistent line below the
+                                stage/date row — every card wraps identically no matter
+                                how long the title is (owner report: long titles like
+                                "Femi Owolabi & Toheeb Rashid — Criminal Arraignment"
+                                made avatars wrap unpredictably when inline). */}
+                            {assignedUsers.length > 0 && (
+                                <div className="flex items-center mt-1">
                                     <span className="flex -space-x-1" aria-label={`${assignedUsers.length} assigned`}>
                                         {assignedUsers.slice(0, 4).map((user: any) => (
                                             <div key={user.id} className={`w-4 h-4 rounded-full border border-white dark:border-zinc-800 flex items-center justify-center text-[7px] text-white font-bold ${getUserColor(user.name)}`}>{getInitials(user.name)}</div>
                                         ))}
                                     </span>
-                                )}
-                            </div>
+                                </div>
+                            )}
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
                             {isClosed ? (
@@ -493,7 +500,7 @@ export const MatterList: React.FC<MatterListProps> = ({ viewMode: propViewMode, 
                         <select
                             value={typeFilter}
                             onChange={(e) => setTypeFilter(e.target.value)}
-                            className="bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-slate-700 dark:text-zinc-300 font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
+                            className="ml-auto bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-slate-700 dark:text-zinc-300 font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
                         >
                             <option value="all">All Practice Areas</option>
                             {uniqueTypes.map((type: any) => (

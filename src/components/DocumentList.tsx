@@ -174,7 +174,8 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
             {/* Row 1: Top Header Bar — Documents heading on left; DraftPro pill, + New pill, and ⋮ menu on right (all 36px height). */}
             <div className="sticky top-0 z-30 flex-shrink-0 pt-3.5 pb-2.5 px-4 bg-white dark:bg-zinc-900">
                 <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight truncate">Documents</h2>
+                    {/* Heading scale parity with Matters & Properties (text-xl sm:text-3xl). */}
+                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight truncate">Documents</h2>
                     <div className="flex items-center gap-2 flex-shrink-0">
                         {/* DraftPro secondary pill */}
                         <Button
@@ -253,8 +254,16 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
 
                         {/* Compact circular three-dots ("⋮") menu */}
                         <div ref={moreAnchorRef} className="flex-shrink-0">
+                            {/* iconOnly is REQUIRED here: variant="bare" alone injects
+                                the default md padding (px-4 py-2), whose 32px inside the
+                                36px circle squeezed the w-4 SVG down to a 2px viewport —
+                                the "empty circle" defect (same root cause as the blank
+                                rotate buttons in PdfViewer). iconOnly swaps the padding
+                                for ICON_ONLY_SIZES md (w-9 h-9, zero padding) so the
+                                three-dot glyph renders crisp and centered. */}
                             <Button
                                 variant="bare"
+                                iconOnly
                                 onClick={() => setMoreMenuOpen(o => !o)}
                                 aria-haspopup="menu"
                                 aria-expanded={moreMenuOpen}
@@ -262,7 +271,7 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
                                 title="Storage & layout options"
                                 className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-zinc-700 transition-colors flex items-center justify-center shrink-0"
                             >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
                                 </svg>
                             </Button>

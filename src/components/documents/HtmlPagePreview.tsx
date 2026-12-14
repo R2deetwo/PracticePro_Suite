@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
     ChevronLeft,
+    ChevronDown,
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
@@ -208,6 +209,9 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
     const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-page' });
     const [showThumbnails, setShowThumbnails] = useState(false);
     const [actualScale, setActualScale] = useState(1);
+    // Collapsible viewer tools strip (design-token merge): controls hidden by
+    // default so the document sheet gets maximum vertical breathing room.
+    const [toolsOpen, setToolsOpen] = useState(false);
     const actualScaleRef = useRef(1);
     const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
@@ -563,7 +567,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             >
                 {/* Left: file info ONLY — no close button here anymore
                     (2026-12-01 immersive-bar cleanup): the × lives in the
-                    right toolbar beside Print. Full row on phones so the
+                    tools strip beside Print. Full row on phones so the
                     title can never be crushed to one character per line. */}
                 <div className="flex items-center gap-2 min-w-0 basis-full sm:basis-auto sm:flex-1">
                     <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center">
@@ -581,6 +585,38 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     </div>
                 </div>
 
+                {/* Right: right-aligned page indicator + Tools toggle pill */}
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <span className={`text-2xs font-bold w-16 text-center tabular-nums ${isDark ? 'text-zinc-400' : 'text-slate-500 dark:text-zinc-400'}`}>
+                        {safeCurrentPage + 1} / {pageCount}
+                    </span>
+                    <button
+                        onClick={() => setToolsOpen(o => !o)}
+                        className={`h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 transition-colors ${
+                            toolsOpen
+                                ? 'bg-primary-600 text-white hover:bg-primary-700'
+                                : 'bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600'
+                        }`}
+                        aria-expanded={toolsOpen}
+                        aria-controls="html-tools-strip"
+                        title="Toggle viewer tools"
+                    >
+                        Tools
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                </div>
+            </div>
+
+            {/* ─── Collapsible viewer tools strip (expanded state) ─── */}
+            {toolsOpen && (
+            <div
+                id="html-tools-strip"
+                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
+                    isDark
+                        ? 'bg-zinc-900 border-zinc-800'
+                        : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
+                }`}
+            >
                 {/* Center: page navigation */}
                 <div className="flex items-center gap-1 flex-shrink-0">
                     <button
@@ -599,9 +635,6 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     >
                         <ChevronLeft className="w-4 h-4" />
                     </button>
-                    <span className={`text-2xs font-bold w-16 text-center ${isDark ? 'text-zinc-400' : 'text-slate-500 dark:text-zinc-400'}`}>
-                        {safeCurrentPage + 1} / {pageCount}
-                    </span>
                     <button
                         onClick={nextPage}
                         disabled={safeCurrentPage >= pageCount - 1}
@@ -741,6 +774,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     )}
                 </div>
             </div>
+            )}
 
             {/* ─── Page area ─── */}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">

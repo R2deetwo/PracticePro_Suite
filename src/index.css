@@ -108,6 +108,41 @@
   /* Emerald — Atrium accent (emerald-600, deeper than 500). */
   --color-emerald: #059669;
 
+  /* ===== Stitch reference tokens (Documents workspace redesign, R92) =======
+     MERGED from the external Stitch spec as ADDITIVE variables only — every
+     existing PracticePro token above (and the .app-skin-* ramps below) keeps
+     its value, so light/dark behavior and brand identity are untouched. The
+     Documents workspace consumes the rhythm tokens below: 36px control
+     height (h-9), hairline dividers, py-4 folder-row rhythm, tabular-nums
+     mono suit pills, warm amber (#D97706 = --color-amber) matter folders,
+     emerald (#10B981) live/status accents. */
+  --stitch-control-h: 36px;          /* pill buttons, search inputs, icon buttons */
+  --stitch-row-y: 20px;              /* folder-row vertical rhythm (py-4 total 40px) */
+  --stitch-section: 32px;            /* major vertical section separation */
+  --stitch-pad-xs: 4px;
+  --stitch-pad-sm: 8px;
+  --stitch-pad-md: 12px;
+  --stitch-pad-lg: 16px;
+  --stitch-pad-xl: 24px;
+  --stitch-pad-2xl: 32px;
+  --stitch-radius-sm: 6px;
+  --stitch-radius: 8px;
+  --stitch-radius-md: 12px;
+  --stitch-radius-lg: 16px;
+  --stitch-radius-xl: 24px;
+  --stitch-status-online: #10B981;   /* emerald live/ready status dots */
+  --stitch-folder-amber: #D97706;    /* warm amber matter-folder accent */
+  /* Motion (crisp, understated — hover states settle in 120ms ease-out). */
+  --stitch-duration-state-change: 120ms;
+  --stitch-duration-surface-enter: 200ms;
+  --stitch-ease-state-change: ease-out;
+  --stitch-ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  /* Typeface candidates from the Stitch spec, exposed for future adoption —
+     the app keeps its existing font stacks until a swap is approved. */
+  --stitch-font-display: 'Mulish', sans-serif;
+  --stitch-font-body: 'Radio Canada Big', sans-serif;
+  --stitch-font-mono: 'Spline Sans Mono', monospace;
+
   /* ===== Vega product-page tokens (R60 "the light enterprise navy") =============
    Owner direction (R56 rebrand + R60): /vega is a clean, modern, LIGHT,
    enterprise-grade page; the executive navy #1E3A8A/#1E40AF carries the

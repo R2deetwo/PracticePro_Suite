@@ -54,7 +54,10 @@ export const getFileIcon = (fileName: string, mimeType?: string) => {
 };
 
 const FOLDER_ICON_COLORS: Record<string, string> = {
-    matter: 'text-amber-500',
+    // Warm amber #D97706 (amber-600) for matter folders per the design-token
+    // spec — matches the existing --color-amber brand token; General /
+    // Unassigned stays neutral slate.
+    matter: 'text-amber-600',
     general: 'text-slate-400',
     custom: 'text-sky-500',
 };
@@ -152,7 +155,7 @@ const FolderCard: React.FC<FolderCardProps> = ({ node, isDropTarget, onOpen, onM
             <div className="mt-auto flex flex-wrap items-center gap-1.5 text-3xs text-slate-500 dark:text-zinc-400">
                 {node.suitNumber && (
                     <Tooltip text={node.suitNumber}>
-                        <span className={`${ACTION_NOWRAP} px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-bold max-w-[140px] truncate`}>
+                        <span className={`${ACTION_NOWRAP} px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono font-medium tabular-nums max-w-[140px] truncate`}>
                             {node.suitNumber}
                         </span>
                     </Tooltip>
@@ -225,15 +228,8 @@ const DocCard: React.FC<DocCardProps> = ({ doc, selected, isTouch, categoryName,
                 <span className="font-bold truncate">{doc.file ? `${formatBytes(doc.file.size)}${ext ? ` · ${ext.toUpperCase()}` : ''}` : categoryName || 'Document'}</span>
                 <span className="ml-auto pl-2 whitespace-nowrap flex-shrink-0">{formatDateSafe(doc.dateFiled)}</span>
             </div>
-            {showAssign && onAssignToMatter && (
-                <Button variant="bare" 
-                    onClick={(e) => { e.stopPropagation(); onAssignToMatter(); }}
-                    className={`${ACTION_NOWRAP} self-start mt-1 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 text-2xs font-bold hover:bg-primary-100 transition-colors`}
-                    title="Assign to Matter"
-                >
-                    <LinkIcon className="w-3.5 h-3.5" /> Assign Matter
-                </Button>
-            )}
+            {/* Secondary actions (Assign to Matter) live in the item's ⋮ menu
+                (DocActionMenu → "Assign to Matter") — no bulky on-row button. */}
         </div>
     );
 };
@@ -353,7 +349,7 @@ const FolderRow: React.FC<FolderRowProps> = ({ node, isDropTarget, onOpen, onMen
             onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
             onDrop={(e) => { e.preventDefault(); onDropOnFolder(); }}
             title={node.label}
-            className={`group flex items-center gap-3.5 px-2 py-3.5 cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 ${isDropTarget ? 'ring-2 ring-primary-400 rounded-lg bg-primary-50/40 dark:bg-primary-900/15' : ''}`}
+            className={`group flex items-center gap-3.5 px-2 py-4 cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 ${isDropTarget ? 'ring-2 ring-primary-400 rounded-lg bg-primary-50/40 dark:bg-primary-900/15' : ''}`}
         >
             <div className="flex items-center justify-center flex-shrink-0">
                 <LargeFolderIcon className={`w-5 h-5 ${iconColor}`} />
@@ -363,7 +359,7 @@ const FolderRow: React.FC<FolderRowProps> = ({ node, isDropTarget, onOpen, onMen
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
                     {node.suitNumber && (
                         <Tooltip text={node.suitNumber}>
-                            <span className={`${ACTION_NOWRAP} px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-semibold text-slate-600 dark:text-zinc-300 max-w-[160px] truncate`}>
+                            <span className={`${ACTION_NOWRAP} px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono font-medium tabular-nums text-slate-600 dark:text-zinc-300 max-w-[160px] truncate`}>
                                 {node.suitNumber}
                             </span>
                         </Tooltip>
@@ -421,7 +417,7 @@ export const DocRow: React.FC<DocRowProps> = ({ doc, selected, isTouch, category
             onClick={() => (isTouch ? onOpen() : onSelect())}
             onDoubleClick={onOpen}
             title={doc.title}
-            className={`${CARD} flex items-center gap-3 px-3.5 py-3 cursor-pointer ${selected ? 'ring-2 ring-primary-400 border-primary-400' : ''}`}
+            className={`${CARD} flex items-center gap-3 px-3 py-2.5 cursor-pointer ${selected ? 'ring-2 ring-primary-400 border-primary-400' : ''}`}
         >
             {/* Selection accent — the mockup's left blue edge. */}
             {selected && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-primary-500 flex-shrink-0" />}
@@ -439,15 +435,9 @@ export const DocRow: React.FC<DocRowProps> = ({ doc, selected, isTouch, category
                     <span className="ml-auto pl-2 whitespace-nowrap flex-shrink-0">{formatDateSafe(doc.dateFiled)}</span>
                 </div>
             </div>
-            {showAssign && onAssignToMatter && (
-                <Button variant="bare" 
-                    onClick={(e) => { e.stopPropagation(); onAssignToMatter(); }}
-                    className={`${ACTION_NOWRAP} flex-shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 text-2xs font-bold hover:bg-primary-100 transition-colors`}
-                    title="Assign to Matter"
-                >
-                    <LinkIcon className="w-3.5 h-3.5" /> Assign Matter
-                </Button>
-            )}
+            {/* Secondary actions (Assign to Matter) live in the item's ⋮ menu
+                (DocActionMenu → "Assign to Matter") — no bulky on-row button,
+                keeping document rows slim and compact. */}
             <Button variant="bare"  onClick={(e) => { e.stopPropagation(); onMenu(e.currentTarget as HTMLElement); }} className={KEBAB} aria-label="More options">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
@@ -715,7 +705,7 @@ export const DocActionMenu: React.FC<DocActionMenuProps> = ({
         <MenuItem icon={<PencilIcon />} onClick={onRename}>Rename</MenuItem>
         <MenuItem icon={<MoveIcon />} onClick={onMove}>Move to…</MenuItem>
         {unassigned && (
-            <MenuItem icon={<LinkIcon className="w-4 h-4 text-primary-500" />} onClick={onLinkToMatter}>Link to Matter</MenuItem>
+            <MenuItem icon={<LinkIcon className="w-4 h-4 text-primary-500" />} onClick={onLinkToMatter}>Assign to Matter</MenuItem>
         )}
         {doc.file && (
             <MenuItem icon={<DownloadIcon className="w-4 h-4 text-emerald-500" />} onClick={onDownload}>Download / Export</MenuItem>

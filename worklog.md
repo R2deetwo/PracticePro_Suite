@@ -24742,3 +24742,85 @@ Stage Summary:
   96f10fdd..83ef51bb plus this catch-up) is deployable.
 - Deploy path: push → Tests/Staging auto-run green → deliberate
   production promote (production-deploy.yml) pinned to latest main.
+Task ID: r92-five-chunks-stitch-merge (2026-12-14)
+Agent: Super Z (main)
+Date: 2026-12-14
+
+Task: The owner's 5 UI chunks + the two-part "Unified Polish & Design Token
+Integration" prompt (Settings callout removal + Documents Stitch redesign with
+a no-brand-breakage token merge). Acceptance: TypeScript compiles cleanly,
+list all modified files, ship through CI to production.
+
+Work Log:
+- PART 1 — Settings sidebar decluttered: the redundant Simple-mode callout
+  ("Showing essential settings. Switch to Advanced for API keys, integrations,
+  audit logs & data tools.") removed from the nav card (SettingsView.tsx);
+  Share Feedback now sits directly beneath Help & Updates. The global
+  Simple|Advanced header toggle + per-page AdvancedModeHint remain the
+  discoverability paths.
+- CHUNK 1 + PART 2 — Documents workspace:
+  • ROOT-CAUSED the "empty circle" ⋮: variant="bare" injects default md
+    padding (px-4 py-2) into the 36px circle, squeezing the w-4 SVG to a 2px
+    viewport. Fixed with iconOnly (ICON_ONLY_SIZES md = w-9 h-9, zero padding)
+    + strokeWidth 2.5 — glyph now renders crisp (DocumentList.tsx).
+  • Heading scale parity with Matters/Properties (text-xl sm:text-3xl).
+  • Stitch merge (additive tokens only): --stitch-* block in index.css
+    (control-h 36px, row-y, section, radii, motion, folder-amber #D97706,
+    status-online #10B981, font stacks) — zero existing token overridden.
+  • Folder rows py-4 hairline rhythm; doc rows slimmed (px-3 py-2.5); suit
+    pills font-mono tabular-nums; matter folders amber-600 (#D97706); General
+    / Unassigned stays neutral.
+  • Bulky on-row "Assign Matter" buttons REMOVED from DocRow/DocCard — the
+    action rides each item's ⋮ menu (renamed "Link to Matter" → "Assign to
+    Matter" in DocActionMenu).
+  • Preview pane: single clean header (file-type badge PDF/DOC/IMG/HTML,
+    title + inline rename, metadata line "size · Modified date", 36px
+    fullscreen circle, 36px Share pill); ALDIA tab gains an emerald "Ready"
+    status dot when analysisState === 'complete'.
+  • PdfViewer + HtmlPagePreview: right-aligned page indicator + compact
+    "Tools" toggle pill; the controls strip (page nav/zoom/rotate/thumbnails/
+    print/download) collapses by default for maximum sheet breathing room.
+- CHUNK 2 — Visitors crash post-SentryPass, root-caused: activation set
+  firms.vmsEnabled but never seeded subscriptionAddons.vms, so
+  getResidentTokens threw VMS_ADDON_REQUIRED through useQuery into the tab
+  boundary, and Try Again re-threw the stale stored error. Fixed BOTH layers:
+  • convex/portals.ts decideResidentSentryPassRequest + convex/myFunctions.ts
+    decideVmsAccessRequest now seed the same grant startVmsAddonTrial writes
+    (30-day trial) when the add-on is missing/none; healthy grants untouched;
+    expired/suspended left as-is.
+  • TabErrorBoundary (shared.tsx): Try Again now REMOUNTS children (key bump)
+    so queries re-subscribe; VMS_* entitlement errors map to the graceful
+    VisitorDisabledState (entitlementFallback + entitlementNote) instead of
+    the crash screen. 6-digit code generation already existed (generateVisitorToken).
+- CHUNK 3 — Case Timeline: track container is now a z-0 stacking context and
+  diamonds lost hover:z-50, so hearing/deadline markers can never paint over
+  the sticky matter-title cell / group headers / month header; diamonds sit
+  in an h-14 Tooltip anchor so top-1/2 truly centers them. Analytics: Case
+  Timeline became a THIRD dashboard tab (ReportingView.tsx — bi/financial/
+  timeline) rendered inline in a bounded container; the switcher stays
+  visible so users toggle freely (no more trapped view swap).
+- CHUNK 4 — Matters cards: assignee avatar badges moved to their OWN line
+  below the stage/date row on every list card; board cards now show the same
+  avatar line (users threaded through MatterColumn). "All Practice Areas"
+  filter right-aligned (ml-auto) under + New.
+- CHUNK 5 — Properties + Contacts: Properties header groups focus-preview /
+  collapse / reset into a ⋮ overflow menu via useSplitControls (Documents
+  pattern; SplitCollapseControls retired from the header). Import Contacts
+  now functional on desktop AND mobile/APK: @capacitor-community/contacts@8
+  added; ContactForm detection covers native; native path requests permission
+  and maps name/email/phone/website/address + optional company/job title —
+  optional fields never forced; gradient replaced with solid bg-primary-600.
+  Contacts header/search/pills left-aligned on ONE px-4 edge; active pill is
+  brand-filled (bg-primary-600) and auto-scrolls into view (never dropped).
+- GATES: vitest 5,379 passed / 0 failed; tsc --noEmit + tsc -p convex 0
+  errors; identity audit pass; design tokens pass (gray 0, ratchets held);
+  ui-primitives ratchet IMPROVED 2156 → 2152 (baseline tightened); audit-gate
+  pass (0 prod vulnerabilities).
+- TEST PINS updated for the new intended state: round39Dom.test.ts (on-row
+  Assign button gone, ⋮ menu carries "Assign to Matter"), round47Fixes.test.ts
+  (iconOnly ⋮ pin for Documents; Properties hosts controls in its ⋮ menu).
+
+Stage Summary: All 5 chunks + both prompt parts implemented, every gate
+green, ratchets tightened. NOTE for the APK shell: the Android native project
+(also outside this repo) must add READ_CONTACTS to its manifest for the
+native picker permission prompt to succeed — the runtime request is wired.

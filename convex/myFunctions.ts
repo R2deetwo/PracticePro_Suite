@@ -11725,10 +11725,29 @@ export const decideVmsAccessRequest = mutation({
     };
 
     if (args.decision === "approve") {
+      // CRASH FIX: approval sets vmsEnabled but the Visitors tab's queries
+      // also run assertVmsEntitlementCore, which throws VMS_ADDON_REQUIRED
+      // when subscriptionAddons.vms is missing/none. Seed the same grant
+      // startVmsAddonTrial writes so an approved firm never crashes the
+      // resident Visitors tab on its getResidentTokens queries.
+      const existingVmsAddon = (firm.subscriptionAddons as any)?.vms;
+      const addonHealthy = existingVmsAddon
+        && (existingVmsAddon.status === 'trial' || existingVmsAddon.status === 'active');
+      const updatedAddons = addonHealthy
+        ? (firm.subscriptionAddons as any)
+        : {
+            ...((firm.subscriptionAddons as any) || {}),
+            vms: {
+              status: 'trial',
+              trialStartsAt: now,
+              trialEndsAt: now + 30 * 24 * 60 * 60 * 1000, // 30 days, same as startVmsAddonTrial
+            },
+          };
       await ctx.db.patch(firm._id, {
         vmsEnabled: true,
         vmsRequestStatus: "approved",
         vmsRequest: decidedRequest,
+        subscriptionAddons: updatedAddons,
         updatedAt: new Date().toISOString(),
       });
       await notifyFirmAdmins(ctx, args.firmId, {

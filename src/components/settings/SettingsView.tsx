@@ -423,17 +423,12 @@ const SidebarContents: React.FC<{
                     )}
                 </div>
             )}
-            {!isAdvanced && !searching && (
-                <div className="mx-1 mt-2 p-2.5 rounded-lg bg-slate-100/80 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/60">
-                    <p className="text-2xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-                        Showing essential settings.{' '}
-                        <Button variant="bare" size="sm" onClick={() => setMode('advanced')} className="text-2xs font-bold text-primary-600 dark:text-primary-400 underline p-0 h-auto">
-                            Switch to Advanced
-                        </Button>{' '}
-                        for API keys, integrations, audit logs &amp; data tools.
-                    </p>
-                </div>
-            )}
+            {/* Simple-mode sidebar callout REMOVED (redundant clutter): users
+                already have the global Simple | Advanced toggle in the header
+                and the contextual "Switch to Advanced" hint on each settings
+                page (AdvancedModeHint, rendered in the main pane below). The
+                nav card stays clean — Share Feedback sits directly beneath
+                Help & Updates. */}
             {/* CRO AUDIT FIX — Feedback button kept visible in the nav. */}
             <NavItem
                 label="Share Feedback"

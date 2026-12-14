@@ -7027,10 +7027,36 @@ export const decideResidentSentryPassRequest = mutation({
         try { firmRow = await ctx.db.get(args.firmId as any); } catch { /* ignore */ }
       }
       if (firmRow) {
+        // CRASH FIX (owner report: "Visitors — Something Went Wrong" right
+        // after activating SentryPass): activation previously set ONLY
+        // vmsEnabled/vmsRequestStatus, but every VMS query the Visitors tab
+        // mounts (getResidentTokens) runs assertVmsEntitlementReadOnly →
+        // assertVmsEntitlementCore, whose add-on gate THROWS VMS_ADDON_REQUIRED
+        // when firm.subscriptionAddons.vms is missing/none — so the freshly
+        // enabled tab crashed, and "Try Again" re-threw (the Convex watch
+        // keeps the stored error). Granting SentryPass now also seeds the
+        // add-on grant, mirroring exactly what startVmsAddonTrial /
+        // seedVmsPersonas write. A still-active trial/active grant is kept
+        // untouched; an EXPIRED/SUSPENDED grant is left as-is (the resident
+        // UI maps that entitlement error to a graceful disabled state).
+        const existingVmsAddon = (firmRow.subscriptionAddons as any)?.vms;
+        const addonHealthy = existingVmsAddon
+          && (existingVmsAddon.status === 'trial' || existingVmsAddon.status === 'active');
+        const updatedAddons = addonHealthy
+          ? (firmRow.subscriptionAddons as any)
+          : {
+              ...((firmRow.subscriptionAddons as any) || {}),
+              vms: {
+                status: 'trial',
+                trialStartsAt: now,
+                trialEndsAt: now + 30 * 24 * 60 * 60 * 1000, // 30 days, same as startVmsAddonTrial
+              },
+            };
         await ctx.db.patch(firmRow._id, {
           vmsEnabled: true,
           vmsRequestStatus: "approved",
           vmsApprovedAt: firmRow.vmsApprovedAt ?? now,
+          subscriptionAddons: updatedAddons,
         } as any);
       }
 

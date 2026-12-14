@@ -4,7 +4,7 @@ import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea
 import { Matter, MatterStage, WorkflowDefinition, MatterType, Contact, User, UserRole, ModalType } from '../types';
 import ScrollArrows from './ScrollArrows';
 import Tooltip from './Tooltip';
-import { formatDueDate, getDueDateColor, getDueDateBorderColor } from '../utils/colorUtils';
+import { formatDueDate, getDueDateColor, getDueDateBorderColor, getInitials, getUserColor } from '../utils/colorUtils';
 import { useProduct, useTerminology } from '../contexts/ProductContext';
 import { ShieldCheckIcon } from '../constants';
 import InlineMatterReview from './InlineMatterReview';
@@ -17,10 +17,14 @@ interface EnrichedMatter extends Matter {
 }
 
 // --- Sub-Components ---
-const MatterCard: React.FC<{ matter: EnrichedMatter; index: number; workflow: WorkflowDefinition | undefined, contacts: Contact[], onViewDetails: (id: string) => void; }> = ({ matter, index, workflow, contacts, onViewDetails }) => {
+const MatterCard: React.FC<{ matter: EnrichedMatter; index: number; workflow: WorkflowDefinition | undefined, contacts: Contact[], users: User[], onViewDetails: (id: string) => void; }> = ({ matter, index, workflow, contacts, users, onViewDetails }) => {
     const { isProperty } = useProduct();
     const terminology = useTerminology();
     const client = resolveContactById(contacts, matter.clientId);
+    // Assignee avatars — resolved from the users prop (same convention as
+    // the list view's MatterCardItem), rendered on their OWN line below the
+    // info row for consistent wrapping on every card.
+    const assignedUsers = (matter.assignedUsers || []).map(id => users.find(u => u.id === id)).filter(Boolean) as User[];
 
     const matterWorkflow = workflow
         ? matter.subCategory
@@ -66,6 +70,18 @@ const MatterCard: React.FC<{ matter: EnrichedMatter; index: number; workflow: Wo
                         <p className="text-xs font-medium text-slate-500 dark:text-dim-400 truncate mb-2">{client?.name || `Unknown ${terminology.client}`}</p>
                     </Tooltip>
 
+                    {/* Assignee avatar badges on their OWN line — same placement
+                        rule as the list cards, so titles never affect wrapping. */}
+                    {assignedUsers.length > 0 && (
+                        <div className="flex items-center mb-2">
+                            <span className="flex -space-x-1" aria-label={`${assignedUsers.length} assigned`}>
+                                {assignedUsers.slice(0, 4).map((user: any) => (
+                                    <div key={user.id} className={`w-4 h-4 rounded-full border border-white dark:border-zinc-800 flex items-center justify-center text-[7px] text-white font-bold ${getUserColor(user.name)}`}>{getInitials(user.name)}</div>
+                                ))}
+                            </span>
+                        </div>
+                    )}
+
                     {matter.nextDeadline ? (
                         <div className="mb-2 text-xs bg-slate-50 dark:bg-zinc-700/50 p-1.5 rounded border border-slate-100 dark:border-dim-700">
                             <span className="font-semibold text-2xs uppercase text-dim-500 dark:text-dim-400 block">Next Deadline</span>
@@ -94,8 +110,9 @@ const MatterColumn: React.FC<{
     matters: EnrichedMatter[];
     workflow: WorkflowDefinition | undefined,
     contacts: Contact[],
+    users: User[],
     onViewDetails: (id: string) => void;
-}> = ({ stage, matters, workflow, contacts, onViewDetails }) => {
+}> = ({ stage, matters, workflow, contacts, users, onViewDetails }) => {
     return (
         <div className="flex flex-col w-80 flex-shrink-0 bg-slate-100 dark:bg-zinc-800 rounded-lg p-2">
             <div className="p-3 mb-2 border-b-2 border-slate-300 dark:border-slate-700">
@@ -112,7 +129,7 @@ const MatterColumn: React.FC<{
                         className={`flex-grow overflow-y-auto px-1 min-h-[100px] transition-colors ${snapshot.isDraggingOver ? 'bg-primary-100 dark:bg-primary-900/40' : ''}`}
                     >
                         {matters.map((matter, index) => (
-                            <MatterCard key={matter.id} matter={matter} index={index} workflow={workflow} contacts={contacts} onViewDetails={onViewDetails} />
+                            <MatterCard key={matter.id} matter={matter} index={index} workflow={workflow} contacts={contacts} users={users} onViewDetails={onViewDetails} />
                         ))}
                         {provided.placeholder}
                     </div>
@@ -212,6 +229,7 @@ const MatterBoardView: React.FC<MatterBoardViewProps> = ({ matters, workflows, c
                                 matters={mattersByStage[stage] || []}
                                 workflow={activeWorkflow}
                                 contacts={contacts}
+                                users={users}
                                 onViewDetails={onViewDetails}
                             />
                         ))}

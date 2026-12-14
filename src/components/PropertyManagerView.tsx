@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { Contact, Property, SubscriptionPlan } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
@@ -9,7 +9,7 @@ import { useDataActions } from '../contexts/DataContext';
 import { OfficeBuildingIcon, LockClosedIcon, SearchIcon, PlusIcon, CheckCircleIcon, TrashIcon, XIcon } from '../constants';
 // ROUND E (Wave E4): list controls (§5) — sort + pagination through the
 // shared pure brain + ui/ primitives (the ratchet-safe controls).
-import { Select, Button, Pagination } from './ui';
+import { Select, Button, Pagination, Menu, MenuItem, MenuLabel, MenuSeparator } from './ui';
 import { applyListControls, sortRows, SortDirection } from '../utils/listControls';
 import { ArrowDownUp } from 'lucide-react';
 import { useFeatures } from '../hooks/useFeatures';
@@ -24,7 +24,11 @@ import ErrorBoundary from './ErrorBoundary';
 import { MailIcon } from '../constants';
 
 import { Skeleton } from './ui/Skeleton';
-import { SplitCollapseControls } from './layout/SplitMasterDetail';
+// CHUNK 5: the three inline pane controls (collapse / reset / focus-preview)
+// are grouped into the header's ⋮ overflow menu via the same split-controls
+// API the Documents header consumes — the inline SplitCollapseControls block
+// is retired from the Properties header for one streamlined pattern.
+import { useSplitControls } from './layout/SplitMasterDetail';
 interface PropertyManagerViewProps {
     contacts: Contact[];
     onViewDetails: (id: string) => void;
@@ -182,6 +186,11 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
     const [sortDir, setSortDir] = useState<SortDirection>('asc');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(25);
+    // ⋮ overflow menu (Documents-header pattern): houses the workspace-pane
+    // controls (Focus preview / Collapse pane / Reset layout).
+    const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+    const moreAnchorRef = useRef<HTMLDivElement>(null);
+    const splitControls = useSplitControls();
 
     const resetPage = () => setPage(1);
 
@@ -473,11 +482,58 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                 <div className="flex-shrink-0 py-4 px-4 border-b border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 sticky top-0 z-10 space-y-3">
                     <div className="flex items-center justify-between">
                         <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Properties</h2>
-                        {/* Round 47: the pane collapse/focus-preview controls live
-                            in their own flex slot beside the view actions (gap-2,
-                            shrink-0) — never floating on top of them. */}
+                        {/* CHUNK 5: the pane controls (focus preview / collapse /
+                            reset) live in a compact ⋮ overflow menu — the same
+                            streamlined header pattern as Documents — instead of
+                            three separate icon buttons. Each rendered MenuItem
+                            carries an onClick (menuActionWiring contract); the
+                            block is guarded on the split context being present. */}
                         <div className="flex items-center gap-2 flex-shrink-0">
-                            <SplitCollapseControls />
+                            <div ref={moreAnchorRef}>
+                                <Button
+                                    variant="bare"
+                                    iconOnly
+                                    onClick={() => setMoreMenuOpen(o => !o)}
+                                    aria-haspopup="menu"
+                                    aria-expanded={moreMenuOpen}
+                                    aria-label="More properties controls"
+                                    title="Layout & preview options"
+                                    className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-zinc-700 transition-colors flex items-center justify-center shrink-0"
+                                >
+                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
+                                    </svg>
+                                </Button>
+                                <Menu
+                                    anchorRef={moreAnchorRef}
+                                    open={moreMenuOpen}
+                                    onClose={() => setMoreMenuOpen(false)}
+                                    align="end"
+                                    minWidth={210}
+                                    ariaLabel="Properties layout and preview options"
+                                >
+                                    <MenuLabel>Workspace Pane</MenuLabel>
+                                    {splitControls && (
+                                        <>
+                                            <MenuItem
+                                                onClick={() => { splitControls.onToggleFocusPreview(); setMoreMenuOpen(false); }}
+                                            >
+                                                {splitControls.focusPreview ? 'Exit focus preview' : 'Focus preview'}
+                                            </MenuItem>
+                                            <MenuItem
+                                                onClick={() => { splitControls.onToggleRail(); setMoreMenuOpen(false); }}
+                                            >
+                                                {splitControls.rail ? 'Expand list pane' : 'Collapse pane'}
+                                            </MenuItem>
+                                            <MenuItem
+                                                onClick={() => { splitControls.onResetLayout(); setMoreMenuOpen(false); }}
+                                            >
+                                                Reset layout
+                                            </MenuItem>
+                                        </>
+                                    )}
+                                </Menu>
+                            </div>
                             <button
                                 onClick={() => openModal('newProperty')}
                                 className="p-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold"

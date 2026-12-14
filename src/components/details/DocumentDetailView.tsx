@@ -16,6 +16,7 @@ import MobileDetailHeader from '../layout/MobileDetailHeader';
 import { Breadcrumbs } from '../Breadcrumbs';
 import Tooltip from '../Tooltip';
 import { Button, Input, Select } from '../ui';
+import { formatBytes, formatDateSafe, fileExtensionSafe } from '../../utils/formatting';
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { sanitize } from "../../utils/sanitization";
@@ -734,8 +735,45 @@ const DocumentDetailViewContent: React.FC = () => {
                 ) : undefined}
             />
             <div className="hidden md:flex flex-shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 flex-wrap justify-between items-center gap-y-2 z-10 shadow-sm">
+                {/* Single clean preview header (design-token merge): file-type
+                    badge → title + inline rename → concise metadata line on the
+                    left; 36px fullscreen expand + 36px Share pill on the right. */}
                 <div className="min-w-0 flex-1 mr-4 basis-full sm:basis-auto">
-                    <Breadcrumbs items={[{ label: previousViewName === 'matters' ? 'Matter' : 'Documents', onClick: onGoBack }, { label: document.title || 'Untitled Document' }]} />
+                    <Breadcrumbs items={[{ label: previousViewName === 'matters' ? 'Matter' : 'Documents', onClick: onGoBack }]} />
+                    {(() => {
+                        const ext = (fileExtensionSafe(document.file?.name || '', document.content ? 'html' : '') || '').toUpperCase();
+                        const badge = ext || (document.content ? 'HTML' : 'FILE');
+                        const badgeClass = badge === 'PDF' ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400'
+                            : ['DOC', 'DOCX'].includes(badge) ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                            : ['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP'].includes(badge) ? 'bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'
+                            : ['XLS', 'XLSX', 'CSV'].includes(badge) ? 'bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                            : 'bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300';
+                        const metaLine = [
+                            document.file ? formatBytes(document.file.size) : null,
+                            document.dateFiled ? `Modified ${formatDateSafe(document.dateFiled)}` : null,
+                        ].filter(Boolean).join(' · ');
+                        return (
+                            <div className="mt-1.5 flex items-start gap-2.5 min-w-0">
+                                <span className={`mt-0.5 inline-flex items-center justify-center px-2 py-1 rounded-md text-2xs font-black uppercase tracking-widest flex-shrink-0 ${badgeClass}`}>{badge}</span>
+                                <div className="min-w-0 flex flex-col gap-0.5">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <h2 className="text-base font-bold text-slate-900 dark:text-white truncate" title={document.title || 'Untitled Document'}>{document.title || 'Untitled Document'}</h2>
+                                        <Tooltip text="Edit Document Metadata">
+                                            <button
+                                                onClick={() => openModal('editDocument', document.id)}
+                                                aria-label="Rename document"
+                                                title="Rename document"
+                                                className="w-7 h-7 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 flex items-center justify-center flex-shrink-0 transition-colors"
+                                            >
+                                                <EditIcon className="w-4 h-4" />
+                                            </button>
+                                        </Tooltip>
+                                    </div>
+                                    {metaLine && <p className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums truncate">{metaLine}</p>}
+                                </div>
+                            </div>
+                        );
+                    })()}
                     {document.isCourtProcess && (
                         <div className="mt-1 flex items-center gap-2">
                             <Tooltip text="This document is part of a formal court process.">
@@ -762,9 +800,6 @@ const DocumentDetailViewContent: React.FC = () => {
                             </Tooltip>
                         )}
                         <div className="flex items-center gap-2">
-                            <Tooltip text="Edit Document Metadata">
-                                <button onClick={() => openModal('editDocument', document.id)} className="p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 transition-colors"><EditIcon className="w-5 h-5" /></button>
-                            </Tooltip>
                             {(document.content || document.file) && (
                                 <Tooltip text="Immersive Mode">
                                     <button
@@ -772,15 +807,15 @@ const DocumentDetailViewContent: React.FC = () => {
                                             setActiveTab('details');
                                             setShowFullScreenPreview(true);
                                         }}
-                                        className="p-2.5 rounded-lg bg-slate-900 dark:bg-zinc-900 hover:bg-slate-700 dark:hover:bg-zinc-700 text-white transition-colors flex items-center justify-center"
+                                        className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-200/80 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 transition-colors flex items-center justify-center"
                                         aria-label="Open Immersive Mode"
                                         title="Immersive Mode"
                                     >
-                                        <ArrowsExpandIcon className="w-5 h-5" />
+                                        <ArrowsExpandIcon className="w-4 h-4" />
                                     </button>
                                 </Tooltip>
                             )}
-                            <button onClick={() => openModal('shareDocument', document.id)} className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-black shadow-lg shadow-primary-500/20 transition-all active:scale-95">Share</button>
+                            <button onClick={() => openModal('shareDocument', document.id)} className="h-9 px-5 bg-primary-600 hover:bg-primary-700 text-white rounded-full text-xs font-bold shadow-sm transition-all active:scale-95 flex items-center gap-1.5">Share</button>
                         </div>
                     </div>
                 )}
@@ -797,6 +832,12 @@ const DocumentDetailViewContent: React.FC = () => {
                     )}
                     <button onClick={() => setActiveTab('analysis')} className={`flex-shrink-0 pb-3 border-b-2 font-bold text-sm flex items-center gap-2 ${activeTab === 'analysis' ? 'border-primary-600 text-primary-600' : 'border-transparent text-slate-400'}`}>
                         {isProperty ? 'Document' : 'ALDIA'} Analysis {document.analysisState === 'pending' && <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>}
+                        {document.analysisState === 'complete' && (
+                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true"></span>
+                                <span className="text-2xs font-bold">Ready</span>
+                            </span>
+                        )}
                     </button>
                     <button onClick={() => setActiveTab('history')} className={`flex-shrink-0 pb-3 border-b-2 font-bold text-sm flex items-center gap-2 ${activeTab === 'history' ? 'border-primary-600 text-primary-600' : 'border-transparent text-slate-400'}`}>
                         History {(() => { const n = (document.versions || []).length; return n > 0 ? <span className="px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-700 text-2xs font-bold">{n}</span> : null; })()}

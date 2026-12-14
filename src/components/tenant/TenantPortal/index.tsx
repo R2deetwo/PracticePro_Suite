@@ -204,7 +204,13 @@ const TenantPortal: React.FC = () => {
             {activeTab === 'messages' && <TabErrorBoundary tabName="Messages"><MessagesTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} portalSettings={portalSettings} addToast={addToast} /></TabErrorBoundary>}
             {activeTab === 'payments' && <TabErrorBoundary tabName="Payments"><PaymentsTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} addToast={addToast} /></TabErrorBoundary>}
             {activeTab === 'documents' && <TabErrorBoundary tabName="Documents"><DocumentsTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} addToast={addToast} /></TabErrorBoundary>}
-            {activeTab === 'visitors' && <TabErrorBoundary tabName="Visitors">
+            {activeTab === 'visitors' && <TabErrorBoundary tabName="Visitors" entitlementFallback={
+              /* CRASH FIX: getResidentTokens throws VMS_ADDON_REQUIRED /
+                 VMS_TRIAL_EXPIRED etc. when the entitlement add-on is missing
+                 or lapsed — render the graceful disabled state (with the
+                 request-to-enable path) instead of the crash screen. */
+              <VisitorDisabledState onRequestEnable={handleRequestVmsEnable} isRequesting={isRequestingVms} entitlementNote="Sentry Pass access isn't active on your workspace yet. It was either just enabled (it can take a moment to propagate) or the access window has lapsed — use the button below to reach your property manager." />
+            }>
               {/* VMS ENTITLEMENT (2026-11-27): the firm-level capability
                   (portalSettings.vmsCapability — founder approval) is
                   AND-gated with the operational toggle
