@@ -102,6 +102,7 @@ import type * as seedSentry from "../seedSentry.js";
 import type * as round54LiveTest from "../round54LiveTest.js";
 import type * as sentry from "../sentry.js";
 import type * as sentryExternalSync from "../sentryExternalSync.js";
+import type * as sentryOnboarding from "../sentryOnboarding.js";
 import type * as sentryPortal from "../sentryPortal.js";
 import type * as sentryPortalCore from "../sentryPortalCore.js";
 import type * as sentryRequests from "../sentryRequests.js";
@@ -230,6 +231,7 @@ declare const fullApi: ApiFromModules<{
   seedSentry: typeof seedSentry;
   sentry: typeof sentry;
   sentryExternalSync: typeof sentryExternalSync;
+  sentryOnboarding: typeof sentryOnboarding;
   sentryPortal: typeof sentryPortal;
   sentryPortalCore: typeof sentryPortalCore;
   sentryRequests: typeof sentryRequests;

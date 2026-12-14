@@ -33,6 +33,9 @@ import {
     PhoneIcon,
 } from '../../constants';
 import { whatsappShareUrl } from '../../utils/whatsappShare';
+// Standalone plan Phase 3: lightweight estate onboarding (CSV + quick add).
+import { parseRosterCsv } from '../../../convex/sentryOnboarding';
+import { useMutation as useMutationHook } from 'convex/react';
 
 const fmtDT = (ms?: number | null) =>
     ms ? new Date(ms).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—';
@@ -238,6 +241,11 @@ export const SentryCsoPanel: React.FC = () => {
                 </div>
             </div>
 
+            {/* ── Standalone plan Phase 3: estate onboarding (CSV / quick add) ──
+                Onboarding completes in minutes and ends with passes live — no
+                rent ledger, no service charge, no lease workflow touched. */}
+            {propertyId && <SentryOnboardingCard firmId={firmId} propertyId={propertyId} />}
+
             {/* Active shift summary */}
             {row?.activeShift && (
                 <div className="mt-5 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/40 px-4 py-3 text-sm">
@@ -343,5 +351,126 @@ export const SentryCsoPanel: React.FC = () => {
                 </div>
             )}
         </section>
+    );
+};
+
+// ─── Standalone plan Phase 3: estate onboarding card (CSV + quick add) ─────
+/**
+ * CSV import: columns unit, residentName, phone (+ optional externalUnitId
+ * with the PMS's own unit code). Re-importing the same roster never
+ * duplicates (find-by-phone contacts, find-by-unit-label tenancies).
+ * Quick add: the manual single-entry fallback for estates with no roster
+ * file. Onboarding ends with passes live — no rent ledger, no service
+ * charge, no lease workflow touched.
+ */
+const SentryOnboardingCard: React.FC<{ firmId: string; propertyId: string }> = ({ firmId, propertyId }) => {
+    const { currentUser, bearerToken } = useAuth();
+    const { addToast } = useUI();
+    const sessionToken = bearerToken ?? undefined;
+    const userEmail = currentUser?.email;
+
+    const importRoster = useMutationHook(api.sentryOnboarding.importEstateRoster);
+    const quickAdd = useMutationHook(api.sentryOnboarding.quickAddResident);
+
+    const [csv, setCsv] = useState('');
+    const [quickUnit, setQuickUnit] = useState('');
+    const [quickName, setQuickName] = useState('');
+    const [quickPhone, setQuickPhone] = useState('');
+    const [busy, setBusy] = useState<string | null>(null);
+    const [result, setResult] = useState<string | null>(null);
+
+    const preview = useMemo(() => (csv.trim() ? parseRosterCsv(csv) : null), [csv]);
+
+    const doImport = async () => {
+        setBusy('csv');
+        setResult(null);
+        try {
+            const r: any = await importRoster({ firmId, propertyId, csv, userEmail, sessionToken });
+            setResult(
+                `${r.tenanciesCreated} unit(s) onboarded · ${r.contactsCreated} new resident(s) · ` +
+                `${r.tenanciesExisting} already active${r.errors.length ? ` · ${r.errors.length} row(s) skipped` : ''}`
+            );
+            addToast(`Roster imported — ${r.tenanciesCreated} onboarded.`, { type: 'success' });
+        } catch (err: any) {
+            addToast(err?.message || 'Import failed — try again.', { type: 'error' });
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const doQuickAdd = async () => {
+        setBusy('quick');
+        setResult(null);
+        try {
+            const r: any = await quickAdd({
+                firmId, propertyId,
+                unit: quickUnit, residentName: quickName, phone: quickPhone,
+                userEmail, sessionToken,
+            });
+            setResult(
+                r.tenanciesCreated
+                    ? `${quickName} onboarded on Unit ${quickUnit} — passes are live for the estate.`
+                    : `Unit ${quickUnit} already has an active resident — nothing duplicated.`
+            );
+            setQuickUnit(''); setQuickName(''); setQuickPhone('');
+            addToast('Resident added.', { type: 'success' });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not add — try again.', { type: 'error' });
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    return (
+        <div className="mt-5 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/40 p-4" data-testid="sentry-onboarding">
+            <p className="text-3xs uppercase tracking-widest text-slate-500 dark:text-zinc-500 mb-3">
+                Estate onboarding — units &amp; residents
+            </p>
+
+            {/* CSV import */}
+            <div className="mb-4">
+                <Input
+                    label="Roster CSV (unit, residentName, phone[, externalUnitId])"
+                    value={csv}
+                    onChange={(e) => setCsv(e.target.value)}
+                    placeholder={'unit,residentName,phone\nB14,Ada Resident,08031234567\nC3,Bode Ola,07012345678,PMS-U-12'}
+                    hint={
+                        preview
+                            ? `${preview.rows.length} row(s) ready${preview.errors.length ? ` — ${preview.errors.length} bad row(s) will be skipped` : ''}`
+                            : 'Paste the roster file, or one resident per line. No rent ledger, no service charge, no lease workflow — just units + residents + passes.'
+                    }
+                    containerClassName="mb-2"
+                />
+                <Button variant="outline" size="sm" disabled={!csv.trim() || busy !== null} loading={busy === 'csv'} onClick={doImport}>
+                    Import roster
+                </Button>
+            </div>
+
+            {/* Quick add */}
+            <form
+                className="grid gap-3 sm:grid-cols-4 items-end"
+                onSubmit={(e) => { e.preventDefault(); if (quickUnit.trim() && quickName.trim() && quickPhone.trim()) doQuickAdd(); }}
+            >
+                <Input label="Unit" value={quickUnit} onChange={(e) => setQuickUnit(e.target.value)} placeholder="B14" />
+                <Input label="Resident name" value={quickName} onChange={(e) => setQuickName(e.target.value)} placeholder="Ada Resident" />
+                <Input label="Phone" value={quickPhone} onChange={(e) => setQuickPhone(e.target.value)} placeholder="0803…" />
+                <div>
+                    <Button type="submit" disabled={busy !== null} loading={busy === 'quick'} className="w-full">
+                        Quick add
+                    </Button>
+                </div>
+            </form>
+
+            {result && (
+                <p className="text-3xs text-emerald-700 dark:text-emerald-400 mt-3" role="status">{result}</p>
+            )}
+            {preview && preview.errors.length > 0 && (
+                <ul className="text-3xs text-amber-700 dark:text-amber-400 mt-2 space-y-0.5">
+                    {preview.errors.slice(0, 4).map((e, i) => (
+                        <li key={i}>Line {e.line}: {e.reason}</li>
+                    ))}
+                </ul>
+            )}
+        </div>
     );
 };

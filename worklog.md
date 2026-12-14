@@ -25085,3 +25085,29 @@ decoupling + external PMS/FM hooks), rolled out in the plan's order
 - ENV: new optional SENTRY_SYNC_WEBHOOK_SECRET documented in
   .env.example (inbound sync + outbound signing; unset = the sync
   webhook stays OFF — fail-closed 503, and outbound delivers unsigned).
+
+## r98-sentry-standalone-phase3 (2026-12-15) — CSV estate onboarding + quick add
+
+The standalone plan's Phase 3 (the standalone wedge): onboarding completes
+in minutes and ends with passes live — no rent ledger, no service charge,
+no lease workflow touched.
+
+- convex/sentryOnboarding.ts:
+  - parseRosterCsv (pure): header REQUIRED with case-insensitive aliases
+    (unit/unitid/unitcode/unitname, resident/name, phone/whatsapp, and
+    externalUnitId/pmsunitid/externalid). Quoted values + CRLF handled;
+    phones normalised E.164 at parse time; bad rows skipped with
+    line-numbered reasons (never a failed import).
+  - importEstateRoster (admin session): per row — find-by-phone CONTACT
+    (never duplicates) + find-by-unit-label ACTIVE TENANCY (re-import is
+    idempotent). externalUnitId = the PMS code when given, else the unit
+    label; accessStatus starts 'active' (the Phase 1 sync surface).
+    Money fields all null; tenancyLifecycle.ts never touched;
+    property.units (untyped embedded array) never modified.
+  - quickAddResident: the manual single-entry fallback.
+  - Audit row per import/quick-add.
+- UI (minimal, per the plan): the Estate onboarding card in SentryCsoPanel
+  (Settings → Security & Access) — CSV textarea with live parse preview
+  (rows ready / bad rows) + the 4-field Quick add form. No new routes.
+- GATES: vitest 5,423+1 skipped (4 new sentryOnboarding tests); tsc x2
+  clean; identity / tokens / ratchet 2152 / audit-gate all held.
