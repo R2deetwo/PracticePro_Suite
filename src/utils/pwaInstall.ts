@@ -20,10 +20,45 @@
 
 // ─── Persistence keys + cooldown ────────────────────────────────────────
 
-/** localStorage: epoch-ms timestamp of the last "Not now" dismissal. */
+/** localStorage: epoch-ms timestamp of the last "Not now" dismissal (the
+ *  WORKSPACE variants + the legacy fallback for the portal variants). */
 export const LS_DISMISSED_AT = 'pp_pwa_install_dismissed_at_v1';
+/** Portal-variant keys (CSO brief, Chunk 6.2): dismissal is remembered PER
+ *  PORTAL — dismissing on the Residents' Portal never suppresses the
+ *  Clients' Portal prompt (and vice versa). Workspace variants keep the
+ *  legacy key so existing dismissals survive. */
+export const LS_DISMISSED_AT_RESIDENT = 'pp_pwa_install_dismissed_at_resident_v1';
+export const LS_DISMISSED_AT_CLIENT = 'pp_pwa_install_dismissed_at_client_v1';
 /** localStorage: '1' once the app was installed from THIS browser (appinstalled). */
 export const LS_INSTALLED = 'pp_pwa_installed_v1';
+
+/** The dismissal key for a variant (per-portal for the two portals). */
+export function dismissedAtKeyFor(variant: InstallVariant | null): string {
+  if (variant === 'resident-portal') return LS_DISMISSED_AT_RESIDENT;
+  if (variant === 'client-portal') return LS_DISMISSED_AT_CLIENT;
+  return LS_DISMISSED_AT;
+}
+
+/** Read the dismissal timestamp for a variant — the per-portal keys fall
+ *  back to the legacy key so pre-split dismissals keep holding. Pure. */
+export function readDismissedAtFor(
+  variant: InstallVariant | null,
+  storage: Pick<Storage, 'getItem'>,
+): number | null {
+  try {
+    const key = dismissedAtKeyFor(variant);
+    const raw = storage.getItem(key);
+    if (raw === null && (variant === 'resident-portal' || variant === 'client-portal')) {
+      const legacy = storage.getItem(LS_DISMISSED_AT);
+      const n2 = Number(legacy);
+      return legacy !== null && Number.isFinite(n2) ? n2 : null;
+    }
+    const n = Number(raw);
+    return raw !== null && Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
 
 /** 21 days — the middle of the 14–30 day cooldown the spec calls for. */
 export const INSTALL_COOLDOWN_MS = 21 * 24 * 60 * 60 * 1000;
@@ -135,6 +170,24 @@ export function resolveInstallVariant(
   return null;
 }
 
+/**
+ * PORTAL PWA (CSO brief, Chunk 6.2): the install prompt may ALSO appear
+ * for an ANONYMOUS visitor who is ON a portal login route — "when a
+ * resident or client visits or logs into Residents' Portal or Clients'
+ * Portal… and the portal isn't already running in standalone installed
+ * mode". Anonymous visitors on any OTHER path get nothing.
+ */
+export function resolveInstallVariantForRoute(
+  pathname: string,
+  role: string | undefined | null,
+): InstallVariant | null {
+  const r = (role ?? '').toLowerCase();
+  if (r === 'tenant' || r === 'client') return null; // signed-in users resolve via resolveInstallVariant
+  if (pathname === '/portal/tenant/login') return 'resident-portal';
+  if (pathname === '/portal/client/login') return 'client-portal';
+  return null;
+}
+
 // ─── Platform / environment detection ───────────────────────────────────
 
 /** Already running as an installed PWA (standalone display-mode / iOS)? */
@@ -224,3 +277,33 @@ export function setManifestLink(href: string): void {
   }
   if (link.getAttribute('href') !== href) link.setAttribute('href', href);
 }
+
+// ─── Portal PWA (CSO brief, Chunk 6): installed-app names ────────────────
+
+/** The home-screen/dock label for a variant (apple-mobile-web-app-title).
+ *  Portal installs get their OWN names — the installed Residents' Portal
+ *  is not the PracticePro app. */
+export function appleTitleFor(variant: InstallVariant): string {
+  switch (variant) {
+    case 'resident-portal': return "Residents' Portal";
+    case 'client-portal': return "Clients' Portal";
+    case 'atrium': return 'Atrium';
+    case 'vega': return 'Vega';
+    case 'komplete': return 'Komplete';
+  }
+}
+
+/** Set meta[name=apple-mobile-web-app-title] (the iOS home-screen label). */
+export function setAppleTitle(title: string): void {
+  if (typeof document === 'undefined') return;
+  let el = document.head.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute('name', 'apple-mobile-web-app-title');
+    document.head.appendChild(el);
+  }
+  if (el.getAttribute('content') !== title) el.setAttribute('content', title);
+}
+
+/** The shipped default (index.html). */
+export const DEFAULT_APPLE_TITLE = 'PracticePro';

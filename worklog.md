@@ -24933,3 +24933,109 @@ Owner brief: ONE unified pass, seven parts, no theme/architecture breakage.
   POST /api/keys with the master key) on the Convex deployment to activate
   the gatehouse email identities — the panel hides the toggle cleanly until
   then. .env.example documents it.
+
+## r97-sentry-portal-cso (2026-12-15) — SentryPass Portal, CSO, Woosh rotating gatehouse credentials, hardening, portal PWAs
+
+Owner brief: six chunks — the standalone /sentry portal + CSO role +
+rotating Woosh credentials + verifier hardening + Residents'/Clients'
+Portal PWAs — strictly isolated from PracticePro hub and Vega.
+
+- CHUNK 1 (SentryPass Portal entry + sign-in):
+  - /sentry public route (App.tsx mount BEFORE the !currentUser gate —
+    portal sessions are not app users), linked from the ATRIUM footer
+    Portals column ONLY (Vega + hub untouched — pinned by test). Title
+    "SentryPass Portal | Atrium" via seo.ts PUBLIC_ROUTES (noindex).
+    Standalone Atrium branding: amber AtriumMark + "SentryPass" wordmark,
+    quiet "Powered by PracticePro" footer — no double logo.
+  - Three sign-in doors: gatehouse email+password (the rotating identity),
+    Shift Quick-Login Link (/sentry?quick=<128-bit token>, auto-consumed
+    on load), CSO email/phone → 6-digit OTP (shared codeVerification rules
+    — 10min TTL, 5-attempt burn, wrongCodeMessage copy). Plus the
+    non-enumerating "Request Current Shift Credentials" self-service door.
+- CHUNK 2 (CSO role + settings):
+  - New sentry_estate_settings table: per-estate CSO name/email/phone,
+    rotationSchedule manual|12h|24h|weekly, lastRotationAt/nextRotationAt,
+    in-flight OTP hash. SentryCsoPanel in Settings → Security & Access:
+    estate picker + CSO form + schedule select + "Cycle / Revoke
+    Credentials Now" (reveals the new set ONCE: email + password + quick
+    link + copy buttons + wa.me share + /sentry deep link).
+  - CSO Security View in the portal (SentryCsoConsole): active login +
+    shift label, password reveal (reads the credentials email from the
+    identity's own Woosh inbox — nothing stored reversible), quick-login
+    link (copy / mint fresh — previous dies instantly), Rotate Now,
+    Send to Guards (WhatsApp via the audited wa.me builder / Email with
+    inbox-sourced password), rotation schedule + next rotation.
+- CHUNK 3 (Woosh provisioning):
+  - Strict identity gatehouse.<estate-slug>.<rand4>@woosh.dpdns.org
+    (rand [a-z0-9] via secureRandom rejection sampling). Sequential shift
+    IDs (Shift #N) per estate. Password policy pinned by tests: 12 chars,
+    guaranteed upper+lower+digit+symbol, PBKDF2-SHA512 600k via the
+    EXISTING authUtils.hashPassword (user-password scheme — no drift);
+    only the hash is stored, the plaintext rides the credentials email to
+    the gatehouse inbox AND the CSO. Rotation clears the OLD identity's
+    inbox, creates the new one, long-polls + confirms delivery (woosh-
+    DeliveryStatus), re-arms nextRotationAt, and best-effort WhatsApp
+    heads-up to the CSO phone (short notice — never the secrets).
+  - Hourly cron sentryRotationSweep (by_next_rotation index) schedules
+    due rotations; a failed run leaves nextRotationAt in the past so the
+    next sweep retries (self-healing).
+- CHUNK 4 (Verifier + audit):
+  - SentryVerifier: large 6-digit keypad (auto-verify at 6), status
+    VALID / ALREADY USED—ON SITE / INVALID (+EXPIRED/USED chips), visitor
+    name, Personal/Guest vs Business/Delivery chip + time-limit note,
+    host, unit+estate, valid until, one-tap Admit/Log Exit. SentryGateLog:
+    who checked in/out + visit type + host unit + WHICH shift credential
+    admitted each visitor (admittedByShiftLabel — server-derived from the
+    session's shift row, never client-supplied) + CSO-only security-alert
+    panel (last 7 days of invalid lookups/login failures).
+  - Commercial models: verification stays property-scoped server-side —
+    estate-wide (service-charge) and per-unit activations verify
+    identically at the gate.
+- CHUNK 5 (hardening):
+  - Tenant-scoped sessions: a portal session for estate B is hard-rejected
+    at estate A (recorded, never surfaced); codes resolve ONLY by
+    (propertyId, tokenCode/passRef) as before. Invalid lookups now persist
+    sentry_verify_invalid events + a per-estate 10/10min budget that
+    schedules the CSO email alert (self-throttled 1/hour). Per-resident
+    mint rate limits added (5/hour, 20/day — ride the caller identity).
+  - Rotation = INSTANT death: old shift → rotated_out (+ quick-link hash
+    cleared), EVERY estate portal session revokedAt, stale provisioning
+    rows (>15min) revoked so numbers never wedge. resolvePortalSession
+    checks the SHIFT row (source of truth) — a rotated shift kills its
+    bound sessions even if the session rows were missed.
+  - Non-enumeration: requestCsoOtp + requestCurrentShiftCredentials return
+    identical confirmations for known and unknown contacts (pinned by
+    tests); unknown contacts dispatch nothing. Woosh secrets stay
+    server-side (WOOSH_API_KEY env only — client code never sees it).
+  - Least privilege: sentry portal sessions are accepted ONLY by verify /
+    check-in / check-out / estate gate log / CSO console functions — the
+    /sentry shell renders nothing from the firm/property admin workspace.
+- CHUNK 6 (portal PWAs):
+  - Portal manifests now launch INTO the portal: start_url
+    /portal/tenant/login + /portal/client/login, ids /portal/tenant/ +
+    /portal/client/, names "Residents' Portal | Atrium" (emerald #059669) /
+    "Clients' Portal | Vega" (royal blue #1E3A8A) — pinned by tests.
+  - Install prompt now ALSO appears pre-auth for anonymous visitors ON the
+    two portal login routes (resolveInstallVariantForRoute); dismissal
+    remembered PER PORTAL (own keys with legacy fallback — dismissing on
+    one portal never suppresses the other); apple-mobile-web-app-title
+    swapped per context (installed Residents' Portal is NAMED as the
+    portal, restored on unmount). Chromium beforeinstallprompt + iOS
+    Share→Add-to-Home-Screen + desktop-Safari Add-to-Dock guidance
+    unchanged from the 2026-12-13 round.
+- MODEL (additive only — TASK 94 stations + Unified Pass Woosh stations
+  untouched): sentry_estate_settings / sentry_shifts / sentry_portal_
+  sessions + visitor_tokens.admittedByShiftId/admittedByShiftLabel. No
+  existing field/table/function signature changed; gatehouse_accounts +
+  gatehouse_sessions keep working exactly as before (the /gatehouse
+  terminal is unchanged — /sentry is the new standalone surface).
+- GATES: vitest 5,413 passed / 1 skipped (30 new: sentryPortal 19 +
+  pwaInstall +1 net); tsc x2 zero errors; identity audit PASS
+  (sentryPortalLogin allowlisted as a pre-auth login gateway with
+  justification — same class as verifyLogin); design tokens held
+  (roundedXl 74, textPx 72 — new UI uses rounded-lg/2xl + text-2xs);
+  ui-primitives ratchet held at 2152; audit-gate PASS (0 prod
+  vulnerabilities); vite build 31.5s clean.
+- ENV: no new vars. WOOSH_API_KEY (already documented in .env.example)
+  activates the gatehouse identity provisioning + password reveal; the
+  portal hides those affordances cleanly until it is set.

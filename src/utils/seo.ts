@@ -134,6 +134,15 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     description: 'Sign in to the Atrium residents\' portal.',
     indexable: false,
   },
+  {
+    // SENTRY PORTAL (CSO brief, 2026-12-15): the standalone gatehouse/CSO
+    // portal — linked from the Atrium landing page only. noindex: it is a
+    // credential screen, not content.
+    path: '/sentry',
+    title: 'SentryPass Portal | Atrium',
+    description: 'Gatehouse verification and estate security — sign in with the current shift credentials.',
+    indexable: false,
+  },
 ];
 
 /** upsert-or-remove helper for a <meta> tag selected by name/property. */

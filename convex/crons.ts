@@ -507,4 +507,16 @@ crons.daily(
   {}
 );
 
+// ─── SENTRY PORTAL (CSO brief, 2026-12-15): the hourly credential-rotation
+// sweep. Every estate on a 12h / 24h / weekly schedule whose
+// nextRotationAt has passed gets a rotation scheduled; the action re-arms
+// nextRotationAt on success (a failed run leaves it due, so the next sweep
+// retries — self-healing).
+crons.interval(
+  "sentryRotationSweep",
+  { minutes: 60 },
+  internal.sentryPortal.sweepDueRotations,
+  {}
+);
+
 export default crons;

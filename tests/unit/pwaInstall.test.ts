@@ -18,8 +18,15 @@ import { join } from "node:path";
 import {
   INSTALL_COOLDOWN_MS,
   INSTALL_COPY,
+  LS_DISMISSED_AT,
+  LS_DISMISSED_AT_RESIDENT,
+  LS_DISMISSED_AT_CLIENT,
+  appleTitleFor,
   cooldownActive,
+  dismissedAtKeyFor,
+  readDismissedAtFor,
   resolveInstallVariant,
+  resolveInstallVariantForRoute,
   classifyInstallPlatform,
   type InstallVariant,
 } from "../../src/utils/pwaInstall";
@@ -153,12 +160,20 @@ describe("manifest assets — everything a variant advertises exists on disk", (
   });
 
   it("every manifest: standalone display, a name, and 192/512 + maskable icons on disk", () => {
+    // Portal PWA (CSO brief, Chunk 6): the two PORTAL manifests launch
+    // straight INTO their portal (start_url = the portal login route, id
+    // namespaced under /portal/…); every workspace manifest keeps the
+    // company landing as its start_url.
+    const PORTAL_START_URLS: Record<string, string> = {
+      "/brand/atrium/manifest-resident.webmanifest": "/portal/tenant/login",
+      "/brand/vega/manifest-client.webmanifest": "/portal/client/login",
+    };
     for (const m of MANIFESTS) {
       const raw = readFileSync(join(PUB, m), "utf8");
       const json = JSON.parse(raw);
       expect(json.display, `${m} display`).toBe("standalone");
       expect(typeof json.name, `${m} name`).toBe("string");
-      expect(json.start_url, `${m} start_url`).toBe("/");
+      expect(json.start_url, `${m} start_url`).toBe(PORTAL_START_URLS[m] ?? "/");
 
       const sizes = new Set<string>();
       for (const icon of json.icons) {
@@ -170,6 +185,42 @@ describe("manifest assets — everything a variant advertises exists on disk", (
       expect(sizes.has("192x192:maskable"), `${m} 192 maskable`).toBe(true);
       expect(sizes.has("512x512:maskable"), `${m} 512 maskable`).toBe(true);
     }
+  });
+
+  it("portal PWA (CSO brief): portal start_urls route into the right portal + per-portal dismissal keys + apple titles", () => {
+    const resident = JSON.parse(readFileSync(join(PUB, "/brand/atrium/manifest-resident.webmanifest"), "utf8"));
+    const client = JSON.parse(readFileSync(join(PUB, "/brand/vega/manifest-client.webmanifest"), "utf8"));
+    expect(resident.id).toBe("/portal/tenant/");
+    expect(resident.name).toBe("Residents' Portal | Atrium");
+    expect(resident.theme_color).toBe("#059669"); // Atrium emerald — brand guardrail
+    expect(client.id).toBe("/portal/client/");
+    expect(client.name).toBe("Clients' Portal | Vega");
+    expect(client.theme_color).toBe("#1E3A8A"); // Vega royal blue — brand guardrail
+
+    // Per-portal dismissal memory: separate keys, legacy fallback honored.
+    expect(dismissedAtKeyFor("resident-portal")).toBe(LS_DISMISSED_AT_RESIDENT);
+    expect(dismissedAtKeyFor("client-portal")).toBe(LS_DISMISSED_AT_CLIENT);
+    expect(dismissedAtKeyFor("atrium")).toBe(LS_DISMISSED_AT);
+    // A real getItem-shaped store (Pick<Storage, 'getItem'>).
+    const mkStore = (entries: Record<string, string | null>) => ({
+      getItem: (k: string) => (Object.prototype.hasOwnProperty.call(entries, k) ? entries[k] : null),
+    });
+    expect(readDismissedAtFor("resident-portal", mkStore({ [LS_DISMISSED_AT]: String(123) }))).toBe(123); // legacy fallback
+    expect(readDismissedAtFor("resident-portal", mkStore({}))).toBeNull();
+    expect(
+      readDismissedAtFor("resident-portal", mkStore({ [LS_DISMISSED_AT_RESIDENT]: "777", [LS_DISMISSED_AT]: "123" })),
+    ).toBe(777); // own key wins
+
+    // Pre-auth route resolution: anonymous on a portal login route.
+    expect(resolveInstallVariantForRoute("/portal/tenant/login", null)).toBe("resident-portal");
+    expect(resolveInstallVariantForRoute("/portal/client/login", undefined)).toBe("client-portal");
+    expect(resolveInstallVariantForRoute("/atrium", null)).toBeNull();
+    expect(resolveInstallVariantForRoute("/", "Tenant")).toBeNull(); // signed-in via role resolution
+
+    // Installed-app names for the home screen / dock.
+    expect(appleTitleFor("resident-portal")).toBe("Residents' Portal");
+    expect(appleTitleFor("client-portal")).toBe("Clients' Portal");
+    expect(appleTitleFor("komplete")).toBe("Komplete");
   });
 
   it("the card mark images exist on disk", () => {

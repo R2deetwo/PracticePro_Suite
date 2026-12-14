@@ -3112,6 +3112,13 @@ export default defineSchema({
     checkedInAt: v.optional(v.number()),
     checkedInBy: v.optional(v.string()),  // gatekeeper userId or name
     checkedOutAt: v.optional(v.number()),
+    // ── SENTRY PORTAL (2026-12-15, CSO brief): which rotating shift
+    // credential admitted this visitor. Server-side derived from the
+    // caller's sentry-portal session — never client-supplied — so the
+    // CSO/PM audit trail can show "Shift #14 · gatehouse.<estate>.<rand>
+    // admitted this visitor" on every check-in/check-out row.
+    admittedByShiftId: v.optional(v.string()),
+    admittedByShiftLabel: v.optional(v.string()),
     // ── TASK 94 (2026-11-25): pass category + quiet staff time-tracking. ──
     // 'visitor' (default when absent — every pre-Task-94 row) is a
     // resident-dispatched guest pass. 'staff' is an ESTATE-ADMIN-ISSUED
@@ -3263,6 +3270,118 @@ export default defineSchema({
     .index("by_property_status",     ["propertyId", "status"])
     .index("by_resident_status",     ["residentId", "status"])
     .index("by_requested_at",        ["requestedAt"]),
+
+  // ─── SENTRY ESTATE SETTINGS (CSO brief, 2026-12-15) ────────────────────
+  // One row per estate (property): the assigned Chief Security Officer
+  // contact + the credential-rotation policy for that estate's gatehouse
+  // shift identities. Written from Atrium Settings → Security & Access →
+  // SentryPass (SentryCsoPanel); read by the /sentry portal's CSO login
+  // (OTP dispatch + verification) and the rotation cron.
+  sentry_estate_settings: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate (unique per row)
+    estateName: v.optional(v.string()),      // denormalized for emails
+    estateSlug: v.optional(v.string()),      // cached slug for the identity local part
+    // ── The assigned CSO ──────────────────────────────────────────────
+    csoName: v.optional(v.string()),
+    csoEmail: v.optional(v.string()),        // lowercase; OTP + rotation notices
+    csoPhone: v.optional(v.string()),        // E.164 digits (WhatsApp-able)
+    // ── Rotation policy ───────────────────────────────────────────────
+    // 'manual' (default) | '12h' | '24h' | 'weekly'. The hourly sweep
+    // rotates estates whose nextRotationAt has passed and re-arms it.
+    rotationSchedule: v.optional(v.string()),
+    lastRotationAt: v.optional(v.number()),
+    nextRotationAt: v.optional(v.number()),  // null while 'manual'
+    // ── In-flight CSO OTP (login codes) ────────────────────────────────
+    // sha256 of the 6-digit code; TTL + attempt rules from
+    // codeVerification.ts (the shared login-code rules — no second copy).
+    csoOtpHash: v.optional(v.string()),
+    csoOtpIssuedAt: v.optional(v.number()),
+    csoOtpAttempts: v.optional(v.number()),
+    csoOtpContact: v.optional(v.string()),   // the contact the code was sent to
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_property",       ["propertyId"])
+    .index("by_firm",           ["firmId"])
+    .index("by_cso_email",      ["csoEmail"])
+    // The hourly rotation sweep: rows with a due nextRotationAt.
+    .index("by_next_rotation",  ["nextRotationAt"]),
+
+  // ─── SENTRY SHIFTS (rotating gatehouse credential sets) ─────────────────
+  // One row per rotation. The ACTIVE row for an estate is the only set
+  // that can sign in to /sentry; every rotation supersedes the previous
+  // row (status 'rotated_out') and instantly revokes all portal sessions
+  // and Shift Quick-Login Links tied to it.
+  //   email    gatehouse.<estate-slug>.<rand>@woosh.dpdns.org (Woosh inbox)
+  //   password high-entropy (12 chars, upper+lower+digit+symbol), stored
+  //            ONLY as a PBKDF2-SHA512 hash (authUtils.hashPassword — the
+  //            same scheme as user passwords; the plaintext rides the
+  //            rotation email to the CSO + the gatehouse inbox).
+  //   quick    Shift Quick-Login Link token — 128-bit, only its sha256 is
+  //            stored; short-lived (12h) and scoped to this shift+estate.
+  sentry_shifts: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    estateName: v.optional(v.string()),
+    estateSlug: v.optional(v.string()),
+    shiftNumber: v.number(),               // sequential: 1, 2, 3… ("Shift #14")
+    email: v.string(),                     // full identity, unique
+    localPart: v.string(),                 // gatehouse.<slug>.<rand>
+    passwordHash: v.string(),              // pbkdf2-sha512 string
+    status: v.union(
+      v.literal("provisioning"),           // inserted, hash pending finalize
+      v.literal("active"),
+      v.literal("rotated_out"),
+      v.literal("revoked"),
+    ),
+    // Shift Quick-Login Link (rotates with the credential set).
+    quickLoginTokenHash: v.optional(v.string()),
+    quickLoginExpiresAt: v.optional(v.number()),
+    quickLoginIssuedAt: v.optional(v.number()),
+    // Delivery diagnostics (same shape as gatehouse_accounts.woosh*).
+    wooshDeliveryStatus: v.optional(v.string()),
+    notifiedCsoAt: v.optional(v.number()),
+    csoDeliveryStatus: v.optional(v.string()),
+    // Rotation bookkeeping.
+    rotatedOutAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    revokedReason: v.optional(v.string()),
+    provisionedBy: v.optional(v.string()),
+    provisionedByName: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_property_status", ["propertyId", "status"])
+    .index("by_email",          ["email"])
+    // Shift Quick-Login Link validation (hash lookup before expiry check).
+    .index("by_quick_token",    ["quickLoginTokenHash"])
+    .index("by_firm",           ["firmId"]),
+
+  // ─── SENTRY PORTAL SESSIONS (/sentry shell logins) ──────────────────────
+  // Gatehouse (kind 'gatehouse', bound to the active shift) and CSO
+  // (kind 'cso') sessions. Strict least privilege: these tokens are only
+  // accepted by pass verify / check-in / check-out / estate gate log /
+  // CSO console functions — nothing in the firm/property admin workspace
+  // reads them. Rotation revokes every estate row instantly.
+  sentry_portal_sessions: defineTable({
+    tokenHash: v.string(),           // sha256 hex of the raw portal token
+    kind: v.union(
+      v.literal("gatehouse"),
+      v.literal("cso"),
+    ),
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate this session is scoped to
+    shiftId: v.optional(v.string()), // gatehouse only — dies with the shift
+    csoEmail: v.optional(v.string()), // cso only
+    createdAt: v.number(),
+    lastSeenAt: v.number(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_token",    ["tokenHash"])
+    .index("by_property", ["propertyId"])
+    .index("by_shift",    ["shiftId"]),
 
   // ─── TRUST ACCOUNT TRANSACTIONS ────────────────────────────────────────
   // Trust accounting for legal firms that have it enabled. Tracks client

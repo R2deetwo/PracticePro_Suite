@@ -28,7 +28,6 @@ import {
   classifyInstallPlatform,
   type InstallPlatform,
 } from '../utils/pwaInstall';
-
 /** The vendor event Chromium fires when the app is installable. */
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -48,9 +47,9 @@ export interface PwaInstallState {
   dismiss: () => void;
 }
 
-const readDismissedAt = (): number | null => {
+const readDismissedAt = (key: string): number | null => {
   try {
-    const raw = window.localStorage.getItem(LS_DISMISSED_AT);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const n = Number(raw);
     return Number.isFinite(n) ? n : null;
@@ -68,17 +67,24 @@ const readInstalled = (): boolean => {
 };
 
 /**
- * @param authed true once the user is signed in (the card's own gate).
+ * @param authed true once the user is signed in — OR, since the Portal PWA
+ *        round (CSO brief, Chunk 6.2), when an ANONYMOUS visitor is ON one
+ *        of the two portal login routes (the card resolves that context
+ *        itself and passes it here).
  * @param variantResolved true once the product/portal context resolved —
  *        the card must not flash the wrong product name during hydration.
  * @param showDelayMs grace period after the gates pass before the card
  *        appears (default 8s) so it never clashes with the splash or the
  *        first paint of a workspace/portal.
+ * @param dismissKey the per-variant dismissal key (portals remember
+ *        dismissal SEPARATELY — dismissing on the Residents' Portal never
+ *        suppresses the Clients' Portal prompt).
  */
 export function usePwaInstallPrompt(
   authed: boolean,
   variantResolved: boolean,
   showDelayMs = 8000,
+  dismissKey: string = LS_DISMISSED_AT,
 ): PwaInstallState {
   // Native shell: the APK is already the installed app. Freeze the whole
   // hook (listeners included) — nothing about a web install applies.
@@ -87,9 +93,16 @@ export function usePwaInstallPrompt(
   const deferredRef = useRef<BeforeInstallPromptEvent | null>(null);
   const [hasPrompt, setHasPrompt] = useState(false);
   const [installed, setInstalled] = useState(() => !native && isStandaloneDisplay() || readInstalled());
-  const [dismissedAt, setDismissedAt] = useState<number | null>(() => (native ? 0 : readDismissedAt()));
+  const [dismissedAt, setDismissedAt] = useState<number | null>(() => (native ? 0 : readDismissedAt(dismissKey)));
   const [sessionHidden, setSessionHidden] = useState(false);
   const [delayElapsed, setDelayElapsed] = useState(false);
+
+  // Variant changes swap the dismissal key (per-portal memory) — re-read
+  // once so the cooldown state follows the active context.
+  useEffect(() => {
+    if (native) return;
+    setDismissedAt(readDismissedAt(dismissKey));
+  }, [dismissKey, native]);
 
   // ── Event capture (from boot, pre-auth) ──────────────────────────────
   useEffect(() => {
@@ -175,27 +188,28 @@ export function usePwaInstallPrompt(
         // has answered the question, don't re-ask this session.
         setSessionHidden(true);
       } else {
-        // Declined the NATIVE dialog — treat as a dismissal (cooldown).
+        // Declined the NATIVE dialog — treat as a dismissal (cooldown,
+        // remembered per variant via dismissKey).
         setSessionHidden(true);
         const now = Date.now();
         try {
-          window.localStorage.setItem(LS_DISMISSED_AT, String(now));
+          window.localStorage.setItem(dismissKey, String(now));
         } catch { /* best-effort */ }
         setDismissedAt(now);
       }
     } catch {
       setSessionHidden(true);
     }
-  }, []);
+  }, [dismissKey]);
 
   const dismiss = useCallback(() => {
     setSessionHidden(true);
     const now = Date.now();
     try {
-      window.localStorage.setItem(LS_DISMISSED_AT, String(now));
+      window.localStorage.setItem(dismissKey, String(now));
     } catch { /* best-effort */ }
     setDismissedAt(now);
-  }, []);
+  }, [dismissKey]);
 
   return { platform, canPrompt, isInstalled: installed, promptInstall, dismiss };
 }

@@ -192,6 +192,11 @@ const AtriumResourcesPage = lazyWithReload(() => import('./resources/AtriumResou
 // in place instead of redirecting to the product landing page.
 const ContactSalesDrawer = lazyWithReload(() => import('../sites/shared/ContactSalesDrawer'));
 const GatekeeperInterface = lazyWithReload(() => import('./portal/GatekeeperInterface').then(m => ({ default: m.GatekeeperInterface })));
+// SENTRY PORTAL (CSO brief, 2026-12-15): the standalone /sentry shell —
+// gatehouse + CSO sign-in, the Verify Visitor Pass screen and the estate
+// gate log. Public like /gatehouse; linked ONLY from the Atrium landing
+// page footer (never the hub, never Vega — strict isolation).
+const SentryPortal = lazyWithReload(() => import('./sentry/SentryPortal').then(m => ({ default: m.SentryPortal })));
 const WhatsNew = lazyWithReload(() => import('./WhatsNew'));
 
 import NotFoundView from './NotFoundView';
@@ -992,7 +997,7 @@ export const App: React.FC = () => {
     // effectiveness and conversion signals.
     const trackPageView = React.useCallback((pathname: string) => {
         try {
-            const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/apply'];
+            const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
             // /apply/<propertyId> is a public route — the exact-match list only
             // contains the bare '/apply' prefix, so match the prefix here too.
             if (!publicPaths.includes(pathname) && !pathname.startsWith('/apply/') && !pathname.startsWith('/gatehouse')) return;
@@ -1284,7 +1289,7 @@ export const App: React.FC = () => {
     // during the brief window while auth is loading. We detect this by checking
     // sessionStorage for a stored portal type.
     useEffect(() => {
-        const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/apply'];
+        const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
 
         // TASK 15: Redirect authenticated users away from landing-page routes
         // (/vega, /atrium, /komplet) to the dashboard. These routes are for
@@ -1784,7 +1789,7 @@ export const App: React.FC = () => {
         // public pages a LOGGED-IN portal user must still reach — the one-click reset
         // email link opens in whatever browser/tab the resident has, and bouncing
         // them to the portal before the page renders made the link a no-op.
-        const landingPaths = ['/', '/vega', '/atrium', '/komplet', '/reset-password', '/setup-password'];
+        const landingPaths = ['/', '/vega', '/atrium', '/komplet', '/reset-password', '/setup-password', '/sentry'];
         if (currentUser && isPortalUserRole && !landingPaths.includes(location.pathname)) {
             const isOnPortalRoute = location.pathname.startsWith('/portal/');
             if (!isOnPortalRoute) {
@@ -1875,6 +1880,16 @@ export const App: React.FC = () => {
           const params = new URLSearchParams(window.location.search);
           const firmId = params.get('firmId') || '';
           return <React.Suspense fallback={<GenericSkeleton />}><GatekeeperInterface firmId={firmId} /></React.Suspense>;
+        }
+
+        // ── SENTRY PORTAL (CSO brief, 2026-12-15) ────────────────────────
+        // /sentry — standalone gatehouse/CSO sign-in + verifier + gate log.
+        // Deliberately mounted BEFORE the !currentUser gate: these sessions
+        // are NOT app users (no firm/property admin workspace access — strict
+        // least privilege by design), so app auth state is irrelevant here.
+        // /sentry?quick=<token> auto-consumes the Shift Quick-Login Link.
+        if (location.pathname === '/sentry') {
+          return <React.Suspense fallback={<GenericSkeleton />}><SentryPortal /></React.Suspense>;
         }
 
         if (!currentUser && !isLoadingSession) {

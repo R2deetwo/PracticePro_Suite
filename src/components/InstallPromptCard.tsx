@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Download, Share, MonitorDown } from 'lucide-react';
 
 import { Button } from './ui';
@@ -9,20 +10,27 @@ import { UserRole } from '../types';
 import { usePwaInstallPrompt } from '../hooks/usePwaInstallPrompt';
 import {
   INSTALL_COPY,
+  appleTitleFor,
   defaultManifestHref,
+  DEFAULT_APPLE_TITLE,
+  dismissedAtKeyFor,
   manifestHrefFor,
   resolveInstallVariant,
+  resolveInstallVariantForRoute,
+  setAppleTitle,
   setManifestLink,
 } from '../utils/pwaInstall';
 
 /**
- * InstallPromptCard — the signed-in-only "Add to Home Screen" nudge
- * (bottom-right, PracticePro light aesthetic, product-scoped).
+ * InstallPromptCard — the "Add to Home Screen" nudge (bottom-right,
+ * PracticePro light aesthetic, product-scoped).
  *
  * WHEN IT SHOWS (all must hold — see usePwaInstallPrompt for the event
  * half and pwaInstall.ts for the pure gates):
- *   - the user is signed in (never anonymous, never during impersonation
- *     — the admin previewing a portal is not the portal's device),
+ *   - the user is signed in (never during impersonation — the admin
+ *     previewing a portal is not the portal's device), OR — since the
+ *     Portal PWA round (CSO brief, Chunk 6) — an ANONYMOUS visitor standing
+ *     on /portal/tenant/login or /portal/client/login (pre-auth nudge),
  *   - a plain browser tab: not the Capacitor APK, not an already
  *     installed standalone window,
  *   - the browser can actually install (Chromium beforeinstallprompt) or
@@ -30,7 +38,7 @@ import {
  *     Dock hint instead of a dead button,
  *   - the product/portal context has resolved (no wrong-name flashes),
  *   - 8s after all of the above, and never within the 21-day "Not now"
- *     cooldown or after a completed install.
+ *     cooldown (remembered PER PORTAL) or after a completed install.
  *
  * WHAT IT SAYS (owner-approved, 2026-12-13):
  *   workspace → "Add PracticePro Atrium | Vega | Komplete to Home Screen"
@@ -46,6 +54,7 @@ import {
 const InstallPromptCard: React.FC<{ hidden?: boolean }> = ({ hidden = false }) => {
     const { currentUser, isImpersonating } = useAuth();
     const { product, isProductResolved } = useProduct();
+    const location = useLocation();
 
     const role: string | undefined = currentUser?.role;
     const isPortalUser = role === UserRole.Tenant || role === UserRole.Client;
@@ -53,19 +62,44 @@ const InstallPromptCard: React.FC<{ hidden?: boolean }> = ({ hidden = false }) =
     // Portal roles resolve straight from the role (a Komplete firm's
     // tenant is still a resident); workspace users need the product
     // context to have resolved from real data.
-    const variant = useMemo(
+    const roleVariant = useMemo(
         () => resolveInstallVariant(role, product, isPortalUser || isProductResolved),
         [role, product, isPortalUser, isProductResolved],
     );
 
-    const authed = !!currentUser && !isImpersonating;
-    const { platform, canPrompt, promptInstall, dismiss } = usePwaInstallPrompt(authed, variant !== null);
+    // PORTAL PWA (CSO brief, Chunk 6.2): an ANONYMOUS visitor standing on
+    // one of the two portal login routes gets the matching PORTAL card —
+    // "when a resident or client VISITS or logs into" the portal. Signed-in
+    // users keep the role/product resolution above; nobody else gets a
+    // pre-auth card.
+    const routeVariant = useMemo(
+        () => (roleVariant ? null : resolveInstallVariantForRoute(location.pathname, role)),
+        [roleVariant, location.pathname, role],
+    );
+    const variant = roleVariant ?? routeVariant;
+
+    // The card's auth gate: signed in (never impersonating), OR standing
+    // on a portal login route as the pre-auth install nudge.
+    const authed = (!!currentUser && !isImpersonating) || routeVariant !== null;
+    const { platform, canPrompt, promptInstall, dismiss } = usePwaInstallPrompt(
+        authed,
+        variant !== null,
+        8000,
+        dismissedAtKeyFor(variant),
+    );
 
     // ── Manifest swap: install what the card advertised ─────────────────
+    // Also swaps the home-screen label (apple-mobile-web-app-title) so an
+    // installed Residents'/Clients' Portal is NAMED as the portal, not the
+    // main PracticePro app (restored on unmount).
     useEffect(() => {
         if (!variant) return;
         setManifestLink(manifestHrefFor(variant));
-        return () => setManifestLink(defaultManifestHref());
+        setAppleTitle(appleTitleFor(variant));
+        return () => {
+            setManifestLink(defaultManifestHref());
+            setAppleTitle(DEFAULT_APPLE_TITLE);
+        };
     }, [variant]);
 
     if (!canPrompt || hidden || !variant) return null;

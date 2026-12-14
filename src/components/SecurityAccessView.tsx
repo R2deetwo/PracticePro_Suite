@@ -32,6 +32,10 @@ import { useProduct } from '../contexts/ProductContext';
 import { SentryReportsPanel } from './settings/SentryReportsPanel';
 import { GatehouseAccountsPanel } from './settings/GatehouseAccountsPanel';
 import { StaffPassesPanel } from './settings/StaffPassesPanel';
+// SENTRY PORTAL (CSO brief, 2026-12-15): per-estate CSO assignment +
+// rotating gatehouse credentials (identity + password + quick-login
+// links) + the rotation schedule + Cycle-Now.
+import { SentryCsoPanel } from './settings/SentryCsoPanel';
 
 interface SecurityAccessViewProps {
   onBack?: () => void;
@@ -696,6 +700,14 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
           <div className="mt-8 space-y-8">
             <GatehouseAccountsPanel />
             <StaffPassesPanel />
+          </div>
+
+          {/* SENTRY PORTAL (CSO brief, 2026-12-15): the standalone-portal
+              admin half — CSO assignment, rotation schedule, one-click
+              credential cycling through the Woosh API. Sits with the other
+              VMS surfaces behind the same entitlement gate. */}
+          <div className="mt-8">
+            <SentryCsoPanel />
           </div>
         </div>
       </div>

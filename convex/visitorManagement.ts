@@ -39,6 +39,12 @@ import {
   resolveStationSession,
   touchStationSession,
 } from "./gatehouseAccounts";
+import {
+  recordSecurityEvent,
+  resolvePortalSession,
+  touchPortalSession,
+  type ResolvedPortalSession,
+} from "./sentryPortalCore";
 
 // ─── ROUND SENTRY 4: passRef (non-guessable pass identifier) ──────────────
 // 12 chars from an ambiguity-free 31-symbol alphabet (no I/L/O/0/1) drawn
@@ -62,32 +68,45 @@ function generatePassRef(): string {
 const GATEHOUSE_LOCKED_ERROR =
   "GATEHOUSE_SESSION_REQUIRED: This estate's gate terminal is locked. Log in with your station PIN (your estate admin has it).";
 
-/** Query-safe check (no write): 'legacy' | 'station'. Throws the lock
- *  error when the property is station-locked and the presented session
- *  is missing/expired/revoked/cross-property — queries signal denial by
- *  throwing; the terminal renders the message. */
+/** Query-safe check (no write): 'legacy' | 'station' | 'portal'. Throws the
+ *  lock error when the property is station-locked and NEITHER a station
+ *  session NOR a /sentry portal session (Chunk 5.2: either proof opens the
+ *  gate — the portal session carries its own estate scope + shift binding)
+ *  could be resolved. */
 async function gatehouseAccessState(
   ctx: any,
   propertyId: string,
   stationToken?: string,
-): Promise<"legacy" | "station"> {
+  portalToken?: string | null,
+): Promise<"legacy" | "station" | "portal"> {
   if (!(await propertyHasActiveStations(ctx, propertyId))) return "legacy";
   const station = await resolveStationSession(ctx, propertyId, stationToken);
-  if (!station) throw new Error(GATEHOUSE_LOCKED_ERROR);
-  return "station"; // no writes here — queries cannot patch lastSeenAt
+  if (station) return "station";
+  const portal = await resolvePortalSession(ctx, portalToken || undefined);
+  if (portal && String(portal.propertyId) === String(propertyId)) return "portal";
+  throw new Error(GATEHOUSE_LOCKED_ERROR);
 }
 
-/** Mutation guard — throws when the property is station-locked and the
- *  presented station session is missing/expired/revoked/cross-property. */
+/** Mutation guard — throws when the property is station-locked and neither
+ *  a station session nor a scoped /sentry portal session was resolved. */
 async function requireGatehouseAccess(
   ctx: any,
   propertyId: string,
   stationToken?: string,
-): Promise<void> {
-  if (!(await propertyHasActiveStations(ctx, propertyId))) return;
+  portalToken?: string | null,
+): Promise<"legacy" | "station" | "portal" | null> {
+  if (!(await propertyHasActiveStations(ctx, propertyId))) return null;
   const station = await resolveStationSession(ctx, propertyId, stationToken);
-  if (!station) throw new Error(GATEHOUSE_LOCKED_ERROR);
-  await touchStationSession(ctx, stationToken);
+  if (station) {
+    await touchStationSession(ctx, stationToken);
+    return "station";
+  }
+  const portal = await resolvePortalSession(ctx, portalToken || undefined);
+  if (portal && String(portal.propertyId) === String(propertyId)) {
+    await touchPortalSession(ctx, portalToken || undefined);
+    return "portal";
+  }
+  throw new Error(GATEHOUSE_LOCKED_ERROR);
 }
 
 // ─── TASK 94: the canonical VMS add-on billing gate ──────────────────────
@@ -349,6 +368,21 @@ export const generateVisitorToken = mutation({
     // shared gate for every VMS mutation/query in this module. The old
     // inline copy lives on verbatim inside assertVmsEntitlementCore.
     await assertVmsEntitlement(ctx, args.firmId);
+
+    // ─── SENTRY PORTAL (CSO brief, Chunk 5.1): per-resident creation rate
+    //    limits — pass minting is a signed-in-resident action, so the caps
+    //    ride the caller's identity (5/hour, 20/day), NOT the public
+    //    per-property throttles. Checked AFTER entitlement so an
+    //    unapproved estate never even counts.
+    const mintHourly = await checkRateLimit(ctx, `vms-mint-hour:${args.residentId}`, 5, 60 * 60 * 1000);
+    const mintDaily = await checkRateLimit(ctx, `vms-mint-day:${args.residentId}`, 20, 24 * 60 * 60 * 1000);
+    if (!mintHourly || !mintDaily) {
+      throw new Error(
+        !mintHourly
+          ? "You have created several visitor passes in the last hour. Please wait a bit before creating another."
+          : "You have reached today's visitor pass limit (20). Please try again tomorrow."
+      );
+    }
 
     // ─── TASK 94: canonical Nigerian phone normalisation at INSERT time ─
     // "0801…", "+234801…", "234801…", the double-prefix shapes — all land
@@ -651,15 +685,69 @@ export const markWhatsAppSent = internalMutation({
 // now: same args, same response, same throttle — writes are legal, and
 // the counter keeps the brute-force sweep cap real.
 
+/**
+ * SENTRY PORTAL hardening (CSO brief, Chunk 5.1): every INVALID 6-digit
+ * lookup is persisted as a security event, and a per-estate invalid-attempt
+ * budget (10 / 10 min) schedules the CSO alert when breached — repeated
+ * guessing is recorded AND reported, not just throttled. Returns the
+ * original failure shape so the verifier reads identically.
+ */
+async function noteInvalidAttempt<T>(
+  ctx: any,
+  args: { propertyId: string },
+  failure: T,
+): Promise<T> {
+  await recordSecurityEvent(ctx, "sentry_verify_invalid", {
+    propertyId: args.propertyId,
+    stage: "invalid_lookup",
+  });
+  const stillAllowed = await checkRateLimit(ctx, `sentry-invalid:${args.propertyId}`, 10, 10 * 60 * 1000);
+  if (!stillAllowed) {
+    try {
+      await ctx.scheduler.runAfter(0, internal.sentryPortal.alertCsoInvalidAttempts, {
+        propertyId: args.propertyId,
+      });
+    } catch { /* best-effort — the alert action self-throttles 1/hour */ }
+  }
+  return failure;
+}
+
 export const verifyToken = mutation({
   args: {
     tokenCode: v.optional(v.string()),   // ROUND SENTRY: either identifier works
     passRef: v.optional(v.string()),     // alone — code OR passRef (not both needed)
     propertyId: v.string(),
     stationToken: v.optional(v.string()), // TASK 94: required once the property has an active gatehouse station
+    // SENTRY PORTAL (CSO brief): /sentry portal session token — either
+    // proof opens the gate. The session's estate scope MUST match the
+    // requested propertyId (never trust client metadata; a code from one
+    // estate never validates at another).
+    portalToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
+
+    // ── SENTRY PORTAL: resolve + tenant-scope the caller's session BEFORE
+    //    anything else. A portal session for a DIFFERENT estate is a hard
+    //    reject (cross-estate code probing) — recorded, never surfaced.
+    const portalSession: ResolvedPortalSession | null = args.portalToken
+      ? await resolvePortalSession(ctx, args.portalToken)
+      : null;
+    if (args.portalToken) {
+      if (!portalSession || String(portalSession.propertyId) !== String(args.propertyId)) {
+        await recordSecurityEvent(ctx, "sentry_verify_invalid", {
+          propertyId: args.propertyId,
+          stage: "cross_estate_portal_session",
+          code: args.tokenCode ?? null,
+          passRef: args.passRef ?? null,
+        });
+        return {
+          valid: false,
+          reason: "invalid",
+          message: "Code not recognized. Please check and try again.",
+        };
+      }
+    }
 
     // ─── VMS ENTITLEMENT GATE (2026-11-27): the estate's firm must hold
     //    the capability + add-on — an unapproved estate's terminal shows
@@ -670,7 +758,8 @@ export const verifyToken = mutation({
     // ── TASK 94: gatehouse station lock. Thrown inside a query surfaces as
     //    the terminal's error banner; the terminal UI in station mode
     //    always carries the token so legitimate guards never see this.
-    await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
+    //    A /sentry portal session (station OR CSO kind) is equally valid.
+    await gatehouseAccessState(ctx, args.propertyId, args.stationToken, args.portalToken);
 
     // ROUND SENTRY 4: exactly one identifier must be presented, upper-cased
     // for passRef (case-insensitive typing at the gate).
@@ -717,11 +806,11 @@ export const verifyToken = mutation({
     }
 
     if (!token) {
-      return {
+      return noteInvalidAttempt(ctx, args, {
         valid: false,
         reason: "invalid",
         message: "Code not recognized. Please check and try again.",
-      };
+      });
     }
 
     // Check if revoked
@@ -819,6 +908,10 @@ export const checkInVisitor = mutation({
     gatekeeperId: v.optional(v.string()),
     gatekeeperName: v.optional(v.string()),
     stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
+    // SENTRY PORTAL (CSO brief): /sentry portal session — check-ins made
+    // through it are tagged with the active shift credential
+    // ("Shift #14 · gatehouse.<estate>.<rand>") on the audit log.
+    portalToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     // ── ROUND A (C8): check-in now requires POSSESSION OF THE 6-DIGIT
@@ -838,7 +931,14 @@ export const checkInVisitor = mutation({
     //    the station lock: an unapproved estate cannot check visitors in.
     await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
     // ── TASK 94: gatehouse station lock (throws when locked + no session).
-    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken);
+    // ── SENTRY PORTAL: a scoped portal session is equally valid proof; the
+    //    resolved shift (server-side, never client-supplied) names the
+    //    gatekeeper on the log row.
+    const portalSession: ResolvedPortalSession | null = args.portalToken
+      ? await resolvePortalSession(ctx, args.portalToken)
+      : null;
+    const shiftLabel = portalSession?.shiftLabel ?? null;
+    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken, args.portalToken);
     const ref = args.passRef?.trim().toUpperCase() || undefined;
     const code = args.tokenCode?.trim() || undefined;
     const failAudit = async (eventType: string, stage: string, extra?: Record<string, any>) => {
@@ -895,7 +995,11 @@ export const checkInVisitor = mutation({
     await ctx.db.patch(token._id, {
       status: "used",
       checkedInAt: now,
-      checkedInBy: args.gatekeeperName || args.gatekeeperId || "Gatekeeper device",
+      checkedInBy: shiftLabel || args.gatekeeperName || args.gatekeeperId || "Gatekeeper device",
+      // SENTRY PORTAL: which rotating shift credential admitted this
+      // visitor — the CSO/PM audit trail ("Shift #14 · gatehouse.<…>").
+      admittedByShiftId: portalSession?.shiftId ?? undefined,
+      admittedByShiftLabel: shiftLabel ?? undefined,
       updatedAt: now,
     });
 
@@ -1003,6 +1107,7 @@ export const checkOutVisitor = mutation({
     passRef: v.optional(v.string()),
     propertyId: v.string(),
     stationToken: v.optional(v.string()), // TASK 94: station session when the property is locked
+    portalToken: v.optional(v.string()), // SENTRY PORTAL: scoped portal session (shift-tagged departures)
   },
   handler: async (ctx, args) => {
     // ── ROUND A (C8): same code-possession requirement as checkInVisitor
@@ -1014,8 +1119,12 @@ export const checkOutVisitor = mutation({
     }
     // ─── VMS ENTITLEMENT GATE (2026-11-27) — capability + add-on.
     await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
-    // ── TASK 94: gatehouse station lock.
-    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken);
+    // ── TASK 94: gatehouse station lock. ── SENTRY PORTAL: portal sessions
+    //    are equally valid proof (estate-scoped server-side).
+    const portalSession: ResolvedPortalSession | null = args.portalToken
+      ? await resolvePortalSession(ctx, args.portalToken)
+      : null;
+    await requireGatehouseAccess(ctx, args.propertyId, args.stationToken, args.portalToken);
     const ref = args.passRef?.trim().toUpperCase() || undefined;
     const code = args.tokenCode?.trim() || undefined;
     let token: any = null;
@@ -1037,6 +1146,9 @@ export const checkOutVisitor = mutation({
     const now = Date.now();
     await ctx.db.patch(token._id, {
       checkedOutAt: now,
+      // SENTRY PORTAL: a portal-session check-out carries the shift tag
+      // too (the arrival row already holds the admitting shift).
+      checkedInBy: token.checkedInBy ?? (portalSession?.shiftLabel ?? undefined),
       updatedAt: now,
     });
 

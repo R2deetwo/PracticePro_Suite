@@ -48,6 +48,8 @@ export interface WooshMessageSummary {
   receivedAt?: number;
   codes?: string[];
   links?: string[];
+  /** Full-decision body text (present on message reads; summaries omit it). */
+  bodyText?: string;
 }
 
 /** Estate name → safe, lowercase inbox local-part slug ("Palm Grove!" → "palm-grove"). */

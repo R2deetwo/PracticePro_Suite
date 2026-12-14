@@ -1,9 +1,9 @@
 {
-  "id": "/",
-  "name": "Vega Client Portal",
-  "short_name": "Client Portal",
+  "id": "/portal/client/",
+  "name": "Clients' Portal | Vega",
+  "short_name": "Clients' Portal",
   "description": "Your matters with your law firm — case updates, fee notes, documents and secure messages.",
-  "start_url": "/",
+  "start_url": "/portal/client/login",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",
