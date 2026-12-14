@@ -110,23 +110,36 @@ describe('Brand Clarity S1/S2 — the splash ends on the product being opened', 
         expect(admin).toContain("backgroundColor: '#16A34A'");
     });
 
-    it('the Komplete mark exists and mirrors the favicon register (S4)', () => {
+    it('the Komplete mark exists and mirrors the favicon register (S4; Unified Pass 2026-12-15 recolor)', () => {
         const marks = read('src/components/marketing/brand/ProductMarks.tsx');
         expect(marks).toContain('export const KompleteMark');
         // Resolved hex, deliberately NOT tokens — the R60 pin bans the
-        // retired burnt-orange value from index.css, and the committed
-        // favicon (public/brand/komplete/favicon.svg) carries the same
-        // raw register. The mark mirrors that static asset exactly.
-        expect(marks).toContain('#E07A3F');
-        expect(marks).toContain('#0C7A57');
-        expect(marks).toContain('#3D5A3A');
+        // komplete coin values from index.css, and the committed favicon
+        // (public/brand/komplete/favicon.svg) carries the same raw register.
+        // The mark mirrors that static asset exactly. Unified Pass: the LEFT
+        // coin is Atrium's warm amber-orange, the RIGHT coin is Vega's deep
+        // navy / royal blue, and the lens blends the two edge registers.
+        expect(marks).toContain('#F59E0B');
+        expect(marks).toContain('#2563EB');
+        expect(marks).toContain('#7C5948');
+        // The static asset mirrors the SAME register.
+        const favicon = read('public/brand/komplete/favicon.svg');
+        expect(favicon).toContain('#F59E0B');
+        expect(favicon).toContain('#2563EB');
+        expect(favicon).toContain('#7C5948');
         // ProductMark covers all three products.
         expect(marks).toContain("product: 'vega' | 'atrium' | 'komplete'");
-        // The komplete orange never re-enters the shared token file
+        // The komplete coin values never re-enter the shared token file
         // (aligns with the R60 pin in websiteRepositioning.test.ts).
         const css = read('src/index.css');
         expect(css).not.toContain('224 122 63');
         expect(css).not.toContain('--color-komplete-vega-coin');
+        expect(css).not.toContain('--color-komplete-atrium-coin');
+        // The Android launcher foreground carries the same recolor.
+        const launcher = read('android/branding/komplete/res/drawable/ic_launcher_foreground.xml');
+        expect(launcher).toContain('#F59E0B');
+        expect(launcher).toContain('#2563EB');
+        expect(launcher).toContain('#7C5948');
     });
 });
 

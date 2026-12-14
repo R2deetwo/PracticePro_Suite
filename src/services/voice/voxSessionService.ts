@@ -27,6 +27,7 @@ import type {
   AskVoxResult,
   AskVoxSource,
 } from "../../../convex/voxSessions";
+import { bearerStorageKey } from '../../utils/authStorage';
 
 export type {
   VoxSessionView,
@@ -48,9 +49,9 @@ const convex = new ConvexHttpClient(CONVEX_URL);
 function readSessionBearer(): string | undefined {
   return (
     (typeof sessionStorage !== "undefined" &&
-      sessionStorage.getItem("practicepro_session_bearer")) ||
+      sessionStorage.getItem(bearerStorageKey())) ||
     (typeof localStorage !== "undefined" &&
-      localStorage.getItem("practicepro_session_bearer")) ||
+      localStorage.getItem(bearerStorageKey())) ||
     undefined
   );
 }

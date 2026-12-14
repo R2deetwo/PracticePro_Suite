@@ -23,6 +23,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import { processAttachments } from '../utils/attachmentProcessor';
 import { buildJurisdictionContextBlock, buildJurisdictionalReasoning } from '../utils/jurisdictionConfig';
+import { bearerStorageKey } from '../utils/authStorage';
 
 const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || "https://gregarious-malamute-537.convex.cloud";
 const convex = new ConvexHttpClient(CONVEX_URL);
@@ -31,8 +32,8 @@ const convex = new ConvexHttpClient(CONVEX_URL);
 // bearer (same gate as /ai/stream). Shared read helper — never stored,
 // never logged.
 const readSessionBearer = (): string | undefined =>
-    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('practicepro_session_bearer'))
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('practicepro_session_bearer'))
+    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(bearerStorageKey()))
+    || (typeof localStorage !== 'undefined' && localStorage.getItem(bearerStorageKey()))
     || undefined;
 
 export enum ModalType {
@@ -1285,9 +1286,9 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
         try {
             const streamUrl = CONVEX_URL.replace('.cloud', '.site') + '/ai/stream';
             // ROUND A (H18): the proxy now requires a session bearer.
-            // The login gateway persists it under 'practicepro_session_bearer'.
-            const streamBearer = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('practicepro_session_bearer'))
-                || (typeof localStorage !== 'undefined' && localStorage.getItem('practicepro_session_bearer'))
+            // The login gateway persists it under bearerStorageKey().
+            const streamBearer = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(bearerStorageKey()))
+                || (typeof localStorage !== 'undefined' && localStorage.getItem(bearerStorageKey()))
                 || undefined;
             const response = await fetch(streamUrl, {
                 method: "POST",

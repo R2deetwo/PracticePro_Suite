@@ -24,6 +24,9 @@ import { timeAgo, getInitials } from '../../utils/colorUtils';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { ServiceTypePicker } from '../portal/ServiceTypePicker';
 import { PortalFontSizeControl } from '../portal/PortalFontSizeControl';
+// UNIFIED PASS (2026-12-15): the Clients' Portal shell wears ONLY the
+// Vega mark (navy/royal-blue 4-point star) — no PracticePro logo.
+import { VegaMark } from '../marketing/brand/ProductMarks';
 import { Z_CLASS } from '../../overlays/constants';
 import { Skeleton, SkeletonList } from '../ui/Skeleton';
 // VersionRefreshBanner is now globally mounted in App.tsx via ToastRefreshNotification
@@ -2234,9 +2237,14 @@ const ClientDashboard: React.FC = () => {
                         <div className="min-w-0">
                             {activeTab === 'overview' ? (
                                 <>
-                                    <p className="text-xs text-slate-600 dark:text-zinc-300 font-medium">
-                                        {new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'},
-                                    </p>
+                                    <div className="flex items-center gap-2">
+                                        <VegaMark className="h-5 w-5 flex-shrink-0" title="Vega" />
+                                        <span className="text-xs font-bold text-slate-900 dark:text-white flex-shrink-0">Vega</span>
+                                        <span className="hidden sm:inline text-slate-300 dark:text-zinc-600">·</span>
+                                        <p className="hidden sm:block text-xs text-slate-600 dark:text-zinc-300 font-medium">
+                                            {new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'},
+                                        </p>
+                                    </div>
                                     <h1 className="text-base font-bold text-slate-900 dark:text-white truncate">
                                         {currentUser.name?.split(' ')[0] || 'Client'}
                                     </h1>
@@ -2286,6 +2294,12 @@ const ClientDashboard: React.FC = () => {
             {renderTabContent()}
             {/* Client receipt viewer (printable) */}
             {renderReceiptModal()}
+
+            {/* Subtle company attribution — Unified Pass: the Clients' Portal
+                is branded Vega; PracticePro stays only as this quiet line. */}
+            <footer className="flex-shrink-0 py-4 text-center border-t border-slate-100 dark:border-zinc-800/50">
+                <p className="text-3xs text-slate-400 dark:text-zinc-500">Powered by PracticePro</p>
+            </footer>
             {/* Version refresh toast is now globally mounted in App.tsx —
                 no need to render it here (would cause duplicate prompts). */}
         </div>

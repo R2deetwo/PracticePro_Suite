@@ -244,6 +244,13 @@ const TenantPortal: React.FC = () => {
         )}
       </div>
 
+      {/* Subtle company attribution — Unified Pass (2026-12-15): the
+          Residents' Portal is branded Atrium; PracticePro stays only as
+          this quiet line at the bottom of the content flow. */}
+      <footer className="flex-shrink-0 py-3 text-center border-t border-slate-100 dark:border-zinc-800/50">
+        <p className="text-3xs text-slate-400 dark:text-zinc-500">Powered by PracticePro</p>
+      </footer>
+
       <PortalBottomNav
         tabs={tabs}
         activeTab={activeTab}

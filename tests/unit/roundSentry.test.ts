@@ -64,6 +64,10 @@ function makeCtx(tables: Record<string, Row[]>) {
 
   // The q-DSL handed to .filter(fn): field(name) returns the ROW's value so
   // the handler's JS boolean composition evaluates truthfully per row.
+  // Unified Pass (2026-12-15): and()/or() join the already-evaluated
+  // boolean leaf comparisons (the duplicate-pass guard composes with
+  // q.and — the original harness never hit it because every test used a
+  // fresh empty table).
   const qFor = (r: Row) => {
     const q: any = {
       field: (name: string) => r[name],
@@ -71,6 +75,8 @@ function makeCtx(tables: Record<string, Row[]>) {
     for (const op of Object.keys(CMP)) {
       q[op] = (a: any, b: any) => CMP[op](a, b);
     }
+    q.and = (...args: any[]) => args.every(Boolean);
+    q.or = (...args: any[]) => args.some(Boolean);
     return q;
   };
 
@@ -256,15 +262,64 @@ describe('roundSentry §1 — registration & pass generation (acceptance 2)', ()
     })).rejects.toThrow(/Invalid expected arrival time/);
   });
 
-  it('never widens the validity window: expiry is visitDate 00:00 + window, with grace — unchanged semantics', async () => {
-    const { ctx } = makeCtx(baseTables());
+  it('never widens the validity window — a same-day pass anchors at GENERATION time (Unified Pass fix) and a future pass at the visit date', async () => {
+    // 2026-12-15: the old math anchored every window at visitDate 00:00, so
+    // a 6h pass generated at 14:00 expired at 06:00 — born expired. Now the
+    // anchor is max(visitDate 00:00, NOW): same-day passes live a full
+    // window from generation; future-dated passes keep the old semantics.
+    const t0 = Date.now();
+    const { ctx, tables } = makeCtx(baseTables());
     const out = await h(generateVisitorToken)(ctx, {
       firmId: 'firm-1', propertyId: 'prop_1', residentId: RESIDENT_ID,
       visitorName: 'W', visitorPhone: '08012345678', visitDate: TODAY, expiryWindowHours: 2,
       deliveryMethod: 'client_share', sessionToken: SESSION_PLAIN_RESIDENT,
       expectedArrival: '09:00',
     });
-    expect(out.expiresAt).toBe(new Date(TODAY + 'T00:00:00').getTime() + 2 * 60 * 60 * 1000);
+    const t1 = Date.now();
+    // Same-day 2h pass: expires within [t0 + 2h, t1 + 2h] — never born expired.
+    expect(out.expiresAt).toBeGreaterThanOrEqual(t0 + 2 * 60 * 60 * 1000);
+    expect(out.expiresAt).toBeLessThanOrEqual(t1 + 2 * 60 * 60 * 1000);
+    expect(out.expiresAt).toBeGreaterThan(t1); // active the moment it is minted
+
+    // Future-dated pass (2 days out): expiry stays anchored at visitDate 00:00.
+    const future = await h(generateVisitorToken)(ctx, {
+      firmId: 'firm-1', propertyId: 'prop_1', residentId: RESIDENT_ID,
+      visitorName: 'F', visitorPhone: '08012345678', visitDate: isoDay(2), expiryWindowHours: 6,
+      deliveryMethod: 'client_share', sessionToken: SESSION_PLAIN_RESIDENT,
+    });
+    expect(future.expiresAt).toBe(new Date(isoDay(2) + 'T00:00:00').getTime() + 6 * 60 * 60 * 1000);
+    expect(tables.visitor_tokens.length).toBe(2);
+  });
+
+  it('Unified Pass: visitType lands on the row and the verify projection; business passes cap at the estate window', async () => {
+    const { ctx, tables } = makeCtx(baseTables());
+    const out = await h(generateVisitorToken)(ctx, {
+      firmId: 'firm-1', propertyId: 'prop_1', residentId: RESIDENT_ID,
+      visitorName: 'Courier K', visitorPhone: '+2348030000007',
+      visitDate: TODAY, expiryWindowHours: 24, deliveryMethod: 'client_share',
+      sessionToken: SESSION_PLAIN_RESIDENT, visitType: 'business',
+    });
+    const row = tables.visitor_tokens.find((t) => t._id === out.tokenId)!;
+    expect(row.visitType).toBe('business');
+    // 24h requested but the fixture estate caps business passes at the
+    // default 2h window (portal_settings.vmsBusinessExpiryHours unset → 2).
+    expect(row.expiryWindowHours).toBe(2);
+    expect(out.expiresAt).toBeGreaterThanOrEqual(Date.now() + 2 * 60 * 60 * 1000 - 5_000);
+
+    const verified = await h(verifyToken)(ctx, { tokenCode: out.tokenCode, propertyId: 'prop_1' });
+    expect(verified.valid).toBe(true);
+    expect((verified as any).visitType).toBe('business');
+
+    // Default (absent) visitType is personal — every pre-2026-12-15 row.
+    const personal = await h(generateVisitorToken)(ctx, {
+      firmId: 'firm-1', propertyId: 'prop_1', residentId: RESIDENT_ID,
+      visitorName: 'Guest G', visitorPhone: '+2348030000008',
+      visitDate: TODAY, expiryWindowHours: 6, deliveryMethod: 'client_share',
+      sessionToken: SESSION_PLAIN_RESIDENT,
+    });
+    const pRow = tables.visitor_tokens.find((t) => t._id === personal.tokenId)!;
+    expect(pRow.visitType).toBe('personal');
+    expect(pRow.expiryWindowHours).toBe(6);
   });
 });
 

@@ -123,6 +123,8 @@ import type * as webFetch from "../webFetch.js";
 import type * as whatsappDiagnostics from "../whatsappDiagnostics.js";
 import type * as whatsappOptIn from "../whatsappOptIn.js";
 import type * as whatsappTemplateRegistry from "../whatsappTemplateRegistry.js";
+import type * as woosh from "../woosh.js";
+import type * as wooshGatehouse from "../wooshGatehouse.js";
 import type * as whatsappTemplates from "../whatsappTemplates.js";
 
 import type {
@@ -246,6 +248,8 @@ declare const fullApi: ApiFromModules<{
   whatsappDiagnostics: typeof whatsappDiagnostics;
   whatsappOptIn: typeof whatsappOptIn;
   whatsappTemplateRegistry: typeof whatsappTemplateRegistry;
+  woosh: typeof woosh;
+  wooshGatehouse: typeof wooshGatehouse;
   whatsappTemplates: typeof whatsappTemplates;
 }>;
 

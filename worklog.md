@@ -24824,3 +24824,112 @@ Stage Summary: All 5 chunks + both prompt parts implemented, every gate
 green, ratchets tightened. NOTE for the APK shell: the Android native project
 (also outside this repo) must add READ_CONTACTS to its manifest for the
 native picker permission prompt to succeed — the runtime request is wired.
+
+## r96-unified-pass (2026-12-15) — SentryPass end-to-end, Gatehouse via Woosh, APK tones, Komplete mark, portal branding, PWA isolation
+
+Owner brief: ONE unified pass, seven parts, no theme/architecture breakage.
+
+- PART 1 (SentryPass resident side):
+  - ROOT FIX for "newly created pass shows Expired": expiry used to anchor
+    at visitDate 00:00, so a 6h pass generated at 14:00 expired at 06:00 —
+    born expired, and the 15-min cron then flipped it Expired. The anchor is
+    now max(visitDate 00:00, NOW): same-day passes live a full window from
+    generation; future-dated passes keep the old semantics (not_yet_valid
+    still works). issueStaffPass fixed the same way.
+  - The resident list renders the EFFECTIVE status (clock beats cron) with a
+    live "2h 14m left" countdown (60s tick) + exact expiry, so a fresh pass
+    reads Active immediately and a lapsed one reads Expired the minute it
+    lapses. History rows show check-in/check-out times.
+  - Visit Type (Personal / Guest vs Business / Delivery) on the form, the
+    row, the verify projection and the gate badge; business passes cap at
+    the estate's tight window — new portal_settings.vmsBusinessExpiryHours
+    (default 2h, admin-selectable in Portal Access alongside grace/default).
+  - Form streamlined: Expected Arrival + gate instructions collapsed under
+    "More options (optional)"; "Pick from Contacts" next to the phone fills
+    name+number (Capacitor Contacts on APK, Contact Picker API on web,
+    graceful fallback); Send via WhatsApp is the labeled PRIMARY delivery
+    (no 24h-window blocks), portal-API send demoted to the quota backup.
+  - Message card rebuilt (buildVisitorMessage): broken 🛡️ glyph gone;
+    WhatsApp-native *bold* card with ━ rules; Destination now Unit, Estate
+    Name, FULL STREET ADDRESS (never "the estate"); Visit Type line; Access
+    Code right under Destination, above Valid Until.
+- PART 2 (Gatehouse via Woosh):
+  - convex/woosh.ts — client for our own receive-only inbox API
+    (woosh.dpdns.org): create inbox (custom localPart + TTL), list with
+    wait_for long-poll, read message with server-extracted codes[], clear;
+    X-API-Key auth via WOOSH_API_KEY (optional WOOSH_BASE_URL for rigs).
+  - convex/wooshGatehouse.ts — admin provisioning through the SAME VMS
+    entitlement gate: provisionGatehouseStationViaWoosh (station + PIN +
+    gate-<estate-slug>-<rand6>@woosh identity + scheduled dispatch),
+    rotateGatehouseWooshCredentials (one-click: fresh salt+PIN, old one
+    dies instantly, inbox cleared + re-mailed), revokeGatehouseWooshAccount
+    (revoke + clear inbox). dispatchGatehouseCredentialsEmail (internal
+    action): creates the inbox, emails Quick Access Link + PIN via Brevo
+    sendEmailCore, long-polls arrival, extracts the code — the automated
+    email-verification leg — and stamps wooshDeliveryStatus.
+  - GatehouseAccountsPanel: Woosh toggle (probed via getGatehouseWooshStatus
+    action), full credentials card (Quick Access Link + copy, PIN shown
+    once, email identity, "WhatsApp to guard" via the audited wa.me
+    builder), per-station Rotate + delivery badge; schema carries
+    wooshEmail/wooshProvisionedAt/wooshDeliveryStatus/wooshLastCredentialsAt.
+  - Gate terminal: Business / Delivery chip on valid passes + explicit
+    overstayed warning when a business visitor is still on site past expiry
+    (verifyToken returns visitType + expiresAt on already_inside too).
+- PART 3 (APK notification tones):
+  - FOUR new semantic channels at importance 4 (HIGH, the minimum Android
+    allows custom sounds on): team_messages (DMs/mentions/digest),
+    client_resident (portal messages + SentryPass + maintenance lifecycle),
+    matters_deadlines (court/diary/tasks/deadlines), system_general
+    (fallback + system). Legacy practicepro-* channels keep being created
+    so pre-cutover pushes still land; watchdog/signups stay founder-lane.
+    Routing mirrored across notifications.ts, pushNotificationsNode.ts,
+    PracticeProMessagingService.java + the Settings card (parity test
+    updated); conversation grouping follows team_messages; MainActivity
+    boots system_general; Java fallback channel = system_general.
+  - Three bundled chimes generated into res/raw (chime_soft/chime_alert/
+    chime_urgent + classic notification) via scripts/generate-notification-
+    chimes.py. NotificationChannelsPlugin.setChannelSound applies a bundled
+    chime by delete+recreate (the one sanctioned way); Settings →
+    Notification Sounds now has per-category chime pills + Preview + "More
+    sounds" deep-link into Android's native per-channel picker; choice
+    persisted per category.
+- PART 4/5 (brand architecture, guardrails held): PracticePro green, Vega
+  navy, Atrium amber-logo/emerald-UI untouched. Komplete recolored ONLY:
+  LEFT coin = Atrium amber (#F59E0B→#D97706), RIGHT coin = Vega royal blue
+  (#2563EB→#1E3A8A), lens = true blend #D97706→#7C5948→#1E3A8A; component +
+  favicon.svg + all PNGs (render-komplete-assets.py, cairosvg, pixel-
+  verified) + android/branding/komplete vectors+mipmaps regenerated. Brand
+  hierarchy documented as comments in src/index.css + tailwind.config.ts
+  (why Atrium pairs amber logo with emerald UI, why Vega is navy, why
+  Komplete's mark is amber+blue) — zero active hex changed.
+- PART 6 (standalone portal branding): Residents' Portal shows ONLY Atrium
+  (amber mark + wordmark) on sign-in, SetupPassword and the authenticated
+  shell header; Clients' Portal ONLY Vega (navy star + wordmark). Green
+  PracticePro logo/text removed from portal headers; titles are now
+  "Residents' Portal | Atrium" / "Clients' Portal | Vega" (App.tsx + seo.ts);
+  both shells carry a quiet "Powered by PracticePro" footer; the back button
+  says "Back to website".
+- PART 7 (PWA isolation): src/utils/authStorage.ts scopes every auth/session
+  storage key ':pwa' vs ':web' (matchMedia display-mode: standalone /
+  navigator.standalone, computed once per window) with a one-time unscoped→
+  scoped migration so existing sessions survive. Swept AuthContext, all
+  portal_type/cached_user/session_locked/original_*/impersonation keys,
+  sessionInvalidation (clears current scope + legacy only — NEVER the other
+  scope), UIContext lock sync, both error boundaries, App.tsx and the ten
+  bearer-reading service modules. Sign-out still revokes ONLY the presented
+  token server-side; no storage-event logout broadcast exists — so logging
+  out of Chrome leaves an installed PWA logged in.
+- GATES: vitest 5,383 passed / 1 skipped; tsc + tsc -p convex 0 errors;
+  identity audit pass; design tokens (gray 0, ratchets held); ui-primitives
+  ratchet held at 2152 (the one raw checkbox became a Button-switch); audit
+  gate pass (0 prod vulnerabilities).
+- TEST PINS updated to the new intended state: roundSentry (generation-time
+  anchor + business cap + visitType projection; harness learned q.and/or),
+  pushNotifications + notificationChannelsParity (four-category routing +
+  chime contract), brandClarity (Komplete register), portalIsolation
+  (standalone titles + PORTAL_TYPE_KEY), errorRecovery (scoped keys),
+  roundASecurity (bearerStorageKey).
+- OPS NOTE: set WOOSH_API_KEY (scoped key from the Woosh Developers console,
+  POST /api/keys with the master key) on the Convex deployment to activate
+  the gatehouse email identities — the panel hides the toggle cleanly until
+  then. .env.example documents it.

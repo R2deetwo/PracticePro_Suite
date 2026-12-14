@@ -124,14 +124,14 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
   },
   {
     path: '/portal/client/login',
-    title: 'Client Portal Sign-In | PracticePro',
-    description: 'Sign in to the PracticePro client portal.',
+    title: "Clients' Portal | Vega",
+    description: 'Sign in to the Vega client portal.',
     indexable: false,
   },
   {
     path: '/portal/tenant/login',
-    title: 'Resident Portal Sign-In | PracticePro',
-    description: 'Sign in to the PracticePro resident portal.',
+    title: "Residents' Portal | Atrium",
+    description: 'Sign in to the Atrium residents\' portal.',
     indexable: false,
   },
 ];

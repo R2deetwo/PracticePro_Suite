@@ -101,9 +101,57 @@ export function isPushRegistered(): boolean {
 export async function ensureNotificationChannels(): Promise<void> {
     if (!Capacitor.isNativePlatform()) return;
     try {
+        // ── UNIFIED PASS (2026-12-15): the four semantic categories, each
+        // importance 4 (HIGH) so Android allows custom sounds + heads-up.
+        // These carry all new traffic; the legacy practicepro-* channels
+        // below keep existing (idempotent creation) so in-flight pushes
+        // from before the cutover still land instead of being dropped.
+        await LocalNotifications.createChannel({
+            id: 'team_messages',
+            name: 'Team Messages',
+            description: 'Team DMs and internal mentions',
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1, // PUBLIC
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        await LocalNotifications.createChannel({
+            id: 'client_resident',
+            name: 'Clients & Residents',
+            description: "Clients' and residents' portal messages and SentryPass requests",
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        await LocalNotifications.createChannel({
+            id: 'matters_deadlines',
+            name: 'Matters & Deadlines',
+            description: 'Court hearings, deadlines and tasks',
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        await LocalNotifications.createChannel({
+            id: 'system_general',
+            name: 'General & System Alerts',
+            description: 'General and system alerts',
+            importance: 4, // HIGH — Android only allows custom sounds on HIGH-importance channels
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        // ── LEGACY CHANNELS (pre-2026-12-15 routing) — kept alive so any
+        // push dispatched before the cutover still posts instead of being
+        // silently dropped by Android 8+. No new traffic routes here.
         await LocalNotifications.createChannel({
             id: 'practicepro-messages',
-            name: 'Messages',
+            name: 'Messages (legacy)',
             description: 'New messages from clients, residents, and team members',
             importance: 5, // MAX — sound + heads-up + vibration
             visibility: 1, // PUBLIC
@@ -252,42 +300,47 @@ export async function registerForNotifications(): Promise<boolean> {
  * reminder types moved to their own practicepro-reminders channel.)
  */
 export function getChannelForType(type?: string): string {
-    // Aloa X watchdog + founder security alerts (2026-11-19) — matches
-    // server channelForType + Java channelForType (kept in sync deliberately).
+    // ── UNIFIED PASS (2026-12-15): the four semantic categories. Kept in
+    // sync with channelForType() in convex/pushNotificationsNode.ts and
+    // channelForType() in PracticeProMessagingService.java + the
+    // ANDROID_SOUND_CATEGORIES card in NotificationSettings.tsx
+    // (tests/unit/notificationChannelsParity.test.ts pins the parity).
+    // Team DMs & internal mentions.
+    if (
+        type === 'chat_message' || type === 'message' || type === 'team_mention' ||
+        type === 'internal_mention' || type === 'automation_digest'
+    ) return 'team_messages';
+    // Clients' & residents' portal messages + SentryPass requests +
+    // resident-facing maintenance lifecycle.
+    if (
+        type === 'portal_reply' || type === 'portal_message' || type === 'portal_new_message' ||
+        type === 'incoming_message' || type === 'portal_maintenance_ticket' ||
+        type === 'portal_service_request' || type === 'maintenance_status' ||
+        type === 'sentry_pass_request' || type === 'visitor_arrival' || type === 'security'
+    ) return 'client_resident';
+    // Court hearings, deadlines & tasks.
+    if (
+        type === 'court_reminder' || type === 'event_reminder' ||
+        type === 'calendar_reminder' || type === 'court_date' ||
+        type === 'diary_reminder' || type === 'task' || type === 'task_assignment' ||
+        type === 'deadline' || type === 'overdue'
+    ) return 'matters_deadlines';
+    // Aloa X watchdog + founder security alerts (2026-11-19) — stays its own
+    // founder-console channel, importance MAX, above the four user categories.
     if (
         type === 'alox_alert' || type === 'alox_resolved' || type === 'alox_test' ||
         type === 'founder_login' || type === 'founder_login_failed' ||
         type === 'founder_login_locked'
     ) return 'practicepro-watchdog';
-    // Growth events (founder watchlist)
+    // Growth events (founder watchlist) — founder-console channel.
     if (
         type === 'new_signup' || type === 'signup' || type === 'new_org' ||
         type === 'new_firm' || type === 'sales_lead' || type === 'addon_request' ||
         type === 'subscription' || type === 'subscription_payment' ||
         type === 'trial_started'
     ) return 'practicepro-signups';
-    if (
-        type === 'message' || type === 'chat_message' || type === 'portal_reply' ||
-        type === 'portal_message' || type === 'portal_new_message' ||
-        type === 'incoming_message' || type === 'feedback_user_reply' ||
-        type === 'feedback_reply' || type === 'feedback_new' ||
-        type === 'feedback_issue' || type === 'feedback_auto_reply' ||
-        // Automation digest (2026-09-14) — matches server channelForType.
-        type === 'automation_digest'
-    ) return 'practicepro-messages';
-    // Court & diary reminders (2026-12-11) — the owner's per-category sound
-    // request: hearings and diary events get their own channel.
-    if (
-        type === 'court_reminder' || type === 'event_reminder' ||
-        type === 'calendar_reminder' || type === 'court_date' ||
-        type === 'diary_reminder'
-    ) return 'practicepro-reminders';
-    if (
-        type === 'task' || type === 'task_assignment' || type === 'deadline' ||
-        type === 'overdue' || type === 'portal_maintenance_ticket' ||
-        type === 'portal_service_request' || type === 'maintenance_status'
-    ) return 'practicepro-tasks';
-    return 'practicepro-general';
+    // Everything else — general & system alerts.
+    return 'system_general';
 }
 
 // ─── Smart grouping (2026-09-14) ─────────────────────────────────────────────

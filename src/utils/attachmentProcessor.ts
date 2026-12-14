@@ -25,6 +25,8 @@
  * This way the AI can read, analyze, and answer questions about the document.
  */
 
+import { bearerStorageKey } from './authStorage';
+
 // R73 (the silk pass): pdfjs-dist is ~1MB minified and this util sits in
 // the STATIC provider chain (useResearch ← DataProvider ← AppProvider),
 // so the module-level import eagerly shipped the whole PDF stack to every
@@ -287,8 +289,8 @@ async function blobToBase64(blob: Blob): Promise<string> {
  * shared read helper, never stored, never logged.
  */
 const readSessionBearer = (): string | undefined =>
-    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('practicepro_session_bearer'))
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('practicepro_session_bearer'))
+    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(bearerStorageKey()))
+    || (typeof localStorage !== 'undefined' && localStorage.getItem(bearerStorageKey()))
     || undefined;
 
 /**

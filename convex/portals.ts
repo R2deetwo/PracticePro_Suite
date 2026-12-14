@@ -6893,6 +6893,7 @@ export const getFirmPortalSettings = query({
         vmsResidentNotifications: false,
         vmsGracePeriodMinutes: 30,
         vmsDefaultExpiryHours: 6,
+        vmsBusinessExpiryHours: 2,
         vmsCapability,
       };
     }
@@ -6917,6 +6918,8 @@ export const updateFirmPortalSettings = mutation({
     vmsResidentNotifications: v.optional(v.boolean()),
     vmsGracePeriodMinutes: v.optional(v.number()),
     vmsDefaultExpiryHours: v.optional(v.number()),
+    // Unified Pass (2026-12-15): tight window cap for Business / Delivery passes
+    vmsBusinessExpiryHours: v.optional(v.number()),
     userEmail: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -6958,6 +6961,7 @@ export const updateFirmPortalSettings = mutation({
         vmsResidentNotifications: updates.vmsResidentNotifications ?? false,
         vmsGracePeriodMinutes: updates.vmsGracePeriodMinutes ?? 30,
         vmsDefaultExpiryHours: updates.vmsDefaultExpiryHours ?? 6,
+        vmsBusinessExpiryHours: updates.vmsBusinessExpiryHours ?? 2,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });

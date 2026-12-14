@@ -164,4 +164,75 @@ public class NotificationChannelsPlugin extends Plugin {
             call.reject("Failed to post preview: " + e.getMessage());
         }
     }
+
+    /** UNIFIED PASS (2026-12-15): set a channel's sound to one of the
+     *  BUNDLED alert chimes (res/raw). Android freezes a channel's sound
+     *  at first creation, so this deletes + recreates the channel with the
+     *  chosen sound — the one sanctioned way to change it programmatically
+     *  (the user's other per-channel choices for this channel reset, which
+     *  is the expected consequence of picking a new sound). For any sound
+     *  on the device, the user still uses openChannelSettings — the native
+     *  picker stays the unrestricted path. */
+    @PluginMethod
+    public void setChannelSound(PluginCall call) {
+        String channelId = call.getString("channelId");
+        String soundName = call.getString("sound"); // e.g. "notification" | "chime_soft" | "chime_alert" | "chime_urgent" (no extension)
+        if (channelId == null || channelId.isEmpty()) {
+            call.reject("channelId is required");
+            return;
+        }
+        if (soundName == null || soundName.isEmpty()) {
+            call.reject("sound is required (bundled chime name, no extension)");
+            return;
+        }
+        // Only bundled resources — never an arbitrary path (the raw name is
+        // resolved through getIdentifier, which ignores paths anyway).
+        if (!soundName.matches("[a-z0-9_]+")) {
+            call.reject("Invalid sound name");
+            return;
+        }
+        try {
+            Context ctx = getContext();
+            int resId = ctx.getResources().getIdentifier(soundName, "raw", ctx.getPackageName());
+            if (resId == 0) {
+                call.reject("Bundled sound not found: " + soundName);
+                return;
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                JSObject pre = new JSObject();
+                pre.put("applied", false); // pre-8.0: no channels, nothing to set
+                call.resolve(pre);
+                return;
+            }
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                call.reject("NotificationManager unavailable");
+                return;
+            }
+            android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            int importance = PracticeProMessagingService.importanceFor(channelId);
+            String name = PracticeProMessagingService.friendlyChannelName(channelId);
+            // Delete + recreate with the new sound: the ONLY way to change a
+            // channel's sound after creation on Android 8+.
+            nm.deleteNotificationChannel(channelId);
+            NotificationChannel ch = new NotificationChannel(channelId, name, importance);
+            ch.setDescription("PracticePro notifications");
+            ch.setSound(android.net.Uri.parse(
+                    "android.resource://" + ctx.getPackageName() + "/" + resId), attrs);
+            ch.enableVibration(true);
+            nm.createNotificationChannel(ch);
+            JSObject ret = new JSObject();
+            ret.put("applied", true);
+            ret.put("channelId", channelId);
+            ret.put("sound", soundName);
+            call.resolve(ret);
+        } catch (Exception e) {
+            android.util.Log.e(TAG, "setChannelSound failed", e);
+            call.reject("Failed to set channel sound: " + e.getMessage());
+        }
+    }
 }

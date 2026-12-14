@@ -9,23 +9,37 @@ import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
 import { setInMemoryApiKey } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
 import { getActiveAppProduct, productLandingPath } from '../utils/appProductSignal';
+// UNIFIED PASS (2026-12-15): scope-aware auth storage keys — an installed
+// PWA window gets ':pwa'-suffixed keys, browser tabs ':web', so signing out
+// in one never wipes the other's session. Importing the module also runs
+// the one-time unscoped→scoped migration for existing sessions.
+import {
+    scopedAuthKey,
+    bearerStorageKey,
+    portalTypeStorageKey,
+    cachedUserStorageKey,
+    sessionLockStorageKey,
+} from '../utils/authStorage';
 
-const LOCAL_STORAGE_USER_KEY = 'practicepro_user_session';
-const PORTAL_SESSION_KEY = 'practicepro_portal_session';
+const LOCAL_STORAGE_USER_KEY = scopedAuthKey('practicepro_user_session');
+const PORTAL_SESSION_KEY = scopedAuthKey('practicepro_portal_session');
 // R13: bearer session token issued by the login gateway (verifyLogin →
 // convex/sessions.createSession). Stored client-side; verified
 // server-side by SHA-256 hash. Round 15's call-site sweep will send it on
 // every Convex call so resolveCaller can trust possession instead of the
 // spoofable caller-supplied email.
-const BEARER_KEY = 'practicepro_session_bearer';
+const BEARER_KEY = bearerStorageKey();
+// The portal-type marker rides the same scope (its reads/writes are all
+// through this constant — no literal drift).
+const PORTAL_TYPE_KEY = portalTypeStorageKey();
 
 // Helper to determine if we're on a portal route
 // Checks both sessionStorage (same-tab) and localStorage (cross-tab/persistent)
 const isPortalRoute = () => {
     try {
         return window.location.pathname.startsWith('/portal/') ||
-               sessionStorage.getItem('practicepro_portal_type') !== null ||
-               localStorage.getItem('practicepro_portal_type') !== null;
+               sessionStorage.getItem(PORTAL_TYPE_KEY) !== null ||
+               localStorage.getItem(PORTAL_TYPE_KEY) !== null;
     } catch {
         return false;
     }
@@ -82,7 +96,7 @@ const getInitialToken = () => {
             if (impersonateToken) {
                 // Store the token for async verification by the AuthProvider effect.
                 // Don't set the session yet — wait for server verification.
-                try { sessionStorage.setItem('practicepro_pending_impersonate_token', impersonateToken); } catch {}
+                try { sessionStorage.setItem(scopedAuthKey('practicepro_pending_impersonate_token'), impersonateToken); } catch {}
                 // Clean the URL immediately (before App.tsx reads it)
                 urlParams.delete('impersonateToken');
                 const newUrl = window.location.pathname + (urlParams.toString() ? '?' + urlParams.toString() : '') + window.location.hash;
@@ -165,7 +179,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // and the user sees the landing page.
     const [impersonateTokenPending, setImpersonateTokenPending] = React.useState<boolean>(() => {
         try {
-            return sessionStorage.getItem('practicepro_pending_impersonate_token') !== null;
+            return sessionStorage.getItem(scopedAuthKey('practicepro_pending_impersonate_token')) !== null;
         } catch {
             return false;
         }
@@ -177,7 +191,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
         const verifyToken = async () => {
             try {
-                const pendingToken = sessionStorage.getItem('practicepro_pending_impersonate_token');
+                const pendingToken = sessionStorage.getItem(scopedAuthKey('practicepro_pending_impersonate_token'));
                 if (!pendingToken) {
                     setImpersonateTokenPending(false);
                     return;
@@ -203,7 +217,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 // Token invalid/expired/used — clear pending state, user sees landing page
             } finally {
                 if (!cancelled) {
-                    try { sessionStorage.removeItem('practicepro_pending_impersonate_token'); } catch {}
+                    try { sessionStorage.removeItem(scopedAuthKey('practicepro_pending_impersonate_token')); } catch {}
                     setImpersonateTokenPending(false);
                 }
             }
@@ -221,7 +235,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // auto-revert guard can fire if the impersonated user is not a portal user.
     const [originalSessionToken, setOriginalSessionToken] = React.useState<string | null>(() => {
         try {
-            return sessionStorage.getItem('practicepro_original_session') || null;
+            return sessionStorage.getItem(scopedAuthKey('practicepro_original_session')) || null;
         } catch {
             return null;
         }
@@ -244,10 +258,10 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // to /portal/tenant/<token>, which causes a full page reload).
     const [impersonationRoleOverride, setImpersonationRoleOverride] = React.useState<UserRole | null>(() => {
         try {
-            const stored = sessionStorage.getItem('practicepro_impersonation_role');
+            const stored = sessionStorage.getItem(scopedAuthKey('practicepro_impersonation_role'));
             // Only restore if we're also restoring originalSessionToken —
             // otherwise the override is stale and should be ignored.
-            if (stored && sessionStorage.getItem('practicepro_original_session')) {
+            if (stored && sessionStorage.getItem(scopedAuthKey('practicepro_original_session'))) {
                 return stored as UserRole;
             }
             return null;
@@ -558,7 +572,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // it in localStorage. When the app loads offline, we'll use this
         // cached data instead of showing a blank screen.
         try {
-            localStorage.setItem('practicepro_cached_user', JSON.stringify({
+            localStorage.setItem(cachedUserStorageKey(), JSON.stringify({
                 token: sessionToken,
                 user: combined,
                 cachedAt: Date.now(),
@@ -576,16 +590,16 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     React.useEffect(() => {
         if (currentUser) {
             if (currentUser.role === UserRole.Client) {
-                sessionStorage.setItem('practicepro_portal_type', 'client');
-                localStorage.setItem('practicepro_portal_type', 'client');
+                sessionStorage.setItem(PORTAL_TYPE_KEY, 'client');
+                localStorage.setItem(PORTAL_TYPE_KEY, 'client');
             } else if (currentUser.role === UserRole.Tenant) {
-                sessionStorage.setItem('practicepro_portal_type', 'tenant');
-                localStorage.setItem('practicepro_portal_type', 'tenant');
+                sessionStorage.setItem(PORTAL_TYPE_KEY, 'tenant');
+                localStorage.setItem(PORTAL_TYPE_KEY, 'tenant');
             } else {
                 // Non-portal user (Admin, etc.) — clear any stale portal type flag
                 // to prevent session conflicts (Bug 14)
-                sessionStorage.removeItem('practicepro_portal_type');
-                localStorage.removeItem('practicepro_portal_type');
+                sessionStorage.removeItem(PORTAL_TYPE_KEY);
+                localStorage.removeItem(PORTAL_TYPE_KEY);
             }
         }
     }, [currentUser?.role]);
@@ -666,10 +680,10 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             JSON.stringify({ token: originalSessionToken })
         );
         setOriginalSessionToken(null);
-        sessionStorage.removeItem('practicepro_original_session');
+        sessionStorage.removeItem(scopedAuthKey('practicepro_original_session'));
         // Clear the role override too
         setImpersonationRoleOverride(null);
-        sessionStorage.removeItem('practicepro_impersonation_role');
+        sessionStorage.removeItem(scopedAuthKey('practicepro_impersonation_role'));
         // Surface a clear error to the admin via a window event that App.tsx
         // can listen for and display as a toast.
         try {
@@ -788,7 +802,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
             // Store in appropriate key based on portal context
             const isPortal = portalRedirect ||
-                sessionStorage.getItem('practicepro_portal_type') ||
+                sessionStorage.getItem(PORTAL_TYPE_KEY) ||
                 (typeof window !== 'undefined' && window.location.pathname.startsWith('/portal/'));
             
             if (isPortal) {
@@ -805,11 +819,11 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 // the portal session (isPortalRoute() reads this flag).
                 if (portalRedirect) {
                     const type = portalRedirect.includes('client') ? 'client' : 'tenant';
-                    sessionStorage.setItem('practicepro_portal_type', type);
+                    sessionStorage.setItem(PORTAL_TYPE_KEY, type);
                     if (rememberMe) {
-                        localStorage.setItem('practicepro_portal_type', type);
+                        localStorage.setItem(PORTAL_TYPE_KEY, type);
                     } else {
-                        localStorage.removeItem('practicepro_portal_type');
+                        localStorage.removeItem(PORTAL_TYPE_KEY);
                     }
                 }
             } else {
@@ -825,8 +839,8 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 // Also clear portal type flag from BOTH storages to prevent
                 // isPortalRoute() from returning true on next refresh, which
                 // would cause the app session to be ignored in getInitialToken()
-                sessionStorage.removeItem('practicepro_portal_type');
-                localStorage.removeItem('practicepro_portal_type');
+                sessionStorage.removeItem(PORTAL_TYPE_KEY);
+                localStorage.removeItem(PORTAL_TYPE_KEY);
             }
             
             setOriginalSessionToken(null);
@@ -959,7 +973,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
     const logout = async () => {
         // Capture portal type BEFORE clearing session so we can redirect to the right login page
-        const portalType = sessionStorage.getItem('practicepro_portal_type');
+        const portalType = sessionStorage.getItem(PORTAL_TYPE_KEY);
         const isPortalUser = currentUser?.role === 'Client' || currentUser?.role === 'Tenant';
 
         // ─── R13: REVOKE the server session before clearing anything ──────
@@ -1039,19 +1053,19 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         if (isPortalUser) {
             sessionStorage.removeItem(PORTAL_SESSION_KEY);
             localStorage.removeItem(PORTAL_SESSION_KEY);
-            sessionStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_cached_user');
+            sessionStorage.removeItem(PORTAL_TYPE_KEY);
+            localStorage.removeItem(PORTAL_TYPE_KEY);
+            localStorage.removeItem(cachedUserStorageKey());
         } else {
             sessionStorage.removeItem(LOCAL_STORAGE_USER_KEY);
             localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
             sessionStorage.removeItem(PORTAL_SESSION_KEY);
             localStorage.removeItem(PORTAL_SESSION_KEY);
-            sessionStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_cached_user');
+            sessionStorage.removeItem(PORTAL_TYPE_KEY);
+            localStorage.removeItem(PORTAL_TYPE_KEY);
+            localStorage.removeItem(cachedUserStorageKey());
         }
-        localStorage.removeItem('practicepro_session_locked');
+        localStorage.removeItem(sessionLockStorageKey());
 
         // B2 FIX: Clear the in-memory Gemini API key on logout so the next
         // user (if any) doesn't inherit the previous user's key.
@@ -1062,11 +1076,11 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setSessionToken(null);
         if (originalSessionToken) {
             setOriginalSessionToken(null);
-            sessionStorage.removeItem('practicepro_original_session');
+            sessionStorage.removeItem(scopedAuthKey('practicepro_original_session'));
         }
         if (impersonationRoleOverride) {
             setImpersonationRoleOverride(null);
-            sessionStorage.removeItem('practicepro_impersonation_role');
+            sessionStorage.removeItem(scopedAuthKey('practicepro_impersonation_role'));
         }
 
         // Use location.replace() instead of location.href to avoid the
@@ -1120,9 +1134,9 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 localStorage.removeItem(PORTAL_SESSION_KEY);
                 sessionStorage.removeItem(LOCAL_STORAGE_USER_KEY);
                 localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
-                localStorage.removeItem('practicepro_cached_user');
-                sessionStorage.removeItem('practicepro_portal_type');
-                localStorage.removeItem('practicepro_portal_type');
+                localStorage.removeItem(cachedUserStorageKey());
+                sessionStorage.removeItem(PORTAL_TYPE_KEY);
+                localStorage.removeItem(PORTAL_TYPE_KEY);
             } catch {}
             window.location.replace(redirectUrl);
         }, 200);
@@ -1260,11 +1274,11 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             // impersonation would leave the admin permanently stuck as the
             // impersonated user with no way to revert.
             try {
-                sessionStorage.setItem('practicepro_original_session', sessionToken || '');
+                sessionStorage.setItem(scopedAuthKey('practicepro_original_session'), sessionToken || '');
                 // R16: also persist the original admin BEARER so guarded calls
                 // work again immediately after revert-on-refresh.
                 if (bearerToken) {
-                    sessionStorage.setItem('practicepro_original_bearer', bearerToken);
+                    sessionStorage.setItem(scopedAuthKey('practicepro_original_bearer'), bearerToken);
                 }
             } catch {
                 // sessionStorage might be unavailable (private mode) — non-critical
@@ -1276,7 +1290,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // 'Admin' or is null/undefined.
         setImpersonationRoleOverride(effectiveTarget.role);
         try {
-            sessionStorage.setItem('practicepro_impersonation_role', effectiveTarget.role);
+            sessionStorage.setItem(scopedAuthKey('practicepro_impersonation_role'), effectiveTarget.role);
         } catch {
             // Non-critical
         }
@@ -1299,7 +1313,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // and-forget: a failed audit write must never trap the admin in the
         // portal — the exit always proceeds.
         try {
-            const auditBearer = sessionStorage.getItem('practicepro_original_bearer') || (originalSessionToken ? null : bearerToken);
+            const auditBearer = sessionStorage.getItem(scopedAuthKey('practicepro_original_bearer')) || (originalSessionToken ? null : bearerToken);
             if (auditBearer && sessionToken) {
                 endImpersonationSessionMutation({
                     sessionToken: auditBearer,
@@ -1318,13 +1332,13 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // reverting after a refresh).
         let originalBearer: string | null = null;
         try {
-            originalBearer = sessionStorage.getItem('practicepro_original_bearer');
+            originalBearer = sessionStorage.getItem(scopedAuthKey('practicepro_original_bearer'));
         } catch {}
         setBearerToken(originalBearer);
         try {
             if (originalBearer) {
                 sessionStorage.setItem(BEARER_KEY, originalBearer);
-                sessionStorage.removeItem('practicepro_original_bearer');
+                sessionStorage.removeItem(scopedAuthKey('practicepro_original_bearer'));
             } else {
                 sessionStorage.removeItem(BEARER_KEY);
             }
@@ -1334,22 +1348,22 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             setSessionToken(originalSessionToken);
             sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify({ token: originalSessionToken }));
             setOriginalSessionToken(null);
-            sessionStorage.removeItem('practicepro_original_session');
+            sessionStorage.removeItem(scopedAuthKey('practicepro_original_session'));
             // Clear the role override so the admin's actual DB role is used again
             setImpersonationRoleOverride(null);
-            sessionStorage.removeItem('practicepro_impersonation_role');
+            sessionStorage.removeItem(scopedAuthKey('practicepro_impersonation_role'));
         } else {
             // FALLBACK: If originalSessionToken was lost (e.g. page refresh),
             // try to restore from sessionStorage.
             try {
-                const stored = sessionStorage.getItem('practicepro_original_session');
+                const stored = sessionStorage.getItem(scopedAuthKey('practicepro_original_session'));
                 if (stored) {
                     setSessionToken(stored);
                     sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify({ token: stored }));
                     setOriginalSessionToken(null);
-                    sessionStorage.removeItem('practicepro_original_session');
+                    sessionStorage.removeItem(scopedAuthKey('practicepro_original_session'));
                     setImpersonationRoleOverride(null);
-                    sessionStorage.removeItem('practicepro_impersonation_role');
+                    sessionStorage.removeItem(scopedAuthKey('practicepro_impersonation_role'));
                 }
             } catch {
                 // Non-critical
@@ -1431,8 +1445,8 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                         localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
                     }
                     // Clear portal type flag regardless
-                    sessionStorage.removeItem('practicepro_portal_type');
-                    localStorage.removeItem('practicepro_portal_type');
+                    sessionStorage.removeItem(PORTAL_TYPE_KEY);
+                    localStorage.removeItem(PORTAL_TYPE_KEY);
                 }
             }, timeoutMs);
             return () => clearTimeout(timer);

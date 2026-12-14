@@ -48,8 +48,10 @@ describe("1–2. AuthContext — portal-first session resolution + portal routin
   it("login() stores a PORTAL session when the backend routes a portal account", () => {
     expect(authCtx).toContain("(verifyResult as any).portalRedirect");
     expect(authCtx).toContain("const isPortal = portalRedirect ||");
-    // The portal type is persisted so refresh/deep-link/restart boots the portal.
-    expect(authCtx).toContain("sessionStorage.setItem('practicepro_portal_type', type);");
+    // The portal type is persisted (SCOPE-SUFFIXED since the Unified Pass —
+    // an installed PWA and browser tabs keep separate portal markers) so
+    // refresh/deep-link/restart boots the portal.
+    expect(authCtx).toContain("sessionStorage.setItem(PORTAL_TYPE_KEY, type);");
     // And the redirect is surfaced to the caller (Login.tsx navigates on it).
     expect(authCtx).toContain("return { success: true, ...(portalRedirect ? { portalRedirect } : {}) };");
   });
@@ -76,8 +78,10 @@ describe("4–5. App.tsx — boundary guards + shell isolation for portal users"
   it("renderView() renders ONLY portal surfaces for Client/Tenant roles, whatever the view", () => {
     expect(app).toContain("if (isClient) {");
     expect(app).toContain("if (isTenant) {");
-    expect(app).toContain("document.title = \"Vega — Client Portal\";");
-    expect(app).toContain("document.title = \"Atrium — Residents' Portal\";");
+    // UNIFIED PASS (2026-12-15): standalone product titles (Atrium-only /
+    // Vega-only portals) — PracticePro attribution lives in the footer.
+    expect(app).toContain("document.title = \"Clients' Portal | Vega\";");
+    expect(app).toContain("document.title = \"Residents' Portal | Atrium\";");
   });
 
   it("the internal chrome never mounts for portal users", () => {

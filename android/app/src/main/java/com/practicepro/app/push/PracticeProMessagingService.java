@@ -80,12 +80,24 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
     public static final String KEY_REPLY_TOKEN = "__replyToken";
     public static final String KEY_TS = "__ts";
 
+    // ── UNIFIED PASS (2026-12-15): the four semantic categories. These
+    // carry all new traffic (mirrored in src/utils/notifications.ts and
+    // convex/pushNotificationsNode.ts — parity pinned by
+    // tests/unit/notificationChannelsParity.test.ts). The legacy
+    // practicepro-* channels remain for watchdog/signups (founder console)
+    // and as safe catch-alls for pre-cutover payloads.
+    public static final String CHANNEL_TEAM = "team_messages";
+    public static final String CHANNEL_CLIENT_RESIDENT = "client_resident";
+    public static final String CHANNEL_MATTERS = "matters_deadlines";
+    public static final String CHANNEL_SYSTEM = "system_general";
+    // Legacy channel constants (pre-2026-12-15 routing) — kept for stale
+    // payloads + the founder-console channels below.
     public static final String CHANNEL_MESSAGES = "practicepro-messages";
     public static final String CHANNEL_REMINDERS = "practicepro-reminders";
     public static final String CHANNEL_TASKS = "practicepro-tasks";
     public static final String CHANNEL_SIGNUPS = "practicepro-signups";
     public static final String CHANNEL_WATCHDOG = "practicepro-watchdog";
-    public static final String FALLBACK_CHANNEL = "practicepro-general";
+    public static final String FALLBACK_CHANNEL = CHANNEL_SYSTEM;
 
     private static final long[] VIBRATE_PATTERN = {0, 250, 120, 250};
 
@@ -173,7 +185,7 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
                     ? data.get(KEY_CHANNEL)
                     : channelForType(data.containsKey("type") ? data.get("type") : null);
             String conversationId = data.containsKey("conversationId") ? data.get("conversationId") : null;
-            boolean isConversation = CHANNEL_MESSAGES.equals(channel) && conversationId != null;
+            boolean isConversation = (CHANNEL_TEAM.equals(channel) || CHANNEL_MESSAGES.equals(channel)) && conversationId != null;
             String tag = isConversation
                     ? (data.containsKey(KEY_TAG) && !data.get(KEY_TAG).isEmpty()
                         ? data.get(KEY_TAG) : "conversation:" + conversationId)
@@ -317,8 +329,14 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
     }
 
     /** Importance per channel — mirrors ensureNotificationChannels() in
-     *  src/utils/notifications.ts (kept in sync deliberately). */
+     *  src/utils/notifications.ts (kept in sync deliberately). The four
+     *  Unified Pass categories are all IMPORTANCE_HIGH (4): Android only
+     *  allows custom sounds on HIGH-importance channels. */
     public static int importanceFor(String channelId) {
+        if (CHANNEL_TEAM.equals(channelId) || CHANNEL_CLIENT_RESIDENT.equals(channelId)
+                || CHANNEL_MATTERS.equals(channelId) || CHANNEL_SYSTEM.equals(channelId)) {
+            return NotificationManager.IMPORTANCE_HIGH;
+        }
         if (CHANNEL_MESSAGES.equals(channelId) || CHANNEL_WATCHDOG.equals(channelId)
                 || CHANNEL_REMINDERS.equals(channelId)) {
             return NotificationManager.IMPORTANCE_HIGH;
@@ -330,7 +348,11 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
     }
 
     public static String friendlyChannelName(String channelId) {
-        if (CHANNEL_MESSAGES.equals(channelId)) return "Messages";
+        if (CHANNEL_TEAM.equals(channelId)) return "Team Messages";
+        if (CHANNEL_CLIENT_RESIDENT.equals(channelId)) return "Clients & Residents";
+        if (CHANNEL_MATTERS.equals(channelId)) return "Matters & Deadlines";
+        if (CHANNEL_SYSTEM.equals(channelId)) return "General & System Alerts";
+        if (CHANNEL_MESSAGES.equals(channelId)) return "Messages (legacy)";
         if (CHANNEL_REMINDERS.equals(channelId)) return "Court & Diary Reminders";
         if (CHANNEL_TASKS.equals(channelId)) return "Tasks & Obligations";
         if (CHANNEL_SIGNUPS.equals(channelId)) return "Signups & Growth";
@@ -346,6 +368,21 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
     public static String channelForType(String type) {
         if (type == null) return FALLBACK_CHANNEL;
         switch (type) {
+            // ── UNIFIED PASS (2026-12-15): the four semantic categories,
+            //    mirrored across convex/pushNotificationsNode.ts and
+            //    src/utils/notifications.ts (parity-pinned). ──
+            case "chat_message": case "message": case "team_mention":
+            case "internal_mention": case "automation_digest":
+                return CHANNEL_TEAM;
+            case "portal_reply": case "portal_message": case "portal_new_message":
+            case "incoming_message": case "portal_maintenance_ticket":
+            case "portal_service_request": case "maintenance_status":
+            case "sentry_pass_request": case "visitor_arrival": case "security":
+                return CHANNEL_CLIENT_RESIDENT;
+            case "court_reminder": case "event_reminder": case "calendar_reminder":
+            case "court_date": case "diary_reminder": case "task":
+            case "task_assignment": case "deadline": case "overdue":
+                return CHANNEL_MATTERS;
             // Aloa X watchdog + founder login alerts (2026-11-19) — kept in
             // sync with channelForType() in convex/pushNotificationsNode.ts.
             case "alox_alert": case "alox_resolved": case "alox_test":
@@ -356,21 +393,6 @@ public class PracticeProMessagingService extends FirebaseMessagingService {
             case "sales_lead": case "addon_request": case "subscription":
             case "subscription_payment": case "trial_started":
                 return CHANNEL_SIGNUPS;
-            case "chat_message": case "message": case "portal_reply":
-            case "portal_message": case "portal_new_message":
-            case "incoming_message": case "feedback_user_reply":
-            case "feedback_reply": case "feedback_new": case "feedback_issue":
-            case "feedback_auto_reply": case "automation_digest":
-                return CHANNEL_MESSAGES;
-            // Court & diary reminders (2026-12-11) — their own channel so
-            // the founder can give hearings a distinct sound from chores.
-            case "court_reminder": case "event_reminder": case "calendar_reminder":
-            case "court_date": case "diary_reminder":
-                return CHANNEL_REMINDERS;
-            case "task": case "task_assignment": case "deadline": case "overdue":
-            case "portal_maintenance_ticket": case "portal_service_request":
-            case "maintenance_status":
-                return CHANNEL_TASKS;
             default:
                 return FALLBACK_CHANNEL;
         }

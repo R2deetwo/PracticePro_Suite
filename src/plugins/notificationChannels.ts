@@ -120,3 +120,32 @@ export async function postSoundPreview(
         return false;
     }
 }
+
+/** UNIFIED PASS (2026-12-15): apply one of the BUNDLED alert chimes
+ * (res/raw: notification | chime_soft | chime_alert | chime_urgent — no
+ * file extension) to a category's channel. Android freezes a channel's
+ * sound at first creation, so the native side deletes + recreates the
+ * channel with the chosen sound (the user's other per-channel choices for
+ * that one channel reset — the expected consequence of a new tone). For
+ * ANY sound on the device, openChannelSettings remains the unrestricted
+ * native picker path. Returns false on web/unsupported builds. */
+export async function setChannelSound(channelId: string, sound: string): Promise<boolean> {
+    const plugin = loadNativePlugin();
+    if (!plugin || !isAndroidNative()) return false;
+    try {
+        const res = await plugin.setChannelSound({ channelId, sound });
+        return !!(res && res.applied);
+    } catch (err) {
+        console.warn('[NotificationChannels] setChannelSound failed:', err);
+        return false;
+    }
+}
+
+/** The bundled alert chimes shippable as per-category tones (res/raw,
+ *  extension-less names — exactly what setChannelSound expects). */
+export const BUNDLED_ALERT_CHIMES: { name: string; label: string }[] = [
+    { name: 'notification', label: 'Classic (default)' },
+    { name: 'chime_soft', label: 'Soft Chime' },
+    { name: 'chime_alert', label: 'Alert Chime' },
+    { name: 'chime_urgent', label: 'Urgent Chime' },
+];

@@ -187,7 +187,17 @@
      exhibits use it verbatim so the demo drafts are super accurate. */
   --font-vega-document: 'Times New Roman', Times, Georgia, serif;
 
-  /* ===== Atrium product-page tokens ("The Well-Kept Estate") ========== */
+  /* ===== Atrium product-page tokens ("The Well-Kept Estate") ==========
+     BRAND HIERARCHY (Unified Pass 2026-12-15, documented without changing
+     any active hex): Atrium pairs a WARM AMBER-ORANGE logo mark (the
+     #EAB308 tile below; the wider mark family reads amber #F59E0B /
+     #D97706) with EMERALD-GREEN in-app UI highlights (#059669 above, the
+     PracticePro parent register). This is deliberate: the amber tile is
+     Atrium's OWN identity at logo/favicon scale, while buttons and active
+     accents inside the workspace intentionally wear the parent's emerald
+     so the whole suite reads as one PracticePro family at UI scale.
+     Do not repaint either register — the logo is amber, the UI is emerald.
+     ====================================================================== */
   --color-atrium-emerald: 5 150 105;    /* #059669 — Atrium's accent       */
   /* R23 mark grounds — lit corner → deep corner, like the vega seal. */
   --color-atrium-jade: 12 122 87;       /* #0C7A57 — the tile's lit corner */
@@ -277,6 +287,15 @@
      favicon green, the colour of the hub's "P" mark, Talk to Us, nav
      pills, footer links and every unscoped surface (the marketing sites,
      login, logged-out modals).
+     BRAND HIERARCHY (Unified Pass 2026-12-15, documented without changing
+     any active hex): PracticePro (parent) = this emerald green #16A34A;
+     Vega = royal/navy blue #1E3A8A-#2563EB (the Seal — see the .vega
+     tokens above; Vega's UI accents are the app-skin blue below);
+     Atrium = amber-orange logo + emerald UI (see the Atrium tokens
+     above); Komplete = amber + royal blue in its icon mark ONLY (the
+     Twin Coins, carried as resolved hex in public/brand/komplete/
+     favicon.svg + ProductMarks.tsx — those coin values never enter this
+     shared token file by the R60 pin).
      The 2026-11-20 "uniform Vega blue" directive is an APP accent, not a
      corporate one: it lives ONLY inside the app container via the
      .app-skin-vega / .app-skin-komplete scopes (Vega + Komplete = blue,

@@ -143,6 +143,35 @@ export function stringifyData(data: any): Record<string, string> {
 // Mirrors getChannelForType() client-side and channelForType() in
 // PracticeProMessagingService.java; kept in sync deliberately.
 export function channelForType(type?: string): string {
+  // ── UNIFIED PASS (2026-12-15): the four semantic categories — team DMs &
+  // internal mentions, clients' & residents' portal traffic + SentryPass,
+  // court hearings/deadlines/tasks, and general & system alerts. Kept in
+  // sync with getChannelForType() client-side and channelForType() in
+  // PracticeProMessagingService.java; tests/unit/notificationChannelsParity.test.ts
+  // pins the parity. The legacy practicepro-* channels stay for watchdog/
+  // signups (founder console) and as safe catch-alls for stale payloads.
+  if (
+    type === "chat_message" || type === "message" || type === "team_mention" ||
+    type === "internal_mention" || type === "automation_digest"
+  ) {
+    return "team_messages";
+  }
+  if (
+    type === "portal_reply" || type === "portal_message" || type === "portal_new_message" ||
+    type === "incoming_message" || type === "portal_maintenance_ticket" ||
+    type === "portal_service_request" || type === "maintenance_status" ||
+    type === "sentry_pass_request" || type === "visitor_arrival" || type === "security"
+  ) {
+    return "client_resident";
+  }
+  if (
+    type === "court_reminder" || type === "event_reminder" ||
+    type === "calendar_reminder" || type === "court_date" ||
+    type === "diary_reminder" || type === "task" || type === "task_assignment" ||
+    type === "deadline" || type === "overdue"
+  ) {
+    return "matters_deadlines";
+  }
   // ── Aloa X watchdog + founder security (2026-11-19): platform health
   // alerts and founder login alerts get their own HIGH-importance channel
   // so they can be tuned separately from everything else. ──
@@ -162,36 +191,7 @@ export function channelForType(type?: string): string {
   ) {
     return "practicepro-signups";
   }
-  if (
-    type === "chat_message" || type === "message" || type === "portal_reply" ||
-    type === "portal_message" || type === "portal_new_message" ||
-    type === "incoming_message" || type === "feedback_user_reply" ||
-    type === "feedback_reply" || type === "feedback_new" ||
-    type === "feedback_issue" || type === "feedback_auto_reply" ||
-    // Automation digest (2026-09-14): messaging-activity summary — belongs
-    // with the other message notifications, deep-links to the Scheduled tab.
-    type === "automation_digest"
-  ) {
-    return "practicepro-messages";
-  }
-  if (
-    type === "task" || type === "task_assignment" || type === "deadline" ||
-    type === "overdue" || type === "portal_maintenance_ticket" ||
-    type === "portal_service_request" || type === "maintenance_status"
-  ) {
-    return "practicepro-tasks";
-  }
-  // Court & diary reminders (2026-12-11) — the owner's per-category sound
-  // request: hearings and diary events ride their own channel so the user
-  // can give them a distinct sound from task chores.
-  if (
-    type === "court_reminder" || type === "event_reminder" ||
-    type === "calendar_reminder" || type === "court_date" ||
-    type === "diary_reminder"
-  ) {
-    return "practicepro-reminders";
-  }
-  return "practicepro-general";
+  return "system_general";
 }
 
 /** Truncate a message body to a lock-screen-friendly preview. */

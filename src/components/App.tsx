@@ -28,6 +28,7 @@ import { useAccentTheme } from '../contexts/AccentThemeContext';
 
 import Sidebar from './Sidebar';
 import Header from './Header';
+import { portalTypeStorageKey, sessionLockStorageKey } from '../utils/authStorage';
 // Lazy-loaded top-level views to keep the initial bundle small.
 // Each of these is a full screen (ReportingView, ResearchView, AloaXView,
 // TimelineView) or a heavy editor (WordProcessor pulls in TipTap + ProseMirror).
@@ -399,7 +400,9 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         // This was the root cause of "Residents portal stuck on skeleton" — the skeleton
         // gate ran before the portal-user checks, so TenantPortal never rendered.
         if (isClient) {
-            document.title = "Vega — Client Portal";
+            // UNIFIED PASS (2026-12-15): the Clients' Portal is branded Vega
+            // standalone — title included.
+            document.title = "Clients' Portal | Vega";
             if (view === 'matterDetail' && selectedId) {
                 return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><ClientMatterDetailView /></React.Suspense></ViewWrapper>;
             }
@@ -408,7 +411,9 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         }
 
         if (isTenant) {
-            document.title = "Atrium — Residents' Portal";
+            // UNIFIED PASS (2026-12-15): the Residents' Portal is branded
+            // Atrium standalone — title included.
+            document.title = "Residents' Portal | Atrium";
             return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><TenantPortal /></React.Suspense></ViewWrapper>;
         }
 
@@ -1027,7 +1032,7 @@ export const App: React.FC = () => {
             // Portal users need the splash screen too when their session is being restored
             const appSession = localStorage.getItem('practicepro_user_session');
             const portalSession = localStorage.getItem('practicepro_portal_session');
-            const portalType = localStorage.getItem('practicepro_portal_type');
+            const portalType = localStorage.getItem(portalTypeStorageKey());
             return !!(appSession || portalSession || portalType);
         } catch {
             return false;
@@ -1230,16 +1235,16 @@ export const App: React.FC = () => {
         const isPortalUser = currentUser?.role === UserRole.Client || currentUser?.role === UserRole.Tenant;
         if (isPortalUser) {
             // Determine the correct login page and redirect with inactivity flag
-            const portalType = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+            const portalType = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
             const loginPath = portalType === 'client' || currentUser?.role === 'Client'
                 ? '/portal/client/login'
                 : '/portal/tenant/login';
             // Clear portal session keys (same logic as logout, but synchronous + redirect)
             sessionStorage.removeItem('practicepro_portal_session');
             localStorage.removeItem('practicepro_portal_session');
-            sessionStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_session_locked');
+            sessionStorage.removeItem(portalTypeStorageKey());
+            localStorage.removeItem(portalTypeStorageKey());
+            localStorage.removeItem(sessionLockStorageKey());
             // Hard redirect to guarantee clean state
             window.location.href = `${loginPath}?inactivity=1`;
         } else {
@@ -1293,7 +1298,7 @@ export const App: React.FC = () => {
         }
 
         // Check both sessionStorage and localStorage for portal type (Bug 11 fix)
-        const hasRememberedPortal = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+        const hasRememberedPortal = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
         const isPublicPath = publicPaths.includes(location.pathname)
             || location.pathname.startsWith('/apply/')
             || location.pathname.startsWith('/gatehouse');
@@ -1386,7 +1391,7 @@ export const App: React.FC = () => {
         if (location.pathname === '/portal/client/login' || location.pathname === '/portal/tenant/login') return; // Already on login page
 
         // Determine which portal they were using
-        const portalType = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+        const portalType = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
         const loginPath = portalType === 'client' ? '/portal/client/login' : '/portal/tenant/login';
 
         // SECURITY: Only clear the PORTAL session — NEVER touch the app user's session.
@@ -1394,8 +1399,8 @@ export const App: React.FC = () => {
         // admin's session on any other open tab, which is a security disaster.
         sessionStorage.removeItem('practicepro_portal_session');
         localStorage.removeItem('practicepro_portal_session');
-        sessionStorage.removeItem('practicepro_portal_type');
-        localStorage.removeItem('practicepro_portal_type');
+        sessionStorage.removeItem(portalTypeStorageKey());
+        localStorage.removeItem(portalTypeStorageKey());
 
         // Hard-redirect instead of SPA navigate to guarantee a complete state reset.
         // Using window.location.href ensures all React state is torn down and
@@ -1877,8 +1882,8 @@ export const App: React.FC = () => {
             // state instead of the LandingPage to prevent the jarring flash
             // Check both sessionStorage and localStorage (Bug 11 fix)
             const hasRememberedPortal = typeof window !== 'undefined' && (
-                sessionStorage.getItem('practicepro_portal_type') !== null ||
-                localStorage.getItem('practicepro_portal_type') !== null ||
+                sessionStorage.getItem(portalTypeStorageKey()) !== null ||
+                localStorage.getItem(portalTypeStorageKey()) !== null ||
                 sessionStorage.getItem('practicepro_portal_session') !== null ||
                 localStorage.getItem('practicepro_portal_session') !== null
             );
@@ -1903,19 +1908,19 @@ export const App: React.FC = () => {
                 setTimeout(() => {
                     setPortalRememberTimedOut(true);
                     // Clear stale portal type flags so we don't loop back here
-                    sessionStorage.removeItem('practicepro_portal_type');
-                    localStorage.removeItem('practicepro_portal_type');
+                    sessionStorage.removeItem(portalTypeStorageKey());
+                    localStorage.removeItem(portalTypeStorageKey());
                 }, 15000);
                 // Determine which product splash to show based on portal type
-                const rememberedPortalType = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+                const rememberedPortalType = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
                 return (
                     <SplashScreen
                         isVisible={true}
                         statusMessage="Loading your portal..."
                         onForceEnter={() => {
                             setPortalRememberTimedOut(true);
-                            sessionStorage.removeItem('practicepro_portal_type');
-                            localStorage.removeItem('practicepro_portal_type');
+                            sessionStorage.removeItem(portalTypeStorageKey());
+                            localStorage.removeItem(portalTypeStorageKey());
                         }}
                         product={rememberedPortalType === 'client' ? 'vega' : 'atrium'}
                     />

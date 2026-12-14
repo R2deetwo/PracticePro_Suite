@@ -11,6 +11,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { api } from '../../../convex/_generated/api';
 import { getGeminiApiKey } from '../../utils/aiUtils';
 import type { VoxFormatRequest, VoxFormatOutcome } from './types';
+import { bearerStorageKey } from '../../utils/authStorage';
 
 const CONVEX_URL =
   (import.meta.env.VITE_CONVEX_URL as string) ||
@@ -21,9 +22,9 @@ const convex = new ConvexHttpClient(CONVEX_URL);
 function readSessionBearer(): string | undefined {
   return (
     (typeof sessionStorage !== 'undefined' &&
-      sessionStorage.getItem('practicepro_session_bearer')) ||
+      sessionStorage.getItem(bearerStorageKey())) ||
     (typeof localStorage !== 'undefined' &&
-      localStorage.getItem('practicepro_session_bearer')) ||
+      localStorage.getItem(bearerStorageKey())) ||
     undefined
   );
 }

@@ -13,6 +13,7 @@ import { loadUserTheme, saveUserTheme, purgeLegacyThemeKey } from '../utils/them
 // TASK 64 — collision-free toast ids (see utils/toastIds.ts).
 import { nextToastId } from '../utils/toastIds';
 import { applyRouteSeo } from '../utils/seo';
+import { sessionLockStorageKey } from '../utils/authStorage';
 
 export interface UIContextType {
     theme: Theme;
@@ -347,7 +348,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
 
     // session lock persistence logic
     const [isSessionLocked, setIsSessionLocked] = React.useState<boolean>(() => {
-        return localStorage.getItem('practicepro_session_locked') === 'true';
+        return localStorage.getItem(sessionLockStorageKey()) === 'true';
     });
 
     // ─── UNIFIED BANNER SYSTEM (Aug 2026) ──────────────────────────────
@@ -407,7 +408,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     }, [currentUser?.id]);
 
     React.useEffect(() => {
-        localStorage.setItem('practicepro_session_locked', isSessionLocked ? 'true' : 'false');
+        localStorage.setItem(sessionLockStorageKey(), isSessionLocked ? 'true' : 'false');
     }, [isSessionLocked]);
 
     // ─── Cross-tab session-lock propagation (2026-11-22, owner task #4) ──
@@ -423,7 +424,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     // security theater that trains users to type passwords reflexively.)
     React.useEffect(() => {
         const onStorage = (e: StorageEvent) => {
-            if (e.key !== 'practicepro_session_locked') return;
+            if (e.key !== sessionLockStorageKey()) return;
             const lockedNow = e.newValue === 'true';
             setIsSessionLocked((prev) => (prev === lockedNow ? prev : lockedNow));
         };

@@ -15,7 +15,7 @@
  * rounded-premium cards, and the same icon-tile pattern as DashboardTab.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { Button, Input, Textarea } from '../ui';
@@ -32,6 +32,11 @@ import { whatsappShareUrl } from '../../utils/whatsappShare';
 // in this form + the WhatsApp delivery-status badge on every portal_api
 // code (failures are never silent any more).
 import { normaliseNgPhone, formatNgPhoneE164 } from '../../utils/ngPhone';
+// Unified Pass (2026-12-15): device contact picker for the visitor's name +
+// phone — the Capacitor Contacts plugin on the APK, the Contact Picker API
+// on supporting browsers, graceful fallback elsewhere. Same pattern as
+// ContactForm's "Import from Device".
+import { isNativePlatform } from '../../utils/capacitor';
 
 interface VisitorPortalProps {
     firmId: string;
@@ -44,11 +49,36 @@ interface VisitorPortalProps {
 }
 
 const EXPIRY_OPTIONS = [
+    { value: 1,  label: '1 Hour' },
     { value: 2,  label: '2 Hours' },
     { value: 6,  label: '6 Hours' },
     { value: 12, label: '12 Hours' },
     { value: 24, label: '24 Hours' },
 ];
+
+/**
+ * Unified Pass (2026-12-15): the client-side display status for a pass.
+ * The stored status is only flipped by the 15-minute server cron, so a
+ * pass whose expiresAt has passed still reads "active" until the sweep.
+ * The resident list renders the EFFECTIVE status — what the clock says —
+ * so a freshly generated pass shows Active with a live countdown and an
+ * expired one says Expired immediately.
+ */
+function effectiveStatus(token: any, now: number): string {
+    if (token.status === 'active' && typeof token.expiresAt === 'number' && token.expiresAt <= now) {
+        return 'expired';
+    }
+    return token.status;
+}
+
+/** "2h 14m left" for an active pass (null once past expiry). */
+function countdownLabel(expiresAt: number, now: number): string | null {
+    const msLeft = expiresAt - now;
+    if (msLeft <= 0) return null;
+    const h = Math.floor(msLeft / 3_600_000);
+    const m = Math.floor((msLeft % 3_600_000) / 60_000);
+    return h > 0 ? `${h}h ${m}m left` : `${m}m left`;
+}
 
 /**
  * TASK 94 (2026-11-25): plain-language mapping of the WhatsApp delivery
@@ -99,10 +129,88 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
     // ROUND SENTRY 1: optional display-only extras (never widen the window)
     const [expectedArrival, setExpectedArrival] = useState('');
     const [accessNote, setAccessNote] = useState('');
+    // Unified Pass (2026-12-15): visit nature + the collapsed "More options"
+    // section + a 60s tick that keeps the Active-codes countdown honest
+    // without waiting on the 15-minute server cron.
+    const [visitType, setVisitType] = useState<'personal' | 'business'>('personal');
+    const [showMoreOptions, setShowMoreOptions] = useState(false);
+    const [nowTick, setNowTick] = useState(Date.now());
+    const [pickingContact, setPickingContact] = useState(false);
+
+    const businessHours = Math.max(1, Math.min(24, (portalSettings as any)?.vmsBusinessExpiryHours ?? 2));
+
+    // Clock tick — re-renders the countdown + effective status every minute.
+    useEffect(() => {
+        const t = window.setInterval(() => setNowTick(Date.now()), 60_000);
+        return () => window.clearInterval(t);
+    }, []);
+
+    // Switching visit nature switches the window preset: Business / Delivery
+    // defaults to the estate's tight window (vmsBusinessExpiryHours, 2h by
+    // default); Personal / Guest back to the standard default (6h).
+    const handleVisitTypeChange = (next: 'personal' | 'business') => {
+        setVisitType(next);
+        setExpiryWindow(next === 'business'
+            ? businessHours
+            : (portalSettings?.vmsDefaultExpiryHours ?? 6));
+    };
 
     // TASK 94 (2026-11-25): live preview of the canonical number every
     // pass/WhatsApp send will use — non-silent validation while typing.
     const phonePreview = visitorPhone.trim() ? normaliseNgPhone(visitorPhone) : '';
+
+    // ─── Unified Pass: device contact picker (APK + supporting web) ────
+    // Native → @capacitor-community/contacts (permission + pickContact);
+    // Web → the Contact Picker API (navigator.contacts.select). Fills the
+    // visitor's name + phone in one tap so the default form is two fields
+    // + one button.
+    const handlePickContact = async () => {
+        setPickingContact(true);
+        try {
+            if (isNativePlatform()) {
+                const { Contacts } = await import('@capacitor-community/contacts');
+                const perm = await Contacts.requestPermissions();
+                if (perm.contacts && perm.contacts !== 'granted') {
+                    addToast('Contact access was denied — allow it in Settings to pick visitors from your phone.', { type: 'warning', duration: 6000 });
+                    return;
+                }
+                const { contact } = await Contacts.pickContact({
+                    projection: { name: true, phones: true },
+                });
+                const pickedName: string | undefined = (contact as any)?.name?.display ?? undefined;
+                const pickedPhone: string | undefined = contact?.phones?.[0]?.number ?? undefined;
+                if (pickedName) setVisitorName(pickedName);
+                if (pickedPhone) setVisitorPhone(pickedPhone);
+                if (!pickedName && !pickedPhone) {
+                    addToast('That contact has no name or phone number.', { type: 'warning' });
+                } else {
+                    addToast('Visitor details imported from your contacts.', { type: 'success' });
+                }
+                return;
+            }
+            const nav: any = navigator;
+            if (nav.contacts?.select) {
+                const picked = await nav.contacts.select(['name', 'tel'], { multiple: false });
+                const c: any = picked?.[0];
+                if (!c) return; // user dismissed the picker
+                const pickedName: string | undefined = Array.isArray(c.name) ? c.name[0] : c.name;
+                const pickedPhone: string | undefined = Array.isArray(c.tel) ? c.tel[0] : c.tel;
+                if (pickedName) setVisitorName(pickedName);
+                if (pickedPhone) setVisitorPhone(pickedPhone);
+                if (!pickedName && !pickedPhone) {
+                    addToast('That contact has no name or phone number.', { type: 'warning' });
+                }
+            } else {
+                addToast('Contact picking is not supported on this browser — type the number instead.', { type: 'info', duration: 6000 });
+            }
+        } catch (err: any) {
+            if (err?.message !== 'User cancelled picker' && err?.name !== 'AbortError') {
+                addToast(err?.message || 'Could not open the contact picker.', { type: 'error' });
+            }
+        } finally {
+            setPickingContact(false);
+        }
+    };
 
     // ─── Mutations ──────────────────────────────────────────────────────
     const generateToken = useMutation(api.visitorManagement.generateVisitorToken);
@@ -143,6 +251,7 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                 sessionToken: (bearerToken ?? undefined),
                 expectedArrival: expectedArrival.trim() || undefined,
                 accessNote: accessNote.trim() || undefined,
+                visitType,
             });
 
             if ((result as any).reused) {
@@ -280,6 +389,43 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                 <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-soft p-5 space-y-4">
                     <h3 className="font-bold text-slate-900 dark:text-white text-base">Generate New Code</h3>
 
+                    {/* Unified Pass: the nature of the visit — shown to the
+                        gate and it sets the validity preset (business passes
+                        default to the estate's tight window). */}
+                    <div>
+                        <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Visit Type</label>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Button
+                                variant="bare"
+                                onClick={() => handleVisitTypeChange('personal')}
+                                className={`p-3 rounded-lg border-2 text-left justify-start transition-all ${
+                                    visitType === 'personal'
+                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
+                                        : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900'
+                                }`}
+                            >
+                                <span className="block">
+                                    <span className={`block text-xs font-bold ${visitType === 'personal' ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-zinc-300'}`}>Personal / Guest</span>
+                                    <span className="block text-2xs text-slate-500 dark:text-zinc-400">Friends &amp; family · standard window</span>
+                                </span>
+                            </Button>
+                            <Button
+                                variant="bare"
+                                onClick={() => handleVisitTypeChange('business')}
+                                className={`p-3 rounded-lg border-2 text-left justify-start transition-all ${
+                                    visitType === 'business'
+                                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20'
+                                        : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900'
+                                }`}
+                            >
+                                <span className="block">
+                                    <span className={`block text-xs font-bold ${visitType === 'business' ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-zinc-300'}`}>Business / Delivery</span>
+                                    <span className="block text-2xs text-slate-500 dark:text-zinc-400">Couriers &amp; vendors · tight {businessHours}h window</span>
+                                </span>
+                            </Button>
+                        </div>
+                    </div>
+
                     {/* Visitor Name */}
                     <div>
                         <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Visitor Name</label>
@@ -292,9 +438,23 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                         />
                     </div>
 
-                    {/* Visitor Phone — TASK 94: live canonical-number preview */}
+                    {/* Visitor Phone — TASK 94: live canonical-number preview.
+                        Unified Pass: "Pick from Contacts" fills name + phone in
+                        one tap (Capacitor Contacts on the APK, Contact Picker
+                        API on supporting browsers). */}
                     <div>
-                        <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Visitor Phone Number</label>
+                        <div className="flex items-center justify-between mb-1.5 gap-2">
+                            <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Visitor Phone Number</label>
+                            <Button
+                                variant="bare"
+                                size="sm"
+                                onClick={handlePickContact}
+                                disabled={pickingContact}
+                                className="!text-2xs px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-slate-600 dark:text-zinc-300 font-bold flex-shrink-0"
+                            >
+                                {pickingContact ? 'Opening…' : 'Pick from Contacts'}
+                            </Button>
+                        </div>
                         <input
                             type="tel"
                             value={visitorPhone}
@@ -337,10 +497,23 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                                 ))}
                             </select>
+                            {visitType === 'business' && expiryWindow > businessHours && (
+                                <p className="text-2xs text-amber-600 dark:text-amber-400 mt-1 font-bold">
+                                    Business passes are capped at {businessHours}h — the code will expire {businessHours}h after you generate it.
+                                </p>
+                            )}
+                            {visitType === 'business' && expiryWindow <= businessHours && (
+                                <p className="text-2xs text-slate-400 mt-1">Business / Delivery — tight window, badged at the gate.</p>
+                            )}
                         </div>
                     </div>
 
-                    {/* Delivery Mode Selector */}
+                    {/* Delivery Mode Selector — WhatsApp-first (Unified Pass):
+                        the resident's own WhatsApp (client_share) is the PRIMARY,
+                        reliable path: it opens a prefilled chat with the visitor
+                        and never touches the WhatsApp Cloud API's 24-hour
+                        customer-service window. Portal-API sends stay as the
+                        quota-backed backup. */}
                     <div>
                         <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Delivery Method</label>
                         <div className="grid grid-cols-2 gap-2">
@@ -354,9 +527,10 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                             >
                                 <div className="flex items-center gap-2 mb-1">
                                     <ShareIcon className={`w-4 h-4 ${deliveryMethod === 'client_share' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
-                                    <span className={`text-xs font-bold ${deliveryMethod === 'client_share' ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-zinc-300'}`}>Share via My WhatsApp</span>
+                                    <span className={`text-xs font-bold ${deliveryMethod === 'client_share' ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-zinc-300'}`}>Send via WhatsApp</span>
+                                    <span className="text-3xs px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-bold">Primary</span>
                                 </div>
-                                <p className="text-2xs text-slate-500 dark:text-zinc-400">Opens WhatsApp on your phone. No cost.</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400">Opens WhatsApp on your phone — straight from your own chat. No cost, no 24-hour window blocks.</p>
                             </button>
                             <button
                                 onClick={() => setDeliveryMethod('portal_api')}
@@ -370,33 +544,53 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                                     <SendIcon className={`w-4 h-4 ${deliveryMethod === 'portal_api' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
                                     <span className={`text-xs font-bold ${deliveryMethod === 'portal_api' ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-zinc-300'}`}>Send from Portal</span>
                                 </div>
-                                <p className="text-2xs text-slate-500 dark:text-zinc-400">We send it directly. Uses WhatsApp quota.</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400">We send it directly. Uses WhatsApp quota — may hit the 24h window.</p>
                             </button>
                         </div>
                     </div>
 
-                    {/* ROUND SENTRY 1: expected arrival + gate instructions (optional, display-only) */}
+                    {/* ROUND SENTRY 1 + Unified Pass: expected arrival + gate
+                        instructions collapsed under "More options (optional)"
+                        so the default form is fast — name, phone, type, share. */}
                     <div className="grid grid-cols-1 gap-3">
-                        <div>
-                            <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Expected Arrival (optional)</label>
-                            <Input
-                                type="time"
-                                value={expectedArrival}
-                                onChange={(e: any) => setExpectedArrival(e.target.value)}
-                                placeholder="--:--"
-                            />
-                            <p className="text-2xs text-slate-400 mt-1">Shown to the gate — never widens the code's validity window.</p>
-                        </div>
-                        <div>
-                            <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Instructions for the gate (optional)</label>
-                            <Textarea
-                                value={accessNote}
-                                onChange={(e: any) => setAccessNote(e.target.value)}
-                                placeholder="e.g. Delivery to door 2 — call on arrival"
-                                rows={2}
-                                maxLength={120}
-                            />
-                        </div>
+                        <Button
+                            variant="bare"
+                            onClick={() => setShowMoreOptions(v => !v)}
+                            aria-expanded={showMoreOptions}
+                            className="justify-between w-full px-3 py-2.5 rounded-lg bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors !text-xs font-bold"
+                        >
+                            <span>More options (optional)</span>
+                            <svg
+                                className={`w-3.5 h-3.5 transition-transform ${showMoreOptions ? 'rotate-180' : ''}`}
+                                viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
+                            >
+                                <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                        </Button>
+                        {showMoreOptions && (
+                            <>
+                                <div>
+                                    <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Expected Arrival (optional)</label>
+                                    <Input
+                                        type="time"
+                                        value={expectedArrival}
+                                        onChange={(e: any) => setExpectedArrival(e.target.value)}
+                                        placeholder="--:--"
+                                    />
+                                    <p className="text-2xs text-slate-400 mt-1">Shown to the gate — never widens the code's validity window.</p>
+                                </div>
+                                <div>
+                                    <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Instructions for the gate (optional)</label>
+                                    <Textarea
+                                        value={accessNote}
+                                        onChange={(e: any) => setAccessNote(e.target.value)}
+                                        placeholder="e.g. Delivery to door 2 — call on arrival"
+                                        rows={2}
+                                        maxLength={120}
+                                    />
+                                </div>
+                            </>
+                        )}
                     </div>
 
                     {/* Auto-filled address preview */}
@@ -433,21 +627,44 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                 </div>
             )}
 
-            {/* Active tokens */}
+            {/* Active tokens — Unified Pass: the badge shows the EFFECTIVE
+                status (the clock, not the 15-minute cron sweep) so a fresh
+                pass reads Active with a live countdown, and a lapsed one
+                reads Expired the minute it lapses. */}
             {activeTokens && activeTokens.length > 0 && (
                 <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-soft p-5">
                     <h3 className="font-bold text-slate-900 dark:text-white text-base mb-3">Active Codes ({activeTokens.length})</h3>
                     <div className="space-y-2">
-                        {activeTokens.map((token: any) => (
-                            <div key={token._id} className="flex items-center justify-between p-3 bg-emerald-50 dark:bg-emerald-900/10 rounded-lg border border-emerald-100 dark:border-emerald-700/30">
+                        {activeTokens.map((token: any) => {
+                            const status = effectiveStatus(token, nowTick);
+                            const countdown = status === 'active' ? countdownLabel(token.expiresAt, nowTick) : null;
+                            return (
+                            <div key={token._id} className={`flex items-center justify-between p-3 rounded-lg border ${
+                                status === 'active'
+                                    ? 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-700/30'
+                                    : 'bg-slate-50 dark:bg-zinc-900/40 border-slate-200 dark:border-zinc-700/50'
+                            }`}>
                                 <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2 mb-1">
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap">
                                         <span className="font-bold text-slate-900 dark:text-white text-sm">{token.visitorName}</span>
-                                        <span className="text-lg font-black tracking-widest text-emerald-600 dark:text-emerald-400">{token.tokenCode}</span>
+                                        <span className={`text-lg font-black tracking-widest ${status === 'active' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>{token.tokenCode}</span>
+                                        {(token.visitType ?? 'personal') === 'business' && (
+                                            <span className="text-3xs px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 font-bold">Business / Delivery</span>
+                                        )}
+                                        {status !== 'active' && (
+                                            <span className="text-3xs px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-zinc-700 text-slate-500 dark:text-zinc-400 font-bold">Expired</span>
+                                        )}
                                     </div>
-                                    <div className="flex items-center gap-2 text-2xs text-slate-500 dark:text-zinc-400">
+                                    <div className="flex items-center gap-2 text-2xs text-slate-500 dark:text-zinc-400 flex-wrap">
                                         <ClockIcon className="w-3 h-3" />
-                                        <span>Expires {new Date(token.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                                        {status === 'active' ? (
+                                            <>
+                                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{countdown}</span>
+                                                <span>· expires {new Date(token.expiresAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                                            </>
+                                        ) : (
+                                            <span>expired {new Date(token.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                                        )}
                                         {token.expectedArrival && <span>· ~{token.expectedArrival}</span>}
                                         {token.deliveryMethod === 'portal_api' && (token as any).whatsappSentAt && (
                                             <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 rounded-full font-bold">Delivered ✓</span>
@@ -472,7 +689,8 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                                     Revoke
                                 </button>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             )}
@@ -482,25 +700,38 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                 <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-soft p-5">
                     <h3 className="font-bold text-slate-900 dark:text-white text-base mb-3">History</h3>
                     <div className="space-y-1.5 max-h-64 overflow-y-auto">
-                        {pastTokens.slice(0, 20).map((token: any) => (
+                        {pastTokens.slice(0, 20).map((token: any) => {
+                            const status = effectiveStatus(token, nowTick);
+                            return (
                             <div key={token._id} className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-900/50 transition-colors">
                                 <div className="min-w-0 flex-1">
                                     <span className="text-sm font-medium text-slate-900 dark:text-white">{token.visitorName}</span>
+                                    {(token.visitType ?? 'personal') === 'business' && (
+                                        <span className="text-3xs ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 font-bold">Delivery</span>
+                                    )}
                                     <span className="text-2xs text-slate-400 ml-2">{new Date(token.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+                                    {(token.checkedInAt || token.checkedOutAt) && (
+                                        <span className="text-2xs text-slate-400 ml-2">
+                                            {token.checkedInAt ? `in ${new Date(token.checkedInAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                            {token.checkedInAt && token.checkedOutAt ? ' · ' : ''}
+                                            {token.checkedOutAt ? `out ${new Date(token.checkedOutAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="flex items-center gap-2 flex-shrink-0">
                                     <span className="text-sm font-mono font-bold text-slate-600 dark:text-zinc-300">{token.tokenCode}</span>
                                     <span className={`text-3xs px-2 py-0.5 rounded-full font-bold ${
-                                        token.status === 'used' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
-                                        token.status === 'expired' ? 'bg-slate-100 text-slate-500 dark:bg-zinc-700 dark:text-zinc-400' :
-                                        token.status === 'revoked' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400' :
+                                        status === 'used' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
+                                        status === 'expired' ? 'bg-slate-100 text-slate-500 dark:bg-zinc-700 dark:text-zinc-400' :
+                                        status === 'revoked' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400' :
                                         'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
                                     }`}>
-                                        {token.status === 'used' ? 'Used' : token.status === 'expired' ? 'Expired' : token.status === 'revoked' ? 'Revoked' : 'Active'}
+                                        {status === 'used' ? 'Used' : status === 'expired' ? 'Expired' : status === 'revoked' ? 'Revoked' : 'Active'}
                                     </span>
                                 </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             )}

@@ -2769,6 +2769,9 @@ export default defineSchema({
     vmsResidentNotifications: v.optional(v.boolean()),   // Send WhatsApp to resident when visitor arrives
     vmsGracePeriodMinutes: v.optional(v.number()),    // Default 30 min grace period
     vmsDefaultExpiryHours: v.optional(v.number()),    // Default expiry window (2/6/12/24)
+    // Unified Pass (2026-12-15): tight window for Business / Delivery visitor
+    // passes — configurable per estate/manager, default 2 hours.
+    vmsBusinessExpiryHours: v.optional(v.number()),   // Default 2h cap for business/delivery passes
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -3077,6 +3080,13 @@ export default defineSchema({
     // nothing here is gathered unless the resident chooses to provide it.
     expectedArrival: v.optional(v.string()),   // "HH:MM" 24h, resident's estimate
     accessNote: v.optional(v.string()),       // ≤120 chars, e.g. "Gate 2, call on arrival"
+    // Unified Pass (2026-12-15): the nature of the visit. 'personal' is the
+    // default guest pass (standard window from vmsDefaultExpiryHours);
+    // 'business' covers deliveries/vendors/contractors — capped at
+    // portal_settings.vmsBusinessExpiryHours (default 2h) and badged
+    // Business / Delivery at the gate with an overstayed warning while
+    // still on site past expiry. Absent = personal (every earlier row).
+    visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
     // Token
     tokenCode: v.string(),            // 6-digit code, zero-padded
     // ROUND SENTRY 4: non-guessable pass identifier. The 6-digit PIN is
@@ -3164,6 +3174,17 @@ export default defineSchema({
       v.literal("active"),
       v.literal("revoked"),
     ),
+    // ── WOOSH EMAIL IDENTITY (Unified Pass, 2026-12-15) ────────────────
+    // Optional dedicated gatehouse email (gate-<estate-slug>-<rand>@<woosh
+    // domain>) provisioned through the Woosh inbox API. Credentials emails
+    // (Quick Access Link + PIN) land there; the admin reads them straight
+    // from the panel, and rotation re-mails a fresh PIN to the same
+    // address. Delivery status: 'pending' → 'delivered' (Woosh confirmed
+    // arrival + extracted the code) | 'failed: <reason>'.
+    wooshEmail: v.optional(v.string()),
+    wooshProvisionedAt: v.optional(v.number()),
+    wooshDeliveryStatus: v.optional(v.string()),
+    wooshLastCredentialsAt: v.optional(v.number()),
     createdBy: v.optional(v.string()),        // admin userId
     createdByName: v.optional(v.string()),    // admin display name
     lastLoginAt: v.optional(v.number()),

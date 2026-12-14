@@ -939,7 +939,7 @@ describe('H18 — HTTP surface', () => {
     const at = src.indexOf("'/ai/stream'");
     expect(at).toBeGreaterThan(-1);
     const body = src.slice(at - 200, at + 700);
-    expect(body).toContain("practicepro_session_bearer");
+    expect(body).toContain("bearerStorageKey()");
     expect(body).toContain('Authorization');
   });
 });

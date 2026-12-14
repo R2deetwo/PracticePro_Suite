@@ -255,6 +255,15 @@ export async function generateUniqueCode(ctx: any, propertyId: string): Promise<
 }
 
 // ─── Message Template ────────────────────────────────────────────────────
+// 2026-12-15 (Unified Pass): the WhatsApp-native card format. Bold rides
+// WhatsApp's *asterisk* markup (what the resident's own "Share via My
+// WhatsApp" flow renders), heavy ━ rules separate the credential block,
+// the Destination line ALWAYS carries unit + estate + full street address
+// (never "the estate" alone), and the Access Code sits directly under
+// Destination and above Valid Until so the guard reads it in one glance.
+// The old 🛡️ glyph is retired — it rendered as a broken box on half the
+// gate's feature phones.
+const SENTRY_MESSAGE_RULE = "━━━━━━━━━━━━━━━━━━━━";
 
 function buildVisitorMessage(
   visitorName: string,
@@ -266,17 +275,25 @@ function buildVisitorMessage(
   mapsLink: string,
   residentName?: string,
   unitName?: string,
+  visitType?: "personal" | "business",
 ): string {
   const expiryTime = new Date(expiresAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const expiryDate = new Date(expiresAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const expiryDay = new Date(expiresAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const destinationParts = [
+    unitName ? `Unit ${unitName}` : "",
+    estateName || "the estate",
+    address || "",
+  ].filter(Boolean).join(", ");
+  const visitTypeLabel = visitType === "business" ? "Business / Delivery" : "Personal / Guest";
 
-  // Standardized Sentry Pass message format — structured for SMS/WhatsApp distribution
-  return `🛡️ SENTRY PASS ACCESS CODE: [ ${tokenCode} ]
-----------------------------------------
-Host: ${residentName || 'Resident'}
-Destination: ${estateName}${unitName ? `, Unit ${unitName}` : ''}
-Valid Until: ${expiryDate} ${expiryTime}
-
+  return `*SENTRYPASS VISITOR PASS*
+${SENTRY_MESSAGE_RULE}
+*Host:* ${residentName || "Resident"}
+*Destination:* ${destinationParts}
+*Visit Type:* ${visitTypeLabel}
+*Access Code:* *[ ${tokenCode} ]*
+*Valid Until:* ${expiryDay} ${expiryTime}
+${SENTRY_MESSAGE_RULE}
 Please present this pass at the main security gate upon arrival.`;
 }
 
@@ -295,12 +312,17 @@ export const generateVisitorToken = mutation({
     visitorName: v.string(),
     visitorPhone: v.string(),
     visitDate: v.string(),           // YYYY-MM-DD
-    expiryWindowHours: v.number(),   // 2, 6, 12, or 24
+    expiryWindowHours: v.number(),   // 1, 2, 6, 12, or 24
     deliveryMethod: v.union(v.literal("client_share"), v.literal("portal_api")),
     sessionToken: v.optional(v.string()),
     // ROUND SENTRY 1 (all optional, display-only — never widens the window):
     expectedArrival: v.optional(v.string()),  // "HH:MM" 24h
     accessNote: v.optional(v.string()),       // ≤120 chars, gate instructions
+    // 2026-12-15 (Unified Pass): the nature of the visit. 'business' passes
+    // (deliveries, vendors, contractors) default to a TIGHT window (admin-
+    // configurable via portal_settings.vmsBusinessExpiryHours, default 2h)
+    // and the gate terminal badges them Business / Delivery.
+    visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
   },
   handler: async (ctx, args) => {
     // ─── CALLER IDENTITY (R16 strict cutover) ───────────────────────────
@@ -369,11 +391,38 @@ export const generateVisitorToken = mutation({
       passRef = generatePassRef();
     }
 
-    // Compute expiry: visitDate at 00:00 + expiryWindowHours
-    // The token is valid from the start of the visit date until
-    // visitDate + expiryWindowHours
+    // ── EXPIRY ANCHOR (Unified Pass fix, 2026-12-15) ──────────────────
+    // The old math anchored the window at visitDate 00:00 — a 6-hour pass
+    // generated at 14:00 expired at 06:00 that morning: born expired, and
+    // the resident saw "Active" flip to "Expired" the moment the cron
+    // swept. The window now anchors at max(visitDate 00:00, NOW):
+    //   • same-day pass  → NOW + window (a fresh 6h pass is live for 6h)
+    //   • future-dated pass → visitDate 00:00 + window (unchanged: a pass
+    //     for Friday is still not_yet_valid until Friday's grace opens)
     const visitStart = new Date(args.visitDate + "T00:00:00");
-    const expiresAt = visitStart.getTime() + args.expiryWindowHours * 60 * 60 * 1000;
+    if (isNaN(visitStart.getTime())) {
+      throw new Error("Invalid visit date — use YYYY-MM-DD.");
+    }
+
+    // Read grace period + business window from portal settings
+    // (admin-configurable). Previously hardcoded to 30 minutes — now honors
+    // the admin setting from PortalAccessSettings (vmsGracePeriodMinutes).
+    const portalSettings = await ctx.db
+      .query("portal_settings")
+      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+      .first();
+    const gracePeriodMinutes = portalSettings?.vmsGracePeriodMinutes ?? 30;
+
+    // Business / Delivery passes cap at the estate's configured tight
+    // window (default 2h) — a courier should not hold a 24h estate code.
+    const visitType = args.visitType ?? "personal";
+    const businessWindowHours = Math.max(1, Math.min(24, portalSettings?.vmsBusinessExpiryHours ?? 2));
+    const windowHours = visitType === "business"
+      ? Math.min(Math.max(args.expiryWindowHours, 1), businessWindowHours)
+      : Math.min(Math.max(args.expiryWindowHours, 1), 24);
+
+    const anchor = Math.max(visitStart.getTime(), Date.now());
+    const expiresAt = anchor + windowHours * 60 * 60 * 1000;
 
     // ─── DUPLICATE-PASS GUARD (owner report 2026-12-08: the gatehouse kept
     //     seeing several records for ONE visitor). A second active pass for
@@ -413,15 +462,6 @@ export const generateVisitorToken = mutation({
     const accessNote = args.accessNote?.trim().slice(0, 120) || undefined;
 
     const now = Date.now();
-    // Read grace period from portal settings (admin-configurable).
-    // Previously hardcoded to 30 minutes — now honors the admin setting
-    // from PortalAccessSettings (vmsGracePeriodMinutes).
-    const portalSettings = await ctx.db
-      .query("portal_settings")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
-      .first();
-    const gracePeriodMinutes = portalSettings?.vmsGracePeriodMinutes ?? 30;
-
     const tokenId = await ctx.db.insert("visitor_tokens", {
       firmId: args.firmId,
       propertyId: args.propertyId,
@@ -436,13 +476,14 @@ export const generateVisitorToken = mutation({
       visitorPhone: visitorPhoneE164,
       expectedArrival,
       accessNote,
+      visitType,
       tokenCode,
       passRef,
       deliveryMethod: args.deliveryMethod,
       status: "active",
       visitDate: args.visitDate,
       expiresAt,
-      expiryWindowHours: args.expiryWindowHours,
+      expiryWindowHours: windowHours,
       gracePeriodMinutes,
       createdAt: now,
       updatedAt: now,
@@ -464,6 +505,9 @@ export const generateVisitorToken = mutation({
         expiresAt,
         address: property.address || "",
         firmId: args.firmId,
+        unitName,
+        residentName,
+        visitType,
       });
     }
 
@@ -484,6 +528,7 @@ export const generateVisitorToken = mutation({
             buildMapsLink(property.address || ""),
             residentName,
             unitName,
+            visitType,
           )
         : undefined,
       whatsappScheduled: args.deliveryMethod === "portal_api",
@@ -504,6 +549,9 @@ export const sendVisitorWhatsApp = internalAction({
     expiresAt: v.number(),
     address: v.string(),
     firmId: v.string(),
+    unitName: v.optional(v.string()),
+    residentName: v.optional(v.string()),
+    visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
   },
   handler: async (ctx, args) => {
     const mapsLink = buildMapsLink(args.address);
@@ -515,6 +563,9 @@ export const sendVisitorWhatsApp = internalAction({
       args.expiresAt,
       args.address,
       mapsLink,
+      args.residentName,
+      args.unitName,
+      args.visitType,
     );
     // Validity strings for the visitor_pass template retry — same format
     // buildVisitorMessage renders (en-GB short weekday/date + HH:MM).
@@ -690,6 +741,11 @@ export const verifyToken = mutation({
         valid: false,
         reason: "already_inside",
         message: "This visitor is already checked in.",
+        // Unified Pass (2026-12-15): the on-site badge needs the visit type
+        // + expiry for the Business / Delivery overstayed warning — still
+        // nothing beyond what the pass itself printed (no PII added).
+        visitType: token.visitType ?? "personal",
+        expiresAt: token.expiresAt,
       };
     }
 
@@ -745,6 +801,7 @@ export const verifyToken = mutation({
       issuedByName: token.issuedByName,
       expectedArrival: token.expectedArrival,
       accessNote: token.accessNote,
+      visitType: token.visitType ?? "personal",
       expiresAt: token.expiresAt,
       visitDate: token.visitDate,
       gracePeriodMinutes: token.gracePeriodMinutes || 30,
@@ -1676,9 +1733,12 @@ export const issueStaffPass = mutation({
       passRef = generatePassRef();
     }
 
+    // ── EXPIRY ANCHOR (Unified Pass fix, 2026-12-15): same-day staff
+    // passes anchor at NOW (see generateVisitorToken); future-dated staff
+    // passes keep the visitDate 00:00 anchor.
     const visitStart = new Date(args.visitDate + "T00:00:00");
     if (isNaN(visitStart.getTime())) throw new Error("Invalid visit date — use YYYY-MM-DD.");
-    const expiresAt = visitStart.getTime() + window * 60 * 60 * 1000;
+    const expiresAt = Math.max(visitStart.getTime(), Date.now()) + window * 60 * 60 * 1000;
 
     const portalSettings = await ctx.db
       .query("portal_settings")

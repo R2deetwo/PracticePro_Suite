@@ -37,12 +37,15 @@ import {
   registerForNotifications,
   ensureNotificationChannels,
 } from '../../utils/notifications';
-// NOTIFICATION SOUNDS (owner request 2026-12-11): per-category Android
-// channel deep-links + sound previews (Settings → Notification Sounds).
+// NOTIFICATION SOUNDS (owner request 2026-12-11; Unified Pass 2026-12-15):
+// per-category Android channel tones — bundled chime selection + preview +
+// the native per-channel settings deep-link (Settings → Notification Sounds).
 import {
   openChannelSettings,
   postSoundPreview,
+  setChannelSound,
   isAndroidNative,
+  BUNDLED_ALERT_CHIMES,
 } from '../../plugins/notificationChannels';
 // Banner preview cycler (owner brief 2026-11-25) — admin-only internal
 // preview control + the pure pub/sub module it drives.
@@ -922,34 +925,48 @@ const TestPushButton: React.FC = () => {
  *
  * One row per user-facing category, matching the channels created by
  * ensureNotificationChannels() (kept in parity by
- * tests/unit/notificationChannelsParity.test.ts):
- *   practicepro-messages  → Messages
- *   practicepro-reminders → Court & Diary Reminders
- *   practicepro-tasks     → Tasks & Obligations
- *   practicepro-general   → General Alerts
+ * tests/unit/notificationChannelsParity.test.ts) — the Unified Pass
+ * (2026-12-15) four: team_messages / client_resident /
+ * matters_deadlines / system_general.
  *
- * Per row: "Preview" posts a real notification on that channel (heard
- * immediately); "Choose sound" deep-links into that channel's Android
- * settings screen where ANY sound on the device can be picked. Channel
- * creation is idempotent and re-run on mount so the reminders channel
- * exists even on installs that predate it.
+ * Per row: a bundled-chime picker (applied through the native
+ * setChannelSound bridge — Android freezes a channel's sound at creation,
+ * so the bridge recreates the channel), "Preview" posts a real
+ * notification on that channel (heard immediately), and "More sounds"
+ * deep-links into that channel's Android settings screen where ANY sound
+ * on the device can be picked. Channel creation is idempotent and re-run
+ * on mount so the channels exist even on installs that predate them.
  */
 const ANDROID_SOUND_CATEGORIES: { id: string; label: string; desc: string }[] = [
-  { id: 'practicepro-messages', label: 'Messages', desc: 'Team chat, portal messages and support threads.' },
-  { id: 'practicepro-reminders', label: 'Court & Diary Reminders', desc: 'Court dates, hearings and calendar/diary event reminders.' },
-  { id: 'practicepro-tasks', label: 'Tasks & Obligations', desc: 'Task assignments, deadlines and overdue alerts.' },
-  { id: 'practicepro-general', label: 'General Alerts', desc: 'Everything else — updates, receipts and announcements.' },
+  { id: 'team_messages', label: 'Team Messages', desc: 'Team DMs and internal mentions.' },
+  { id: 'client_resident', label: 'Clients & Residents', desc: "Clients' and residents' portal messages and SentryPass requests." },
+  { id: 'matters_deadlines', label: 'Matters & Deadlines', desc: 'Court hearings, deadlines and tasks.' },
+  { id: 'system_general', label: 'General & System Alerts', desc: 'Everything else — updates, receipts and announcements.' },
 ];
+
+/** localStorage key for the user's chosen bundled chime per category. */
+const SOUND_PREF_KEY = 'practicepro_notification_sound:';
 
 const AndroidSoundChannelsCard: React.FC = () => {
   const { addToast } = useUI();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [soundChoices, setSoundChoices] = useState<Record<string, string>>({});
 
   // Channel creation is a no-op for existing channels (their sound/importance
   // are frozen — the user's choices win) but ensures installs from before
-  // the reminders channel existed get it before a preview targets it.
+  // the Unified Pass channels existed get them before a preview targets one.
   useEffect(() => {
     ensureNotificationChannels();
+    // Load remembered bundled-chime choices (display only — the source of
+    // truth is the channel itself; this just restores the radio state).
+    try {
+      const loaded: Record<string, string> = {};
+      for (const cat of ANDROID_SOUND_CATEGORIES) {
+        const v = localStorage.getItem(SOUND_PREF_KEY + cat.id);
+        if (v) loaded[cat.id] = v;
+      }
+      setSoundChoices(loaded);
+    } catch { /* storage unavailable */ }
   }, []);
 
   const handlePreview = async (cat: { id: string; label: string }) => {
@@ -966,6 +983,24 @@ const AndroidSoundChannelsCard: React.FC = () => {
           : 'Preview could not be posted — allow notifications for the app first.',
         { type: ok ? 'success' : 'warning', duration: 5000 }
       );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Apply a BUNDLED chime: the native bridge deletes + recreates the
+  // channel with the chosen sound (Android freezes sound at creation).
+  const handlePickChime = async (cat: { id: string; label: string }, sound: string) => {
+    setBusyId(cat.id);
+    try {
+      const applied = await setChannelSound(cat.id, sound);
+      if (applied) {
+        setSoundChoices(prev => ({ ...prev, [cat.id]: sound }));
+        try { localStorage.setItem(SOUND_PREF_KEY + cat.id, sound); } catch { /* best-effort */ }
+        addToast(`${cat.label} will now play “${BUNDLED_ALERT_CHIMES.find(c => c.name === sound)?.label ?? sound}”. Preview it below.`, { type: 'success', duration: 5000 });
+      } else {
+        addToast('Could not apply that chime — use “More sounds” to pick from Android instead.', { type: 'warning', duration: 5000 });
+      }
     } finally {
       setBusyId(null);
     }
@@ -989,35 +1024,54 @@ const AndroidSoundChannelsCard: React.FC = () => {
         </div>
         <div className="flex-1">
           <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Notification Sounds</h3>
-          <p className="text-xs text-slate-500 dark:text-zinc-400">Give each PracticePro category its own alert sound (Android)</p>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">Give each category its own alert tone (Android)</p>
         </div>
       </div>
       <p className="text-xs text-slate-400 dark:text-zinc-500 mb-2">
-        "Choose sound" opens Android's own settings for that category — pick any sound on your phone and it plays for every notification in that category. "Preview" posts a sample so you can hear it.
+        Pick a bundled chime per category, or "More sounds" opens Android's own settings for that category where you can choose any tone on your phone. "Preview" posts a sample so you can hear it.
       </p>
 
       {ANDROID_SOUND_CATEGORIES.map((cat) => (
-        <div key={cat.id} className="flex items-center justify-between gap-3 py-2.5 border-b border-slate-100 dark:border-zinc-700/60 last:border-b-0">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{cat.label}</p>
-            <p className="text-xs text-slate-400 dark:text-zinc-500">{cat.desc}</p>
+        <div key={cat.id} className="py-2.5 border-b border-slate-100 dark:border-zinc-700/60 last:border-b-0">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{cat.label}</p>
+              <p className="text-xs text-slate-400 dark:text-zinc-500">{cat.desc}</p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <Button
+                variant="bare"
+                onClick={() => handlePreview(cat)}
+                disabled={busyId === cat.id}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg transition-colors"
+              >
+                {busyId === cat.id ? 'Applying…' : 'Preview'}
+              </Button>
+              <Button
+                variant="bare"
+                onClick={() => handleChooseSound(cat)}
+                className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg transition-colors"
+              >
+                More sounds
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <Button
-              variant="bare"
-              onClick={() => handlePreview(cat)}
-              disabled={busyId === cat.id}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg transition-colors"
-            >
-              {busyId === cat.id ? 'Posting…' : 'Preview'}
-            </Button>
-            <Button
-              variant="bare"
-              onClick={() => handleChooseSound(cat)}
-              className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg transition-colors"
-            >
-              Choose sound
-            </Button>
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {BUNDLED_ALERT_CHIMES.map(chime => (
+              <Button
+                key={chime.name}
+                variant="bare"
+                onClick={() => handlePickChime(cat, chime.name)}
+                disabled={busyId === cat.id}
+                className={`px-2.5 py-1 rounded-full text-3xs font-bold border transition-colors ${
+                  (soundChoices[cat.id] ?? 'notification') === chime.name
+                    ? 'bg-primary-50 dark:bg-primary-900/30 border-primary-400 text-primary-700 dark:text-primary-300'
+                    : 'bg-slate-50 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-primary-300'
+                }`}
+              >
+                {chime.label}
+              </Button>
+            ))}
           </div>
         </div>
       ))}

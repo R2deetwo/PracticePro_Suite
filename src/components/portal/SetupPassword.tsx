@@ -18,6 +18,10 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
 import { Logo, LockClosedIcon, ShieldCheckIcon, EyeIcon, EyeOffIcon, CheckCircleIcon, XIcon, ExternalLinkIcon } from '../../constants';
+// UNIFIED PASS (2026-12-15): the portal setup screens wear the product
+// mark ONLY (Atrium for residents, Vega for clients).
+import { AtriumMark, VegaMark } from '../marketing/brand/ProductMarks';
+import { portalTypeStorageKey } from '../../utils/authStorage';
 
 // Inline icons that aren't in constants
 const AlertCircleIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -155,11 +159,11 @@ const SetupPassword: React.FC = () => {
                 // during the auth loading phase (prevents flash of LandingPage)
                 const portalType = inviteData?.invite?.portalType;
                 if (portalType === 'client') {
-                    sessionStorage.setItem('practicepro_portal_type', 'client');
-                    localStorage.setItem('practicepro_portal_type', 'client');
+                    sessionStorage.setItem(portalTypeStorageKey(), 'client');
+                    localStorage.setItem(portalTypeStorageKey(), 'client');
                 } else if (portalType === 'resident') {
-                    sessionStorage.setItem('practicepro_portal_type', 'tenant');
-                    localStorage.setItem('practicepro_portal_type', 'tenant');
+                    sessionStorage.setItem(portalTypeStorageKey(), 'tenant');
+                    localStorage.setItem(portalTypeStorageKey(), 'tenant');
                 }
 
                 // Auto-login after a short delay
@@ -202,7 +206,6 @@ const SetupPassword: React.FC = () => {
     const portalLabel = isClientPortal ? 'Client Portal' : "Residents' Portal";
     // Use concrete classes instead of dynamic template strings — Tailwind JIT can't compile bg-${color}-500
     const glowClass = isClientPortal ? 'bg-violet-500/10' : 'bg-amber-500/10';
-    const brandTextClass = isClientPortal ? 'text-violet-400' : 'text-amber-400';
 
     // ─── Invalid token screen ─────────────────────────────────────────────
     if (step === 'invalid') {
@@ -347,12 +350,13 @@ const SetupPassword: React.FC = () => {
             {/* Centered brand + form card */}
             <div className="relative z-10 w-full max-w-md my-auto py-4">
                 <div className="flex items-center justify-center gap-2.5 mb-5">
-                    <Logo className="h-7 w-7 text-primary-500" />
-                    <span className="text-lg font-bold tracking-tight text-white flex items-center">
-                        Practice<span className="text-primary-500">Pro</span>
-                        <span className={`ml-2 text-sm font-black uppercase tracking-tight ${brandTextClass}`}>
-                            {productName}
-                        </span>
+                    {isClientPortal ? (
+                        <VegaMark className="h-7 w-7" title="Vega" />
+                    ) : (
+                        <AtriumMark className="h-7 w-7" title="Atrium" />
+                    )}
+                    <span className="text-lg font-bold tracking-tight text-white">
+                        {isClientPortal ? 'Vega' : 'Atrium'}
                     </span>
                 </div>
                     {/* Header — condensed */}

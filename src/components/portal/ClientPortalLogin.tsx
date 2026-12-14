@@ -15,8 +15,9 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
-import { Logo, MailIcon } from '../../constants';
+import { MailIcon } from '../../constants';
 import { VegaMark } from '../marketing/brand/ProductMarks';
+import { portalTypeStorageKey, bearerStorageKey } from '../../utils/authStorage';
 
 // Inline icon for alert circle
 const AlertCircleIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -129,8 +130,8 @@ const ClientPortalLogin: React.FC = () => {
                     }
                 }
                 addToast('Welcome to the Client Portal.', { type: 'success' });
-                sessionStorage.setItem('practicepro_portal_type', 'client');
-                localStorage.setItem('practicepro_portal_type', 'client');
+                sessionStorage.setItem(portalTypeStorageKey(), 'client');
+                localStorage.setItem(portalTypeStorageKey(), 'client');
                 // Try to get the portal access token for a token-based URL
                 try {
                     const token = await ensureToken({
@@ -139,7 +140,7 @@ const ClientPortalLogin: React.FC = () => {
                         // caller's own portal session — read the bearer the
                         // login gateway just persisted (AuthContext.login
                         // writes it synchronously before this runs).
-                        sessionToken: (sessionStorage.getItem('practicepro_session_bearer') || localStorage.getItem('practicepro_session_bearer')) ?? undefined,
+                        sessionToken: (sessionStorage.getItem(bearerStorageKey()) || localStorage.getItem(bearerStorageKey())) ?? undefined,
                     });
                     if (token) {
                         navigate(`/portal/client/${token}`, { replace: true });
@@ -243,20 +244,17 @@ const ClientPortalLogin: React.FC = () => {
                 Chambers register). */}
             <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[800px] h-[400px] rounded-full blur-[120px] bg-indigo-500/10 pointer-events-none" />
 
-            {/* Brand header — R64: the portal follows the rebrand. The
-                PracticePro P keeps the company green; the VEGA badge wears
-                the navy Seal mark + the indigo register (the amber text is
-                the retired Warm Chambers accent). */}
+            {/* Brand header — Unified Pass (2026-12-15): the Clients'
+                Portal wears ONLY Vega (the navy/royal-blue 4-point star
+                Seal + wordmark). The green PracticePro logo/text is gone
+                from the header; the company attribution lives in the
+                subtle footer below. */}
             <div className="relative z-10 flex-shrink-0">
                 <div className="container mx-auto px-4 sm:px-6 h-16 flex items-center">
                     <div className="flex items-center gap-2.5">
-                        <Logo className="h-7 w-7 text-primary-500" />
-                        <span className="text-lg font-bold tracking-tight text-white flex items-center">
-                            Practice<span className="text-primary-500">Pro</span>
-                            <span className="ml-2 inline-flex items-center gap-1.5 text-sm font-black uppercase tracking-tight text-indigo-300">
-                                <VegaMark className="h-4 w-4" title="" />
-                                Vega
-                            </span>
+                        <VegaMark className="h-7 w-7" title="Vega" />
+                        <span className="text-lg font-bold tracking-tight text-white">
+                            Vega
                         </span>
                     </div>
                 </div>
@@ -404,7 +402,7 @@ const ClientPortalLogin: React.FC = () => {
                                     disabled={isSubmitting}
                                     className="w-full py-3 rounded-lg text-slate-400 text-sm font-medium hover:text-white hover:bg-white/[0.04] border border-white/[0.06] transition-all disabled:opacity-50"
                                 >
-                                    Back to PracticePro
+                                    Back to website
                                 </button>
                             </div>
                         </div>
@@ -576,6 +574,12 @@ const ClientPortalLogin: React.FC = () => {
                     )}
                 </div>
             </div>
+
+            {/* Subtle company attribution — Unified Pass: the Clients' Portal
+                is branded Vega; PracticePro stays only as this quiet line. */}
+            <footer className="relative z-10 flex-shrink-0 py-4 text-center">
+                <p className="text-3xs text-slate-500">Powered by PracticePro</p>
+            </footer>
         </div>
     );
 };
