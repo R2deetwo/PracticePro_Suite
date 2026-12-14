@@ -24696,3 +24696,49 @@ HOTFIX DEPLOY + LIVE VERIFICATION (same day):
 - Owner's account (prototypechigo@gmail.com) was NEVER probed — no
   wrong-password attempts were made against any real account, so no
   lockout budget was consumed. The owner can simply log in again.
+
+---
+Task ID: r92-contract-catchup (2026-12-14)
+Task: The 2026-12-13 afternoon batch (Aloa X ops isolation, Simple/
+Advanced settings, interactive endorsements, slim Matters cards, portal
+branding + PWA FAB coordination, 7/3/1-day reminder pipeline, Documents
+panel declutter, CI allowlist gates) shipped with six contract-test
+files updated but FOUR missed — every push to main ran red (Tests,
+Staging, APK) and three manually dispatched targeted production deploys
+failed at the gate, so none of the batch reached production. This round
+aligns the four missed contracts with the shipped (intended) state and
+reopens the deploy path.
+
+Work Log:
+- tests/unit/partiesMigration.test.ts: guard count pin 12 → 13 convex
+  files (reminderUtils joined partiesWriters.allowlist.json with an
+  honest read-only disposition; the guard itself runs GREEN — only the
+  pinned count was stale).
+- tests/unit/round41Dom.test.ts: folder-row empty-state pin 'empty
+  matter' → 'Empty matter' (the restyle capitalizes the hint; '0
+  items' / '1 item' / suit pill pins unchanged and still pass).
+- tests/unit/paneWidth.test.ts: the Round 46 fluid-WRAP toolbar contract
+  (single row, 240px search floor) replaced by the shipped design —
+  search owns a dedicated row as a flexing full pill
+  ('Single Clean Search & Filter Bar', 'relative flex-1 min-w-0 h-9'),
+  sort/filter pill keeps a real flex-shrink-0 sibling slot; the
+  pane-measured (never viewport-measured) negative pins are untouched.
+- tests/unit/round47Fixes.test.ts: the DocumentList header pin now
+  asserts the decluttered reality — NO <SplitCollapseControls /> in the
+  Documents header (PropertyManagerView keeps its inline slot; the
+  split stays resizable) while the Round 47 overlap protections are
+  preserved verbatim: the action cluster is 'flex items-center gap-2
+  flex-shrink-0' and DraftPro keeps its own shrink-0 slot, never
+  overlapped.
+- Gates (literal, on 83ef51bb + this change): npm audit-gate PASS
+  (0 prod advisories); convex tsc -p convex --noEmit 0 errors; root
+  tsc --noEmit 0 errors; identity audit PASS; design-token gate OK;
+  ui-primitives ratchet exit 0 (improved 2156 → 2151 — the declutter
+  removed 5 raw elements; baseline left for its own ratchet commit);
+  vitest run 5379 passed + 1 skipped / 0 failed.
+
+Stage Summary:
+- main is green again end-to-end; the 2026-12-13 batch (6 commits,
+  96f10fdd..83ef51bb plus this catch-up) is deployable.
+- Deploy path: push → Tests/Staging auto-run green → deliberate
+  production promote (production-deploy.yml) pinned to latest main.

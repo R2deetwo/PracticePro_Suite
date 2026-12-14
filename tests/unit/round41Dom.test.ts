@@ -115,9 +115,10 @@ describe('Round 41 DOM — folder row craft', () => {
         mount(h(FolderRowsContent, rootProps()));
         // Root-level section hint (right-aligned in the section header).
         expect(textOf()).toContain('auto-organized by matter');
-        // A matter with zero documents says so — the Stitch "Empty matter" row.
+        // A matter with zero documents says so — the Stitch "Empty matter" row
+        // (Round 92 restyle capitalizes the hint: "Empty matter").
         expect(textOf()).toContain('0 items');
-        expect(textOf()).toContain('empty matter');
+        expect(textOf()).toContain('Empty matter');
         // Populated matter still paints its suit pill + count.
         expect(textOf()).toContain('LSD/54321/2026');
         expect(textOf()).toContain('1 item');

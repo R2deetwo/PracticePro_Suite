@@ -130,11 +130,16 @@ describe('Round 47 — Bug 2: collapse/toggle controls never overlap DraftPro', 
         act(() => { root.unmount(); });
     });
 
-    it('DocumentList header gives the pane controls their own gap-2 shrink-0 slot beside DraftPro', () => {
+    it('DocumentList header is decluttered — pill actions keep their own shrink-0 slots, DraftPro is a sibling (never overlapped)', () => {
         const dl = read('src/components/DocumentList.tsx');
-        expect(dl).toMatch(/<SplitCollapseControls \/>/);
+        // Round 92 declutter: the Documents header no longer hosts the split
+        // collapse controls — the header carries only the DraftPro and +New
+        // pills. (The split itself is still resizable; PropertyManagerView
+        // keeps its inline <SplitCollapseControls /> header slot.)
+        expect(dl).not.toMatch(/<SplitCollapseControls \/>/);
+        // The action cluster and every pill inside it keep real shrink-0 flex
+        // slots — siblings, never overlapped.
         expect(dl).toMatch(/flex items-center gap-2 flex-shrink-0/);
-        // The DraftPro button keeps its own shrink-0 slot — a sibling, never overlapped.
         expect(dl).toMatch(/DraftPro[\s\S]{0,400}/);
     });
 
