@@ -3,7 +3,7 @@
   "name": "PracticePro Atrium",
   "short_name": "Atrium",
   "description": "Property management for Nigerian portfolios — rent and service-charge collection, resident portals and maintenance workflows.",
-  "start_url": "/",
+  "start_url": "/atrium?shell=atrium",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",

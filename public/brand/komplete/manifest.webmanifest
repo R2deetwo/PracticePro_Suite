@@ -3,7 +3,7 @@
   "name": "PracticePro Komplete",
   "short_name": "Komplete",
   "description": "Vega and Atrium on one workspace — legal matters and property portfolios for diversified Nigerian firms.",
-  "start_url": "/",
+  "start_url": "/?shell=komplete",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",

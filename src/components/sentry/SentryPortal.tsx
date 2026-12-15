@@ -41,6 +41,11 @@ import {
 } from '../../constants';
 import { AtriumMark } from '../marketing/brand/ProductMarks';
 import { scopedAuthKey } from '../../utils/authStorage';
+// APP-SHELL EXTERNAL HANDOFF (Chunk 2, 2026-12-15): "Back to website" on
+// the Sentry/Gatehouse auth screen opens the marketing site in the
+// EXTERNAL browser when running inside an installed PWA or the APK — the
+// shell itself never navigates to a landing page.
+import { isAppShell, openMainSiteExternal } from '../../utils/pwaInstall';
 import { SentryVerifier } from './SentryVerifier';
 import { SentryGateLog } from './SentryGateLog';
 import { SentryCsoConsole } from './SentryCsoConsole';
@@ -483,6 +488,14 @@ const SentryPortalHeader: React.FC<{
             ) : (
                 <a
                     href="/atrium"
+                    onClick={(e) => {
+                        if (isAppShell()) {
+                            e.preventDefault();
+                            openMainSiteExternal(`${window.location.origin}/atrium`);
+                        }
+                    }}
+                    target={isAppShell() ? '_blank' : undefined}
+                    rel={isAppShell() ? 'noopener noreferrer' : undefined}
                     className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
                 >
                     Back to website

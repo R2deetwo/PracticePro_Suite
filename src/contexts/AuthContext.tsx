@@ -9,6 +9,7 @@ import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
 import { setInMemoryApiKey } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
 import { getActiveAppProduct, productLandingPath } from '../utils/appProductSignal';
+import { isStandaloneDisplay } from '../utils/pwaInstall';
 // UNIFIED PASS (2026-12-15): scope-aware auth storage keys — an installed
 // PWA window gets ':pwa'-suffixed keys, browser tabs ':web', so signing out
 // in one never wipes the other's session. Importing the module also runs
@@ -1102,13 +1103,24 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // product — demo switcher, firm record, Komplete safety net) → the
         // user record's own product field → the hub.
         const appProduct = getActiveAppProduct() ?? currentUser?.product ?? null;
+        // PWA STANDALONE (Unified Builder Pass Chunk 2): inside an installed
+        // PWA shell a sign-out must STAY on that surface's Login/Sign-Up
+        // screen — never bounce back out to a marketing landing page. The
+        // same product path renders the PwaAuthLanding auth screen in
+        // standalone display mode (App.tsx Chunk 1 wiring); the ?signedout=1
+        // marker lets that screen show a quiet "You've been signed out"
+        // note. Portal users already land on their own portal login.
+        const standalonePwa = isStandaloneDisplay();
+        const workspacePath = productLandingPath(appProduct);
         const redirectUrl = isPortalUser
             ? (portalType === 'client' || currentUser?.role === 'Client'
                 ? '/portal/client/login'
                 : portalType === 'tenant' || currentUser?.role === 'Tenant'
                     ? '/portal/tenant/login'
                     : '/')
-            : productLandingPath(appProduct);
+            : standalonePwa
+                ? `${workspacePath}${workspacePath.includes('?') ? '&' : '?'}signedout=1`
+                : workspacePath;
 
         // Suppress beforeunload dialog
         window.onbeforeunload = null;

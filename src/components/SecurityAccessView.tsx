@@ -27,6 +27,15 @@ import { Shield, KeyRound, Eye, FileCheck, Lock, Server, Smartphone, Wifi, Build
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Button, Input, Textarea } from './ui';
+// SETTINGS REDESIGN KIT (Unified Builder Pass Chunk 5): the dense reference
+// sections (Security Pillars — Code Generation / Code Verification / Data
+// Isolation / Audit Trail / Backend Security / Product Shipping — plus the
+// rollout and privacy reference blocks) collapse into accordions/list cards
+// instead of always-expanded walls of content; slim p-4/sm:p-5 cards and
+// rounded-md replace the old p-5/rounded-2xl language.
+import { DisclosureGroup } from './ui';
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from './ui';
+import { CARD_ELEVATED } from '../utils/designTokens';
 import { useAuth } from '../contexts/AuthContext';
 import { useProduct } from '../contexts/ProductContext';
 import { SentryReportsPanel } from './settings/SentryReportsPanel';
@@ -526,15 +535,15 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Overview Hero */}
-        <div className="bg-gradient-to-br from-slate-800 to-slate-900 dark:from-black dark:to-zinc-950 text-white rounded-2xl p-6 shadow-xl">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-4">
+        {/* Overview Hero — slimmed (rounded-md, p-4/sm:p-5) */}
+        <div className="bg-gradient-to-br from-slate-800 to-slate-900 dark:from-black dark:to-zinc-950 text-white rounded-md p-4 sm:p-5 shadow-md">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-md bg-white/15 flex items-center justify-center flex-shrink-0">
-              <Shield className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-md bg-white/15 flex items-center justify-center flex-shrink-0">
+              <Shield className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold mb-2">PracticePro Visitor Management System</h2>
+              <h2 className="text-base font-bold mb-1.5">PracticePro Visitor Management System</h2>
               <p className="text-sm text-white/85 leading-relaxed">
                 A secure, verifiable access code system that lets residents grant
                 temporary entry to their visitors. Codes are generated with
@@ -546,32 +555,42 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
           </div>
         </div>
 
-        {/* Security Pillars */}
+        {/* Security Pillars — COLLAPSIBLE ACCORDION LIST (Chunk 5): one
+            hairline-divided card; each pillar (Code Generation, Code
+            Verification, Data Isolation, Audit Trail, Backend Security,
+            Product Shipping) is a row with icon + title + status chip;
+            the description + technical details expand on demand instead of
+            stacking six always-open walls of text. */}
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Security Pillars</h2>
-          <div className="space-y-4">
-            {securityPillars.map((pillar, idx) => (
-              <div key={idx} className="bg-white dark:bg-zinc-800 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-zinc-700">
-                <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
-                    {pillar.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">{pillar.title}</h3>
-                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full flex-shrink-0 ${
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Security Pillars</h2>
+            <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">{securityPillars.length} pillars · tap to expand</span>
+          </div>
+          <div className={`${CARD_ELEVATED} divide-y divide-slate-100 dark:divide-zinc-800 px-4 sm:px-5`}>
+            <Accordion type="multiple">
+              {securityPillars.map((pillar) => (
+                <AccordionItem key={pillar.title} value={pillar.title} className="border-0">
+                  <AccordionTrigger className="!p-0 !py-3.5 !rounded-none hover:!bg-transparent min-h-[44px] gap-3">
+                    <span className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400">
+                        {pillar.icon}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold">{pillar.title}</span>
+                      <span className={`text-2xs font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
                         pillar.status === 'Production-Ready' || pillar.status === 'Always Active'
                           ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
                           : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'
                       }`}>
                         {pillar.status}
                       </span>
-                    </div>
-                    <p className="text-sm text-slate-600 dark:text-zinc-400 leading-relaxed mb-3">
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent className="!p-0 !pb-4 space-y-3">
+                    <p className="text-sm text-slate-600 dark:text-zinc-400 leading-relaxed pr-6">
                       {pillar.description}
                     </p>
-                    <div className="bg-slate-50 dark:bg-zinc-900/50 rounded-lg p-3 border border-slate-100 dark:border-zinc-700/50">
-                      <p className="text-xs font-bold text-slate-500 dark:text-zinc-500 uppercase tracking-wider mb-2">Technical Details</p>
+                    <div className="rounded-md bg-slate-50 dark:bg-zinc-900/50 p-3 border border-slate-100 dark:border-zinc-700/50">
+                      <p className="text-2xs font-bold text-slate-500 dark:text-zinc-500 uppercase tracking-wider mb-2">Technical Details</p>
                       <ul className="space-y-1">
                         {pillar.technicalDetails.map((detail, i) => (
                           <li key={i} className="text-xs text-slate-600 dark:text-zinc-400 flex items-start gap-2">
@@ -581,72 +600,76 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
                         ))}
                       </ul>
                     </div>
+                  </AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </div>
+        </div>
+
+        {/* Deployment Steps — REFERENCE BLOCK → collapsible list card
+            (Chunk 5: rollout reference collapses out of the page scroll). */}
+        <DisclosureGroup
+          title="How to Ship This Feature"
+          description="Rollout sequence — enable, share the gatehouse URL, generate, verify, audit"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400"><ClipboardList className="h-4 w-4" /></span>}
+        >
+          <div className="space-y-4">
+            {deploymentSteps.map((item) => (
+              <div key={item.step} className="flex items-start gap-4">
+                <div className="w-7 h-7 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
+                  {item.step}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h3>
+                    <span className="text-2xs font-bold px-2 py-0.5 bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 rounded-full">
+                      {item.actor}
+                    </span>
                   </div>
+                  <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">{item.description}</p>
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </DisclosureGroup>
 
-        {/* Deployment Steps */}
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4">How to Ship This Feature</h2>
-          <div className="bg-white dark:bg-zinc-800 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-zinc-700">
-            <div className="space-y-4">
-              {deploymentSteps.map((item) => (
-                <div key={item.step} className="flex items-start gap-4">
-                  <div className="w-8 h-8 rounded-full bg-emerald-600 text-white text-sm font-bold flex items-center justify-center flex-shrink-0">
-                    {item.step}
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h3>
-                      <span className="text-xs font-bold px-2 py-0.5 bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 rounded-full">
-                        {item.actor}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">{item.description}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        {/* Privacy & Compliance — reference prose → collapsible list card */}
+        <DisclosureGroup
+          title="Privacy & Data Protection"
+          description="Minimum data sharing, no cross-resident visibility, encrypted in transit"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400"><Lock className="h-4 w-4" /></span>}
+        >
+          <ul className="space-y-2">
+            <li className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+              <strong className="text-slate-800 dark:text-zinc-200">Minimum data sharing:</strong> The gatekeeper only sees the visitor name, host name, and unit number — never financial data, messages, or personal information beyond what is needed for entry.
+            </li>
+            <li className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+              <strong className="text-slate-800 dark:text-zinc-200">No cross-resident visibility:</strong> Residents can only see and revoke their own codes. One resident cannot see another resident's visitor history.
+            </li>
+            <li className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+              <strong className="text-slate-800 dark:text-zinc-200">Encrypted in transit:</strong> All API calls use HTTPS/WSS. Convex enforces TLS for all connections.
+            </li>
+            <li className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+              <strong className="text-slate-800 dark:text-zinc-200">Right to revoke:</strong> Residents can revoke any active code at any time. Revoked codes are immediately rejected at the gatehouse.
+            </li>
+            <li className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+              <strong className="text-slate-800 dark:text-zinc-200">Audit trail:</strong> All actions are logged indefinitely for security investigations and dispute resolution.
+            </li>
+          </ul>
+        </DisclosureGroup>
 
-        {/* Privacy & Compliance */}
-        <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800/50 rounded-2xl p-5">
-          <div className="flex items-start gap-3">
-            <Lock className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm font-bold text-blue-900 dark:text-blue-300 mb-2">Privacy & Data Protection</h3>
-              <ul className="space-y-2">
-                <li className="text-xs text-blue-800 dark:text-blue-400 leading-relaxed">
-                  <strong>Minimum data sharing:</strong> The gatekeeper only sees the visitor name, host name, and unit number — never financial data, messages, or personal information beyond what is needed for entry.
-                </li>
-                <li className="text-xs text-blue-800 dark:text-blue-400 leading-relaxed">
-                  <strong>No cross-resident visibility:</strong> Residents can only see and revoke their own codes. One resident cannot see another resident's visitor history.
-                </li>
-                <li className="text-xs text-blue-800 dark:text-blue-400 leading-relaxed">
-                  <strong>Encrypted in transit:</strong> All API calls use HTTPS/WSS. Convex enforces TLS for all connections.
-                </li>
-                <li className="text-xs text-blue-800 dark:text-blue-400 leading-relaxed">
-                  <strong>Right to revoke:</strong> Residents can revoke any active code at any time. Revoked codes are immediately rejected at the gatehouse.
-                </li>
-                <li className="text-xs text-blue-800 dark:text-blue-400 leading-relaxed">
-                  <strong>Audit trail:</strong> All actions are logged indefinitely for security investigations and dispute resolution.
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        {/* Platform Architecture */}
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Platform Architecture</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="bg-white dark:bg-zinc-800 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-zinc-700">
-              <div className="flex items-center gap-2 mb-2">
-                <Server className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+        {/* Platform Architecture — four compact tiles in ONE collapsible
+            card (was four separate p-5 cards). */}
+        <DisclosureGroup
+          title="Platform Architecture"
+          description="Backend, clients, connectivity and compliance at a glance"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400"><Server className="h-4 w-4" /></span>}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+              <div className="flex items-center gap-2 mb-1.5">
+                <Server className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Backend</h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
@@ -654,9 +677,9 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
                 security, real-time sync. No servers to manage.
               </p>
             </div>
-            <div className="bg-white dark:bg-zinc-800 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-zinc-700">
-              <div className="flex items-center gap-2 mb-2">
-                <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+              <div className="flex items-center gap-2 mb-1.5">
+                <Smartphone className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Clients</h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
@@ -664,9 +687,9 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
                 firm admin app (APK). All share the same Convex backend.
               </p>
             </div>
-            <div className="bg-white dark:bg-zinc-800 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-zinc-700">
-              <div className="flex items-center gap-2 mb-2">
-                <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+              <div className="flex items-center gap-2 mb-1.5">
+                <Wifi className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Connectivity</h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
@@ -674,9 +697,9 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
                 verified tokens in localStorage for network-outage resilience.
               </p>
             </div>
-            <div className="bg-white dark:bg-zinc-800 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-zinc-700">
-              <div className="flex items-center gap-2 mb-2">
-                <FileCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+              <div className="flex items-center gap-2 mb-1.5">
+                <FileCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Compliance</h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
@@ -685,6 +708,7 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
               </p>
             </div>
           </div>
+        </DisclosureGroup>
 
           {/* ROUND SENTRY 5: the live §5 report suite (daily / on-site /
               historical / security). Each pull is authenticated and
@@ -709,7 +733,6 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
           <div className="mt-8">
             <SentryCsoPanel />
           </div>
-        </div>
       </div>
     </div>
     </VmsAccessGate>

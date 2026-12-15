@@ -25160,3 +25160,122 @@ already built in the CSO round — this phase is the flag + the landmark.
   identity provisioning + password reveal), SENTRY_SYNC_WEBHOOK_SECRET
   (inbound sync + outbound signing — 503/unset), VITE_SENTRY_STANDALONE
   (build-time product flag, OFF by default).
+
+## r99-unified-builder-pass (2026-12-15) — PWA mode routing, APK search safe-area, full Settings overhaul
+
+Five chunks in one pass (owner brief + SETTINGS-REDESIGN-BRIEF.md + the
+Stitch settings redesigns, design elements copied but Stitch-invented
+content ignored per owner direction). No Convex schema change; pure
+front-end + manifests + tests.
+
+### Chunk 1 — PWA mode detection & bypassing landing pages
+- Consistent standalone detection already lived in pwaInstall.ts
+  (isStandaloneDisplay: matchMedia display-mode standalone + iOS
+  navigator.standalone + minimal-ui); Chunk 1 built the routing on it.
+- Workspace manifests now carry a surface marker on start_url
+  (/atrium?shell=atrium, /vega?shell=vega, /?shell=komplete; id stays "/"
+  so existing installs keep their identity): resolvePwaSurface() reads
+  the marker → the route → the cached user's product → the Komplete hub.
+- NEW src/components/PwaAuthLanding.tsx (lazy): the installed shell's
+  direct-to-auth screen — surface-branded (Atrium emerald / Vega royal
+  blue / Komplete), permanent Log In / Sign Up (existing auth modals),
+  one-tap links to the Residents'/Clients' Portal logins and the
+  Gatehouse/Sentry portal, unobtrusive Terms/Privacy, "Open website"
+  external hand-off, quiet "You've been signed out" note (?signedout=1).
+- App.tsx: in the signed-out branch, BEFORE the marketing LandingPage
+  fallback, `!isNativePlatform() && isStandaloneDisplay()` → PwaAuthLanding
+  (legal doc views + Resources still render first; the native APK keeps
+  its own auth screen). Portal logins, /sentry and /gatehouse already
+  land on their own dedicated login screens (mounted earlier in the
+  router) — verified by the visual smoke below.
+
+### Chunk 2 — post-logout retention & external website links
+- AuthContext.logout(): in a standalone PWA a workspace sign-out now
+  redirects to the product path WITH ?signedout=1 — which renders the
+  PwaAuthLanding auth screen (Chunk 1), never a marketing page. Portal
+  users already landed on their portal logins; SentryPortal sign-out
+  stays on /sentry (its own login); the APK shows its native auth screen.
+- "Back to website" on TenantPortalLogin / ClientPortalLogin and
+  SentryPortal: inside an app shell (installed PWA or APK) it now opens
+  the main site in the EXTERNAL browser (openMainSiteExternal —
+  window.open _blank + noopener/noreferrer, popup-blocked fallback to
+  in-tab); regular tabs keep same-tab navigation.
+
+### Chunk 3 — Android APK Global Search status-bar overlap
+- index.css: new .pt-safe-overlay utility — padding-top:
+  max(var(--safe-top), 16px) — the pipeline var (env + native bridge)
+  PLUS the 16px floor the brief specifies; env() stays only in index.css
+  (inset-architecture lint discipline).
+- FullScreenSearch: pt-safe-overlay on the overlay root — the search
+  header/input always clears the Android status bar (bg covers the bar).
+- Overlay audit: SettingsView mobile drawer (pt-safe header + pb-safe
+  list), ServiceTypePicker mobile bottom sheet (pb-safe), VoxUpsellModal
+  bottom sheet (pb-safe); PortalNav "More" sheet already had pb-safe;
+  centered p-4 modals were already safe; CommandPalette is desktop-only
+  (mobile search opens FullScreenSearch).
+
+### Chunk 4 — honest Simple/Advanced + Help extraction
+- NEW src/components/settings/panelManifest.ts: the SettingsTab union
+  (single source; SettingsView imports it) + PANEL_ADVANCED_MAP
+  (Record<SettingsTab, string[]>) + panelHasAdvanced() +
+  PANEL_ADVANCED_HINTS. HONESTY RULE: only panels whose blocks are
+  actually wired declare ids — profile (professional-standards,
+  in-app-guidance), agents (api-config, brain-index,
+  legal-knowledge-index, agent-config — the existing advanced prop) and
+  data (danger-zone). Everything else is [] — no more over-promising.
+- SettingsView: AdvancedModeHint renders ONLY when
+  panelHasAdvanced(activeTab) (the P2 fix), with per-panel honest copy.
+- NEW src/components/settings/AdvancedDisclosure.tsx: in Simple mode the
+  advanced blocks group behind ONE collapsible "Advanced options" row;
+  in Advanced mode they render inline. Adopted by ProfileSettings
+  (Professional Standards + In-App Guidance) and DataManagementSettings
+  (Danger Zone).
+- Help extraction (brief P3): PortalAccessSettings' 5-line
+  SecurityNotice prose → one concise line ("Invitation links expire
+  after 30 days; ongoing access is unaffected…") + HelpLinkRow deep-link
+  (help 'portals' section); ServiceRequestTypesConfig's explainer
+  paragraph → one-line note + "How this works" HelpLinkRow; the VMS
+  how-it-works blue box → one line + HelpLinkRow.
+
+### Chunk 5 — slim form factor, accordions & reusable primitives
+- NEW ui/ kit (all exported from src/components/ui — ADR-0004, pure/
+  presentational): SettingsSectionCard (p-4/sm:p-5, text-sm title +
+  2xs description, header chip, right-aligned actions footer),
+  SettingRow (label+description left / control right, min-h-[44px],
+  label-above-control below sm), ToggleSwitch (primary-* accent, real
+  ARIA switch, 44px hit zone), DisclosureGroup (summary header + count
+  badge + chevron → collapsible body), HelpLinkRow, DangerZoneCard,
+  FilterChipBar (extracted verbatim from the invite filter tabs).
+- PortalAccessSettings (the flagship): tinted rounded-2xl violet/sky/
+  emerald wrappers retired (P4) — PortalSection is now its own standard
+  card with a violet/sky header chip and invite count; messaging + VMS
+  toggles on SettingRow + ToggleSwitch; grace/validity on ui/Select in a
+  2-col grid; invite filter tabs on FilterChipBar; PortalUsersList is a
+  collapsible DisclosureGroup table card (now also on the Unified
+  layout); space-y-8 → space-y-4 (P5).
+- ProfileSettings: 2-col identity grid on desktop (name+email /
+  phone+title), right-aligned Update Profile footer, channels as
+  SettingRows, slim cards.
+- SecurityAccessView: the six Security Pillars (Code Generation, Code
+  Verification, Data Isolation, Audit Trail, Backend Security, Product
+  Shipping) collapse into one hairline-divided accordion card (icon +
+  title + status chip per row); deployment steps, privacy prose and
+  platform architecture into DisclosureGroups; rounded-2xl/p-5 →
+  rounded-md/p-4-sm:p-5.
+
+### Tests & gates
+- NEW tests/unit/settingsRedesignUnifiedPass.test.ts (16 source-contract
+  checks: manifest honesty, hint conditionality, Help extraction,
+  primitives, tinted-wrapper retirement, PWA routing, safe-area) +
+  resolvePwaSurface unit tests in pwaInstall.test.ts (manifest start_url
+  contract updated to the ?shell= markers).
+- NEW scripts/unified-pass-visual-smoke.cjs (Playwright, standalone
+  display-mode emulation): 5/5 PASS — standalone /, /vega, /atrium all
+  render the surface-branded auth landing (never marketing, zero page
+  errors); regular tab /vega still shows marketing; portal login renders
+  its own screen + Back-to-website. Surface branding verified: PracticePro
+  Komplete / Vega / Atrium respectively.
+- GATES: vitest 5,446+1 skipped (49 in the new/affected files); tsc x2
+  clean; identity audit PASS; design tokens PASS; ui-primitives ratchet
+  IMPROVED 2152 → 2150 (baseline committed at 2150); audit-gate PASS;
+  vite build clean (PwaAuthLanding chunk emitted).

@@ -58,6 +58,10 @@ const lazyWithReload = (factory: () => Promise<any>) =>
 
 const ReportingView = lazyWithReload(() => import('./ReportingView'));
 const WordProcessor = lazyWithReload(() => import('./documents/WordProcessor').then(m => ({ default: m.WordProcessor })));
+// PWA STANDALONE AUTH LANDING (Chunk 1, 2026-12-15): installed workspace
+// PWAs route directly to their surface's Login/Sign-Up screen — never the
+// marketing landing pages. Lazy like the other route-level surfaces.
+const PwaAuthLanding = lazyWithReload(() => import('./PwaAuthLanding'));
 // 2026-11-22: the Contract Analyzer no longer has its own route — it is the
 // third tab inside ResearchView (owner direction: "subsume Contract Analyzer
 // into Research — AI Notes, Practice Notes, and Contract Analyzer"). The
@@ -228,6 +232,7 @@ import { Button } from './ui'; // ADR-0004: the overflow banner's dismiss contro
 import { SectionErrorBoundary } from './ui'; // Documents crash-guard boundary (2026-11-24)
 import { useContentProtection } from '../hooks/useContentProtection';
 import { isNativePlatform } from '../utils/capacitor';
+import { isStandaloneDisplay } from '../utils/pwaInstall';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 
 
@@ -1987,6 +1992,25 @@ export const App: React.FC = () => {
             // CTA now carries that product into the signup modal so the copy
             // and the actual signup match.
             if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'atrium' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'vega' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity />}</React.Suspense>;
+            // PWA STANDALONE SHELL (Unified Builder Pass Chunk 1): an
+            // installed PWA NEVER opens on marketing. Without an active
+            // (or remembered) session the shell routes directly to this
+            // surface's Login/Sign-Up screen. Placement matters: the legal
+            // doc views and Resources above still render (they are part of
+            // the auth flow's links, not marketing), and the native APK
+            // keeps its own auth landing below. Portal logins
+            // (/portal/tenant|client/login), Sentry/CSO (/sentry) and the
+            // gatehouse terminal (/gatehouse) are handled EARLIER in this
+            // router — each already lands on its own dedicated login screen
+            // in standalone mode.
+            if (!isNativePlatform() && isStandaloneDisplay()) {
+                return (
+                    <React.Suspense fallback={<div className="h-[100dvh] w-full bg-slate-950" />}>
+                        <PwaAuthLanding />
+                    </React.Suspense>
+                );
+            }
+
             // TASK: Native app behavior — when running inside the Capacitor APK,
             // show a clean auth landing screen with permanent Log In + Sign Up buttons.
             // The user explicitly requested:

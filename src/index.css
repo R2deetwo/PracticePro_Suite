@@ -1490,6 +1490,17 @@ html.font-size-lg .line-clamp-2 {
 .pb-safe {
   padding-bottom: var(--safe-area-bottom);
 }
+/* FULL-SCREEN OVERLAY VARIANT (Unified Builder Pass Chunk 3, 2026-12-15):
+   Global Search + other mobile full-screen overlays need GUARANTEED
+   clearance below the Android status bar — even when the WebView reports
+   0 for env(safe-area-inset-top) AND the native bridge is silent (plain
+   mobile browsers), a 16px floor keeps the search header/input clear of
+   the signal/wifi/battery row. Flows through the pipeline vars (never
+   raw env()) per the inset-architecture lint; overlays are mobile-only,
+   so the floor never adds a desktop gap. */
+.pt-safe-overlay {
+  padding-top: max(var(--safe-top), 16px);
+}
 .pt-safe {
   /* SAFE-AREA INSET — proper mobile-only top padding.
      On desktop browsers: env(safe-area-inset-top) resolves to 0px AND no

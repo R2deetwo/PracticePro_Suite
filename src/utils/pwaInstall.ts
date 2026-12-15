@@ -207,6 +207,76 @@ export function isStandaloneDisplay(): boolean {
   return false;
 }
 
+// ─── PWA shell routing (Unified Builder Pass Chunk 1, 2026-12-15) ────────
+
+/**
+ * True when running inside an APP SHELL — an installed standalone PWA or
+ * the Capacitor APK. Auth surfaces inside a shell must never navigate to
+ * the marketing site in-shell (Chunk 2: external browser instead).
+ */
+export function isAppShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if ((window as any).Capacitor?.isNativePlatform?.()) return true;
+  } catch {
+    /* not Capacitor */
+  }
+  return isStandaloneDisplay();
+}
+
+/**
+ * Open a MAIN-SITE / MARKETING url from a login/auth screen (Chunk 2.2):
+ * inside an app shell the link must open in the EXTERNAL browser
+ * (window.open + noopener/noreferrer hands the URL to the OS browser),
+ * never trap the user on a marketing landing page inside the PWA shell.
+ * In a regular browser tab this simply opens a new tab.
+ */
+export function openMainSiteExternal(url: string): void {
+  if (typeof window === 'undefined') return;
+  const opened = window.open(url, '_blank', 'noopener,noreferrer');
+  // Popup-blocked (rare — this runs from a click handler): fall back to an
+  // in-tab navigation so the link is never a dead button.
+  if (!opened) {
+    try {
+      window.location.href = url;
+    } catch {
+      /* never crash on a link */
+    }
+  }
+}
+
+/** The workspace surface an installed PWA belongs to. */
+export type PwaSurface = 'atrium' | 'vega' | 'komplete';
+
+/**
+ * Resolve which workspace surface the standalone shell should authenticate
+ * against (Chunk 1: direct-to-auth routing, never marketing). Source order:
+ *   1. the `?shell=` marker carried by the workspace manifests' start_url
+ *      (/atrium?shell=atrium, /vega?shell=vega, /?shell=komplete);
+ *   2. the route itself (/atrium, /vega — pre-install links still work);
+ *   3. the last signed-in user's cached product (an expired session still
+ *      knows which workspace this shell was for);
+ *   4. the Komplete hub (the whole-workspace default).
+ */
+export function resolvePwaSurface(
+  pathname: string,
+  search: string,
+  cachedProduct?: string | null,
+): PwaSurface {
+  try {
+    const shell = new URLSearchParams(search).get('shell');
+    if (shell === 'atrium' || shell === 'vega' || shell === 'komplete') return shell;
+  } catch {
+    /* unparseable search — fall through */
+  }
+  if (pathname === '/atrium' || pathname.startsWith('/atrium/')) return 'atrium';
+  if (pathname === '/vega' || pathname.startsWith('/vega/')) return 'vega';
+  const p = (cachedProduct ?? '').toLowerCase();
+  if (p === 'atrium' || p === 'property') return 'atrium';
+  if (p === 'vega' || p === 'legal') return 'vega';
+  return 'komplete';
+}
+
 /**
  * iOS / iPadOS browser (all engines are WebKit; beforeinstallprompt never
  * fires) — these get the Share → Add to Home Screen hint instead of a

@@ -17,6 +17,10 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
 import { MailIcon } from '../../constants';
+// APP-SHELL EXTERNAL HANDOFF (Chunk 2, 2026-12-15): inside an installed
+// PWA or the APK, "Back to website" opens the marketing site in the
+// EXTERNAL browser — the shell never navigates to a landing page.
+import { isAppShell, openMainSiteExternal } from '../../utils/pwaInstall';
 import { AtriumMark } from '../marketing/brand/ProductMarks';
 import { portalTypeStorageKey, bearerStorageKey } from '../../utils/authStorage';
 
@@ -403,7 +407,7 @@ const TenantPortalLogin: React.FC = () => {
                                 </button>
 
                                 <button
-                                    onClick={() => { window.location.href = '/'; }}
+                                    onClick={() => { if (isAppShell()) { openMainSiteExternal(`${window.location.origin}/atrium`); } else { window.location.href = '/'; } }}
                                     disabled={isSubmitting}
                                     className="w-full py-3 rounded-lg text-slate-400 text-sm font-medium hover:text-white hover:bg-white/[0.04] border border-white/[0.06] transition-all disabled:opacity-50"
                                 >

@@ -30,7 +30,16 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { translateError } from '../../utils/errorTranslator';
 import { whatsappShareUrl } from '../../utils/whatsappShare';
 import { portalInviteUrl, portalSetupPasswordBase } from '../../utils/portalOrigins';
-import { Button, Input } from '../ui';
+import { CARD_ELEVATED } from '../../utils/designTokens';
+import { Button, Input, Select } from '../ui';
+// SETTINGS REDESIGN KIT (Unified Builder Pass, 2026-12-15 — brief §4.1/§4.3
+// + Prompt B): slim section cards with small header chips replace the
+// tinted rounded-2xl wrappers (color as accent, never background);
+// toggles standardize on SettingRow + ToggleSwitch; the invitation filter
+// tabs extract to FilterChipBar; reference prose (SecurityNotice, the VMS
+// how-it-works box) collapses to one-line HelpLinkRows; the active portal
+// users table becomes a collapsible DisclosureGroup.
+import { SettingRow, ToggleSwitch, SettingsSectionCard, DisclosureGroup, HelpLinkRow, FilterChipBar } from '../ui';
 import { ServiceRequestTypesConfig } from './ServiceRequestTypesConfig';
 import { InviteForm } from './InviteForm';
 import { Z_CLASS } from '../../overlays/constants';
@@ -200,37 +209,19 @@ const InviteList: React.FC<{
 
   return (
     <div className="space-y-4">
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-        {[
-          { key: 'all', label: 'All' },
-          { key: 'pending', label: 'Pending' },
-          { key: 'accepted', label: 'Active' },
-          { key: 'expired', label: 'Expired' },
-          { key: 'revoked', label: 'Revoked' },
-        ].map(tab => (
-          <button
-            key={tab.key}
-            onClick={() => setFilterStatus(tab.key)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-              filterStatus === tab.key
-                ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 border border-primary-200 dark:border-primary-800/50'
-                : 'bg-slate-100 dark:bg-zinc-700 text-slate-500 dark:text-zinc-400 border border-transparent hover:bg-slate-200 dark:hover:bg-zinc-600'
-            }`}
-          >
-            {tab.label}
-            {(statusCounts as any)[tab.key] > 0 && (
-              <span className={`ml-0.5 px-1.5 py-0.5 rounded-full text-3xs ${
-                filterStatus === tab.key
-                  ? 'bg-primary-100 dark:bg-primary-800/40 text-primary-600 dark:text-primary-300'
-                  : 'bg-slate-200 dark:bg-zinc-600 text-slate-500 dark:text-zinc-400'
-              }`}>
-                {(statusCounts as any)[tab.key]}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      {/* Filter Chips — standardized (ui/FilterChipBar, brief §4.4) */}
+      <FilterChipBar
+        ariaLabel={`Filter ${portalLabel} invitations`}
+        value={filterStatus}
+        onChange={setFilterStatus}
+        options={[
+          { key: 'all', label: 'All', count: statusCounts.all },
+          { key: 'pending', label: 'Pending', count: statusCounts.pending },
+          { key: 'accepted', label: 'Active', count: statusCounts.accepted },
+          { key: 'expired', label: 'Expired', count: statusCounts.expired },
+          { key: 'revoked', label: 'Revoked', count: statusCounts.revoked },
+        ]}
+      />
 
       {/* Invitations List */}
       {filteredInvites.length === 0 ? (
@@ -386,16 +377,20 @@ const PortalSection: React.FC<{
   const [showInviteForm, setShowInviteForm] = useState(false);
 
   const title = isProperty ? "Residents' Portal" : 'Client Portal';
-  const icon = isProperty ? <OfficeBuildingIcon className="w-5 h-5 text-sky-500" /> : <UsersIcon className="w-5 h-5 text-violet-500" />;
   const inviteLabel = isProperty ? 'Resident' : 'Client';
   const description = isProperty
     ? 'Grant residents self-service access to their payment ledgers, maintenance tickets, and receipts.'
     : 'Grant clients self-service access to their matters, documents, messages, and billing.';
+  // HEADER CHIP (brief §4.1, P4 fix): color returns as a small tinted icon
+  // chip — the old violet/sky rounded-2xl background wrappers are retired.
+  const chipClasses = isProperty
+    ? 'bg-sky-50 dark:bg-sky-900/20 text-sky-600 dark:text-sky-400'
+    : 'bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-400';
 
   // ── Plan gate ──
   if (!canUsePortal) {
     return (
-      <div className="flex flex-col items-center justify-center text-center p-8 bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700">
+      <div className="flex flex-col items-center justify-center text-center p-8 bg-white dark:bg-zinc-800 rounded-md border border-slate-200 dark:border-zinc-700">
         <div className="w-14 h-14 bg-amber-50 dark:bg-amber-900/20 rounded-2xl flex items-center justify-center mb-4">
           <LockClosedIcon className="w-7 h-7 text-amber-500" />
         </div>
@@ -411,31 +406,42 @@ const PortalSection: React.FC<{
   }
 
   return (
-    <div className="space-y-4">
-      {/* Section header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            {icon}
-            {title}
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            {description}
-            {!hasRelatedData && (
-              <span className="block mt-1 text-amber-600 dark:text-amber-400 font-medium">
-                {relatedDataHint}
+    <div className={`${CARD_ELEVATED} p-4 sm:p-5 space-y-4`}>
+      {/* Section header — icon chip + title + invite count + primary action */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${chipClasses}`}>
+            {isProperty
+              ? <OfficeBuildingIcon className="h-4 w-4" />
+              : <UsersIcon className="h-4 w-4" />}
+          </span>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              {title}
+              <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500">
+                {invites.length} invitation{invites.length === 1 ? '' : 's'}
               </span>
+            </h3>
+            <p className="mt-0.5 text-2xs text-slate-500 dark:text-zinc-400 truncate">
+              {description}
+            </p>
+            {!hasRelatedData && (
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                {relatedDataHint}
+              </p>
             )}
-          </p>
+          </div>
         </div>
         {!showInviteForm && (
-          <button
+          <Button
+            variant="primary"
+            size="md"
             onClick={() => setShowInviteForm(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold text-sm hover:bg-primary-700 transition-colors shadow-sm whitespace-nowrap"
+            className="shrink-0"
           >
             <PlusIcon className="w-4 h-4" />
             Invite {inviteLabel}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -478,7 +484,7 @@ const VmsNotEnabledCard: React.FC<{
   const pending = requestStatus === 'pending';
   const declined = requestStatus === 'declined';
   return (
-    <div className="bg-slate-50 dark:bg-zinc-800/60 rounded-2xl border border-slate-200 dark:border-zinc-700/60 p-4 sm:p-6">
+    <div className="bg-slate-50 dark:bg-zinc-800/60 rounded-md border border-slate-200 dark:border-zinc-700/60 p-4 sm:p-5">
       <div className="flex items-center gap-2 mb-3">
         <div className="p-2 bg-slate-200 dark:bg-zinc-700 rounded-lg">
           <VisitorIcon className="w-5 h-5 text-slate-500 dark:text-zinc-400" />
@@ -865,9 +871,11 @@ export const PortalAccessSettings: React.FC = () => {
   const deleteDialogEmail = deleteTarget?.inviteeEmail || '';
 
   // ── Unified/Komplete layout: dual portal sections ──
+  // SLIM SPACING (brief §4.1): space-y-4 replaces the old space-y-8 long
+  // scroll; cards carry p-4/sm:p-5 instead of p-6.
   if (showBoth) {
     return (
-      <div className="space-y-8">
+      <div className="space-y-4">
         <DeleteConfirmDialog
           isOpen={!!deleteTarget}
           inviteName={deleteDialogName}
@@ -888,12 +896,14 @@ export const PortalAccessSettings: React.FC = () => {
           </p>
         </div>
 
-        {/* Portal Settings Card */}
-        <div className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 p-5">
-          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-4">Portal Settings</h3>
-          <div className="space-y-4">
+        {/* Portal Settings Card — slim (p-4/sm:p-5), hairline-divided
+            SettingRows (brief §4.1: toggles standardize on SettingRow) */}
+        <div className={`${CARD_ELEVATED} p-4 sm:p-5`}>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-1">Portal Settings</h3>
+          <p className="text-2xs text-slate-500 dark:text-zinc-400 mb-3">Portal naming and messaging defaults</p>
+          <div className="divide-y divide-slate-100 dark:divide-zinc-800">
             {showResidentPortal && (
-              <div className="pb-4 border-b border-slate-100 dark:border-zinc-800">
+              <div className="pb-4">
                 <div className="flex flex-wrap items-end gap-2">
                   <Input
                     type="text"
@@ -924,33 +934,29 @@ export const PortalAccessSettings: React.FC = () => {
             )}
             {/* Resident Messaging Toggle */}
             {showResidentPortal && (
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Resident Messaging</p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">Allow residents to send messages to their property manager through the portal. Off by default.</p>
-                </div>
-                <button
-                  onClick={() => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), tenantMessagingEnabled: !portalSettings?.tenantMessagingEnabled })}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${portalSettings?.tenantMessagingEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.tenantMessagingEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                </button>
-              </div>
+              <SettingRow
+                label="Resident Messaging"
+                description="Allow residents to send messages to their property manager through the portal. Off by default."
+              >
+                <ToggleSwitch
+                  label="Resident Messaging"
+                  checked={!!portalSettings?.tenantMessagingEnabled}
+                  onChange={(next) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), tenantMessagingEnabled: next })}
+                />
+              </SettingRow>
             )}
             {/* Client Messaging Toggle */}
             {showClientPortal && (
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Client Messaging</p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">Allow clients to send messages to their firm through the portal. Off by default.</p>
-                </div>
-                <button
-                  onClick={() => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), clientMessagingEnabled: !portalSettings?.clientMessagingEnabled })}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${portalSettings?.clientMessagingEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.clientMessagingEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                </button>
-              </div>
+              <SettingRow
+                label="Client Messaging"
+                description="Allow clients to send messages to their firm through the portal. Off by default."
+              >
+                <ToggleSwitch
+                  label="Client Messaging"
+                  checked={!!portalSettings?.clientMessagingEnabled}
+                  onChange={(next) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), clientMessagingEnabled: next })}
+                />
+              </SettingRow>
             )}
           </div>
         </div>
@@ -960,97 +966,91 @@ export const PortalAccessSettings: React.FC = () => {
         {showClientPortal && <ServiceRequestTypesConfig portalType="client" />}
 
         {/* ─── Visitor Management System (VMS) Settings ─────────────────── */}
+        {/* TINTED WRAPPER RETIRED (brief §4.1, P4): a standard elevated card
+            + a small emerald header chip — color as accent, not background. */}
         {showResidentPortal && (
           portalSettings?.vmsCapability ? (
-          <div className="bg-emerald-50/30 dark:bg-emerald-900/5 rounded-2xl border border-emerald-100 dark:border-emerald-900/20 p-4 sm:p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg">
-                <VisitorIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-sm">Visitor Management System</h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">Gate access codes, verification, and notifications</p>
-              </div>
-            </div>
-
-            {/* Master toggle */}
-            <div className="flex items-center justify-between py-3 border-b border-slate-100 dark:border-zinc-700/50">
-              <div className="flex-1 min-w-0 pr-3">
-                <p className="text-sm font-bold text-slate-900 dark:text-white">Enable Visitor Codes</p>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Residents can generate 6-digit access codes for their visitors</p>
-              </div>
-              <button
-                onClick={() => updateSettings({ firmId, vmsEnabled: !portalSettings?.vmsEnabled, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) })}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${portalSettings?.vmsEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
+          <SettingsSectionCard
+            title="Visitor Management System"
+            description="Gate access codes, verification, and notifications"
+            icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-50 dark:bg-emerald-900/20"><VisitorIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /></span>}
+          >
+            <div className="divide-y divide-slate-100 dark:divide-zinc-800">
+              {/* Master toggle */}
+              <SettingRow
+                label="Enable Visitor Codes"
+                description="Residents can generate 6-digit access codes for their visitors"
               >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.vmsEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-            </div>
+                <ToggleSwitch
+                  label="Enable Visitor Codes"
+                  checked={!!portalSettings?.vmsEnabled}
+                  onChange={(next) => updateSettings({ firmId, vmsEnabled: next, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) })}
+                />
+              </SettingRow>
 
-            {/* Gatekeeper notifications */}
-            <div className="flex items-center justify-between py-3 border-b border-slate-100 dark:border-zinc-700/50">
-              <div className="flex-1 min-w-0 pr-3">
-                <p className="text-sm font-bold text-slate-900 dark:text-white">Gatekeeper Notifications</p>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Send WhatsApp alert to gatekeeper when a visitor is verified</p>
-              </div>
-              <button
-                onClick={() => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsGatekeeperNotifications: !portalSettings?.vmsGatekeeperNotifications })}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${portalSettings?.vmsGatekeeperNotifications ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
+              {/* Gatekeeper notifications */}
+              <SettingRow
+                label="Gatekeeper Notifications"
+                description="Send WhatsApp alert to gatekeeper when a visitor is verified"
               >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.vmsGatekeeperNotifications ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-            </div>
+                <ToggleSwitch
+                  label="Gatekeeper Notifications"
+                  checked={!!portalSettings?.vmsGatekeeperNotifications}
+                  onChange={(next) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsGatekeeperNotifications: next })}
+                />
+              </SettingRow>
 
-            {/* Resident notifications */}
-            <div className="flex items-center justify-between py-3 border-b border-slate-100 dark:border-zinc-700/50">
-              <div className="flex-1 min-w-0 pr-3">
-                <p className="text-sm font-bold text-slate-900 dark:text-white">Resident Arrival Notifications</p>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Send WhatsApp to resident when their visitor checks in at the gate</p>
-              </div>
-              <button
-                onClick={() => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsResidentNotifications: !portalSettings?.vmsResidentNotifications })}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${portalSettings?.vmsResidentNotifications ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
+              {/* Resident notifications */}
+              <SettingRow
+                label="Resident Arrival Notifications"
+                description="Send WhatsApp to resident when their visitor checks in at the gate"
               >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.vmsResidentNotifications ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
+                <ToggleSwitch
+                  label="Resident Arrival Notifications"
+                  checked={!!portalSettings?.vmsResidentNotifications}
+                  onChange={(next) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsResidentNotifications: next })}
+                />
+              </SettingRow>
             </div>
 
-            {/* Grace period + Default expiry */}
-            <div className="grid grid-cols-2 gap-3 mt-4">
-              <div>
-                <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Grace Period (minutes)</label>
-                <select
-                  value={portalSettings?.vmsGracePeriodMinutes ?? 30}
-                  onChange={(e) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsGracePeriodMinutes: parseInt(e.target.value) })}
-                  className="w-full px-3 py-2 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/30"
-                >
-                  <option value={0}>No grace</option>
-                  <option value={15}>15 min</option>
-                  <option value={30}>30 min (default)</option>
-                  <option value={60}>1 hour</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1.5">Default Validity</label>
-                <select
-                  value={portalSettings?.vmsDefaultExpiryHours ?? 6}
-                  onChange={(e) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsDefaultExpiryHours: parseInt(e.target.value) })}
-                  className="w-full px-3 py-2 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/30"
-                >
-                  <option value={2}>2 Hours</option>
-                  <option value={6}>6 Hours</option>
-                  <option value={12}>12 Hours</option>
-                  <option value={24}>24 Hours</option>
-                </select>
-              </div>
+            {/* Grace period + Default expiry — paired short fields stay a
+                two-column grid on desktop (brief §4.1) */}
+            <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+              <Select
+                styleVariant="settings"
+                id="vmsGracePeriod"
+                label="Grace Period (minutes)"
+                value={String(portalSettings?.vmsGracePeriodMinutes ?? 30)}
+                onChange={(e) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsGracePeriodMinutes: parseInt(e.target.value) })}
+              >
+                <option value={0}>No grace</option>
+                <option value={15}>15 min</option>
+                <option value={30}>30 min (default)</option>
+                <option value={60}>1 hour</option>
+              </Select>
+              <Select
+                styleVariant="settings"
+                id="vmsDefaultValidity"
+                label="Default Validity"
+                value={String(portalSettings?.vmsDefaultExpiryHours ?? 6)}
+                onChange={(e) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), vmsDefaultExpiryHours: parseInt(e.target.value) })}
+              >
+                <option value={2}>2 Hours</option>
+                <option value={6}>6 Hours</option>
+                <option value={12}>12 Hours</option>
+                <option value={24}>24 Hours</option>
+              </Select>
             </div>
 
-            <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-800/30">
-              <p className="text-2xs text-blue-700 dark:text-blue-400 leading-relaxed">
-                <strong>How it works:</strong> Residents generate 6-digit codes from their portal. Gatekeepers verify codes at the gate using the Gatekeeper Interface. Notifications are sent via WhatsApp when enabled.
-              </p>
-            </div>
-          </div>
+            {/* HELP EXTRACTION (Chunk 4, brief P3): the how-it-works prose
+                box collapses to one line + a Help Center deep-link. */}
+            <HelpLinkRow
+              className="mt-3"
+              note="Residents generate 6-digit codes from their portal; gatekeepers verify them at the gatehouse terminal. WhatsApp alerts fire when enabled."
+              linkLabel="How visitor codes work"
+              onClick={() => navigateTo('help', null, { activeSection: 'portals' })}
+            />
+          </SettingsSectionCard>
           ) : (
           /* VMS ENTITLEMENT (2026-11-27): the founder-approved capability is
              absent — the operational toggles are meaningless until the
@@ -1064,48 +1064,54 @@ export const PortalAccessSettings: React.FC = () => {
           )
         )}
 
-        {/* Client Portal Section — primary for Komplete/lawyers */}
-        <div className="bg-violet-50/30 dark:bg-violet-900/5 rounded-2xl border border-violet-100 dark:border-violet-900/20 p-4 sm:p-6">
-          <PortalSection
-            portalType="client"
-            invites={clientInvites}
-            firmId={firmId}
-            inviterId={currentUser?.id || ''}
-            canUsePortal={canUseClientPortal}
-            isUnified={isUnified}
-            hasRelatedData={hasMatters}
-            relatedDataHint="No matters yet — create a matter to link it when inviting a client."
-            resendingId={resendingId}
-            onResend={handleResend}
-            onRevoke={handleRevoke}
-            onDelete={handleDeleteRequest}
-            onCopyLink={handleCopyInviteLink}
-            onPreview={handlePreviewWithDuplicateCheck}
-          />
-        </div>
+        {/* Client Portal Section — primary for Komplete/lawyers.
+            The tinted violet wrapper is retired (P4): PortalSection is its
+            own standard card with a violet header chip. */}
+        <PortalSection
+          portalType="client"
+          invites={clientInvites}
+          firmId={firmId}
+          inviterId={currentUser?.id || ''}
+          canUsePortal={canUseClientPortal}
+          isUnified={isUnified}
+          hasRelatedData={hasMatters}
+          relatedDataHint="No matters yet — create a matter to link it when inviting a client."
+          resendingId={resendingId}
+          onResend={handleResend}
+          onRevoke={handleRevoke}
+          onDelete={handleDeleteRequest}
+          onCopyLink={handleCopyInviteLink}
+          onPreview={handlePreviewWithDuplicateCheck}
+        />
 
         {/* Residents' Portal Section — secondary for Komplete/lawyers */}
-        <div className="bg-sky-50/30 dark:bg-sky-900/5 rounded-2xl border border-sky-100 dark:border-sky-900/20 p-4 sm:p-6">
-          <PortalSection
-            portalType="resident"
-            invites={residentInvites}
-            firmId={firmId}
-            inviterId={currentUser?.id || ''}
-            canUsePortal={canUseTenantPortal}
-            isUnified={isUnified}
-            hasRelatedData={hasProperties}
-            relatedDataHint="No properties yet — add properties to link them when inviting a resident."
-            resendingId={resendingId}
-            onResend={handleResend}
-            onRevoke={handleRevoke}
-            onDelete={handleDeleteRequest}
-            onCopyLink={handleCopyInviteLink}
-            onPreview={handlePreviewWithDuplicateCheck}
-          />
-        </div>
+        <PortalSection
+          portalType="resident"
+          invites={residentInvites}
+          firmId={firmId}
+          inviterId={currentUser?.id || ''}
+          canUsePortal={canUseTenantPortal}
+          isUnified={isUnified}
+          hasRelatedData={hasProperties}
+          relatedDataHint="No properties yet — add properties to link them when inviting a resident."
+          resendingId={resendingId}
+          onResend={handleResend}
+          onRevoke={handleRevoke}
+          onDelete={handleDeleteRequest}
+          onCopyLink={handleCopyInviteLink}
+          onPreview={handlePreviewWithDuplicateCheck}
+        />
 
-        {/* Security Notice */}
-        <SecurityNotice isProperty={false} isUnified={true} />
+        {/* Active Portal Users — collapsible table card (brief Prompt B) */}
+        <PortalUsersList coreState={coreState} />
+
+        {/* SECURITY NOTICE → HELP (Chunk 4, brief §4.3/P3): the 5-line
+            prose block (30-day expiry, PBKDF2-SHA512, NDPA 2023) moves to
+            the Help Center; ONE concise line stays. */}
+        <HelpLinkRow
+          note="Invitation links expire after 30 days; ongoing access is unaffected. Passwords are hashed (PBKDF2-SHA512) and data is encrypted in transit and at rest (NDPA 2023)."
+          onClick={() => navigateTo('help', null, { activeSection: 'portals' })}
+        />
       </div>
     );
   }
@@ -1137,7 +1143,7 @@ export const PortalAccessSettings: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <DeleteConfirmDialog
         isOpen={!!deleteTarget}
         inviteName={deleteDialogName}
@@ -1147,39 +1153,36 @@ export const PortalAccessSettings: React.FC = () => {
         onCancel={() => { if (!isDeleting) setDeleteTarget(null); }}
       />
 
-      {/* Portal Settings Card */}
-      <div className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 p-5">
-        <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-4">Portal Settings</h3>
-        <div className="space-y-4">
+      {/* Portal Settings Card — slim + hairline SettingRows */}
+      <div className={`${CARD_ELEVATED} p-4 sm:p-5`}>
+        <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-1">Portal Settings</h3>
+        <p className="text-2xs text-slate-500 dark:text-zinc-400 mb-3">Portal messaging defaults</p>
+        <div className="divide-y divide-slate-100 dark:divide-zinc-800">
           {/* Resident Messaging Toggle */}
           {showResidentPortal && (
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Resident Messaging</p>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">Allow residents to send messages to their property manager through the portal. Off by default.</p>
-              </div>
-              <button
-                onClick={() => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), tenantMessagingEnabled: !portalSettings?.tenantMessagingEnabled })}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${portalSettings?.tenantMessagingEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
-              >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.tenantMessagingEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-            </div>
+            <SettingRow
+              label="Resident Messaging"
+              description="Allow residents to send messages to their property manager through the portal. Off by default."
+            >
+              <ToggleSwitch
+                label="Resident Messaging"
+                checked={!!portalSettings?.tenantMessagingEnabled}
+                onChange={(next) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), tenantMessagingEnabled: next })}
+              />
+            </SettingRow>
           )}
           {/* Client Messaging Toggle */}
           {showClientPortal && (
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Client Messaging</p>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">Allow clients to send messages to their firm through the portal. Off by default.</p>
-              </div>
-              <button
-                onClick={() => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), clientMessagingEnabled: !portalSettings?.clientMessagingEnabled })}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${portalSettings?.clientMessagingEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
-              >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${portalSettings?.clientMessagingEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-            </div>
+            <SettingRow
+              label="Client Messaging"
+              description="Allow clients to send messages to their firm through the portal. Off by default."
+            >
+              <ToggleSwitch
+                label="Client Messaging"
+                checked={!!portalSettings?.clientMessagingEnabled}
+                onChange={(next) => updateSettings({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), clientMessagingEnabled: next })}
+              />
+            </SettingRow>
           )}
         </div>
       </div>
@@ -1204,7 +1207,12 @@ export const PortalAccessSettings: React.FC = () => {
         onPreview={handlePreviewWithDuplicateCheck}
       />
 
-      <SecurityNotice isProperty={isProperty} isUnified={false} />
+      {/* SECURITY NOTICE → HELP (Chunk 4, brief §4.3/P3): the 5-line prose
+          block is replaced by ONE concise line + the Help deep-link. */}
+      <HelpLinkRow
+        note="Invitation links expire after 30 days; ongoing access is unaffected. Passwords are hashed (PBKDF2-SHA512) and data is encrypted in transit and at rest (NDPA 2023)."
+        onClick={() => navigateTo('help', null, { activeSection: 'portals' })}
+      />
 
       {/* Active Portal Users — list of users who have already accepted
           invitations and have portal accounts. This is SEPARATE from the
@@ -1217,6 +1225,9 @@ export const PortalAccessSettings: React.FC = () => {
 };
 
 // ─── Portal Users List ──────────────────────────────────────────────────────
+// COLLAPSIBLE TABLE CARD (brief Prompt B: "active portal users (collapsible
+// table card)"): a DisclosureGroup summary header (count badge + chevron)
+// keeps the long table out of the page scroll until it is needed.
 const PortalUsersList: React.FC<{ coreState: any }> = ({ coreState }) => {
   const portalUsers = (coreState.users || []).filter((u: any) =>
     u.role === 'Client' || u.role === 'Tenant'
@@ -1224,16 +1235,25 @@ const PortalUsersList: React.FC<{ coreState: any }> = ({ coreState }) => {
 
   if (portalUsers.length === 0) {
     return (
-      <div className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 p-5">
-        <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-2">Active Portal Users</h3>
+      <div className="bg-white dark:bg-zinc-900 rounded-md border border-slate-200 dark:border-zinc-800 p-4 sm:p-5">
+        <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-1">Active Portal Users</h3>
         <p className="text-xs text-slate-400 dark:text-zinc-500">No portal users have accepted invitations yet. Invite {coreState.firmDetails?.product === 'atrium' ? 'residents' : 'clients'} using the invitation form above.</p>
       </div>
     );
   }
 
+  const clientCount = portalUsers.filter((u: any) => u.role === 'Client').length;
+
   return (
-    <div className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 p-5">
-      <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 mb-4">Active Portal Users ({portalUsers.length})</h3>
+    <DisclosureGroup
+      title="Active Portal Users"
+      description="Portal accounts that already accepted an invitation"
+      badge={
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-2xs font-bold tabular-nums text-emerald-600 dark:bg-zinc-800 dark:text-emerald-400">
+          {portalUsers.length} active
+        </span>
+      }
+    >
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
@@ -1265,26 +1285,11 @@ const PortalUsersList: React.FC<{ coreState: any }> = ({ coreState }) => {
           </tbody>
         </table>
       </div>
-    </div>
+      {clientCount > 0 && clientCount < portalUsers.length && (
+        <p className="mt-3 text-2xs text-slate-400 dark:text-zinc-500">
+          {clientCount} client{clientCount === 1 ? '' : 's'} · {portalUsers.length - clientCount} resident{portalUsers.length - clientCount === 1 ? '' : 's'}
+        </p>
+      )}
+    </DisclosureGroup>
   );
 };
-
-// ─── Security Notice ────────────────────────────────────────────────────────
-const SecurityNotice: React.FC<{ isProperty: boolean; isUnified: boolean }> = ({ isProperty, isUnified }) => (
-  <div className="bg-slate-50 dark:bg-zinc-800/50 border border-slate-200 dark:border-zinc-700 rounded-lg p-4">
-    <div className="flex items-start gap-3">
-      <ShieldCheckIcon className="w-5 h-5 text-slate-400 dark:text-zinc-500 flex-shrink-0 mt-0.5" />
-      <div>
-        <p className="text-sm font-semibold text-slate-700 dark:text-zinc-300">Security & Data Protection</p>
-        <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
-          Invitation links expire after 30 days for security, but once a resident sets their password they can
-          access the portal anytime — the 30-day window only applies to the initial invitation, not to ongoing access.
-          Passwords are hashed with PBKDF2-SHA512 and never stored in plaintext. All data is encrypted in transit and at rest, compliant with NDPA 2023.
-          {isUnified && ' Both Client and Resident portals share the same security infrastructure.'}
-        </p>
-      </div>
-    </div>
-  </div>
-);
-
-

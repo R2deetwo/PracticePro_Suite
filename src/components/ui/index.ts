@@ -69,3 +69,18 @@ export type { ChatMessageBubbleProps } from './ChatMessageBubble';
 export { PresenceAvatars } from './PresenceAvatars';
 export type { PresenceAvatarsProps } from './PresenceAvatars';
 export { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from './CollapsibleAccordion';
+
+// ── Settings redesign kit (Unified Builder Pass, 2026-12-15) ────────────
+// The settings-redesign-brief §4.4 component kit: slim section card, the
+// workhorse SettingRow + ToggleSwitch pair, collapsible list card
+// (DisclosureGroup), Help deep-link row and the destructive DangerZoneCard.
+// All pure/presentational (ADR-0004) — mode-aware wrappers live in
+// src/components/settings/ (they consume SettingsModeContext).
+export { SettingsSectionCard } from './SettingsSectionCard';
+export { SettingRow } from './SettingRow';
+export { ToggleSwitch } from './ToggleSwitch';
+export { DisclosureGroup } from './DisclosureGroup';
+export { HelpLinkRow } from './HelpLinkRow';
+export { DangerZoneCard } from './DangerZoneCard';
+export { FilterChipBar } from './FilterChipBar';
+export type { FilterChipOption } from './FilterChipBar';

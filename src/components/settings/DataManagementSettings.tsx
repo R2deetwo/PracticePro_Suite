@@ -10,6 +10,10 @@ import { useMutation, useQuery, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { DownloadIcon, TrashIcon, SearchIcon, ShieldCheckIcon, ComputerDesktopIcon, LockClosedIcon } from '../../constants';
 import { useProduct } from '../../contexts/ProductContext';
+// HONEST SIMPLE/ADVANCED (Chunk 4, panelManifest: data → ['danger-zone']):
+// the destructive Danger Zone groups behind ONE "Advanced options"
+// disclosure in Simple mode — advanced users see it inline as before.
+import { AdvancedDisclosure } from './AdvancedDisclosure';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; className?: string; onTitleClick?: () => void }> = ({ title, children, className, onTitleClick }) => (
     <div className={`relative overflow-hidden bg-white dark:bg-zinc-900 dark:bg-[#1f2937] border border-slate-200 dark:border-dim-700 rounded-lg shadow-md p-6 ${className || ''}`}>
@@ -572,7 +576,9 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
             </SettingsCard>
             )}
 
-            {/* 4. Danger Zone */}
+            {/* 4. Danger Zone — advanced-only in Simple mode (panelManifest
+                declares ['danger-zone'], so the footer hint is truthful) */}
+            <AdvancedDisclosure label="Danger Zone — destructive tools">
             <SettingsCard title="Danger Zone" className="border-red-200 dark:border-red-900/50" onTitleClick={handleDangerTitleClick}>
                 <div className="space-y-6">
                     {/* Clear Operational Data */}
@@ -611,6 +617,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     </div>
                 </div>
             </SettingsCard>
+            </AdvancedDisclosure>
 
             {/* Content Protection has been moved to Settings → Security */}
         </div>

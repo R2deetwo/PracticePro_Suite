@@ -27,6 +27,7 @@ import {
   readDismissedAtFor,
   resolveInstallVariant,
   resolveInstallVariantForRoute,
+  resolvePwaSurface,
   classifyInstallPlatform,
   type InstallVariant,
 } from "../../src/utils/pwaInstall";
@@ -162,9 +163,18 @@ describe("manifest assets — everything a variant advertises exists on disk", (
   it("every manifest: standalone display, a name, and 192/512 + maskable icons on disk", () => {
     // Portal PWA (CSO brief, Chunk 6): the two PORTAL manifests launch
     // straight INTO their portal (start_url = the portal login route, id
-    // namespaced under /portal/…); every workspace manifest keeps the
-    // company landing as its start_url.
-    const PORTAL_START_URLS: Record<string, string> = {
+    // namespaced under /portal/…).
+    // Workspace PWA (Unified Builder Pass Chunk 1, 2026-12-15): workspace
+    // manifests carry a ?shell= surface marker on their start_url so an
+    // installed PWA opens its OWN surface's Login screen (never the
+    // marketing page) — /atrium?shell=atrium, /vega?shell=vega,
+    // /?shell=komplete. The app id stays "/" (identity unchanged for
+    // existing installs).
+    const EXPECTED_START_URLS: Record<string, string> = {
+      "/manifest.webmanifest": "/",
+      "/brand/atrium/manifest.webmanifest": "/atrium?shell=atrium",
+      "/brand/vega/manifest.webmanifest": "/vega?shell=vega",
+      "/brand/komplete/manifest.webmanifest": "/?shell=komplete",
       "/brand/atrium/manifest-resident.webmanifest": "/portal/tenant/login",
       "/brand/vega/manifest-client.webmanifest": "/portal/client/login",
     };
@@ -173,7 +183,7 @@ describe("manifest assets — everything a variant advertises exists on disk", (
       const json = JSON.parse(raw);
       expect(json.display, `${m} display`).toBe("standalone");
       expect(typeof json.name, `${m} name`).toBe("string");
-      expect(json.start_url, `${m} start_url`).toBe(PORTAL_START_URLS[m] ?? "/");
+      expect(json.start_url, `${m} start_url`).toBe(EXPECTED_START_URLS[m]);
 
       const sizes = new Set<string>();
       for (const icon of json.icons) {
@@ -227,5 +237,32 @@ describe("manifest assets — everything a variant advertises exists on disk", (
     for (const variant of Object.keys(INSTALL_COPY) as InstallVariant[]) {
       expect(existsSync(join(PUB, INSTALL_COPY[variant].markUrl)), `missing mark for ${variant}`).toBe(true);
     }
+  });
+});
+
+// ── Unified Builder Pass Chunk 1 (2026-12-15) ──────────────────────────
+describe("resolvePwaSurface — which workspace login an installed PWA opens", () => {
+  it("the ?shell= marker on the manifest start_url wins", () => {
+    expect(resolvePwaSurface("/atrium", "?shell=atrium")).toBe("atrium");
+    expect(resolvePwaSurface("/vega", "?shell=vega")).toBe("vega");
+    // The Komplete manifest starts at / with its marker riding the query.
+    expect(resolvePwaSurface("/", "?shell=komplete")).toBe("komplete");
+  });
+
+  it("falls back to the route itself (pre-install /vega, /atrium links)", () => {
+    expect(resolvePwaSurface("/atrium", "")).toBe("atrium");
+    expect(resolvePwaSurface("/vega", "")).toBe("vega");
+    expect(resolvePwaSurface("/atrium/", "")).toBe("atrium");
+  });
+
+  it("an expired session still knows its workspace: the cached user's product resolves the surface", () => {
+    expect(resolvePwaSurface("/", "", "property")).toBe("atrium");
+    expect(resolvePwaSurface("/", "", "legal")).toBe("vega");
+    expect(resolvePwaSurface("/", "", "unified")).toBe("komplete");
+  });
+
+  it("unknown everything → the Komplete hub (the whole-workspace default)", () => {
+    expect(resolvePwaSurface("/", "", null)).toBe("komplete");
+    expect(resolvePwaSurface("/komplet", "")).toBe("komplete");
   });
 });

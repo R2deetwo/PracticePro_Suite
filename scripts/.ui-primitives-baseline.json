@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-14T15:26:55.264Z",
+  "generatedAt": "2026-12-15T00:33:33.998Z",
   "totals": {
     "button": 1547,
     "input": 405,
-    "select": 142,
+    "select": 140,
     "textarea": 58
   },
-  "total": 2152,
+  "total": 2150,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -166,6 +166,9 @@
       "button": 6,
       "input": 1,
       "select": 1
+    },
+    "src/components/PwaAuthLanding.tsx": {
+      "button": 8
     },
     "src/components/ReportingView.tsx": {
       "button": 6,
@@ -867,6 +870,9 @@
       "button": 3,
       "input": 1
     },
+    "src/components/settings/AdvancedDisclosure.tsx": {
+      "button": 1
+    },
     "src/components/settings/AgentSettings.tsx": {
       "button": 7,
       "input": 2
@@ -919,8 +925,7 @@
       "button": 3
     },
     "src/components/settings/PortalAccessSettings.tsx": {
-      "button": 17,
-      "select": 2
+      "button": 8
     },
     "src/components/settings/SecuritySettings.tsx": {
       "button": 5,

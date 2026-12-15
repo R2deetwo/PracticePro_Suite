@@ -77,12 +77,15 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui';
 import { filterSettingsGroups } from '../../utils/settingsSearch';
 import { SettingsModeProvider, useSettingsMode, AdvancedModeHint } from '../../contexts/SettingsModeContext';
+// PANEL MANIFEST (settings redesign brief §7.1/7.2, Chunk 4): the honest
+// Simple/Advanced contract. SettingsTab + the advanced-block map live in
+// ONE place; the footer hint renders ONLY on panels that actually have
+// mode-dependent content (P2 fix — it used to render on every panel).
+import { SettingsTab, panelHasAdvanced, PANEL_ADVANCED_HINTS } from './panelManifest';
 
 import { useFeatures } from '../../hooks/useFeatures';
 import { LegalIntelligenceHub } from './LegalIntelligenceHub';
 import { useProduct } from '../../contexts/ProductContext';
-
-type SettingsTab = 'profile' | 'firm' | 'subscription' | 'security' | 'templates' | 'agents' | 'help' | 'data' | 'changelog' | 'legalIntel' | 'recovery' | 'communications' | 'notifications' | 'portal' | 'securityAccess' | 'categories' | 'display';
 
 const tabMapping: Record<string, { main: SettingsTab, sub?: TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint' }> = {
     'my-profile': { main: 'profile' },
@@ -838,10 +841,13 @@ const SettingsViewInner: React.FC = () => {
                         className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
                         onClick={() => setIsMobileDrawerOpen(false)}
                     />
-                    {/* Drawer panel */}
+                    {/* Drawer panel — SAFE AREAS (Chunk 3 audit): the
+                        drawer is viewport-pinned on mobile, so its header
+                        clears the status bar (pt-safe) and its scrollable
+                        list clears the home-indicator (pb-safe). */}
                     <div className="relative w-[85%] max-w-xs bg-white dark:bg-zinc-900 shadow-premium flex flex-col h-full animate-[slideInLeft_0.25s_ease-out]">
                         {/* Drawer header */}
-                        <div className="flex items-center justify-between px-4 py-4 border-b border-slate-200 dark:border-zinc-800 flex-shrink-0">
+                        <div className="flex items-center justify-between px-4 py-4 pt-safe border-b border-slate-200 dark:border-zinc-800 flex-shrink-0">
                             <div>
                                 <h3 className="text-base font-bold text-slate-900 dark:text-white">Settings</h3>
                                 <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -857,7 +863,7 @@ const SettingsViewInner: React.FC = () => {
                             </button>
                         </div>
                         {/* Drawer contents (scrollable) */}
-                        <div className="flex-1 overflow-y-auto custom-scrollbar">
+                        <div className="flex-1 overflow-y-auto custom-scrollbar pb-safe">
                             <SidebarContents
                                 activeTab={activeTab}
                                 onNavClick={handleNavClick}
@@ -921,10 +927,15 @@ const SettingsViewInner: React.FC = () => {
                             </button>
                         </div>
                         {renderContent()}
-                        {!isAdvanced && (
+                        {/* HONEST HINT (Chunk 4, brief P2): the footer hint
+                            renders ONLY when the active panel actually has
+                            advanced blocks (panelManifest drives it) — no
+                            more over-promising on panels where switching to
+                            Advanced changes nothing. */}
+                        {!isAdvanced && panelHasAdvanced(activeTab) && (
                             <AdvancedModeHint
                                 className="mt-6"
-                                description="Need API keys, custom endpoints, webhooks, audit logs, category taxonomies, or database export tools? Switch to Advanced mode."
+                                description={PANEL_ADVANCED_HINTS[activeTab]}
                             />
                         )}
                     </div>
