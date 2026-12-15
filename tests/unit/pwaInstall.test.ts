@@ -23,7 +23,9 @@ import {
   LS_DISMISSED_AT_CLIENT,
   appleTitleFor,
   cooldownActive,
+  defaultManifestHref,
   dismissedAtKeyFor,
+  manifestHrefFor,
   readDismissedAtFor,
   resolveInstallVariant,
   resolveInstallVariantForRoute,
@@ -168,8 +170,15 @@ describe("manifest assets — everything a variant advertises exists on disk", (
     // manifests carry a ?shell= surface marker on their start_url so an
     // installed PWA opens its OWN surface's Login screen (never the
     // marketing page) — /atrium?shell=atrium, /vega?shell=vega,
-    // /?shell=komplete. The app id stays "/" (identity unchanged for
-    // existing installs).
+    // /?shell=komplete.
+    //
+    // 2026-12-15 (owner direction, logo-swap loop fix): workspace manifests
+    // now carry DISTINCT app ids instead of the shared "/". With every
+    // product manifest on id "/", Chrome read the root↔variant manifest
+    // flips as identity UPDATES of the one installed app and replayed the
+    // "App update available → Review logo and name updates" dialog on
+    // every deploy. Distinct ids make each product its own install — the
+    // same pattern the portal manifests already use.
     const EXPECTED_START_URLS: Record<string, string> = {
       "/manifest.webmanifest": "/",
       "/brand/atrium/manifest.webmanifest": "/atrium?shell=atrium",
@@ -178,12 +187,21 @@ describe("manifest assets — everything a variant advertises exists on disk", (
       "/brand/atrium/manifest-resident.webmanifest": "/portal/tenant/login",
       "/brand/vega/manifest-client.webmanifest": "/portal/client/login",
     };
+    const EXPECTED_IDS: Record<string, string> = {
+      "/manifest.webmanifest": "/",
+      "/brand/atrium/manifest.webmanifest": "/atrium",
+      "/brand/vega/manifest.webmanifest": "/vega",
+      "/brand/komplete/manifest.webmanifest": "/komplete",
+      "/brand/atrium/manifest-resident.webmanifest": "/portal/tenant/",
+      "/brand/vega/manifest-client.webmanifest": "/portal/client/",
+    };
     for (const m of MANIFESTS) {
       const raw = readFileSync(join(PUB, m), "utf8");
       const json = JSON.parse(raw);
       expect(json.display, `${m} display`).toBe("standalone");
       expect(typeof json.name, `${m} name`).toBe("string");
       expect(json.start_url, `${m} start_url`).toBe(EXPECTED_START_URLS[m]);
+      expect(json.id, `${m} id`).toBe(EXPECTED_IDS[m]);
 
       const sizes = new Set<string>();
       for (const icon of json.icons) {
@@ -237,6 +255,34 @@ describe("manifest assets — everything a variant advertises exists on disk", (
     for (const variant of Object.keys(INSTALL_COPY) as InstallVariant[]) {
       expect(existsSync(join(PUB, INSTALL_COPY[variant].markUrl)), `missing mark for ${variant}`).toBe(true);
     }
+  });
+
+  // ── Logo-swap loop fix (2026-12-15, owner direction) ──────────────────
+  it("manifest hrefs are stable, query-free URLs (no per-deploy churn)", () => {
+    // The old `?v=${BUILD_SHA}` cache-buster rewrote every <link
+    // rel="manifest"> href on each deploy, forcing Chrome to re-evaluate
+    // the manifest each time. Freshness now comes from no-store headers;
+    // the hrefs themselves must never vary across deploys.
+    expect(defaultManifestHref()).toBe("/manifest.webmanifest");
+    for (const variant of Object.keys(INSTALL_COPY) as InstallVariant[]) {
+      const href = manifestHrefFor(variant);
+      expect(href, `${variant} href should be query-free`).not.toContain("?");
+      expect(href).toBe(INSTALL_COPY[variant].manifestUrl);
+    }
+  });
+
+  it("InstallPromptCard freezes the manifest swap inside an app shell (source pin)", () => {
+    // Switching workspaces or themes INSIDE an installed PWA (or the APK)
+    // must never mutate the installed app's manifest identity — that
+    // in-shell churn fed Chrome's recurring "Review logo and name
+    // updates" dialog. The guard has to sit ABOVE the swap calls.
+    const src = readFileSync(join(ROOT, "src", "components", "InstallPromptCard.tsx"), "utf8");
+    const guardIdx = src.indexOf("if (inAppShell) return;");
+    const swapIdx = src.indexOf("setManifestLink(manifestHrefFor(variant))");
+    expect(guardIdx).toBeGreaterThan(-1);
+    expect(swapIdx).toBeGreaterThan(-1);
+    expect(guardIdx, "the shell guard must run before any manifest swap").toBeLessThan(swapIdx);
+    expect(src).toContain("const inAppShell = isAppShell();");
   });
 });
 

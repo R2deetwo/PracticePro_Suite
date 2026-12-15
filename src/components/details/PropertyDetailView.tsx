@@ -150,6 +150,11 @@ const PropertyDetailViewContent: React.FC = () => {
     const [highlightTarget, setHighlightTarget] = useState<string | null>(null);
     const [targetUnitId, setTargetUnitId] = useState<string | null>(null);
     const [deepLinkReason, setDeepLinkReason] = useState<string | null>(null);
+    // EXPIRED-pill deep link (2026-12-15): the context may carry `unitsFilter`
+    // (e.g. 'expired' from the property card's EXPIRED chip) — forwarded to
+    // UnitsConsole so the arrival applies the focused filter, on top of the
+    // existing tab/targetUnit/reason/highlight contract.
+    const [deepLinkUnitsFilter, setDeepLinkUnitsFilter] = useState<string | null>(null);
     useEffect(() => {
         const ctx = currentHistoryEntry?.context as any;
         if (ctx?.tab) {
@@ -172,6 +177,9 @@ const PropertyDetailViewContent: React.FC = () => {
         // supposed to open").
         if (ctx?.reason) {
             setDeepLinkReason(String(ctx.reason));
+        }
+        if (ctx?.unitsFilter) {
+            setDeepLinkUnitsFilter(String(ctx.unitsFilter));
         }
         if (ctx?.highlight) {
             setHighlightTarget(ctx.highlight);
@@ -1321,6 +1329,7 @@ const PropertyDetailViewContent: React.FC = () => {
                         highlightTarget={highlightTarget}
                         selectedUnit={selectedUnit}
                         onSelectUnit={setSelectedUnit}
+                        deepLinkFilter={deepLinkUnitsFilter}
                         onCollectRent={(unit, d) => openModal('collectRent', property.id, { unitName: d.name, tenantName: d.tenantName, rentAmount: d.rentAmount, unitId: unit.id })}
                         onCompose={(unit, d) => {
                             const tenantPhone = (unit as any).rentalDetails?.tenantPhone || (unit as any).tenantPhone || '';

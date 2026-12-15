@@ -3818,6 +3818,24 @@ nav,
   );
 }
 
+/* INTERACTIVE EXPIRED PILL (2026-12-15, owner brief): the chip is now a
+ * button that jumps to the property's Units tab with the expired-lease
+ * filter applied and the first expired unit highlighted. It must read as
+ * tappable: pointer cursor, a focus ring for keyboard users, and a subtle
+ * brightness lift on hover. Uses CSS `filter` (not a colour override) so
+ * the striped rose grammar stays intact in both modes. */
+.prop-expired-chip--interactive {
+  cursor: pointer;
+  border: none;
+}
+.prop-expired-chip--interactive:hover {
+  filter: brightness(1.18);
+}
+.prop-expired-chip--interactive:focus-visible {
+  outline: 2px solid #be123c;
+  outline-offset: 2px;
+}
+
 /* ─── BRIEF #1a: Interactive Target Highlighting ──────────────────────────
  * Pulsed ring animation for onboarding checklist CTAs. When a user clicks
  * a checklist item, the destination page's primary button gets this

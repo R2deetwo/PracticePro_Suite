@@ -395,17 +395,30 @@ export function classifyInstallPlatform(hasDeferredPrompt: boolean): InstallPlat
 
 // ─── Manifest href management ───────────────────────────────────────────
 
-const BUILD_SHA = (import.meta as any).env?.VITE_BUILD_SHA || 'pwa1';
+// LOGO-SWAP LOOP FIX (2026-12-15, owner direction): manifest hrefs are now
+// STABLE, query-free URLs. The old `?v=${BUILD_SHA}` cache-buster churned
+// every <link rel="manifest"> href on every deploy, forcing Chrome to
+// re-evaluate the manifest and pair that with the root↔variant identity
+// flip into the recurring "App update available → Review logo and name
+// updates" dialog. Freshness is guaranteed by headers instead: vercel.json
+// serves the catch-all (which includes every *.webmanifest) with
+// no-cache/no-store, so browsers always revalidate the tiny JSON while the
+// URL — the identity an installed PWA is recorded under — never changes.
+//
+// The second half of the fix lives in the variant manifests themselves:
+// each workspace product manifest now carries a DISTINCT app id
+// (/atrium, /vega, /komplete vs the root app's "/"), so a product manifest
+// can never be interpreted as an identity UPDATE of the root PracticePro
+// install — the same pattern the portal manifests already use.
 
-/** Cache-busted manifest href for a variant (fresh fetch per deploy). */
+/** Stable manifest href for a variant (never varies across deploys). */
 export function manifestHrefFor(variant: InstallVariant): string {
-  const url = INSTALL_COPY[variant].manifestUrl;
-  return `${url}?v=${BUILD_SHA}`;
+  return INSTALL_COPY[variant].manifestUrl;
 }
 
-/** The default (company) manifest href, cache-busted the same way. */
+/** The default (company) manifest href — the exact URL index.html ships. */
 export function defaultManifestHref(): string {
-  return `/manifest.webmanifest?v=${BUILD_SHA}`;
+  return '/manifest.webmanifest';
 }
 
 /** Point <link rel="manifest"> at `href`; create the link if absent. */

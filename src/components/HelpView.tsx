@@ -105,9 +105,17 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
         // mirrors the render gates for Vega-only firms.
         { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
         { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & Bidirectional Backlinks', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
+        // 2026-12-15 (owner brief, Research audit chunk): the Practice Notes
+        // + AI Notes (NotebookLM-style) guide. Practice Notes is universal;
+        // the AI Notes tab inside it is legal-tier (marked in the article).
+        { id: 'notes-research', category: 'Core Workflows', title: 'Practice Notes & AI Notes', subtitle: 'Notebooks, pages, saving to your firm library, sources and synthesis', keywords: ['practice notes', 'ai notes', 'notebooklm', 'save to note', 'save note', 'notebook', 'pages', 'firm library', 'sources', 'synthesis', 'research notebook', 'collapse', 'single page', 'direct open'] },
         { id: 'messaging', category: 'Core Workflows', title: 'Messaging & Compose', subtitle: 'Conversations, notices, scheduled messages, bulk compose', keywords: ['messaging', 'messages', 'compose', 'whatsapp', 'email', 'notice', 'scheduled', 'ticket', 'conversation', 'inbox', 'resident', 'client', 'team'] },
         { id: 'property-management', propertyOnly: true, category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
         { id: 'revenue-engine', propertyOnly: true, category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
+        // 2026-12-15 (owner brief, cadence + units chunks): the unified
+        // PM/FM/CSO cadence workspace guide, and the Units tab workflows.
+        { id: 'operations-cadence', propertyOnly: true, category: 'Core Workflows', title: 'Estate Operations (PM · FM · CSO)', subtitle: 'The unified cadence workspace: role lenses, operating model, checklists, tasks', keywords: ['operations', 'cadence', 'pm', 'fm', 'cso', 'property manager', 'facilities', 'chief security', 'role', 'lens', 'shared', 'merged', 'operating model', 'checklist', 'weekly', 'monthly', 'quarterly', 'annual', 'handoff', 'notification routing', 'duties'] },
+        { id: 'units-workflows', propertyOnly: true, category: 'Core Workflows', title: 'Units Tab Workflows', subtitle: 'The units console, search (/), filters, expired leases, add unit', keywords: ['units', 'unit', 'console', 'cards', 'search', 'slash', '/', 'filter', 'expired', 'expiring', 'add unit', 'group', 'attention', 'no units match'] },
         { id: 'portals', category: 'Core Workflows', title: 'Client & Resident Portals', subtitle: 'Self-service portal for clients and residents', keywords: ['portal', 'client', 'resident', 'tenant', 'self-service', 'intake', 'access', 'invite', 'password'] },
         { id: 'trust-accounting', legalOnly: true, category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
         { id: 'enterprise-jurisdiction', legalOnly: true, category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
@@ -122,11 +130,19 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
         { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
         { id: 'security-2fa', category: 'Account, Settings & Troubleshooting', title: 'Security & 2FA', subtitle: 'Two-factor authentication, biometrics, lockout recovery, admin reset', keywords: ['security', '2fa', 'two-factor', 'biometric', 'fingerprint', 'face id', 'lockout', 'recovery', 'disable', 'admin', 'account'] },
         { id: 'apk-updates', category: 'Account, Settings & Troubleshooting', title: 'App Updates & APK Installs (Android)', subtitle: 'Update banner, "failed to extract" install fix, safe downloads, storage', keywords: ['apk', 'update', 'updates', 'install', 'download', 'failed to extract', 'extract', 'cant open file', 'package', 'parsing', 'version', 'build', 'android', 'browser', 'chrome', 'opera mini', 'data saver', 'storage', 'reinstall', 'troubleshoot', 'unknown apps'] },
+        // 2026-12-15 (owner brief, updates + boundaries chunks): the PWA /
+        // What's New / push-verification companion to the APK guide, and the
+        // product-scope + per-estate licensing explainer.
+        { id: 'pwa-updates-push', category: 'Account, Settings & Troubleshooting', title: 'PWA Installs, What\'s New & Push Notifications', subtitle: 'Install to home screen, update notices, test pushes, web vs APK', keywords: ['pwa', 'install', 'home screen', 'add to home screen', 'web app', 'whats new', 'what\'s new', 'release notes', 'changelog', 'push', 'notification', 'test push', 'web push', 'version check', 'update available', 'refresh', 'practicepro komplete', 'resident portal', 'client portal'] },
+        { id: 'product-scope', category: 'Account, Settings & Troubleshooting', title: 'Product Scope: Atrium vs Vega vs Komplete', subtitle: 'Which features live where, and how per-estate licensing works', keywords: ['product', 'scope', 'atrium', 'vega', 'komplete', 'boundary', 'aloa', 'vox', 'license', 'licensing', 'per estate', 'per-estate', 'multi estate', 'estate license', 'billing', 'entitlement', 'features', 'which product'] },
         // SECURITY & ACCESS ARCHITECTURE — the LAST topic (owner brief
         // 2026-12-15): the "how it works" / architecture & shipping
         // reference for SentryPass lives HERE (Help), while the actionable
         // controls stay in Settings → Security & Access. Property-only,
         // like the feature itself.
+        // 2026-12-15 (owner brief, retention chunk): the 90-day gate-log
+        // retention policy vs residents' personal history clearing.
+        { id: 'gate-log-retention', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Gate Log Retention & Resident History', subtitle: '90-day security log window, the daily purge, and what residents can clear', keywords: ['retention', 'gate log', 'gatehouse', 'cso', '90 days', 'purge', 'delete', 'data retention', 'ndpa', 'storage limitation', 'resident history', 'clear history', 'visitor pass history', 'privacy'] },
         { id: 'security-architecture', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Security & Access Architecture', subtitle: 'How visitor access codes are generated, verified, isolated and audited', keywords: ['security', 'access', 'architecture', 'visitor', 'codes', 'gatehouse', 'sentrypass', 'vms', 'sentry', 'cso', 'staff pass', 'audit', 'privacy', 'code generation', 'verification', 'data isolation', 'rotation', 'how it works'] },
     ], [assistantName]);
 
@@ -487,6 +503,29 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         </AccordionItem>
 
                         <AccordionItem
+                            id="notes-research"
+                            title="Practice Notes & AI Notes"
+                            isOpen={isSectionOpen('notes-research')}
+                            onToggle={() => handleSectionToggle('notes-research')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Practice Notes (everyone)</h4>
+                                    <p className="text-sm">Practice Notes is your firm knowledge base: notebooks, pages and sub-pages. Click a notebook that holds a single note and it opens <strong>directly in the editor</strong> — no empty middle column. Multi-page notebooks show a <strong>Pages in …</strong> column you can <strong>collapse</strong> for full-width reading (the edge control between the columns).</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm mt-2">
+                                        <li><strong>Save to Note</strong> (from the assistant chat) saves into your firm library — the drawer says <strong>SAVE NOTE → Save to your firm library</strong>, and the button reads <strong>Save Note</strong> (a real loading state; a stuck save clears itself within 20 seconds with an honest error).</li>
+                                        <li>Deleted a parent page? Its sub-pages are automatically promoted to the top level so nothing goes invisible.</li>
+                                        <li>Pages order by their order field; missing values are treated as 0.</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">AI Notes (legal-tier)</h4>
+                                    <p className="text-sm">The <strong>AI Notes</strong> tab (legal-capable firms) is the NotebookLM-style workspace: add sources (files, web pages, pasted text), ask grounded questions with citations, and run synthesis tools (Chronology, Case Brief, Pleading Digest, Legal Matrix, Gap Analysis, Adversarial). Studio results carry an <strong>AI-generated</strong> badge; the Studio's Save targets your documents. The Contract Analyzer stays a separate tab.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>
+
+                        <AccordionItem
                             id="messaging"
                             title="Messaging & Compose"
                             isOpen={isSectionOpen('messaging')}
@@ -640,6 +679,66 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-xs text-amber-800 dark:text-amber-200">
                                         <strong>Pro Tip:</strong> Use the 'Revenue Monitor' navigation tab to see a firm-wide view of all properties. If the shield icon turns red, you have critical defaulters requiring immediate attention.
                                     </p>
+                                </div>
+                            </div>
+                        </AccordionItem>}
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="operations-cadence"
+                            title="Estate Operations (PM · FM · CSO)"
+                            isOpen={isSectionOpen('operations-cadence')}
+                            onToggle={() => handleSectionToggle('operations-cadence')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">One workspace, three lenses</h4>
+                                    <p className="text-sm">Operations (in the sidebar) is a <strong>single unified workspace</strong> — never separate PM and FM pages. Filter pills (<strong>All · PM · FM · Shared</strong>) switch the lens in one tap; the lens defaults to <strong>your primary operational role</strong> (set it once and it's remembered on your profile). Shared/CSO items appear under PM <em>and</em> FM — they are the cross-domain handoffs; the <strong>Shared</strong> lens shows only those.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Operating model: shared peers or merged</h4>
+                                    <p className="text-sm">Per estate, choose <strong>Shared peers</strong> (PM and FM as co-equal domain leads — deliberately no rank between them, governed by domain-scoped permissions and authenticated audit rows) or <strong>Merged</strong> (one operator/team holds both — common in smaller portfolios). Changing it is audit-logged with actor, timestamp and estate scope.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Duties: who owns what</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>PM (business, financial &amp; legal health):</strong> service charge &amp; rent budgeting, billing, collections, arrears, owner statements; leasing, vetting, renewals, rent reviews, disputes; Nigerian tenancy compliance (e.g. Lagos State Tenancy Law 2011), statutory notices; CapEx strategy.</li>
+                                        <li><strong>FM (physical environment, MEP, security coordination &amp; HSE):</strong> preventive/corrective maintenance (generators, transformers, lifts, HVAC, plumbing, water treatment); vendor supervision incl. security (SLAs, verification, sign-off); fire/hydrant readiness, drills, electrical &amp; fuel safety, gatehouse/access/CCTV readiness; utilities and common areas.</li>
+                                        <li><strong>CSO (security reporting line):</strong> guards report to the CSO (or directly to the FM / merged lead where no CSO exists); the CSO coordinates physical access, gatehouse stations, visitor/staff passes and incident logs with the FM, and escalates resident, rule or contract matters to the PM or estate leadership. Both PM and FM receive urgent security and emergency alerts.</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Cadence checklists → real tasks</h4>
+                                    <p className="text-sm">Weekly, monthly, quarterly and annual checklists are built in (diesel reconciliation, SLA reviews, arrears audits, HSE readiness, the 90-day lease-expiry lookahead, the annual budget…). Every item has a <strong>Task</strong> button that opens the task form prefilled and assigned — the assignee is notified the moment it's created.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Notification routing</h4>
+                                    <p className="text-sm">Delivery rides each user's own channels (in-app, email, WhatsApp) and event toggles — set yours in Settings → Notifications. PM-focused: leases, billing, arrears, statutory timelines, owner reports. FM-focused: maintenance/MEP alerts, vendor SLAs, HSE reminders, gatehouse escalations. Shared: estate-wide emergencies, security incidents, cross-domain escalations, overdue cadence items.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>}
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="units-workflows"
+                            title="Units Tab Workflows"
+                            isOpen={isSectionOpen('units-workflows')}
+                            onToggle={() => handleSectionToggle('units-workflows')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">The work-first console</h4>
+                                    <p className="text-sm">Open a property → <strong>Units</strong>. Rows are sorted by what needs you (attention first); the health dot summarizes each unit. <strong>Console</strong> and <strong>Cards</strong> are two views of the same list; your choice is remembered.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Search — press /</h4>
+                                    <p className="text-sm">Press <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">/</kbd> anywhere (outside a text field) to jump into search — it covers unit names/numbers, occupant names, status, lease dates and the derived <em>expired</em> state. A zero-result search keeps the console on screen with inline Clear actions — it never swaps the page for an empty state.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Filters live in the ⋮ menu</h4>
+                                    <p className="text-sm">Secondary filters (Occupied, Vacant, Maintenance, Listed, <strong>Expired leases</strong>, ● Action, ◐ Watch) live in the three-dots menu next to <strong>+ Add Unit</strong>; the trigger carries a count badge while filters are active.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Expired leases</h4>
+                                    <p className="text-sm">Tap the <strong>Expired</strong> chip on a property card to jump straight to that property's Units tab with the expired-lease filter applied, the first expired unit highlighted — and a <strong>“N more expired below”</strong> pointer while more exist further down the list.</p>
                                 </div>
                             </div>
                         </AccordionItem>}
@@ -1367,6 +1466,73 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             live in Settings → Security & Access; the
                             cross-link at the bottom of this section points
                             there. Property-only, like the feature. */}
+                        <AccordionItem
+                            id="pwa-updates-push"
+                            title="PWA Installs, What's New & Push Notifications"
+                            isOpen={isSectionOpen('pwa-updates-push')}
+                            onToggle={() => handleSectionToggle('pwa-updates-push')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Install to your home screen (PWA)</h4>
+                                    <p className="text-sm">In a browser (Chrome, Safari…), the app offers <strong>Add PracticePro Atrium / Vega / Komplete to Home Screen</strong> per your workspace — residents and clients get their own <strong>Residents' / Clients' Portal</strong> installs. Each surface installs under its own stable identity: switching workspaces or themes inside the app never changes an installed app's name or logo.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Staying current</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Web:</strong> the app checks its version in the background and offers a one-tap refresh when a new build ships.</li>
+                                        <li><strong>Android APK:</strong> the same check compares your installed build and offers the update banner with a download button.</li>
+                                        <li><strong>What's New:</strong> after an update, a quiet floater summarizes the release — also on demand from Settings → Help &amp; Updates → Changelog.</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Push notifications</h4>
+                                    <p className="text-sm">On the APK, push rides Firebase channels (messages, tasks/deadlines, signups, general). You can verify your own setup end-to-end with <strong>Send Test Push</strong> in Settings → Notifications (founder app: Push Diagnostics). The web app uses the in-app Notification Center — there is no web-push service worker by design.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>
+
+                        <AccordionItem
+                            id="product-scope"
+                            title="Product Scope: Atrium vs Vega vs Komplete"
+                            isOpen={isSectionOpen('product-scope')}
+                            onToggle={() => handleSectionToggle('product-scope')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">One platform, three surfaces</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Vega</strong> — legal practice management: matters, DraftPro, litigation tracking, trust accounting, ALOA Vox voice capture, Research Studio.</li>
+                                        <li><strong>Atrium</strong> — property/estate management: properties, rent &amp; service charge, resident portals, maintenance, SentryPass security, and the deep estate operations (the PM/FM/CSO cadence workspace, 90-day gate-log retention, per-estate licensing).</li>
+                                        <li><strong>Komplete</strong> — both, for diversified firms: the full legal suite <em>plus</em> a balanced property bridge (financials, portals, operations) without dumping heavy day-to-day estate operations into a lawyer's lap.</li>
+                                    </ul>
+                                    <p className="text-sm mt-2">Vega-only features (ALOA Vox, court mode, legal research panes) never appear inside a standalone Atrium account — they are product-gated at the route <em>and</em> inside the surfaces themselves.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Per-estate licensing (multi-estate managers)</h4>
+                                    <p className="text-sm">Every estate is licensed <strong>individually at a flat per-estate rate</strong> — whether that estate has 1 resident or 1,000. A single estate's license never stretches to other estates: activating Estate B or C requires its own per-estate entitlement and billing. No cross-estate bundling, no free riders.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="gate-log-retention"
+                            title="Gate Log Retention & Resident History"
+                            isOpen={isSectionOpen('gate-log-retention')}
+                            onToggle={() => handleSectionToggle('gate-log-retention')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">The 90-day window</h4>
+                                    <p className="text-sm">Security &amp; gatehouse logs (visitor passes, check-ins/outs, staff passes) are retained for <strong>90 days by default</strong> — configurable per estate between <strong>30 and 180 days</strong> in Settings → Security &amp; Access. A daily job purges concluded records past the window, and every purge batch is audit-logged. This is our NDPA 2023 storage-limitation posture.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">What residents can clear</h4>
+                                    <p className="text-sm">Residents can clear <strong>their own pass-history view</strong> in the Residents' Portal at any time (Visitors → Clear history). That hides the passes from <em>their</em> list only — it never deletes or edits the estate's security log, which follows the retention policy above.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>}
+
                         {hasPropertyFeatures && <AccordionItem
                             id="security-architecture"
                             title="Security & Access Architecture"

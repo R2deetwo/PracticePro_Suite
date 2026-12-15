@@ -241,18 +241,21 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
 
     return (
         <div className="relative inline-flex" onClick={(e) => e.stopPropagation()}>
-            {/* TOUCH-VISIBILITY FIX: was `opacity-100 md:opacity-0 md:group-hover:
-                opacity-100 md:group-focus-within:opacity-100` — the bell was a
-                hover-only reveal, invisible on every touch WebView ≥768px (and a
-                slate-400 ghost below). Now always visible at AA contrast
-                (slate-500 = 4.6:1 on white) at every breakpoint. */}
+            {/* TOUCH-VISIBILITY FIX (revised 2026-12-15, owner brief): the bell
+                now hides at rest and reveals on the PARENT card's hover /
+                keyboard focus — but with the `[@media(hover:none)]` escape
+                hatch so touch WebViews and phones (no hover) always see it
+                at AA contrast (slate-500 = 4.6:1 on white). That keeps the
+                original touch lesson while decluttering the resting card.
+                The ACTIVE-reminder badge above never hides — it is status,
+                not an action. */}
             <Button
                 ref={anchorRef}
                 variant="bare"
                 size="sm"
                 iconOnly
                 onClick={(e) => { e.stopPropagation(); setIsOpen(!isOpen); }}
-                className="flex items-center justify-center p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+                className="flex items-center justify-center p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                 title="Set Review Reminder"
                 aria-label="Set review reminder"
                 aria-haspopup="true"

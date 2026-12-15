@@ -34,6 +34,11 @@ interface PropertyManagerViewProps {
     onViewDetails: (id: string) => void;
     openModal: (type: any, id?: any, context?: any) => void;
     isCompact?: boolean;
+    /** EXPIRED-pill deep link (2026-12-15, owner brief): jumps the user to
+     *  this property's Units tab with the expired-lease filter applied and
+     *  the first expired unit highlighted (with a "more below" cue when
+     *  more expired units exist further down the list). */
+    onJumpToExpiredUnits: (id: string) => void;
 }
 
 // ─── Filter Presets (aligned with Matters module UI) ──────────────────────────
@@ -80,7 +85,8 @@ const PropertyListItem: React.FC<{
     isSelected?: boolean,
     onToggleSelect?: (e: React.MouseEvent) => void,
     dataItemId?: string,
-}> = ({ property, ownerName, unitCount, onClick, onDelete, isSelected, onToggleSelect, dataItemId }) => {
+    onJumpToExpired?: () => void,
+}> = ({ property, ownerName, unitCount, onClick, onDelete, isSelected, onToggleSelect, dataItemId, onJumpToExpired }) => {
     const isOccupied = property.status === 'Occupied';
     const isListed = property.status === 'Listed';
     const rent = property.rentalDetails?.rentAmount;
@@ -142,9 +148,21 @@ const PropertyListItem: React.FC<{
                                 // R28 — the striped EXPIRED chip: distinct at-a-glance
                                 // grammar (hatched rose) vs the solid reds of overdue
                                 // rent / service charge, matching the Units-tab badge.
-                                <span className="prop-expired-chip" title="Tenancy has expired — statutory notice windows apply">
+                                //
+                                // INTERACTIVE (2026-12-15, owner brief): tapping the
+                                // chip jumps to this property's Units tab, applies the
+                                // expired-lease filter, and highlights the first expired
+                                // unit (with a "more below" cue in the console).
+                                // stopPropagation — the card itself navigates to Summary.
+                                <Button
+                                    variant="bare"
+                                    onClick={(e) => { e.stopPropagation(); onJumpToExpired?.(); }}
+                                    className="prop-expired-chip prop-expired-chip--interactive"
+                                    title="Tenancy has expired — tap to see expired leases in the Units tab"
+                                    aria-label={`Tenancy has expired — jump to expired units for ${property.address}`}
+                                >
                                     Expired
-                                </span>
+                                </Button>
                             )}
                             <span className={`text-3xs px-2 py-0.5 rounded-full font-black uppercase tracking-widest ${
                                 isOccupied 
@@ -155,12 +173,18 @@ const PropertyListItem: React.FC<{
                             }`}>
                                 {property.status}
                             </span>
-                            {/* TOUCH-VISIBILITY FIX: was `md:opacity-0 md:group-hover:opacity-100\n                                text-slate-400` — hover-only reveal, invisible on touch WebViews. */}
+                            {/* TOUCH-VISIBILITY FIX (revised 2026-12-15, owner
+                                brief): the delete action now hides at rest and
+                                reveals on the card's hover / keyboard focus —
+                                with the `[@media(hover:none)]` escape hatch so
+                                touch WebViews and phones (no hover) always see
+                                it. Keeps the original touch lesson while
+                                decluttering the resting card. */}
                             <button
                                 onClick={onDelete}
                                 title="Delete property"
                                 aria-label="Delete property"
-                                className="p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+                                className="p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                             >
                                 <TrashIcon className="w-3.5 h-3.5" />
                             </button>
@@ -172,7 +196,7 @@ const PropertyListItem: React.FC<{
     );
 }
 
-const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onViewDetails, openModal, isCompact }) => {
+const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onViewDetails, openModal, isCompact, onJumpToExpiredUnits }) => {
     const { currentPlan, canUsePropertyManager, isPropertyFirm } = useFeatures();
     const { navigateTo, openModal: openConfirmationModal, closeModal, addToast } = useUI();
     const dataHandlers = useDataActions();
@@ -681,6 +705,7 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                                     }}
                                     onClick={() => onViewDetails(item.property.id)}
                                     onDelete={(e) => handleDeleteProperty(e, item.property.id, item.ownerId, item.property.address)}
+                                    onJumpToExpired={() => onJumpToExpiredUnits(item.property.id)}
                                 />
                             ))
                         ) : (

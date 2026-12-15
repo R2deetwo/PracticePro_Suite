@@ -157,6 +157,25 @@ export const FEATURE_ICONS: Record<string, React.FC> = {
 // - Don't overwhelm users — 3-5 bullets is the sweet spot
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        // 2026-12-15 (owner brief): research notes polish, the Atrium
+        // operations cadence workspace, the PWA identity fix, hover-reveal
+        // row actions, the Units tab declutter, and the 90-day gate-log
+        // retention model.
+        id: 'v1.23.0',
+        version: '1.23.0',
+        date: '2026-12-15',
+        title: 'Estate Operations, Calm Lists & A Stable Install Identity',
+        description: 'A unified PM/FM/CSO operations workspace with role lenses and cadence checklists, notes that save fast and never vanish, quieter lists with hover-reveal actions, a decluttered Units tab, and PWA installs that stop asking you to review logos.',
+        features: [
+            { icon: 'calendar', label: 'Estate Operations (PM · FM · CSO)', text: 'One unified workspace — never separate PM and FM pages. Lens pills (All/PM/FM/Shared) default to your operational role; per-estate shared-peer or merged operating model; weekly→annual cadence checklists whose every item creates a real task; the CSO security reporting line; and honest notification-routing guidance.', productScope: 'atrium' },
+            { icon: 'pen', label: 'Notes That Behave', text: 'Save to Note says Save Note (never "Archive"), finishes fast with a real loading state, and can never hang. Single-page notebooks open directly in the editor; the Pages column collapses for full-width reading; orphaned sub-pages are rescued so nothing goes invisible.', productScope: 'vega' },
+            { icon: 'theme', label: 'Quieter Lists, Hover-Reveal Actions', text: 'Row actions on matter and property cards hide at rest and appear on hover or keyboard focus (touch devices always show them). The property card\'s Expired chip now jumps straight to expired units in the Units tab — filtered, highlighted, with a "more expired below" pointer.', productScope: 'atrium' },
+            { icon: 'portal', label: 'A Decluttered Units Tab', text: 'The filter pill row is gone: search (press /), Group, Console/Cards and a prominent + Add Unit stay; every secondary filter moved into a three-dots menu with a count badge. Search now covers status and lease terms, and a zero-result search keeps the console on screen instead of blanking it.', productScope: 'atrium' },
+            { icon: 'shield', label: '90-Day Gate Log Retention', text: 'Security and gatehouse logs are retained for 90 days by default (30–180 per estate), purged on schedule with audit rows — and residents can clear their own pass-history view without ever touching the estate\'s security record. NDPA 2023 storage-limitation posture, documented in the Privacy Policy.', productScope: 'atrium' },
+            { icon: 'bolt', label: 'PWA Installs Stop Churning', text: 'Each surface (PracticePro, Komplete, Residents\'/Clients\' Portal) installs under its own stable identity — switching workspaces or themes inside the app no longer triggers Chrome\'s "Review logo and name updates" dialog. Update checks and What\'s New keep everyone current on web and APK.', productScope: 'vega' },
+        ],
+    },
+    {
         id: 'v1.22.0',
         version: '1.22.0',
         date: '2026-09-12',

@@ -519,4 +519,17 @@ crons.interval(
   {}
 );
 
+// ─── GATE LOG RETENTION PURGE (PM/FM cadence brief, 2026-12-15) ─────────
+// Daily at 03:10 UTC: per estate, delete CONCLUDED visitor-pass records
+// older than the estate's retention window (default 90 days, clamped
+// 30–180). Every non-empty batch writes an audit_logs row. Residents'
+// residentClearedAt view flags never affect this clock. See
+// convex/estateOperations.ts purgeExpiredGateLogsInternal.
+crons.daily(
+  "purgeExpiredGateLogsPastRetention",
+  { hourUTC: 3, minuteUTC: 10 },
+  internal.estateOperations.purgeExpiredGateLogsInternal,
+  {}
+);
+
 export default crons;

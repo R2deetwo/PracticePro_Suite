@@ -139,8 +139,14 @@ describe('Unified Builder Pass — PWA direct-to-auth routing (Chunks 1-2)', () 
         expect(readJson('public/brand/atrium/manifest.webmanifest').start_url).toBe('/atrium?shell=atrium');
         expect(readJson('public/brand/vega/manifest.webmanifest').start_url).toBe('/vega?shell=vega');
         expect(readJson('public/brand/komplete/manifest.webmanifest').start_url).toBe('/?shell=komplete');
-        // Identity unchanged for existing installs.
-        expect(readJson('public/brand/atrium/manifest.webmanifest').id).toBe('/');
+        // 2026-12-15 (owner direction, logo-swap loop fix): the workspace
+        // product manifests moved from the shared id "/" to DISTINCT ids
+        // (/atrium, /vega, /komplete). With every product manifest on id "/",
+        // Chrome read the root↔variant manifest flips as identity UPDATES of
+        // the one installed app and replayed the "Review logo and name
+        // updates" dialog on every deploy. Distinct ids = separate installs;
+        // see pwaInstall.test.ts for the full pin set.
+        expect(readJson('public/brand/atrium/manifest.webmanifest').id).toBe('/atrium');
     });
 
     it('App.tsx routes the standalone shell to the auth landing (never marketing)', () => {

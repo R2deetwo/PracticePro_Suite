@@ -102,6 +102,7 @@ const NotesView = lazyWithReload(() => import('./NotesView').then(m => ({ defaul
 const HelpView = lazyWithReload(() => import('./HelpView'));
 const ArchiveView = lazyWithReload(() => import('./ArchiveView'));
 const SecurityAccessView = lazyWithReload(() => import('./SecurityAccessView'));
+const OperationsCadenceView = lazyWithReload(() => import('./atrium/OperationsCadenceView'));
 const PropertyManagerView = lazyWithReload(() => import('./PropertyManagerView'));
 const PropertyDetailView = lazyWithReload(() => import('./details/PropertyDetailView'));
 const MatterDetailView = lazyWithReload(() => import('./details/MatterDetailView').then(m => ({ default: m.MatterDetailView })));
@@ -610,7 +611,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                                 collapseControlsInline
                                 isDetailVisible={view === 'propertyDetail' && !!selectedId}
                                 onCloseDetail={() => navigateTo('properties')}
-                                sidebarContent={<React.Suspense fallback={<GenericSkeleton />}><PropertyManagerView contacts={matterState.contacts} onViewDetails={(id: string) => navigateTo('propertyDetail', id)} openModal={openModal} isCompact={true} /></React.Suspense>}
+                                sidebarContent={<React.Suspense fallback={<GenericSkeleton />}><PropertyManagerView contacts={matterState.contacts} onViewDetails={(id: string) => navigateTo('propertyDetail', id)} openModal={openModal} isCompact={true} onJumpToExpiredUnits={(id: string) => navigateTo('propertyDetail', id, { tab: 'units', reason: 'lease_expired', highlight: 'overdue', unitsFilter: 'expired' })} /></React.Suspense>}
                                 detailContent={selectedId ? <React.Suspense fallback={<GenericSkeleton />}><PropertyDetailView key={selectedId} /></React.Suspense> : null}
                             />
                         </FeatureGuard>
@@ -676,6 +677,21 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             // cannot hold VMS — SecurityAccessView itself renders the
             // Forbidden screen, and the direct route short-circuits the
             // same way so no VMS UI mounts at all on legal products.
+            // OPERATIONS CADENCE WORKSPACE (PM/FM/CSO, 2026-12-15 owner
+            // brief): ONE unified workspace with role-filtered views — never
+            // separate PM/FM pages. Deep property tooling (Atrium + Komplete's
+            // property bridge); standalone Vega is blocked by the guard.
+            case 'operations':
+                return (
+                    <ViewWrapper>
+                        <FeatureGuard requiredProduct="property">
+                            <React.Suspense fallback={<GenericSkeleton />}>
+                                <OperationsCadenceView />
+                            </React.Suspense>
+                        </FeatureGuard>
+                    </ViewWrapper>
+                );
+
             case 'securityAccess': return product === 'vega'
                 ? <NotFoundView />
                 : <React.Suspense fallback={<GenericSkeleton />}><SecurityAccessView onBack={goBack} /></React.Suspense>;

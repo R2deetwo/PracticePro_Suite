@@ -141,7 +141,9 @@ export const NoteColumn: React.FC<NoteColumnProps> = React.memo((props) => {
 
                             let childrenToRender: NotePage[] = [];
                             if (isNote) {
-                                childrenToRender = allPages.filter(p => p.parentId === item.id).sort((a,b) => a.order - b.order);
+                                // ORDER GUARD (2026-12-15): undefined `order` values
+                                // produced NaN comparators (no stable child ordering).
+                                childrenToRender = allPages.filter(p => p.parentId === item.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
                             }
                             // Matters don't render children in the same tree list anymore; they open a new column.
                             

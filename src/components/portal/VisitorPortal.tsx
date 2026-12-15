@@ -224,6 +224,23 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
         api.visitorManagement.getResidentTokens,
         firmId && residentId ? { firmId, residentId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) } : 'skip'
     );
+    // RESIDENT HISTORY CLEARING (2026-12-15): clears the resident's OWN
+    // pass-history view. The estate's CSO/gatehouse audit chain is never
+    // touched — clearing a view is not a retention event.
+    const clearHistory = useMutation(api.visitorManagement.clearMyVisitorPassHistory);
+    const [clearingHistory, setClearingHistory] = useState(false);
+    const handleClearHistory = async () => {
+        if (clearingHistory) return;
+        setClearingHistory(true);
+        try {
+            await clearHistory({ firmId, residentId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+            addToast('Your pass history view is cleared. Your estate\'s security log is unaffected — it follows the estate\'s retention policy.', { type: 'success', duration: 6000 });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not clear your history — try again.', { type: 'error' });
+        } finally {
+            setClearingHistory(false);
+        }
+    };
 
     // ─── Handlers ───────────────────────────────────────────────────────
     const handleGenerate = async () => {
@@ -698,7 +715,19 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
             {/* History */}
             {pastTokens && pastTokens.length > 0 && (
                 <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-soft p-5">
-                    <h3 className="font-bold text-slate-900 dark:text-white text-base mb-3">History</h3>
+                    <div className="flex items-center justify-between gap-3 mb-3">
+                        <h3 className="font-bold text-slate-900 dark:text-white text-base">History</h3>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={handleClearHistory}
+                            loading={clearingHistory}
+                            disabled={clearingHistory}
+                            title="Clear your pass history view — your estate's security log is unaffected"
+                        >
+                            Clear history
+                        </Button>
+                    </div>
                     <div className="space-y-1.5 max-h-64 overflow-y-auto">
                         {pastTokens.slice(0, 20).map((token: any) => {
                             const status = effectiveStatus(token, nowTick);

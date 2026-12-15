@@ -309,7 +309,10 @@ describe('V7 §H-13 — destructive actions: client-side confirmation coverage',
     it('the matter-list delete/archive action is labelled for screen readers and sized for touch', () => {
         const src = read('src/components/MatterList.tsx');
         expect(src).toMatch(/aria-label=\{canArchiveMatters \? `Delete or archive matter: \$\{matter\.title\}`/);
-        expect(src).toMatch(/p-1\.5 transition-colors/); // ≥26px hit area for the 14px icon
+        // 2026-12-15 (owner direction, hover-reveal brief): the hit-area pin
+        // moves from `p-1.5 transition-colors` to `p-1.5` + `transition-all`
+        // (the delete button now also fades, so one transition covers both).
+        expect(src).toMatch(/p-1\.5 rounded-md transition-all/); // ≥26px hit area for the 14px icon
     });
 
     it('Matter selection is a REAL control: keyboard-operable, 24px (WCAG 2.2 AA target minimum)', () => {

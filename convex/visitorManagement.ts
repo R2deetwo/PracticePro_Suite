@@ -1344,11 +1344,84 @@ export const getResidentTokens = query({
 
     const tokens = await q.collect();
 
+    // RESIDENT HISTORY CLEARING (2026-12-15): rows the resident has cleared
+    // from their own history VIEW (residentClearedAt) are hidden here. The
+    // estate gate log / CSO audit chain still sees them until the retention
+    // purge — a personal view preference never edits the security record.
+    const visible = tokens.filter((t: any) => !t.residentClearedAt);
+
     // Filter by status if provided
-    const filtered = args.status ? tokens.filter((t: any) => t.status === args.status) : tokens;
+    const filtered = args.status ? visible.filter((t: any) => t.status === args.status) : visible;
 
     // Sort by createdAt desc
     return filtered.sort((a: any, b: any) => b.createdAt - a.createdAt);
+  },
+});
+
+// ─── Mutation: Clear my visitor pass history (RESIDENT, own view only) ──
+// 2026-12-15 (PM/FM cadence brief, Legal/Data Retention chunk): a resident
+// may clear their OWN pass-history view at any time. This stamps
+// residentClearedAt on their unit's visitor tokens — the resident portal
+// list hides them (getResidentTokens) while the estate gate log / CSO
+// audit chain and the retention purge are untouched: clearing a personal
+// view NEVER deletes or edits the estate security record.
+export const clearMyVisitorPassHistory = mutation({
+  args: {
+    firmId: v.string(),
+    residentId: v.string(),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    // Same strict identity contract as getResidentTokens: bearer session,
+    // own tokens only, firm match, suspension check.
+    const user: any = await resolveCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userId: args.residentId,
+    });
+    if (!user) throw new Error("Unauthenticated: user account not found.");
+    if (String(user._id) !== args.residentId) {
+      throw new Error("Not authorized: you can only clear your own pass history.");
+    }
+    if (user.firmId && user.firmId !== args.firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
+    const suspension = await ctx.db
+      .query("suspendedUsers")
+      .withIndex("by_user", (q: any) => q.eq("userId", user._id))
+      .first();
+    if (suspension) {
+      throw new Error(`Account suspended: ${suspension.reason || "Contact support."}`);
+    }
+
+    const now = Date.now();
+    const tokens: any[] = await ctx.db
+      .query("visitor_tokens")
+      .withIndex("by_firm_resident", (q: any) => q.eq("firmId", args.firmId).eq("residentId", args.residentId))
+      .collect();
+    // Only stamp rows not already cleared; LIVE passes keep functioning at
+    // the gate either way (this is a VIEW flag, never an access revocation).
+    let cleared = 0;
+    for (const t of tokens) {
+      if (t.residentClearedAt) continue;
+      await ctx.db.patch(t._id, { residentClearedAt: now });
+      cleared++;
+    }
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "clear_view",
+        resource: "visitor_tokens",
+        metadata: { residentId: args.residentId, cleared, viewOnly: true },
+        timestamp: now,
+      });
+    } catch { /* best-effort audit */ }
+
+    return { success: true, cleared };
   },
 });
 

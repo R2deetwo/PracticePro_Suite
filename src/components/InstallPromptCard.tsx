@@ -14,6 +14,7 @@ import {
   defaultManifestHref,
   DEFAULT_APPLE_TITLE,
   dismissedAtKeyFor,
+  isAppShell,
   manifestHrefFor,
   resolveInstallVariant,
   resolveInstallVariantForRoute,
@@ -92,7 +93,19 @@ const InstallPromptCard: React.FC<{ hidden?: boolean }> = ({ hidden = false }) =
     // Also swaps the home-screen label (apple-mobile-web-app-title) so an
     // installed Residents'/Clients' Portal is NAMED as the portal, not the
     // main PracticePro app (restored on unmount).
+    //
+    // LOGO-SWAP LOOP FIX (2026-12-15, owner direction): the swap is FROZEN
+    // inside an app shell (installed standalone PWA or the APK). Switching
+    // workspaces or themes inside the app must never mutate the installed
+    // PWA's manifest identity — the recurring Chrome "Review logo and
+    // name updates" dialog was fed by exactly that in-shell churn. In a
+    // shell the link keeps whatever index.html shipped (the stable root
+    // manifest); the browser is not re-installing an already-installed app.
+    // In regular browser tabs the swap still runs so each surface can
+    // offer its own product-scoped install.
+    const inAppShell = isAppShell();
     useEffect(() => {
+        if (inAppShell) return;
         if (!variant) return;
         setManifestLink(manifestHrefFor(variant));
         setAppleTitle(appleTitleFor(variant));
@@ -100,7 +113,7 @@ const InstallPromptCard: React.FC<{ hidden?: boolean }> = ({ hidden = false }) =
             setManifestLink(defaultManifestHref());
             setAppleTitle(DEFAULT_APPLE_TITLE);
         };
-    }, [variant]);
+    }, [variant, inAppShell]);
 
     if (!canPrompt || hidden || !variant) return null;
 

@@ -15,6 +15,7 @@ import {
     ShieldCheckIcon, LockClosedIcon, ReportingIcon as DashboardChartIcon,
     ArchiveIcon, HelpIcon
 } from '../constants';
+import { CalendarCheck as OperationsIcon } from 'lucide-react';
 import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
 import { useAloa } from '../contexts/AloaProvider';
@@ -515,6 +516,17 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         charges, payment proofs, reconciliation) — the old
                         isProperty test locked unified firms out of their own
                         property revenue. */}
+                    {/* OPERATIONS CADENCE (PM/FM/CSO, 2026-12-15 owner brief):
+                        the unified estate operations workspace — role-filtered
+                        views, operating cadence checklists, one-click tasks.
+                        Property-capable firms only (Atrium + Komplete's
+                        property bridge; standalone Vega never sees it). */}
+                    {hasPropertyFeatures && (
+                    <NavItemLink
+                        item={{ view: 'operations', text: 'Operations', icon: <OperationsIcon /> }}
+                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                    />
+                    )}
                     {permissions.canViewBilling && (
                     <NavItemLink
                         item={{ view: 'billing', text: 'Financials', icon: <BillingIcon /> }}

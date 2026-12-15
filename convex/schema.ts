@@ -167,6 +167,11 @@ export default defineSchema({
     whatsappOptInAt: nullableString,
     lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
+    // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief): the signed-in
+    // user's default role lens in the Operations workspace — 'pm' | 'fm' |
+    // absent (admins / merged leads / anyone else see All). Self-service
+    // only, via estateOperations.setOperationalRole.
+    operationalRole: v.optional(v.string()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
     lastViewedPortalAt: nullableString,
@@ -3112,6 +3117,12 @@ export default defineSchema({
     // Business / Delivery at the gate with an overstayed warning while
     // still on site past expiry. Absent = personal (every earlier row).
     visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
+    // RESIDENT HISTORY CLEARING (2026-12-15): epoch-ms when the RESIDENT
+    // cleared their own pass-history VIEW (clearMyVisitorPassHistory sets
+    // it on their unit's tokens). The resident portal list filters these
+    // out; the estate gate log / CSO audit chain keeps them until the
+    // retention-window purge — clearing a view never edits the audit chain.
+    residentClearedAt: v.optional(v.number()),
     // Token
     tokenCode: v.string(),            // 6-digit code, zero-padded
     // ROUND SENTRY 4: non-guessable pass identifier. The 6-digit PIN is
@@ -3325,6 +3336,12 @@ export default defineSchema({
     // SENTRY_SYNC_WEBHOOK_SECRET). Best-effort delivery — never blocks the
     // gate transaction.
     outboundWebhookUrl: v.optional(v.string()),
+    // ── GATE LOG RETENTION (2026-12-15, PM/FM cadence brief) ────────────
+    // CSO/gatehouse security-log retention window in days. Absent = 90
+    // (the default; NDPA 2023 storage-limitation posture). The daily cron
+    // purges concluded visit records older than this window per estate and
+    // writes an audit row per purge batch. Clamped to 30–180 on write.
+    logRetentionDays: v.optional(v.number()),
     // ── In-flight CSO OTP (login codes) ────────────────────────────────
     // sha256 of the 6-digit code; TTL + attempt rules from
     // codeVerification.ts (the shared login-code rules — no second copy).
@@ -3340,6 +3357,23 @@ export default defineSchema({
     .index("by_cso_email",      ["csoEmail"])
     // The hourly rotation sweep: rows with a due nextRotationAt.
     .index("by_next_rotation",  ["nextRotationAt"]),
+
+  // ─── ESTATE OPERATIONS SETTINGS (PM/FM cadence brief, 2026-12-15) ─────
+  // One row per estate: how PM and FM operate — 'shared' (co-equal peer
+  // domain leads; deliberately NO rank between them, governed by
+  // domain-scoped permissions + authenticated audit) or 'merged' (one
+  // operator/team holds both — common in smaller portfolios). Drives the
+  // Operations workspace's model banner and checklist framing.
+  estate_operations_settings: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate (unique per row)
+    // 'shared' (default) | 'merged'
+    operatingModel: v.optional(v.string()),
+    updatedAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"]),
 
   // ─── SENTRY SHIFTS (rotating gatehouse credential sets) ─────────────────
   // One row per rotation. The ACTIVE row for an estate is the only set

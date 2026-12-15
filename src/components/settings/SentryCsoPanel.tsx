@@ -76,6 +76,9 @@ export const SentryCsoPanel: React.FC = () => {
     const [csoEmail, setCsoEmail] = useState('');
     const [csoPhone, setCsoPhone] = useState('');
     const [schedule, setSchedule] = useState('manual');
+    // GATE LOG RETENTION (2026-12-15, PM/FM cadence brief): per-estate
+    // window in days, clamped 30–180 server-side; 90 is the default.
+    const [retentionDays, setRetentionDays] = useState<number>(90);
     const [busy, setBusy] = useState<string | null>(null);
     const [revealed, setRevealed] = useState<RevealedCredentials | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
@@ -97,6 +100,11 @@ export const SentryCsoPanel: React.FC = () => {
         setCsoEmail(current.csoEmail ?? '');
         setCsoPhone(current.csoPhone ?? '');
         setSchedule(current.rotationSchedule ?? 'manual');
+        setRetentionDays(
+            typeof current.logRetentionDays === 'number'
+                ? Math.min(180, Math.max(30, Math.round(current.logRetentionDays)))
+                : 90,
+        );
         setRevealed(null);
     }, [propertyId]);
 
@@ -119,10 +127,11 @@ export const SentryCsoPanel: React.FC = () => {
                 csoEmail: csoEmail.trim() || undefined,
                 csoPhone: csoPhone.trim() || undefined,
                 rotationSchedule: schedule,
+                logRetentionDays: retentionDays,
                 userEmail,
                 sessionToken,
             });
-            addToast('CSO + rotation schedule updated for this estate.', { type: 'success' });
+            addToast('CSO, schedule and gate-log retention updated for this estate.', { type: 'success' });
         } catch (err: any) {
             addToast(err?.message || 'Could not save — try again.', { type: 'error' });
         } finally {
@@ -230,6 +239,21 @@ export const SentryCsoPanel: React.FC = () => {
                     onChange={(e) => setCsoPhone(e.target.value)}
                     placeholder="0801… — rotation heads-up lands on WhatsApp"
                 />
+                <div>
+                    <Input
+                        label="Gate log retention (days)"
+                        type="number"
+                        min={30}
+                        max={180}
+                        step={1}
+                        value={retentionDays}
+                        onChange={(e) => {
+                            const n = Number(e.target.value);
+                            setRetentionDays(Number.isFinite(n) ? n : 90);
+                        }}
+                        hint="30–180 · default 90 · concluded gate-log records older than the window are purged daily (each batch audit-logged). NDPA 2023 storage-limitation posture."
+                    />
+                </div>
                 <div className="flex items-end gap-2">
                     <Button onClick={doSave} disabled={!propertyId || busy !== null} loading={busy === 'save'} className="flex-1">
                         Save CSO + schedule

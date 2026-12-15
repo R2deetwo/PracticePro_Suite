@@ -1384,6 +1384,8 @@ export const getSentryEstateSettingsAdmin = query({
         lastRotationAt: r.lastRotationAt ?? null,
         // SENTRY EXTERNAL SYNC (Phase 1): the outbound gate-event webhook URL.
         outboundWebhookUrl: r.outboundWebhookUrl ?? null,
+        // GATE LOG RETENTION (2026-12-15): days; null = the 90-day default.
+        logRetentionDays: r.logRetentionDays ?? null,
         activeShift: shift
           ? {
               number: shift.shiftNumber,
@@ -1412,6 +1414,9 @@ export const saveSentryEstateSettings = mutation({
     // SENTRY EXTERNAL SYNC (Phase 1): outbound gate-event webhook URL
     // (https?:// only; empty clears it).
     outboundWebhookUrl: v.optional(v.string()),
+    // GATE LOG RETENTION (2026-12-15): CSO/gatehouse log window in days.
+    // null/absent = keep the 90-day default. Clamped to 30–180.
+    logRetentionDays: v.optional(v.number()),
     userEmail: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
   },
@@ -1446,6 +1451,9 @@ export const saveSentryEstateSettings = mutation({
       throw new Error("Outbound webhook URL must start with http:// or https://.");
     }
 
+    const retentionDays = args.logRetentionDays == null ? null :
+      Math.min(180, Math.max(30, Math.round(args.logRetentionDays)));
+
     const now = Date.now();
     const estateName = String(property.name || property.address || "estate");
     const existing = await getSentryEstateSettingsRow(ctx, args.propertyId);
@@ -1461,6 +1469,7 @@ export const saveSentryEstateSettings = mutation({
         rotationSchedule: schedule,
         nextRotationAt: nextRotationAt ?? undefined,
         outboundWebhookUrl: webhookUrl || undefined,
+        logRetentionDays: retentionDays ?? undefined,
         updatedAt: now,
       });
     } else {
@@ -1475,6 +1484,7 @@ export const saveSentryEstateSettings = mutation({
         rotationSchedule: schedule,
         nextRotationAt: nextRotationAt ?? undefined,
         outboundWebhookUrl: webhookUrl || undefined,
+        logRetentionDays: retentionDays ?? undefined,
         createdAt: now,
         updatedAt: now,
       });
@@ -1489,7 +1499,7 @@ export const saveSentryEstateSettings = mutation({
         action: "update",
         resource: "sentry_estate_settings",
         resourceId: args.propertyId,
-        metadata: { csoEmail: csoEmail ?? null, schedule, propertyId: args.propertyId },
+        metadata: { csoEmail: csoEmail ?? null, schedule, propertyId: args.propertyId, logRetentionDays: retentionDays ?? 90 },
         timestamp: now,
       });
     } catch { /* best-effort audit */ }
