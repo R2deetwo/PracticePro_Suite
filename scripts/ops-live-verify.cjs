@@ -90,11 +90,17 @@ const fetchText = async (url) => {
   const grep = (marker) => discoveredJs.includes(marker);
 
   const MARKERS = [
-    ['OperationsCadenceView: lens pills', 'Who\'s lens is this?'],
+    // 2026-12-16 (owner direction): the Estate Operations page was rebuilt —
+    // the work (checklists) now comes first, the explanation moved below it
+    // collapsed and rewritten in plain words. Markers follow the new copy.
+    ['OperationsCadenceView: lens pills', 'Show duties for'],
     ['OperationsCadenceView: CSO reporting line', 'Security reporting line (CSO)'],
     ['OperationsCadenceView: cadence content', 'Generator runtime & diesel/power reconciliation'],
-    ['OperationsCadenceView: merged model', 'one operator / team holds both PM and FM'],
-    ['OperationsCadenceView: audit note', 'actor, timestamp and estate scope'],
+    ['OperationsCadenceView: working checklist (period ticks)', 'ticks clear when the next period starts'],
+    ['OperationsCadenceView: two-leads model copy', 'The property manager and the facilities manager each own their area'],
+    ['OperationsCadenceView: one-operator model copy', 'One person or team covers both roles'],
+    ['OperationsCadenceView: audit note', 'timestamp and estate scope'],
+    ['OperationsCadenceView: reference collapsed', 'Who does what on this estate'],
     // NOTE ON MARKERS: minified bundles rename identifiers (withSaveTimeout,
     // topLevelPagesFor) — checks use surviving STRING LITERALS from the same
     // feature area; the logic itself is pinned by the unit suites.
@@ -108,7 +114,7 @@ const fetchText = async (url) => {
     ['UnitsConsole: expired deep-link filter', 'deepLinkFilter'],
     ['PropertyManagerView: interactive EXPIRED pill', 'onJumpToExpired'],
     ['PropertyManagerView: hover-reveal delete', 'prop-expired-chip--interactive'],
-    ['HelpView: operations topic', 'never separate PM and FM pages'],
+    ['HelpView: operations topic', 'no separate PM and FM pages'],
     ['HelpView: retention topic', '90 days by default'],
     ['HelpView: product scope', 'flat per-estate rate'],
     ['PrivacyPolicy: retention clauses', 'gatehouse log retention'],

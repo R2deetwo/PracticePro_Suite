@@ -7,7 +7,7 @@ import path from "path";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.{ts,tsx}"],
     // Fail loudly on unhandled rejections — silent failures are exactly
     // what this round is about eliminating.
     dangerouslyIgnoreUnhandledErrors: false,

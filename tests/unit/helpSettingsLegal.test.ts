@@ -35,7 +35,9 @@ describe("Help Center packaging", () => {
   });
 
   it("the articles carry the operative content (duties, retention, licensing)", () => {
-    expect(help).toContain("never separate PM and FM pages");
+    // 2026-12-16 (owner direction): the Operations article was rewritten in
+    // plain words to match the rebuilt page (work first, reference collapsed).
+    expect(help).toContain("no separate PM and FM pages");
     expect(help).toContain("Lagos State Tenancy Law 2011");
     expect(help).toContain("90 days by default");
     expect(help).toContain("never deletes or edits the estate's security log");

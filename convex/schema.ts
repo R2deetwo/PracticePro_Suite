@@ -3369,6 +3369,19 @@ export default defineSchema({
     propertyId: v.string(),          // the estate (unique per row)
     // 'shared' (default) | 'merged'
     operatingModel: v.optional(v.string()),
+    // 2026-12-16 (owner direction): the Estate Operations checklist is now a
+    // working checklist, not a manual. One row per (cycle, item) tick — the
+    // doneAt timestamp is compared against the CURRENT period start on read,
+    // so a tick clears itself when the next week/month/quarter/year begins
+    // and no reset cron is needed. Bounded: at most one entry per cadence
+    // item, so the array never grows past the checklist's size.
+    cadenceProgress: v.optional(v.array(v.object({
+      key: v.string(),               // `${cycle}::${itemKey}`
+      cycle: v.string(),             // weekly | monthly | quarterly | annual
+      itemKey: v.string(),           // the cadence item title
+      doneAt: v.number(),
+      doneBy: v.optional(v.string()),
+    }))),
     updatedAt: v.number(),
     createdAt: v.number(),
   })

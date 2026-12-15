@@ -157,6 +157,22 @@ export const FEATURE_ICONS: Record<string, React.FC> = {
 // - Don't overwhelm users — 3-5 bullets is the sweet spot
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        // 2026-12-16 (owner direction): the Estate Operations page was rebuilt
+        // after the owner found it unreadable — four cards of explanation sat
+        // above the work. The checklists now come first, they are tickable per
+        // period, and the reference material sits below them, collapsed.
+        id: 'v1.24.0',
+        version: '1.24.0',
+        date: '2026-12-16',
+        title: 'Estate Operations, Rebuilt Around The Work',
+        description: 'The operations page now opens on the duties themselves — tickable per week, month, quarter and year — with the reference material moved below the work and rewritten in plain language.',
+        features: [
+            { icon: 'calendar', label: 'The Work Comes First', text: 'No more explanation wall at the top of the page. You land on this week\'s checks, then the month, the quarter and the year — each with a progress bar showing what is left.', productScope: 'atrium' },
+            { icon: 'bolt', label: 'Tick It Off, It Resets Itself', text: 'Every checklist item is tickable. A tick counts for the current period only, so Monday\'s work clears when the next week starts — no stale ticks, nothing to reset by hand.', productScope: 'atrium' },
+            { icon: 'shield', label: 'Plain Words, Same Duties', text: '"Who runs this estate" replaces the operating-model essay, and the duties read the way an estate manager speaks. The PM, FM and security reference is still there — one tap away, below the work.', productScope: 'atrium' },
+        ],
+    },
+    {
         // 2026-12-15 (owner brief): research notes polish, the Atrium
         // operations cadence workspace, the PWA identity fix, hover-reveal
         // row actions, the Units tab declutter, and the 90-day gate-log

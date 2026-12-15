@@ -1,115 +1,77 @@
 /**
- * OperationsCadenceView — the Atrium PM/FM/CSO unified cadence workspace
- * (owner brief 2026-12-15, Chunk 2).
- * ─────────────────────────────────────────────────────────────────────────
- * ONE workspace, never separate PM/FM pages:
+ * OperationsCadenceView — the Atrium estate operations workspace.
  *
- *   • ROLE-FILTERED VIEWS — one-click lens pills (All | PM | FM | Shared).
- *     The lens defaults to the signed-in user's primary operational role
- *     (users.operationalRole, self-service), so a Facilities lead lands on
- *     FM and can still inspect cross-domain items in one tap.
- *   • OPERATING MODEL — per estate: 'shared' (co-equal PM + FM peer domain
- *     leads; deliberately NO rank between them, governed by domain-scoped
- *     permissions + authenticated audit) or 'merged' (one operator/team
- *     holds both — common in smaller portfolios). Saved through
- *     estateOperations.saveEstateOperatingModel with an audit row.
- *   • ROLE & RESPONSIBILITY MATRIX — PM (business, financial & legal
- *     health), FM (physical environment, MEP, security coordination & HSE),
- *     and the CSO security reporting line.
- *   • OPERATIONAL CADENCE — Weekly / Monthly / Quarterly / Annual
- *     checklists with one-click "create task" (real Atrium tasks via the
- *     newTask modal, prefilled).
+ * REBUILT 2026-12-16 (owner direction). The previous version opened with four
+ * cards of explanation — a lens explainer, the operating-model essay, a CSO
+ * reporting paragraph, the PM/FM duty matrix and a notification routing grid —
+ * and only then reached the cadence checklists. The owner's verdict: "I don't
+ * understand it and I am certain every other person will not understand it …
+ * why do we have to have all that explanation at the top of the page."
+ *
+ * So the page is now built around the work, in this order:
+ *
+ *   1. THE WORK — the estate's recurring duties, shortest cycle first, each
+ *      item tickable for the current period (a tick clears when the period
+ *      rolls over: cycleStart() in utils/operationsCadence.ts) and each one
+ *      convertible into a real task with one tap.
+ *   2. THE SPLIT — one slim row: does this estate run with two leads (PM + FM)
+ *      or one operator covering both? Still audited, no longer an essay.
+ *   3. THE REFERENCE — who does what (PM / FM / security) and how alerts
+ *      travel, collapsed below the work in plain words.
+ *
+ * Content + the cadence clock live in src/utils/operationsCadence.ts; this
+ * file is layout and interaction only.
  *
  * Product scope: deep estate operations belong to ATRIUM (and Komplete's
  * property bridge). Standalone Vega never sees this view (route guard +
  * sidebar gate). Design tokens: CARD_ELEVATED, BORDER_STANDARD, primary-*,
  * true OLED dark mode via the zinc dark pairs.
  */
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
-import { Briefcase, Wrench, ShieldCheck, Plus, CalendarDays, Info } from 'lucide-react';
+import { Briefcase, Wrench, ShieldCheck, Plus, Check, Info } from 'lucide-react';
 
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
-import { Button } from '../ui';
+import { Button, Select } from '../ui';
 import { DisclosureGroup } from '../ui/DisclosureGroup';
 import { FilterChipBar } from '../ui/FilterChipBar';
-import { CARD_ELEVATED, BORDER_STANDARD, SECTION_TITLE } from '../../utils/designTokens';
+import { CARD_ELEVATED, BORDER_STANDARD } from '../../utils/designTokens';
+import {
+    CADENCE,
+    CYCLE_ORDER,
+    DOMAIN_LABELS,
+    type CadenceItem,
+    type CadenceKey,
+    type CadenceProgressEntry,
+    type Domain,
+    type Lens,
+    cadenceProgressKey,
+    cycleItems,
+    cycleProgress,
+    isDoneInCycle,
+    lensCounts,
+} from '../../utils/operationsCadence';
 
-// ─── Types ───────────────────────────────────────────────────────────────
-type Lens = 'all' | 'pm' | 'fm' | 'shared';
-type Domain = 'pm' | 'fm' | 'shared' | 'cso';
-type CadenceKey = 'weekly' | 'monthly' | 'quarterly' | 'annual';
-
-interface CadenceItem {
-    title: string;
-    detail: string;
-    domain: Domain;
-}
-
-// ─── The cadence content (owner brief, verbatim duties) ─────────────────
-const CADENCE: Record<CadenceKey, { label: string; description: string; items: CadenceItem[] }> = {
-    weekly: {
-        label: 'Weekly',
-        description: 'The running heartbeat — reconcile, inspect, review.',
-        items: [
-            { title: 'Generator runtime & diesel/power reconciliation', detail: 'Reconcile diesel purchases and generator runtime against power bills; flag leaks, theft indicators and refill needs.', domain: 'fm' },
-            { title: 'Common-area & waste inspection', detail: 'Walk the estate: landscaping, cleaning, waste disposal, parking order and common-area lighting.', domain: 'fm' },
-            { title: 'Open maintenance ticket SLA review', detail: 'Review every open ticket against its SLA; chase vendors on anything breaching or about to breach.', domain: 'fm' },
-            { title: 'Security / gatehouse incident log review', detail: 'Review the gate log with the CSO: incidents, overstayed visitors, staff pass anomalies, CCTV gaps.', domain: 'cso' },
-        ],
-    },
-    monthly: {
-        label: 'Monthly',
-        description: 'Collections, vendors and the plant keep their rhythm.',
-        items: [
-            { title: 'Service charge & utility collection / arrears audit', detail: 'Audit collections vs billing, age the arrears, and trigger the reminder ladder for delinquent accounts.', domain: 'pm' },
-            { title: 'Vendor performance & invoice sign-off', detail: 'Score vendors on the month (SLAs, reworks, responsiveness) and sign off invoices only on verified work.', domain: 'fm' },
-            { title: 'Water treatment & MEP preventive service checks', detail: 'Scheduled preventive servicing: water treatment, pumps, HVAC, elevators, transformers and panels.', domain: 'fm' },
-            { title: 'Resident notices & feedback summary', detail: 'Summarise resident feedback and the notices served; brief the exco on sentiment and follow-ups.', domain: 'pm' },
-        ],
-    },
-    quarterly: {
-        label: 'Quarterly',
-        description: 'Readiness, the plant\'s major service, and the money story.',
-        items: [
-            { title: 'Fire safety & HSE / security readiness audit', detail: 'Fire extinguishers and hydrants, emergency drill records, electrical & fuel safety, perimeter lighting and CCTV coverage.', domain: 'shared' },
-            { title: 'Preventive servicing of major plant', detail: 'Generators, HVAC and lifts: the quarterly major service with vendor sign-off logged against each unit of plant.', domain: 'fm' },
-            { title: 'Budget-vs-actual variance report', detail: 'Service-charge budget vs actuals for the quarter, delivered to property owners / the estate exco with commentary.', domain: 'pm' },
-            { title: 'Lease expiry & renewal pipeline (90-day lookahead)', detail: 'Every lease expiring in the next 90 days: renewal outreach, rent review positions and vacancy risk.', domain: 'pm' },
-        ],
-    },
-    annual: {
-        label: 'Annual (Year-start & year-end)',
-        description: 'The year\'s big rocks — budget, certifications, the full audit.',
-        items: [
-            { title: 'Annual estate service-charge budget & tariff review', detail: 'Set the coming year\'s service charge, tariffs and budget with the exco; publish the breakdown to residents.', domain: 'pm' },
-            { title: 'Statutory insurance & safety certifications renewal', detail: 'Fire certifications, statutory insurance and safety certificates: renew before lapse, never after.', domain: 'fm' },
-            { title: 'Comprehensive structural / MEP condition audit', detail: 'Full condition survey of structures and MEP infrastructure; feed findings into the CapEx plan.', domain: 'fm' },
-            { title: 'Annual owner / estate general meeting operational report', detail: 'The year\'s operational report for the AGM: financials, maintenance, security and the coming year\'s plan.', domain: 'shared' },
-        ],
-    },
+const DOMAIN_ICONS: Record<Domain, React.ReactNode> = {
+    pm: <Briefcase className="w-3.5 h-3.5" aria-hidden="true" />,
+    fm: <Wrench className="w-3.5 h-3.5" aria-hidden="true" />,
+    shared: <Check className="w-3.5 h-3.5" aria-hidden="true" />,
+    cso: <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />,
 };
 
-const DOMAIN_META: Record<Domain, { label: string; short: string; icon: React.ReactNode }> = {
-    pm: { label: 'Property Manager', short: 'PM', icon: <Briefcase className="w-3.5 h-3.5" aria-hidden="true" /> },
-    fm: { label: 'Facilities Manager', short: 'FM', icon: <Wrench className="w-3.5 h-3.5" aria-hidden="true" /> },
-    shared: { label: 'Shared / Cross-domain', short: 'Shared', icon: <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" /> },
-    cso: { label: 'Security (CSO)', short: 'CSO', icon: <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> },
+const MODEL_COPY: Record<'shared' | 'merged', { label: string; hint: string }> = {
+    shared: {
+        label: 'Two leads',
+        hint: 'The property manager and the facilities manager each own their area, with equal standing.',
+    },
+    merged: {
+        label: 'One operator',
+        hint: 'One person or team covers both roles — common on smaller estates.',
+    },
 };
-
-/** Does an item show under a lens? Shared/CSO items are cross-domain: they
- *  appear under PM, FM and All (they are the handoffs); the Shared lens
- *  shows ONLY them, for inspecting cross-domain obligations. */
-function itemVisible(item: CadenceItem, lens: Lens): boolean {
-    if (lens === 'all') return true;
-    if (lens === 'shared') return item.domain === 'shared' || item.domain === 'cso';
-    if (lens === 'pm') return item.domain === 'pm' || item.domain === 'shared' || item.domain === 'cso';
-    if (lens === 'fm') return item.domain === 'fm' || item.domain === 'shared' || item.domain === 'cso';
-    return true;
-}
 
 // ─── Component ───────────────────────────────────────────────────────────
 const OperationsCadenceView: React.FC = () => {
@@ -135,43 +97,82 @@ const OperationsCadenceView: React.FC = () => {
     }, [coreState.properties]);
 
     const [estateId, setEstateId] = useState<string>('');
-    useEffect(() => {
-        if (!estateId && estates.length > 0) {
-            setEstateId(String(estates[0]._id ?? estates[0].id));
-        }
-    }, [estates, estateId]);
-    const selectedEstate = estates.find(e => String(e._id ?? e.id) === estateId) || null;
+    // The first estate stands in until the user picks one, so the header
+    // never flashes "your estate" on the way to the real name.
+    const firstEstateId = estates.length > 0 ? String(estates[0]._id ?? estates[0].id) : '';
+    const activeEstateId = estateId || firstEstateId;
+    const selectedEstate = estates.find(e => String(e._id ?? e.id) === activeEstateId) || null;
 
-    // ── Per-estate operations settings (model + retention read).
+    // ── Per-estate operations settings (model, retention, checklist ticks).
     const opsSettings = useQuery(
         api.estateOperations.getEstateOperationsSettings,
-        firmId && estateId
-            ? { firmId, propertyId: estateId, userEmail, sessionToken }
+        firmId && activeEstateId
+            ? { firmId, propertyId: activeEstateId, userEmail, sessionToken }
             : 'skip',
     );
     const operatingModel: 'shared' | 'merged' =
         opsSettings?.operatingModel === 'merged' ? 'merged' : 'shared';
+    const savedProgress: CadenceProgressEntry[] = opsSettings?.cadenceProgress ?? [];
 
     const saveModel = useMutation(api.estateOperations.saveEstateOperatingModel);
     const saveRole = useMutation(api.estateOperations.setOperationalRole);
+    const markItem = useMutation(api.estateOperations.setCadenceItemDone);
     const [savingModel, setSavingModel] = useState(false);
 
+    // Optimistic ticks: a checkbox must respond on the tap, not on the round
+    // trip. The query result replaces this the moment Convex syncs.
+    const [pendingTicks, setPendingTicks] = useState<Record<string, boolean>>({});
+
+    const progressFor = useCallback((cycle: CadenceKey, item: CadenceItem): boolean => {
+        const key = cadenceProgressKey(cycle, item.title);
+        if (key in pendingTicks) return pendingTicks[key];
+        const entry = savedProgress.find(p => p.key === key);
+        return isDoneInCycle(entry, cycle);
+    }, [pendingTicks, savedProgress]);
+
+    const handleToggle = (cycle: CadenceKey, item: CadenceItem) => {
+        if (!firmId || !activeEstateId) return;
+        const key = cadenceProgressKey(cycle, item.title);
+        const next = !progressFor(cycle, item);
+        setPendingTicks(prev => ({ ...prev, [key]: next }));
+        markItem({
+            firmId,
+            propertyId: activeEstateId,
+            cycle,
+            itemKey: item.title,
+            done: next,
+            userEmail,
+            sessionToken,
+        })
+            .then(() => setPendingTicks(prev => {
+                const { [key]: _cleared, ...rest } = prev;
+                return rest;
+            }))
+            .catch(() => {
+                setPendingTicks(prev => {
+                    const { [key]: _reverted, ...rest } = prev;
+                    return rest;
+                });
+                addToast('Could not save that tick — try again.', { type: 'error' });
+            });
+    };
+
     const handleSaveModel = async (model: 'shared' | 'merged') => {
-        if (!firmId || !estateId || savingModel) return;
+        if (!firmId || !activeEstateId || savingModel) return;
         if (model === operatingModel) return;
         setSavingModel(true);
         try {
             await saveModel({
                 firmId,
-                propertyId: estateId,
+                propertyId: activeEstateId,
                 operatingModel: model,
                 userEmail,
                 sessionToken,
             });
             addToast(
                 model === 'merged'
-                    ? 'Operating model set to Merged — one operator holds both PM and FM for this estate.'
-                    : 'Operating model set to Shared — PM and FM are co-equal peer domain leads for this estate.',
+                    ? 'This estate now runs with one operator covering both roles.'
+                    : 'This estate now runs with two leads — PM and FM.',
                 { type: 'success' },
             );
         } catch (err: any) {
@@ -193,27 +194,25 @@ const OperationsCadenceView: React.FC = () => {
         const role = next === 'pm' ? 'pm' : next === 'fm' ? 'fm' : null;
         saveRole({ role: role ?? undefined, userEmail, sessionToken })
             .then(() => {
-                if (role) addToast(`Default lens saved — you'll land on ${next.toUpperCase()}.`, { type: 'success', duration: 4000 });
+                if (role) addToast(`Default view saved — you'll land on ${next.toUpperCase()}.`, { type: 'success', duration: 4000 });
             })
             .catch(() => { /* best-effort: the lens still applies for this session */ });
     };
 
-    // ── Cadence lens counts (for the pills).
-    const allItems = useMemo(
-        () => (Object.keys(CADENCE) as CadenceKey[]).flatMap(k => CADENCE[k].items),
-        [],
+    const counts = useMemo(() => lensCounts(lens), [lens]);
+    const totalOpen = useMemo(
+        () => CYCLE_ORDER.reduce((sum, cycle) => {
+            const items = cycleItems(cycle, lens);
+            const { done } = cycleProgress(cycle, items, savedProgress);
+            return sum + (items.length - done);
+        }, 0),
+        [lens, savedProgress],
     );
-    const lensCounts = useMemo(() => ({
-        all: allItems.length,
-        pm: allItems.filter(i => itemVisible(i, 'pm')).length,
-        fm: allItems.filter(i => itemVisible(i, 'fm')).length,
-        shared: allItems.filter(i => itemVisible(i, 'shared')).length,
-    }), [allItems]);
 
-    const createTask = (cadence: CadenceKey, item: CadenceItem) => {
+    const createTask = (cycle: CadenceKey, item: CadenceItem) => {
         openModal('newTask', null, {
-            title: `[${CADENCE[cadence].label}] ${item.title}`,
-            description: `${item.detail}\n\n(Created from the Operations cadence — ${DOMAIN_META[item.domain].label} duty, ${CADENCE[cadence].label.toLowerCase()} cycle.)`,
+            title: `[${CADENCE[cycle].short}] ${item.title}`,
+            description: `${item.detail}\n\n(From the Estate Operations ${CADENCE[cycle].label.toLowerCase()} checklist — ${DOMAIN_LABELS[item.domain].label} duty.)`,
             priority: 'Medium',
             assignedUsers: currentUser?.id ? [currentUser.id] : undefined,
         });
@@ -233,67 +232,67 @@ const OperationsCadenceView: React.FC = () => {
                             Estate Operations
                         </h2>
                         <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                            One workspace for PM, FM and the CSO chain — duties, cadence and handoffs for {estateLabel}.
+                            What has to happen at {estateLabel}, and when. Tick things off as they are done;
+                            turn anything into a task for the person doing it.
                         </p>
                     </div>
                     {estates.length > 1 && (
-                        <select
-                            value={estateId}
-                            onChange={e => setEstateId(e.target.value)}
+                        <Select
                             aria-label="Estate"
-                            className="bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 dark:text-zinc-200 max-w-[240px]"
-                        >
-                            {estates.map(e => (
-                                <option key={String(e._id ?? e.id)} value={String(e._id ?? e.id)}>
-                                    {String(e.name || e.address || e.title || 'Estate')}
-                                </option>
-                            ))}
-                        </select>
+                            value={activeEstateId}
+                            onChange={e => setEstateId(e.target.value)}
+                            options={estates.map(e => ({
+                                value: String(e._id ?? e.id),
+                                label: String(e.name || e.address || e.title || 'Estate'),
+                            }))}
+                            styleVariant="bare"
+                            containerClassName="!w-auto min-w-[180px] max-w-[260px]"
+                            selectClassName="w-full bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-sm px-3 py-2 text-sm font-semibold text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        />
                     )}
                 </div>
             </header>
 
-            <div className="flex-grow overflow-y-auto custom-scrollbar px-4 sm:px-6 lg:px-8 py-6 space-y-5 max-w-5xl w-full mx-auto">
-                {/* ── Lens + operating model ── */}
-                <div className={`rounded-2xl ${CARD_ELEVATED} p-4 sm:p-5 space-y-4`}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <h3 className={SECTION_TITLE}>Who's lens is this?</h3>
-                            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-xl">
-                                One tap cross-checks any domain. Your choice is remembered as your default lens
-                                ({(currentUser as any)?.operationalRole === 'pm' || (currentUser as any)?.operationalRole === 'fm' ? `currently ${String((currentUser as any).operationalRole).toUpperCase()}` : 'currently All'}).
-                            </p>
-                        </div>
+            <div className="flex-grow overflow-y-auto custom-scrollbar px-4 sm:px-6 lg:px-8 py-5 space-y-4 max-w-5xl w-full mx-auto">
+                {/* ── Filter + the one setting that shapes the page ── */}
+                <div className={`rounded-md ${CARD_ELEVATED} p-4 space-y-3`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <FilterChipBar<Lens>
-                            ariaLabel="Role lens"
+                            ariaLabel="Show duties for"
+                            className="flex-wrap"
                             value={lens}
                             onChange={handleLensChange}
                             options={[
-                                { key: 'all', label: 'All', count: lensCounts.all },
-                                { key: 'pm', label: 'PM', count: lensCounts.pm },
-                                { key: 'fm', label: 'FM', count: lensCounts.fm },
-                                { key: 'shared', label: 'Shared', count: lensCounts.shared },
+                                { key: 'all', label: 'Everyone', count: counts.all },
+                                { key: 'pm', label: 'PM', count: counts.pm },
+                                { key: 'fm', label: 'FM', count: counts.fm },
+                                { key: 'shared', label: 'Shared', count: counts.shared },
                             ]}
                         />
+                        <p className="text-2xs text-slate-500 dark:text-zinc-400">
+                            {totalOpen === 0
+                                ? 'Everything is ticked off for this period.'
+                                : `${totalOpen} open across ${CYCLE_ORDER.length} cycles · ticks clear when the next period starts`}
+                        </p>
                     </div>
 
-                    <div className={`pt-4 border-t ${BORDER_STANDARD} flex flex-wrap items-center justify-between gap-3`}>
+                    <div className={`pt-3 border-t ${BORDER_STANDARD} flex flex-wrap items-center justify-between gap-3`}>
                         <div className="min-w-0">
-                            <h3 className={SECTION_TITLE}>Operating model — {estateLabel}</h3>
-                            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-xl">
-                                {operatingModel === 'shared'
-                                    ? 'Shared peer roles: PM and FM are co-equal domain leads. No rank between them — each leads their domain, governed by domain-scoped permissions and authenticated audit rows (actor, timestamp, estate scope) on sensitive actions.'
-                                    : 'Merged: one operator / team holds both PM and FM (common in smaller portfolios). The duty book below becomes that operator\'s full remit; the lens pills still work for planning.'}
+                            <p className="text-xs font-bold text-slate-800 dark:text-zinc-100">
+                                Who runs this estate
+                            </p>
+                            <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 max-w-xl">
+                                {MODEL_COPY[operatingModel].hint}
                             </p>
                         </div>
-                        <div className="flex items-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 overflow-hidden" role="group" aria-label="Operating model">
+                        <div className="flex items-center rounded-sm border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 overflow-hidden" role="group" aria-label="Who runs this estate">
                             {(['shared', 'merged'] as const).map(m => (
                                 <Button
                                     key={m}
                                     size="sm"
                                     variant="bare"
                                     aria-pressed={operatingModel === m}
-                                    disabled={savingModel || !estateId}
+                                    disabled={savingModel || !activeEstateId}
                                     onClick={() => handleSaveModel(m)}
                                     className={`rounded-none px-3 text-2xs font-bold uppercase tracking-wide ${
                                         operatingModel === m
@@ -301,157 +300,225 @@ const OperationsCadenceView: React.FC = () => {
                                             : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-700'
                                     }`}
                                 >
-                                    {m === 'shared' ? 'Shared peers' : 'Merged'}
+                                    {MODEL_COPY[m].label}
                                 </Button>
                             ))}
                         </div>
                     </div>
                 </div>
 
-                {/* ── CSO security reporting line ── */}
-                <div className={`rounded-2xl ${CARD_ELEVATED} p-4 sm:p-5`}>
-                    <div className="flex items-start gap-3">
-                        <div className="flex-shrink-0 w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0">
-                            <h3 className={SECTION_TITLE}>Security reporting line (CSO)</h3>
-                            <p className="text-sm text-slate-600 dark:text-zinc-300 leading-relaxed mt-1.5">
-                                Gatehouse and security guards ordinarily report to the <strong>Chief Security Officer</strong>
-                                (or directly to the <strong>FM / merged lead</strong> where no CSO exists). The CSO coordinates
-                                day-to-day physical access, gatehouse stations, visitor and staff passes, and the incident log
-                                with the <strong>Facilities Manager</strong>, and escalates resident, rule or contract matters to the
-                                <strong> Property Manager</strong> or estate leadership. <strong>Both PM and FM receive urgent security and
-                                emergency alerts.</strong>
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2 flex items-start gap-1.5">
-                                <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" aria-hidden="true" />
-                                Security &amp; gatehouse logs are retained for {opsSettings?.logRetentionDays ?? 90} days
-                                {opsSettings?.logRetentionDays === 90 ? ' (the default)' : ''} and purged on schedule —
-                                configurable per estate in Security &amp; Access.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                {/* ── Role & responsibility matrix ── */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className={`rounded-2xl ${CARD_ELEVATED} p-4 sm:p-5`}>
-                        <div className="flex items-center gap-2.5 mb-3">
-                            <div className="w-8 h-8 rounded-lg bg-primary-50 dark:bg-primary-900/20 border border-primary-200 dark:border-primary-800/50 flex items-center justify-center text-primary-600 dark:text-primary-400">
-                                <Briefcase className="w-4 h-4" aria-hidden="true" />
-                            </div>
-                            <div>
-                                <h3 className={SECTION_TITLE}>Property Manager (PM)</h3>
-                                <p className="text-2xs text-slate-400 dark:text-zinc-500 uppercase tracking-widest">Business, financial &amp; legal health — NOI &amp; compliance</p>
-                            </div>
-                        </div>
-                        <ul className="space-y-2.5 text-sm text-slate-600 dark:text-zinc-300">
-                            <li><strong className="text-slate-800 dark:text-white">Financial management:</strong> service charge &amp; rent budgeting, billing, collections, arrears tracking, owner financial statements.</li>
-                            <li><strong className="text-slate-800 dark:text-white">Leasing &amp; tenant relations:</strong> vacancy marketing, tenant vetting, lease execution, renewals, rent reviews, dispute resolution.</li>
-                            <li><strong className="text-slate-800 dark:text-white">Legal &amp; statutory compliance:</strong> Nigerian tenancy compliance (e.g. Lagos State Tenancy Law 2011), statutory quit/demand notices, lease covenant enforcement, record-keeping.</li>
-                            <li><strong className="text-slate-800 dark:text-white">Asset strategy:</strong> CapEx planning and value-improvement recommendations.</li>
-                        </ul>
-                    </div>
-                    <div className={`rounded-2xl ${CARD_ELEVATED} p-4 sm:p-5`}>
-                        <div className="flex items-center gap-2.5 mb-3">
-                            <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 flex items-center justify-center text-amber-600 dark:text-amber-400">
-                                <Wrench className="w-4 h-4" aria-hidden="true" />
-                            </div>
-                            <div>
-                                <h3 className={SECTION_TITLE}>Facilities Manager (FM)</h3>
-                                <p className="text-2xs text-slate-400 dark:text-zinc-500 uppercase tracking-widest">Physical environment, MEP, security coordination &amp; HSE — uptime &amp; safety</p>
-                            </div>
-                        </div>
-                        <ul className="space-y-2.5 text-sm text-slate-600 dark:text-zinc-300">
-                            <li><strong className="text-slate-800 dark:text-white">Preventive &amp; corrective maintenance:</strong> generators/diesel plants, transformers/inverters, elevators, HVAC, plumbing, water treatment, common-area upkeep.</li>
-                            <li><strong className="text-slate-800 dark:text-white">Vendor &amp; contractor supervision (incl. security):</strong> CSO/guard coordination, cleaning crews, waste disposal, landscaping, specialist technicians — SLAs, job verification, sign-off.</li>
-                            <li><strong className="text-slate-800 dark:text-white">HSE &amp; physical security:</strong> fire extinguisher/hydrant readiness, emergency drills, electrical/fuel safety, gatehouse/access/CCTV/incident readiness, environmental compliance.</li>
-                            <li><strong className="text-slate-800 dark:text-white">Utilities &amp; common-area operations:</strong> power/diesel tracking, water supply, parking, gatehouse/visitor infrastructure.</li>
-                        </ul>
-                    </div>
-                </div>
-
-                {/* ── Notification routing (the honest model) ── */}
-                <div className={`rounded-2xl ${CARD_ELEVATED} p-4 sm:p-5`}>
-                    <h3 className={SECTION_TITLE}>Notification routing — who hears what</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
-                        <div className={`rounded-lg border ${BORDER_STANDARD} p-3 bg-slate-50/60 dark:bg-zinc-800/40`}>
-                            <p className="text-2xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 mb-1.5">PM-focused</p>
-                            <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">Leases, renewals, rent &amp; service-charge billing, arrears and payment proofs, tenancy disputes, statutory notice timelines, owner financial reports.</p>
-                        </div>
-                        <div className={`rounded-lg border ${BORDER_STANDARD} p-3 bg-slate-50/60 dark:bg-zinc-800/40`}>
-                            <p className="text-2xs font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-1.5">FM-focused</p>
-                            <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">Maintenance/fault tickets, generator/power/water &amp; MEP alerts, vendor SLAs, HSE/safety reminders, gatehouse/CSO escalations.</p>
-                        </div>
-                        <div className={`rounded-lg border ${BORDER_STANDARD} p-3 bg-slate-50/60 dark:bg-zinc-800/40`}>
-                            <p className="text-2xs font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-1.5">Shared / cross-domain</p>
-                            <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">Estate-wide emergencies, security incidents, cross-domain resident escalations, threshold-gated vendor/financial approvals, overdue cadence items.</p>
-                        </div>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-3">
-                        Delivery rides each user's own channels (in-app, email, WhatsApp) and event toggles — set yours in
-                        <button type="button" onClick={() => navigateTo('settings', null, { section: 'notification-settings' })} className="text-primary-600 dark:text-primary-400 font-semibold hover:underline ml-1">
-                            Settings → Notifications
-                        </button>. Cadence tasks you create notify their assignees the moment they're assigned.
-                    </p>
-                </div>
-
-                {/* ── The cadence checklists ── */}
-                <div className="space-y-3">
-                    <h3 className={SECTION_TITLE}>Operating cadence — {lens === 'all' ? 'full estate calendar' : `${lens.toUpperCase()} lens`}</h3>
-                    {(Object.keys(CADENCE) as CadenceKey[]).map(k => {
-                        const group = CADENCE[k];
-                        const items = group.items.filter(i => itemVisible(i, lens));
+                {/* ── The work: recurring duties, shortest cycle first ── */}
+                <div className="space-y-4">
+                    {CYCLE_ORDER.map(cycle => {
+                        const group = CADENCE[cycle];
+                        const items = cycleItems(cycle, lens);
                         if (items.length === 0) return null;
+                        const { done, total } = cycleProgress(cycle, items, savedProgress);
+                        const pct = total === 0 ? 0 : Math.round((done / total) * 100);
                         return (
-                            <DisclosureGroup
-                                key={k}
-                                title={group.label}
-                                badge={`${items.length} item${items.length === 1 ? '' : 's'}`}
-                                description={group.description}
-                                defaultOpen={k === 'weekly'}
+                            <section
+                                key={cycle}
+                                aria-labelledby={`ops-cycle-${cycle}`}
+                                className={`rounded-md ${CARD_ELEVATED} p-4 sm:p-5`}
                             >
-                                <ul className="space-y-1.5">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <h3
+                                            id={`ops-cycle-${cycle}`}
+                                            className="text-sm font-bold text-slate-900 dark:text-white tracking-tight"
+                                        >
+                                            {group.label}
+                                        </h3>
+                                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">{group.blurb}</p>
+                                    </div>
+                                    <span className="text-2xs font-semibold tabular-nums text-slate-500 dark:text-zinc-400">
+                                        {done} of {total} done
+                                    </span>
+                                </div>
+
+                                <div
+                                    className="mt-3 h-1 rounded-full bg-slate-100 dark:bg-zinc-700 overflow-hidden"
+                                    role="progressbar"
+                                    aria-label={`${group.label} progress`}
+                                    aria-valuenow={done}
+                                    aria-valuemin={0}
+                                    aria-valuemax={total}
+                                >
+                                    <div
+                                        className={`h-full transition-all duration-300 ${done === total ? 'bg-emerald-500' : 'bg-primary-500'}`}
+                                        style={{ width: `${pct}%` }}
+                                    />
+                                </div>
+
+                                <ul className="mt-4 space-y-2">
                                     {items.map(item => {
-                                        const meta = DOMAIN_META[item.domain];
+                                        const meta = DOMAIN_LABELS[item.domain];
+                                        const ticked = progressFor(cycle, item);
                                         return (
                                             <li
                                                 key={item.title}
-                                                className={`group flex items-start gap-3 rounded-lg border ${BORDER_STANDARD} bg-white dark:bg-zinc-800/60 px-3 py-2.5 transition-colors hover:border-primary-200 dark:hover:border-primary-800/60`}
+                                                className={`flex flex-wrap items-start gap-3 rounded-sm border px-3 py-2.5 transition-colors ${
+                                                    ticked
+                                                        ? `border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-900/10 ${BORDER_STANDARD}`
+                                                        : `${BORDER_STANDARD} bg-white dark:bg-zinc-800/60 hover:border-primary-200 dark:hover:border-primary-800/60`
+                                                }`}
                                             >
-                                                <span className="flex-shrink-0 mt-0.5 text-slate-400 dark:text-zinc-500">{meta.icon}</span>
-                                                <div className="min-w-0 flex-1">
-                                                    <p className="text-sm font-semibold text-slate-800 dark:text-zinc-100 leading-snug">{item.title}</p>
-                                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">{item.detail}</p>
-                                                    <span className="inline-flex mt-1.5 px-1.5 py-0 text-3xs font-black uppercase tracking-widest rounded bg-slate-100 dark:bg-zinc-700 text-slate-500 dark:text-zinc-400">
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    iconOnly
+                                                    icon={ticked ? Check : undefined}
+                                                    role="checkbox"
+                                                    aria-checked={ticked}
+                                                    aria-label={`Mark "${item.title}" done for ${group.label.toLowerCase()}`}
+                                                    onClick={() => handleToggle(cycle, item)}
+                                                    className={`mt-0.5 flex-shrink-0 ${
+                                                        ticked
+                                                            ? 'border-emerald-400 bg-emerald-500 text-white hover:bg-emerald-600 dark:border-emerald-500'
+                                                            : 'text-transparent'
+                                                    }`}
+                                                >
+                                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                                </Button>
+                                                <div className="min-w-[200px] flex-1">
+                                                    <p className={`text-sm font-semibold leading-snug ${
+                                                        ticked
+                                                            ? 'text-slate-500 dark:text-zinc-500 line-through'
+                                                            : 'text-slate-800 dark:text-zinc-100'
+                                                    }`}>
+                                                        {item.title}
+                                                    </p>
+                                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                                                        {item.detail}
+                                                    </p>
+                                                    <span className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-slate-100 dark:bg-zinc-700 text-slate-500 dark:text-zinc-400 text-3xs font-bold uppercase tracking-widest">
+                                                        {DOMAIN_ICONS[item.domain]}
                                                         {meta.short}
                                                     </span>
                                                 </div>
-                                                <div className="flex-shrink-0">
+                                                <div className="ml-auto flex-shrink-0">
                                                     <Button
                                                         size="sm"
                                                         variant="outline"
                                                         icon={Plus}
-                                                        onClick={() => createTask(k, item)}
+                                                        onClick={() => createTask(cycle, item)}
                                                         title={`Create a task: ${item.title}`}
                                                         aria-label={`Create a task: ${item.title}`}
                                                     >
-                                                        Task
+                                                        Create task
                                                     </Button>
                                                 </div>
                                             </li>
                                         );
                                     })}
                                 </ul>
-                            </DisclosureGroup>
+                            </section>
                         );
                     })}
                 </div>
 
-                <p className="text-2xs text-slate-400 dark:text-zinc-500 text-center pt-2 pb-6">
-                    Cadence items are guidance — real dates live in your Tasks and Calendar. Sensitive actions in this
-                    workspace (operating-model changes) are audit-logged with actor, timestamp and estate scope.
+                {/* ── Reference, collapsed: who does what ── */}
+                <DisclosureGroup
+                    title="Who does what on this estate"
+                    description="The property manager, the facilities manager and the security line — in plain words."
+                    defaultOpen={false}
+                >
+                    <div className="space-y-4">
+                        <div className="flex items-start gap-3">
+                            <div className="flex-shrink-0 w-8 h-8 rounded-md bg-primary-50 dark:bg-primary-900/20 border border-primary-200 dark:border-primary-800/50 flex items-center justify-center text-primary-600 dark:text-primary-400">
+                                <Briefcase className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Property Manager (PM)</h4>
+                                <p className="text-sm text-slate-600 dark:text-zinc-300 leading-relaxed mt-1">
+                                    Runs the money and the leases: service charge and rent, billing and arrears, lease
+                                    renewals and tenancy compliance (including Lagos State Tenancy Law 2011), and the
+                                    financial reports owners receive.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                            <div className="flex-shrink-0 w-8 h-8 rounded-md bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 flex items-center justify-center text-amber-600 dark:text-amber-400">
+                                <Wrench className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Facilities Manager (FM)</h4>
+                                <p className="text-sm text-slate-600 dark:text-zinc-300 leading-relaxed mt-1">
+                                    Runs the estate itself: preventive and emergency maintenance on generators, transformers,
+                                    lifts, HVAC, plumbing and water treatment; vendor and contractor supervision, including
+                                    guards; fire and safety readiness; power, water, parking and the gatehouse.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                            <div className="flex-shrink-0 w-8 h-8 rounded-md bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Security reporting line (CSO)</h4>
+                                <p className="text-sm text-slate-600 dark:text-zinc-300 leading-relaxed mt-1">
+                                    Guards report to the <strong>Chief Security Officer</strong> — or directly to the{' '}
+                                    <strong>facilities manager</strong> where there is no CSO. The CSO looks after access, the
+                                    gatehouse, visitor and staff passes and the incident log, and takes resident, rule or
+                                    contract issues to the property manager. Both PM and FM receive urgent security and
+                                    emergency alerts.
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2 flex items-start gap-1.5">
+                                    <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                                    Security &amp; gatehouse logs are kept for {opsSettings?.logRetentionDays ?? 90} days
+                                    {opsSettings?.logRetentionDays === 90 ? ' (the default)' : ''} — change it per estate in
+                                    Security &amp; Access.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </DisclosureGroup>
+
+                {/* ── Reference, collapsed: alerts ── */}
+                <DisclosureGroup
+                    title="Notification routing"
+                    description="Who hears about what, and where to change it."
+                    defaultOpen={false}
+                >
+                    <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className={`rounded-sm border ${BORDER_STANDARD} p-3 bg-slate-50/60 dark:bg-zinc-800/40`}>
+                                <p className="text-2xs font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400 mb-1.5">Property manager</p>
+                                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                    Leases, renewals, billing and arrears, tenancy disputes, statutory notice dates, owner reports.
+                                </p>
+                            </div>
+                            <div className={`rounded-sm border ${BORDER_STANDARD} p-3 bg-slate-50/60 dark:bg-zinc-800/40`}>
+                                <p className="text-2xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-1.5">Facilities manager</p>
+                                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                    Maintenance tickets, power, water and plant alerts, vendor SLAs, safety reminders, gatehouse escalations.
+                                </p>
+                            </div>
+                            <div className={`rounded-sm border ${BORDER_STANDARD} p-3 bg-slate-50/60 dark:bg-zinc-800/40`}>
+                                <p className="text-2xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-1.5">Both</p>
+                                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                    Emergencies, security incidents, resident escalations, approvals above threshold, overdue checklist items.
+                                </p>
+                            </div>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-zinc-400">
+                            Delivery rides each user's own channels (in-app, email, WhatsApp) and event toggles — set yours in
+                            <button
+                                type="button"
+                                onClick={() => navigateTo('settings', null, { section: 'notification-settings' })}
+                                className="text-primary-600 dark:text-primary-400 font-semibold hover:underline ml-1"
+                            >
+                                Settings → Notifications
+                            </button>. A task created from this page notifies the person it is assigned to.
+                        </p>
+                    </div>
+                </DisclosureGroup>
+
+                <p className="text-2xs text-slate-400 dark:text-zinc-500 text-center pt-1 pb-6">
+                    Checklist ticks are per period and per estate. Changing who runs the estate is logged with the actor,
+                    timestamp and estate scope.
                 </p>
             </div>
         </div>

@@ -77,6 +77,10 @@ export const getEstateOperationsSettings = query({
     return {
       operatingModel,
       logRetentionDays: clampRetention(estate?.logRetentionDays ?? DEFAULT_LOG_RETENTION_DAYS),
+      // 2026-12-16: the estate's checklist ticks. The VIEW decides whether a
+      // tick still counts (it compares doneAt with the current period start),
+      // so this stays a dumb read — no server-side clock to keep in sync.
+      cadenceProgress: Array.isArray(row?.cadenceProgress) ? row.cadenceProgress : [],
       updatedAt: row?.updatedAt ?? null,
     };
   },
@@ -161,7 +165,70 @@ export const setOperationalRole = mutation({
   },
 });
 
-// ─── 4. Daily retention purge (cron) ────────────────────────────────────
+// ─── 4. Checklist tick (per estate, per cadence item) ───────────────────
+// 2026-12-16 (owner direction): the Estate Operations checklists are a
+// working checklist. One entry per (cycle, item) — ticking again overwrites
+// the same key, un-ticking removes it, so the array stays bounded by the
+// checklist's size. No audit row: a checklist tick is not a sensitive action
+// (the operating-model change above is). No cron either: the reader compares
+// doneAt against the current period start, so an old tick simply stops
+// counting when the next period begins.
+export const setCadenceItemDone = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    cycle: v.string(),
+    itemKey: v.string(),
+    done: v.boolean(),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const user = await requireStaffCaller(ctx, {
+      userEmail: args.userEmail,
+      sessionToken: args.sessionToken,
+      firmId: args.firmId,
+    });
+    await assertEstateInFirm(ctx, args.propertyId, String(user.firmId ?? args.firmId));
+
+    const CYCLES = ["weekly", "monthly", "quarterly", "annual"] as const;
+    const cycle = (CYCLES as readonly string[]).includes(args.cycle) ? args.cycle : null;
+    if (!cycle) throw new Error("Unknown checklist cycle.");
+    if (!args.itemKey || args.itemKey.length > 200) {
+      throw new Error("Unknown checklist item.");
+    }
+
+    const key = `${cycle}::${args.itemKey}`;
+    const now = Date.now();
+    const existing: any = await ctx.db
+      .query("estate_operations_settings")
+      .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
+      .first();
+
+    const progress: any[] = Array.isArray(existing?.cadenceProgress) ? existing.cadenceProgress : [];
+    const next = progress.filter((p: any) => p?.key !== key);
+    if (args.done) {
+      next.push({ key, cycle, itemKey: args.itemKey, doneAt: now, doneBy: String(user._id) });
+    }
+
+    if (existing) {
+      await ctx.db.patch(existing._id, { cadenceProgress: next, updatedAt: now });
+    } else {
+      await ctx.db.insert("estate_operations_settings", {
+        firmId: args.firmId,
+        propertyId: args.propertyId,
+        operatingModel: "shared",
+        cadenceProgress: next,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    return { success: true, key, done: args.done };
+  },
+});
+
+// ─── 5. Daily retention purge (cron) ────────────────────────────────────
 // Per estate: delete CONCLUDED visitor-pass records (any status other than
 // 'active') whose visit concluded (checkedOutAt ?? expiresAt ?? createdAt)
 // is older than the estate's retention window. An audit row records every

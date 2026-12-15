@@ -691,28 +691,36 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         >
                             <div className="space-y-6">
                                 <div>
-                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">One workspace, three lenses</h4>
-                                    <p className="text-sm">Operations (in the sidebar) is a <strong>single unified workspace</strong> — never separate PM and FM pages. Filter pills (<strong>All · PM · FM · Shared</strong>) switch the lens in one tap; the lens defaults to <strong>your primary operational role</strong> (set it once and it's remembered on your profile). Shared/CSO items appear under PM <em>and</em> FM — they are the cross-domain handoffs; the <strong>Shared</strong> lens shows only those.</p>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">What the page is for</h4>
+                                    <p className="text-sm">Operations (in the sidebar) answers one question: <strong>what has to happen at this estate, and when?</strong> The page opens on the work — the recurring duties for this week, this month, this quarter and this year — and keeps the reference material (who does what, how alerts travel) collapsed below it. There are no separate PM and FM pages: it is one workspace, and the filter pills decide what you see.</p>
                                 </div>
                                 <div>
-                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Operating model: shared peers or merged</h4>
-                                    <p className="text-sm">Per estate, choose <strong>Shared peers</strong> (PM and FM as co-equal domain leads — deliberately no rank between them, governed by domain-scoped permissions and authenticated audit rows) or <strong>Merged</strong> (one operator/team holds both — common in smaller portfolios). Changing it is audit-logged with actor, timestamp and estate scope.</p>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Tick it off, then it resets itself</h4>
+                                    <p className="text-sm">Every checklist item has a tick box. A tick counts for <strong>the current period only</strong> — tick something on Monday and it stays ticked until the week ends, then clears on its own when the next week starts (the same for month, quarter and year). Each cycle shows <em>2 of 4 done</em> and a progress bar, so a walk of the estate tells you what is left.</p>
                                 </div>
                                 <div>
-                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Duties: who owns what</h4>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Turn a duty into a task</h4>
+                                    <p className="text-sm">Every item has a <strong>Create task</strong> button. It opens the task form already filled in — the checklist item as the title, the detail as the description, and you as the assignee — so the work lands on someone's list and they are notified. The checklists are guidance; real dates live in your Tasks and Calendar.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Filtering by role</h4>
+                                    <p className="text-sm">The pills — <strong>Everyone · PM · FM · Shared</strong> — narrow the list to one area. The page opens on your own role if you have set one (choose a pill once and it is remembered on your profile). Shared and security duties appear under both PM and FM, because they are the handoffs between the two; the <strong>Shared</strong> pill shows only those.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Who runs the estate</h4>
+                                    <p className="text-sm">Each estate is set to either <strong>Two leads</strong> (the property manager and the facilities manager each own their area, with equal standing) or <strong>One operator</strong> (one person or team covers both roles — common on smaller estates). Changing it is logged with the actor, timestamp and estate scope.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Who does what</h4>
                                     <ul className="list-disc pl-5 space-y-1 text-sm">
-                                        <li><strong>PM (business, financial &amp; legal health):</strong> service charge &amp; rent budgeting, billing, collections, arrears, owner statements; leasing, vetting, renewals, rent reviews, disputes; Nigerian tenancy compliance (e.g. Lagos State Tenancy Law 2011), statutory notices; CapEx strategy.</li>
-                                        <li><strong>FM (physical environment, MEP, security coordination &amp; HSE):</strong> preventive/corrective maintenance (generators, transformers, lifts, HVAC, plumbing, water treatment); vendor supervision incl. security (SLAs, verification, sign-off); fire/hydrant readiness, drills, electrical &amp; fuel safety, gatehouse/access/CCTV readiness; utilities and common areas.</li>
-                                        <li><strong>CSO (security reporting line):</strong> guards report to the CSO (or directly to the FM / merged lead where no CSO exists); the CSO coordinates physical access, gatehouse stations, visitor/staff passes and incident logs with the FM, and escalates resident, rule or contract matters to the PM or estate leadership. Both PM and FM receive urgent security and emergency alerts.</li>
+                                        <li><strong>Property manager (PM):</strong> service charge and rent, billing, arrears and owner reports; leasing, vetting, renewals, rent reviews and disputes; Nigerian tenancy compliance (e.g. Lagos State Tenancy Law 2011) and statutory notices; CapEx planning.</li>
+                                        <li><strong>Facilities manager (FM):</strong> preventive and emergency maintenance (generators, transformers, lifts, HVAC, plumbing, water treatment); vendor and contractor supervision, including guards; fire and hydrant readiness, drills, electrical and fuel safety, gatehouse, access and CCTV; utilities and common areas.</li>
+                                        <li><strong>Security (CSO):</strong> guards report to the CSO — or directly to the facilities manager where there is no CSO. The CSO looks after access, the gatehouse, visitor and staff passes and the incident log, and takes resident, rule or contract issues to the property manager. Both PM and FM receive urgent security and emergency alerts.</li>
                                     </ul>
                                 </div>
                                 <div>
-                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Cadence checklists → real tasks</h4>
-                                    <p className="text-sm">Weekly, monthly, quarterly and annual checklists are built in (diesel reconciliation, SLA reviews, arrears audits, HSE readiness, the 90-day lease-expiry lookahead, the annual budget…). Every item has a <strong>Task</strong> button that opens the task form prefilled and assigned — the assignee is notified the moment it's created.</p>
-                                </div>
-                                <div>
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Notification routing</h4>
-                                    <p className="text-sm">Delivery rides each user's own channels (in-app, email, WhatsApp) and event toggles — set yours in Settings → Notifications. PM-focused: leases, billing, arrears, statutory timelines, owner reports. FM-focused: maintenance/MEP alerts, vendor SLAs, HSE reminders, gatehouse escalations. Shared: estate-wide emergencies, security incidents, cross-domain escalations, overdue cadence items.</p>
+                                    <p className="text-sm">Delivery rides each user's own channels (in-app, email, WhatsApp) and event toggles — set yours in Settings → Notifications. Property-manager alerts: leases, billing, arrears, statutory timelines, owner reports. Facilities alerts: maintenance and plant alerts, vendor SLAs, safety reminders, gatehouse escalations. Both: estate-wide emergencies, security incidents, cross-domain escalations, overdue checklist items.</p>
                                 </div>
                             </div>
                         </AccordionItem>}

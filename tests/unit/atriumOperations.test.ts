@@ -1,11 +1,30 @@
 /**
- * atriumOperations suite — the 2026-12-15 owner brief, Chunks 2 + retention:
+ * atriumOperations suite — the Estate Operations workspace, rebuilt
+ * 2026-12-16 (owner direction) plus the gate-log retention chunk.
  *
- *   - The unified PM/FM/CSO cadence workspace: ONE workspace (never separate
- *     PM/FM pages), role-filtered lens pills defaulting to the user's
- *     operational role, per-estate shared/merged operating model (audited),
- *     real one-click task creation, the CSO reporting line, and honest
- *     notification-routing guidance.
+ * THE REBUILT PAGE (2026-12-16):
+ *   - The work comes FIRST. The recurring duties are the page's body; the
+ *     reference material (who does what, notification routing) sits below
+ *     them, collapsed, in plain words.
+ *   - The old "explanation wall" is gone. The page must not open with the
+ *     "Who's lens is this?" explainer, the operating-model essay, the CSO
+ *     paragraph or the PM/FM duty matrix.
+ *   - The checklists are a WORKING checklist: each item is tickable for the
+ *     current period, and the tick clears itself when the period rolls over
+ *     (a pure clock in src/utils/operationsCadence.ts, tested below with
+ *     real dates rather than string matching).
+ *   - Plain language: "Who runs this estate" (two leads / one operator)
+ *     replaces the shared-peers/merged essay, and every cadence item says
+ *     what to do in words an estate manager uses.
+ *
+ * STILL PINNED FROM THE 2026-12-15 BRIEF (do not regress):
+ *   - ONE workspace, never separate PM/FM pages, property-scoped.
+ *   - Lens pills All/PM/FM/Shared with live counts, defaulting to the
+ *     signed-in user's operational role and persisted self-service.
+ *   - Per-estate shared/merged operating model, audited.
+ *   - One-click cadence tasks are REAL tasks (newTask modal, prefilled).
+ *   - The CSO security reporting line and the PM/FM duties stay available.
+ *   - Notification routing stays honest (per-user channels, no role engine).
  *   - 90-day gate-log retention: per-estate setting (30–180, default 90),
  *     a daily purge cron with per-batch audit rows, and resident personal
  *     history clearing that NEVER touches the estate audit chain.
@@ -13,11 +32,23 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  CADENCE,
+  CYCLE_ORDER,
+  cadenceProgressKey,
+  cycleItems,
+  cycleProgress,
+  cycleStart,
+  isDoneInCycle,
+  itemVisible,
+  lensCounts,
+  type CadenceProgressEntry,
+} from "../../src/utils/operationsCadence";
 
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
-describe("Chunk 2 — the unified cadence workspace exists as ONE workspace", () => {
+describe("Rebuilt page — the work comes first, the explanation does not", () => {
   it("the view is routed + product-scoped (Atrium + Komplete bridge; never standalone Vega)", () => {
     const types = read("src/types.ts");
     expect(types).toContain("'operations'");
@@ -29,13 +60,215 @@ describe("Chunk 2 — the unified cadence workspace exists as ONE workspace", ()
     expect(sidebar).toMatch(/\{hasPropertyFeatures && \(\s*\n\s*<NavItemLink\s*\n\s*item=\{\{ view: 'operations', text: 'Operations'/);
   });
 
-  it("the workspace carries the lens pills (All/PM/FM/Shared) with live counts", () => {
+  it("the old explanation wall is gone from the top of the page", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    // 2026-12-16 (owner direction): "why do we have to have all that
+    // explanation at the top of the page… very redundant and not very
+    // useful." None of these headings may come back.
+    expect(view).not.toContain("Who's lens is this?");
+    expect(view).not.toContain("Operating model —");
+    expect(view).not.toContain("Notification routing — who hears what");
+    // No essay-sized paragraphs above the checklists: the first block inside
+    // the page body is the filter card, the second is the cadence itself.
+    expect(view).toContain("{/* ── The work: recurring duties, shortest cycle first ── */}");
+    const bodyStart = view.indexOf("flex-grow overflow-y-auto");
+    const cadenceStart = view.indexOf("{/* ── The work: recurring duties");
+    const referenceStart = view.indexOf('title="Who does what on this estate"');
+    expect(bodyStart).toBeGreaterThan(-1);
+    expect(cadenceStart).toBeGreaterThan(bodyStart);
+    expect(referenceStart).toBeGreaterThan(cadenceStart);
+  });
+
+  it("the reference material is collapsed, not occupying the page", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toMatch(/title="Who does what on this estate"[\s\S]{0,200}?defaultOpen=\{false\}/);
+    expect(view).toMatch(/title="Notification routing"[\s\S]{0,200}?defaultOpen=\{false\}/);
+  });
+
+  it("the page is written in plain words (no governance vocabulary)", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("Who runs this estate");
+    expect(view).toContain("Two leads");
+    expect(view).toContain("One operator");
+    expect(view).toContain("The property manager and the facilities manager each own their area, with equal standing.");
+    expect(view).toContain("One person or team covers both roles — common on smaller estates.");
+    // The jargon the owner could not parse is retired.
+    expect(view).not.toContain("co-equal domain leads");
+    expect(view).not.toContain("domain-scoped permissions and authenticated audit rows");
+  });
+});
+
+describe("Rebuilt page — the checklists are a working checklist", () => {
+  it("every cadence item is tickable, and the tick is per period", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("role=\"checkbox\"");
+    expect(view).toContain("aria-checked={ticked}");
+    expect(view).toContain("handleToggle(cycle, item)");
+    expect(view).toContain("api.estateOperations.setCadenceItemDone");
+    // Optimistic: the checkbox answers on the tap, the server confirms it.
+    expect(view).toContain("const [pendingTicks, setPendingTicks]");
+    // The page says what a tick means.
+    expect(view).toContain("ticks clear when the next period starts");
+  });
+
+  it("the backend tick mutation is guarded, bounded and keyed per item", () => {
+    const mod = read("convex/estateOperations.ts");
+    expect(mod).toContain("export const setCadenceItemDone = mutation({");
+    expect(mod).toContain('const key = `${cycle}::${args.itemKey}`;');
+    // Guarded: strict staff caller + estate-in-firm assertion.
+    expect(mod).toMatch(/setCadenceItemDone = mutation\(\{[\s\S]*?requireStaffCaller/);
+    expect(mod).toMatch(/setCadenceItemDone = mutation\(\{[\s\S]*?assertEstateInFirm/);
+    // Bounded: un-ticking removes the key, re-ticking overwrites it.
+    expect(mod).toContain("const next = progress.filter((p: any) => p?.key !== key);");
+    expect(mod).toContain("if (args.done) {");
+    // The unknown-cycle / empty-item paths are rejected.
+    expect(mod).toContain('throw new Error("Unknown checklist cycle.")');
+    expect(mod).toContain('throw new Error("Unknown checklist item.")');
+  });
+
+  it("the schema declares the tick store and the query returns it", () => {
+    const schema = read("convex/schema.ts");
+    expect(schema).toContain("cadenceProgress: v.optional(v.array(v.object({");
+    expect(schema).toContain("key: v.string(),               // `${cycle}::${itemKey}`");
+    expect(schema).toContain("doneAt: v.number()");
+    const mod = read("convex/estateOperations.ts");
+    expect(mod).toContain("cadenceProgress: Array.isArray(row?.cadenceProgress) ? row.cadenceProgress : []");
+  });
+});
+
+describe("The cadence clock — pure logic, real dates", () => {
+  // A Wednesday, 2026-12-16 10:00 local time.
+  const WEDNESDAY = new Date(2026, 11, 16, 10, 0, 0).getTime();
+  // The Monday that week started: 2026-12-14 00:00.
+  const MONDAY = new Date(2026, 11, 14, 0, 0, 0).getTime();
+
+  it("the weekly window starts on Monday, not Sunday", () => {
+    expect(cycleStart("weekly", WEDNESDAY)).toBe(MONDAY);
+    // Sunday 2026-12-20 still belongs to the week that began on the 14th.
+    const sunday = new Date(2026, 11, 20, 23, 30).getTime();
+    expect(cycleStart("weekly", sunday)).toBe(MONDAY);
+    // The following Monday starts a new window.
+    const nextMonday = new Date(2026, 11, 21, 0, 0, 1).getTime();
+    expect(cycleStart("weekly", nextMonday)).toBe(new Date(2026, 11, 21).getTime());
+  });
+
+  it("the monthly, quarterly and annual windows start on their first day", () => {
+    expect(cycleStart("monthly", WEDNESDAY)).toBe(new Date(2026, 11, 1).getTime());
+    expect(cycleStart("quarterly", WEDNESDAY)).toBe(new Date(2026, 9, 1).getTime()); // Q4 = October
+    expect(cycleStart("quarterly", new Date(2026, 1, 11).getTime())).toBe(new Date(2026, 0, 1).getTime()); // Q1
+    expect(cycleStart("quarterly", new Date(2026, 5, 11).getTime())).toBe(new Date(2026, 3, 1).getTime()); // Q2
+    expect(cycleStart("quarterly", new Date(2026, 8, 11).getTime())).toBe(new Date(2026, 6, 1).getTime()); // Q3
+    expect(cycleStart("annual", WEDNESDAY)).toBe(new Date(2026, 0, 1).getTime());
+  });
+
+  it("a tick counts only inside its own period — and clears on rollover", () => {
+    const entry: CadenceProgressEntry = {
+      key: cadenceProgressKey("weekly", CADENCE.weekly.items[0].title),
+      cycle: "weekly",
+      itemKey: CADENCE.weekly.items[0].title,
+      doneAt: new Date(2026, 11, 15, 9, 0).getTime(), // Tuesday
+    };
+    // Same week → done.
+    expect(isDoneInCycle(entry, "weekly", WEDNESDAY)).toBe(true);
+    // The tick belongs to another cycle → not done there.
+    expect(isDoneInCycle(entry, "monthly", WEDNESDAY)).toBe(false);
+    // Next week, the same stored tick no longer counts.
+    const nextWeek = new Date(2026, 11, 23, 9, 0).getTime();
+    expect(isDoneInCycle(entry, "weekly", nextWeek)).toBe(false);
+    // But it still counts for December's monthly checklist.
+    expect(isDoneInCycle({ ...entry, cycle: "monthly" }, "monthly", nextWeek)).toBe(true);
+    // No entry at all → not done.
+    expect(isDoneInCycle(undefined, "weekly", WEDNESDAY)).toBe(false);
+  });
+
+  it("cycle progress counts only ticks that are still current", () => {
+    const items = CADENCE.weekly.items;
+    const key = (i: number) => cadenceProgressKey("weekly", items[i].title);
+    const progress: CadenceProgressEntry[] = [
+      { key: key(0), cycle: "weekly", itemKey: items[0].title, doneAt: new Date(2026, 11, 15).getTime() },
+      { key: key(1), cycle: "weekly", itemKey: items[1].title, doneAt: new Date(2026, 11, 8).getTime() }, // last week
+      { key: key(2), cycle: "monthly", itemKey: "unrelated", doneAt: new Date(2026, 11, 15).getTime() },
+    ];
+    expect(cycleProgress("weekly", items, progress, WEDNESDAY)).toEqual({ done: 1, total: 4 });
+    expect(cycleProgress("weekly", items, undefined, WEDNESDAY)).toEqual({ done: 0, total: 4 });
+    expect(cycleProgress("weekly", [], progress, WEDNESDAY)).toEqual({ done: 0, total: 0 });
+  });
+});
+
+describe("The cadence content — the owner's duties, in plain words", () => {
+  it("carries the weekly/monthly/quarterly/annual items", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    const content = read("src/utils/operationsCadence.ts");
+    for (const title of [
+      "Generator runtime & diesel/power reconciliation",
+      "Service charge & utility collection / arrears audit",
+      "Fire safety & HSE / security readiness audit",
+      "Lease expiry & renewal pipeline (90-day lookahead)",
+      "Annual estate service-charge budget & tariff review",
+      "Annual owner / estate general meeting operational report",
+      "Security / gatehouse incident log review",
+    ]) {
+      expect(content).toContain(title);
+      expect(view).not.toContain(title); // content lives in the util, not inline JSX
+    }
+    expect(CYCLE_ORDER).toEqual(["weekly", "monthly", "quarterly", "annual"]);
+    expect(Object.keys(CADENCE)).toEqual(["weekly", "monthly", "quarterly", "annual"]);
+  });
+
+  it("every item explains itself in a full sentence, not a fragment of jargon", () => {
+    for (const cycle of CYCLE_ORDER) {
+      for (const item of CADENCE[cycle].items) {
+        expect(item.detail.length).toBeGreaterThan(40);
+        expect(item.detail).toMatch(/[a-z]/); // plain words, not an all-caps code
+        expect(item.title.length).toBeGreaterThan(8);
+      }
+    }
+  });
+
+  it("each cycle has a plain one-line purpose", () => {
+    expect(CADENCE.weekly.blurb).toBe("The checks that keep the estate running.");
+    expect(CADENCE.monthly.blurb).toBe("Money, vendors and the plant.");
+    expect(CADENCE.quarterly.blurb).toContain("Readiness");
+    expect(CADENCE.annual.blurb).toContain("Budget");
+  });
+});
+
+describe("Lens — one workspace, four views of the same duties", () => {
+  it("the lens pills carry live counts for every view", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("<FilterChipBar<Lens>");
-    expect(view).toMatch(/\{ key: 'all', label: 'All', count: lensCounts\.all \}/);
-    expect(view).toMatch(/\{ key: 'pm', label: 'PM', count: lensCounts\.pm \}/);
-    expect(view).toMatch(/\{ key: 'fm', label: 'FM', count: lensCounts\.fm \}/);
-    expect(view).toMatch(/\{ key: 'shared', label: 'Shared', count: lensCounts\.shared \}/);
+    expect(view).toMatch(/\{ key: 'all', label: 'Everyone', count: counts\.all \}/);
+    expect(view).toMatch(/\{ key: 'pm', label: 'PM', count: counts\.pm \}/);
+    expect(view).toMatch(/\{ key: 'fm', label: 'FM', count: counts\.fm \}/);
+    expect(view).toMatch(/\{ key: 'shared', label: 'Shared', count: counts\.shared \}/);
+    // The counts come from the cadence itself, not a hand-written table.
+    const counts = lensCounts("all");
+    expect(counts.all).toBe(16);
+    expect(counts.pm).toBe(8);
+    expect(counts.fm).toBe(11);
+    expect(counts.shared).toBe(3);
+  });
+
+  it("shared and security duties appear under both PM and FM, and only under Shared", () => {
+    const weekly = CADENCE.weekly.items;
+    const gateLog = weekly.find(i => i.title === "Security / gatehouse incident log review");
+    const generator = weekly.find(i => i.title === "Generator runtime & diesel/power reconciliation");
+    const arrears = CADENCE.monthly.items.find(i => i.title.includes("arrears"));
+    expect(gateLog?.domain).toBe("cso");
+    expect(itemVisible(gateLog!, "pm")).toBe(true);
+    expect(itemVisible(gateLog!, "fm")).toBe(true);
+    expect(itemVisible(gateLog!, "shared")).toBe(true);
+    expect(generator?.domain).toBe("fm");
+    expect(itemVisible(generator!, "pm")).toBe(false);
+    expect(itemVisible(generator!, "fm")).toBe(true);
+    expect(itemVisible(generator!, "shared")).toBe(false);
+    expect(arrears?.domain).toBe("pm");
+    expect(itemVisible(arrears!, "fm")).toBe(false);
+    expect(cycleItems("weekly", "shared")).toHaveLength(1);
+    // PM keeps the cross-domain handoffs (the gate-log review) but not the
+    // FM-only plant checks; FM keeps both.
+    expect(cycleItems("weekly", "pm")).toHaveLength(1);
+    expect(cycleItems("weekly", "fm")).toHaveLength(4);
   });
 
   it("the lens defaults to the signed-in user's primary operational role", () => {
@@ -45,21 +278,23 @@ describe("Chunk 2 — the unified cadence workspace exists as ONE workspace", ()
     // Choosing a lens persists it as the user's default (self-service).
     expect(view).toContain("saveRole({ role: role ?? undefined, userEmail, sessionToken })");
   });
+});
 
-  it("the per-estate operating model supports shared peers AND merged (audited save)", () => {
+describe("Still pinned from the 2026-12-15 brief", () => {
+  it("the per-estate operating model supports two leads AND one operator (audited save)", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("const operatingModel: 'shared' | 'merged'");
     expect(view).toContain("api.estateOperations.getEstateOperationsSettings");
     expect(view).toContain("api.estateOperations.saveEstateOperatingModel");
-    // Both operating models get honest copy (co-equal peers vs one operator).
-    expect(view).toContain("PM and FM are co-equal domain leads");
-    expect(view).toContain("one operator / team holds both PM and FM");
+    // Both models get honest, plain copy.
+    expect(view).toContain("The property manager and the facilities manager each own their area, with equal standing.");
+    expect(view).toContain("One person or team covers both roles — common on smaller estates.");
   });
 
   it("one-click cadence tasks are REAL tasks (newTask modal, prefilled + assignee)", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("openModal('newTask', null, {");
-    expect(view).toContain("title: `[${CADENCE[cadence].label}] ${item.title}`");
+    expect(view).toContain("title: `[${CADENCE[cycle].short}] ${item.title}`");
     expect(view).toContain("assignedUsers: currentUser?.id ? [currentUser.id] : undefined");
     // TaskForm's prefill contract (initialContext) is what consumes these.
     const form = read("src/components/forms/TaskForm.tsx");
@@ -67,7 +302,7 @@ describe("Chunk 2 — the unified cadence workspace exists as ONE workspace", ()
     expect(form).toContain("if (context.assignedUsers) {");
   });
 
-  it("the CSO security reporting line + PM/FM duty matrix are in the workspace", () => {
+  it("the CSO security reporting line + PM/FM duties stay available, in plain words", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("Security reporting line (CSO)");
     expect(view).toContain("or directly to the");
@@ -76,25 +311,25 @@ describe("Chunk 2 — the unified cadence workspace exists as ONE workspace", ()
     expect(view).toContain("Property Manager (PM)");
     expect(view).toContain("Facilities Manager (FM)");
     expect(view).toContain("Lagos State Tenancy Law 2011");
-    expect(view).toContain("generators/diesel plants, transformers/inverters, elevators, HVAC");
-  });
-
-  it("the cadence carries the owner's weekly/monthly/quarterly/annual items", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Generator runtime & diesel/power reconciliation");
-    expect(view).toContain("Service charge & utility collection / arrears audit");
-    expect(view).toContain("Fire safety & HSE / security readiness audit");
-    expect(view).toContain("Lease expiry & renewal pipeline (90-day lookahead)");
-    expect(view).toContain("Annual estate service-charge budget & tariff review");
-    expect(view).toContain("Annual owner / estate general meeting operational report");
-    expect(view).toContain("Security / gatehouse incident log review");
+    expect(view).toContain("generators, transformers");
+    expect(view).toContain("lifts, HVAC, plumbing and water treatment");
   });
 
   it("notification-routing guidance is honest (per-user channels — no fake role engine)", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Notification routing — who hears what");
+    expect(view).toContain("Notification routing");
     expect(view).toContain("Delivery rides each user's own channels");
     expect(view).toContain("Settings → Notifications");
+  });
+
+  it("the operating-model save writes an audit row (actor, timestamp, estate scope)", () => {
+    const mod = read("convex/estateOperations.ts");
+    expect(mod).toContain('resource: "estate_operations_settings"');
+    expect(mod).toContain("metadata: { propertyId: args.propertyId, operatingModel: model, previousModel }");
+    expect(mod).toContain("previousModel");
+    // The rebuilt page still says so, in one line instead of a paragraph.
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("timestamp and estate scope");
   });
 });
 
@@ -103,22 +338,16 @@ describe("Chunk 2 backend — estateOperations module (guarded + audited)", () =
 
   it("every public function resolves a strict staff caller (bearer session)", () => {
     const uses = mod.split("requireStaffCaller(ctx").length - 1;
-    expect(uses).toBeGreaterThanOrEqual(3); // settings read, model save, role set
-  });
-
-  it("the operating-model save writes an audit row (actor, timestamp, estate scope)", () => {
-    expect(mod).toContain('resource: "estate_operations_settings"');
-    expect(mod).toContain("metadata: { propertyId: args.propertyId, operatingModel: model, previousModel }");
-    expect(mod).toContain("previousModel");
+    expect(uses).toBeGreaterThanOrEqual(4); // settings read, model save, role set, checklist tick
   });
 
   it("setOperationalRole is SELF-SERVICE only (own record, pm|fm|clear)", () => {
-    expect(mod).toContain("const role = args.role === \"pm\" || args.role === \"fm\" ? args.role : null;");
+    expect(mod).toContain('const role = args.role === "pm" || args.role === "fm" ? args.role : null;');
     expect(mod).toContain("await ctx.db.patch(user._id, { operationalRole: role ?? undefined });");
   });
 
   it("the retention purge never deletes live passes and ignores resident view flags", () => {
-    expect(mod).toContain("if (t.status === \"active\") return false; // never purge a live pass");
+    expect(mod).toContain('if (t.status === "active") return false; // never purge a live pass');
     expect(mod).toContain("const concludedAt = t.checkedOutAt ?? t.expiresAt ?? t.createdAt;");
     expect(mod).toContain("residentClearedAt flags NEVER affect this clock");
     // Every non-empty batch is audit-logged.

@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-15T10:58:30.574Z",
+  "generatedAt": "2026-12-15T16:15:03.238Z",
   "totals": {
-    "button": 1544,
+    "button": 1543,
     "input": 405,
     "select": 140,
     "textarea": 58
   },
-  "total": 2147,
+  "total": 2146,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -294,6 +294,9 @@
       "select": 2,
       "textarea": 1
     },
+    "src/components/atrium/OperationsCadenceView.tsx": {
+      "button": 1
+    },
     "src/components/atrium/PaymentProofsScreen.tsx": {
       "button": 2
     },
@@ -573,7 +576,7 @@
       "select": 1
     },
     "src/components/forms/SaveToNoteForm.tsx": {
-      "button": 15,
+      "button": 13,
       "input": 2,
       "select": 3,
       "textarea": 1
