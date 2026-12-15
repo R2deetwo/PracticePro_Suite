@@ -97,7 +97,36 @@ const fetchText = async (url) => {
       return js;
     } catch { return ''; }
   };
-  const allDiscovered = entryChunks.map(getChunk);
+  // 2026-12-16: discovery is now TRANSITIVE. Vite extracts shared modules
+  // (e.g. src/utils/operationsCadence.ts — the cadence content now lives in
+  // its own shared chunk because two surfaces import it) into chunks the
+  // ENTRY never references directly; only lazy chunks import them. Walk the
+  // import graph until it stops growing (bounded rounds) so a marker inside
+  // a shared chunk is still proof the feature is live.
+  const seen = new Set(entryChunks);
+  let frontier = [...entryChunks];
+  for (let round = 0; round < 4 && frontier.length > 0; round++) {
+    const bodies = await Promise.all(frontier.map(getChunk));
+    const next = [];
+    // Three reference forms, because Vite emits all three:
+    //   1. DYNAMIC import("./X.js") — the entry's lazy map;
+    //   2. STATIC import"./X.js" / from"./X.js" — shared chunks pulled in by
+    //      lazy chunks (how operationsCadence-*.js is reached);
+    //   3. the __vite__mapD chunk-map ARRAY — "assets/X.js" strings fed to a
+    //      COMPUTED import("./"+map[i]), invisible to both literal forms.
+    const REF_RE = /(?:import|from)\(?\("?(?:\.\/)?([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)"?\)?/g;
+    const MAP_RE = /"assets\/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)"/g;
+    for (const js of bodies) {
+      for (const m of js.matchAll(REF_RE)) {
+        if (!seen.has(m[1])) { seen.add(m[1]); next.push(m[1]); }
+      }
+      for (const m of js.matchAll(MAP_RE)) {
+        if (!seen.has(m[1])) { seen.add(m[1]); next.push(m[1]); }
+      }
+    }
+    frontier = next;
+  }
+  const allDiscovered = [...seen].map(getChunk);
   // The grep pool: every discovered lazy chunk PLUS the document's own
   // script bodies (entry/vendored code like the Sidebar is not a lazy
   // chunk — it ships inside main-*.js / module-shared).
