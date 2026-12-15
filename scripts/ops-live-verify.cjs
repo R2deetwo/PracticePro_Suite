@@ -66,6 +66,24 @@ const fetchText = async (url) => {
         entryChunks.push(m[1]);
       }
     }
+    // 2026-12-16: Vite also splits SHARED modules into their own chunks that
+    // lazy views pull in via STATIC imports (e.g. operationsCadence-*.js,
+    // the cadence duty book, reached from OperationsCadenceView-*.js via
+    // `from"./operationsCadence-*.js"`). Follow static imports one level
+    // deep from every entry script AND every discovered lazy chunk, or the
+    // grep pool silently misses whole feature areas.
+    const staticRefs = new Set();
+    const harvest = async (name) => {
+      try {
+        const js = await fetchText(`${PROD}/assets/${name}`);
+        for (const m of js.matchAll(/from"\.\/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)"/g)) {
+          staticRefs.add(m[1]);
+        }
+      } catch { /* skip */ }
+    };
+    for (const s of pool) await harvest(s.split('/').pop());
+    for (const c of entryChunks) await harvest(c);
+    entryChunks.push(...staticRefs);
     check('entry bundle discovered', entryOk, `${entryChunks.length} lazy chunks referenced`);
   } catch (e) { check('entry bundle discovered', false, e.message); }
 

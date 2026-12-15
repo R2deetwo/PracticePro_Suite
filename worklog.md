@@ -25690,3 +25690,9 @@ Stage Summary:
 - Production promote dispatched (convex-production-deploy.yml + vercel-production-deploy.yml, both HTTP 204); both runs SUCCESS (version-bump bots on top; the 1.0.1037/1.0.1038 line includes the sibling session's reconcile commit f7e60825 — the two bugs it fixes (double-tick checkbox, createTask sessionToken) were in this task's delivery, credit to the reconcile pass).
 - Live-verified with scripts/ops-live-verify.cjs: 41/41 PASS at this task's ship state — the six new markers (Task active due-queue state, Done via task, the custom templates panel, the internal contact strip, Contacts estate-role tagging, the portal Estate Directory tab) all live; the sibling reconcile then extended the script to 47 checks with its analytics markers.
 - Note for the next session: the directory tab shows the honest "No directory published yet" state until a firm tags contacts with estate roles AND flags them showInResidentDirectory; the cadence dispatch store starts empty per estate and fills as tasks are created from the page.
+
+### Task ops-bugfix-analytics-reconcile — production verification addendum
+- Pushed f7e60825 → origin/main; CI 5/5 green (E2E smoke, Tests, CodeQL, Deploy to Staging, Build Android APK).
+- Production promote dispatched (convex-production-deploy.yml + vercel-production-deploy.yml, both HTTP 204); both runs SUCCESS.
+- Live-verified with scripts/ops-live-verify.cjs: **44/44 PASS** — version.json healthy; every feature marker live incl. the NEW analytics slice (pulse card / running-via-tasks KPI / cadence completion) on top of the dispatch-architecture release.
+- Verifier hardened: Vite now splits shared modules (the cadence duty book) into chunks reached via STATIC imports (`from"./operationsCadence-*.js"`) that the old dynamic-import-only discovery missed; the script follows static refs one level deep from every entry + lazy chunk.
