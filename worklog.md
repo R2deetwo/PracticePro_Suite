@@ -25418,3 +25418,77 @@ CARD_ELEVATED, BORDER_STANDARD, styleVariant="settings", text-2xs/3xs).
   identity audit PASS; design tokens PASS (z-index zero-tolerance held);
   ui-primitives ratchet IMPROVED 2150 → 2149 (baseline committed);
   audit-gate PASS; vite build clean.
+
+## browser-pwa-handoff + security-access-reorder (2026-12-15) — hijack fix live
+
+Task: owner brief — (1) stop browser product links (Products → Vega /
+Atrium) from launching installed PWAs, fix "Open in App"/"Go to Website"
+behaviour, check manifest scope/start_url/link-handling; (2) reorder
+Security & Access Architecture so the actionable accordions come first and
+every explanatory/reference block moves to the bottom. Plus: answer the
+"where is SentryPass as a standalone product" question.
+
+- ROOT CAUSE (the hijack): every manifest declared scope '/', and the
+  website's product links were window.open(..., '_blank') NEW-BROWSING-
+  CONTEXT navigations. On Android, new-context navigations to URLs inside
+  an installed WebAPK's scope are handed to the app — so tapping
+  Products → Vega launched the PWA at /vega, where the direct-to-auth
+  routing (correctly) showed the login screen.
+- FIX 1a — links stay in the tab: hub/atrium/vega openProductPage now
+  router-navigates (pushState can't be captured); HubFinalCTASection rides
+  the same onOpenProduct prop; OurWorkSection's Vega/Atrium Explore CTAs
+  are in-tab anchors (Kozy Care/Woosh stay external — cross-origin).
+- FIX 1b — portal PWAs narrowed to their own prefix (manifest-resident
+  scope /portal/tenant, manifest-client /portal/client; start_urls
+  unchanged at the portal logins). An installed Residents'/Clients' Portal
+  can never capture website links again; WhatsApp deep links to
+  /portal/<kind>/<token> stay in scope. Workspace manifests keep scope '/'
+  (the workspace SPA serves every view from root paths — narrowing would
+  escape to the browser on internal navigation); the hijack is prevented
+  at the link level instead.
+- FIX 1c — the shell→browser handoff can never loop: openMainSiteExternal
+  hardened — Android standalone hands the URL to real Chrome via intent://
+  pinned to com.android.chrome + browser_fallback_url; elsewhere
+  window.open + in-tab fallback. New websiteUrlForShell() appends ?web=1;
+  App.tsx renders MARKETING for a marked URL inside a standalone shell
+  instead of PwaAuthLanding. PwaAuthLanding's handoff is now surface-aware
+  (Vega shell → /vega, Komplete → hub; was hardcoded to Atrium's page).
+  Call sites: PwaAuthLanding, both portal logins, SentryPortal.
+  "Open in App" (omnibox/app-link) verified: an installed shell at
+  /vega|/atrium anonymous lands on that surface's OWN login, never
+  marketing.
+- FIX 2 — Security & Access reordered: the four actionable accordions
+  (Sentry Reports, Gatehouse Stations, Staff Passes, SentryPass Portal —
+  CSO & Rotating Gatehouse Credentials) come FIRST as collapsed
+  DisclosureGroups; the panels' duplicated internal title cards retired
+  (status chips + every control kept); Security Pillars, How to Ship This
+  Feature, Privacy & Data Protection and Platform Architecture moved to
+  the reference tail below an explicit divider.
+- SentryPass standalone status (the owner's question): ALL of it IS live —
+  the /sentry portal (gatehouse shift sign-in + CSO OTP + quick-login
+  links + rotation, r96/v1.0.1020) and standalone Phases 1-3 (external
+  PMS sync webhook, CSV estate onboarding, VITE_SENTRY_STANDALONE flag —
+  v1.0.1021-1023). It is invisible BY DESIGN: the flag is OFF by default
+  (plan rule 2 — Atrium deployments see nothing change) and /sentry is
+  linked only from the Atrium footer. To see it: visit /sentry directly,
+  or set VITE_SENTRY_STANDALONE=1 for a dedicated deployment (later
+  sentry.<domain> → rewrite to /sentry, zero code change). Phase 4
+  (addonCatalog/paystack monetization) remains deferred per the plan.
+- TESTS: tests/unit/browserPwaHandoff.test.ts (15 new — link contracts,
+  portal scopes, marker/surface pure logic, intent pins, the render
+  order); websiteRepositioning R21 new-tab pins updated to the in-tab
+  contract (the hijack fix supersedes R21). R21's new-tab rule had also
+  become the hijack's vector — the dropdown/CTA "external link" affordances
+  retired with it.
+- GATES: vitest 5,479 passed + 1 skipped; root + convex tsc clean;
+  design-tokens PASS; ui-primitives ratchet held 2149; eslint 0 errors
+  (4 pre-existing rounded-xl warnings in untouched OurWorkSection lines);
+  build clean 33s. Live Playwright 8/8 on the dist AND on production
+  (in-tab product links both surfaces + final-CTA strip, direct-to-auth
+  shell, "Open website" → new context with ?web=1, marked URL in shell =
+  marketing not login, portal Back-to-website in-tab, /sentry 200).
+- SHIPPED: fe25ed3e pushed (rebased over the 1.0.1027 [skip ci] pair); CI
+  5/5 green (E2E smoke, Tests, APK, CodeQL, Staging); production promote
+  49510880047 SUCCESS; live-verified version.json sha fe25ed3e healthy,
+  both portal manifests serving the narrowed scopes, /sentry + hub 200.
+  Evidence: download/browser-pwa-handoff-verification/.
