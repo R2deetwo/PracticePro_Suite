@@ -434,13 +434,20 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
     }, [hasKey, hasServerKey]);
 
     // Build the agent list dynamically based on product (Vega vs Atrium).
-    // All of these run automatically when AI is enabled — no per-agent toggles.
+    // AGENTS HONESTY AUDIT (owner brief 2026-12-15): verified against the
+    // codebase — every agent below runs AUTOMATICALLY as part of the
+    // assistant pipeline; none supports per-agent enable/disable (no such
+    // config exists in the frontend or in Convex). The only real switches
+    // are the firm-wide AI toggle, the provider choice and the API keys
+    // above — so this list is informational rows with trigger badges, NOT
+    // toggles. Product accuracy: Research Studio is legal-only
+    // (requiredProduct="legal" on the route), so the Research agent row
+    // appears on the Vega list only.
     const agentList = isProperty ? [
         { icon: <ZapIcon className="w-3.5 h-3.5" />, name: 'ARIA Chat', desc: 'Conversational assistant for portfolio & tenant queries.', trigger: 'On Demand' },
         { icon: <DocumentIcon className="w-3.5 h-3.5" />, name: 'ALDIA', desc: 'Document intelligence — summaries, key clauses, risks.', trigger: 'On Upload' },
         { icon: <LockClosedIcon className="w-3.5 h-3.5" />, name: 'PII Shield', desc: 'Redacts NIN, BVN, account numbers from TEXT before AI processing. Attached/binary files are transmitted for analysis unredacted.', trigger: 'Auto' },
         { icon: <BrainIcon className="w-3.5 h-3.5" />, name: 'Brain Memory', desc: 'Vector recall over your firm\'s documents & notes.', trigger: 'On Search' },
-        { icon: <SearchIcon className="w-3.5 h-3.5" />, name: 'Research', desc: 'Multi-source legal research with citations.', trigger: 'In Studio' },
     ] : [
         { icon: <ZapIcon className="w-3.5 h-3.5" />, name: 'ALOA Chat', desc: 'Conversational assistant for matters, drafting & finance.', trigger: 'On Demand' },
         { icon: <DocumentIcon className="w-3.5 h-3.5" />, name: 'ALDIA', desc: 'Document intelligence — summaries, key clauses, risks.', trigger: 'On Upload' },

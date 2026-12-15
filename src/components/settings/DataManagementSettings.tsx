@@ -10,6 +10,11 @@ import { useMutation, useQuery, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { DownloadIcon, TrashIcon, SearchIcon, ShieldCheckIcon, ComputerDesktopIcon, LockClosedIcon } from '../../constants';
 import { useProduct } from '../../contexts/ProductContext';
+// DATA PORTABILITY (owner brief 2026-12-15): CSV/ZIP exports instead of raw
+// .json — single-category chips + the full ZIP bundle both come from the
+// shared entity catalog in utils/dataPortabilityExport.
+import { Button } from '../ui';
+import { PORTABILITY_ENTITIES, type PortabilityEntityDef } from '../../utils/dataPortabilityExport';
 // HONEST SIMPLE/ADVANCED (Chunk 4, panelManifest: data → ['danger-zone']):
 // the destructive Danger Zone groups behind ONE "Advanced options"
 // disclosure in Simple mode — advanced users see it inline as before.
@@ -37,7 +42,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
     const { matterState } = useMatterState();
     const { documentState } = useDocumentState();
     const { coreState, isDataLoaded } = useCoreState();
-    const { deleteItem, handleExportData, handleResetPracticeData, handleRestoreItem, handlePermanentDeleteFromArchive } = useDataActions();
+    const { deleteItem, handleExportData, handleExportCategory, handleResetPracticeData, handleRestoreItem, handlePermanentDeleteFromArchive } = useDataActions();
     const { openModal, closeModal, addToast } = useUI();
     const { deleteAccount, currentUser, login, switchFirm, leaveFirm, deleteFirm, bearerToken } = useAuth();
     
@@ -104,6 +109,16 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
     const [searchTerm, setSearchTerm] = useState('');
     const { isProperty, isLegal } = useProduct();
     const [dangerClickCount, setDangerClickCount] = useState(0);
+
+    // Single-category export chips: the core record categories, filtered to
+    // the product (matters/time entries are legal-only; properties are
+    // property-only). Secondary categories (notes, research, templates)
+    // travel in the full ZIP bundle — keeping the chip row uncluttered.
+    const SINGLE_EXPORT_KEYS = ['matters', 'contacts', 'properties', 'invoices', 'tasks', 'timeEntries', 'expenses', 'documents', 'events'];
+    const singleExportCategories: PortabilityEntityDef[] = PORTABILITY_ENTITIES.filter((e) =>
+        SINGLE_EXPORT_KEYS.includes(e.key) &&
+        (!e.product || (e.product === 'legal' ? isLegal : isProperty))
+    );
 
     // Manual ID Deletion State
     const [manualDeleteId, setManualDeleteId] = useState('');
@@ -409,19 +424,40 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                 </div>
             </SettingsCard>
 
-            {/* 1. Data Portability */}
+            {/* 1. Data Portability — CSV/ZIP (owner brief 2026-12-15): raw
+                .json dumps are useless to lawyers. The full archive is a
+                .zip of categorized CSVs + README.txt; each category can
+                also be exported on its own as a single clean .csv. */}
             <SettingsCard title="Data Portability">
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div className="text-sm text-slate-600 dark:text-zinc-400">
                         <p className="font-semibold text-slate-900 dark:text-white mb-1">Backup Your Practice</p>
-                        <p>Download a complete archive (.zip) containing CSV spreadsheets for Excel and a JSON backup file.</p>
+                        <p>Download a complete archive (.zip) of categorized CSV spreadsheets — one file per category (matters.csv, contacts.csv, invoices.csv, …) plus a README.txt explaining each file. Opens directly in Microsoft Excel and Google Sheets.</p>
                     </div>
-                    <button
-                        onClick={handleExportData}
-                        className="flex-shrink-0 flex items-center gap-2 px-6 py-3 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 text-slate-700 dark:text-zinc-200 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors shadow-sm"
+                    <Button
+                        variant="outline"
+                        onClick={() => { addToast('Building your archive…', { type: 'info' }); handleExportData(); }}
+                        className="flex-shrink-0 px-6 py-3 rounded-lg shadow-sm"
                     >
                         <DownloadIcon className="w-5 h-5 text-primary-600" /> Download Archive
-                    </button>
+                    </Button>
+                </div>
+                <div className="mt-5 pt-4 border-t border-slate-100 dark:border-zinc-800">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white mb-2">Export a single category</p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mb-3">Downloads that category alone as a clean .csv spreadsheet.</p>
+                    <div className="flex flex-wrap gap-2">
+                        {singleExportCategories.map((entity) => (
+                            <Button
+                                key={entity.key}
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleExportCategory(entity.key)}
+                                title={entity.description}
+                            >
+                                {entity.label}
+                            </Button>
+                        ))}
+                    </div>
                 </div>
             </SettingsCard>
 

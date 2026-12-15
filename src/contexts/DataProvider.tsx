@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { readCachedAppState, writeAppStateCache } from '../utils/offlineBoot';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { uploadBlobToConvex, surfaceUploadError } from '../utils/convexUpload';
+import { downloadPortabilityZip, downloadEntityCsv, getPortabilityEntity } from '../utils/dataPortabilityExport';
 
 // Domain Hooks
 import { useMatters } from '../hooks/useMatters';
@@ -768,41 +769,36 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         restoreFromLocalBackup: async () => addToast('Local backup restore is not yet available. Contact support if you need to recover data.', { type: 'warning' }),
         handleRestoreBackup: async (_key: string) => addToast('Backup restore is not yet available. Contact support if you need to recover data.', { type: 'warning' }),
         handleExportData: async () => {
-            // Real data export — generates a JSON file and triggers download
+            // DATA PORTABILITY (owner brief 2026-12-15): raw .json dumps are
+            // useless to lawyers — the full-workspace export is now a .zip of
+            // categorized CSV spreadsheets (UTF-8 BOM, Excel/Sheets ready)
+            // plus a plain-text README.txt manifest. Single-category exports
+            // land in handleExportCategory below.
             try {
                 const state = appStateRef.current as any;
-                const exportData: Record<string, any> = {
-                    _exportInfo: {
-                        exportedAt: new Date().toISOString(),
-                        firmId: currentUser?.firmId || 'unknown',
-                        exportedBy: currentUser?.email || 'unknown',
-                        version: '1.0',
-                    },
-                };
-                // Export all array-based tables
-                const tablesToExport = [
-                    'matters', 'contacts', 'tasks', 'documents', 'events',
-                    'invoices', 'timeEntries', 'expenses', 'noteNotebooks',
-                    'notePages', 'researchNotebooks', 'researchSources',
-                    'workflows', 'checklistTemplates', 'properties',
-                ];
-                for (const table of tablesToExport) {
-                    if (state[table]) {
-                        exportData[table] = state[table];
-                    }
-                }
-                const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `practicepro-export-${new Date().toISOString().split('T')[0]}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                addToast('Data export downloaded successfully.', { type: 'success' });
+                const filename = await downloadPortabilityZip(state, {
+                    firmName: state.firmDetails?.name,
+                    firmId: currentUser?.firmId || 'unknown',
+                    product: state.firmDetails?.product,
+                    exportedBy: currentUser?.email || 'unknown',
+                });
+                addToast(`${filename} downloaded — categorized CSV spreadsheets for Excel/Sheets.`, { type: 'success' });
             } catch (e: any) {
                 console.error('[handleExportData] Export failed:', e);
+                addToast(`Export failed: ${e.message || 'Unknown error'}`, { type: 'error' });
+            }
+        },
+        handleExportCategory: async (category: string) => {
+            // Single-category export: one clean .csv (matters.csv,
+            // contacts.csv, invoices.csv, …) — not a JSON dump.
+            try {
+                const state = appStateRef.current as any;
+                const rows = state[category] || [];
+                downloadEntityCsv(category, rows);
+                const def = getPortabilityEntity(category);
+                addToast(`${def?.file || 'export.csv'} downloaded (${rows.length} row${rows.length === 1 ? '' : 's'}).`, { type: 'success' });
+            } catch (e: any) {
+                console.error('[handleExportCategory] Export failed:', e);
                 addToast(`Export failed: ${e.message || 'Unknown error'}`, { type: 'error' });
             }
         },

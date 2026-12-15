@@ -29,6 +29,10 @@ export interface ExtendedDataActions extends DataActionsContextType {
     handleRestoreBackup: (dateKey: string) => Promise<void>;
     handleUpdateUser: (userId: string, data: Partial<User>) => Promise<void>;
     handleExportData: () => Promise<void>;
+    /** DATA PORTABILITY (2026-12-15): single-category export — one clean
+     *  .csv (matters.csv, contacts.csv, invoices.csv, …) instead of raw
+     *  JSON. Category keys: PORTABILITY_ENTITIES in utils/dataPortabilityExport. */
+    handleExportCategory: (category: string) => Promise<void>;
     handleResetPracticeData: () => Promise<void>;
     handleClearState: () => void;
     handleDeleteChat: (conversationId: string, deleteForEveryone: boolean, userId: string) => void;

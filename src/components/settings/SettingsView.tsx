@@ -99,6 +99,9 @@ const tabMapping: Record<string, { main: SettingsTab, sub?: TemplateSubTab | Cat
     'security-logs': { main: 'security' },
     'agent-management': { main: 'agents' },
     'api-config': { main: 'agents' },
+    // Help → Security & Access Architecture deep-link target (owner brief
+    // 2026-12-15): opens the actionable SentryPass controls panel.
+    'security-access': { main: 'securityAccess' },
     'workflow-management': { main: 'templates', sub: 'workflows' },
     // PRACTICE-PROFILE ENGINE: deep-link target for the Getting Started
     // checklist's "Pre-configure your practice" item — opens Firm

@@ -116,14 +116,20 @@ describe('Settings redesign — reusable primitives + slim form factor (Chunk 5)
         expect(portal).not.toMatch(/className="[^"]*space-y-8/);
     });
 
-    it('SecurityAccessView: the Security Pillars reference sections collapse into accordions', () => {
+    it('Security & Access: Settings keeps the controls; the pillar reference lives in the Help Center', () => {
+        // Owner brief 2026-12-15 (second pass): SecurityAccessView carries
+        // ONLY the four actionable DisclosureGroups — the pillar/rollout
+        // reference moved to HelpView (Security & Access Architecture, the
+        // LAST Help topic), pinned by browserPwaHandoff.test.ts.
         const sav = read('src/components/SecurityAccessView.tsx');
         expect(sav).toContain('DisclosureGroup');
-        expect(sav).toContain('<Accordion');
-        // Code Generation / Code Verification / Data Isolation are pillar rows.
-        expect(sav).toContain("'Code Generation'");
-        expect(sav).toContain("'Code Verification'");
-        expect(sav).toContain("'Data Isolation'");
+        expect(sav).not.toContain('<Accordion');
+        // Code Generation / Code Verification / Data Isolation are pillar
+        // sections — in the HELP article now.
+        const help = read('src/components/HelpView.tsx');
+        expect(help).toContain('Code Generation (Production-Ready)');
+        expect(help).toContain('Code Verification (Production-Ready)');
+        expect(help).toContain('Data Isolation (Always Active)');
     });
 });
 

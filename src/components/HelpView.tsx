@@ -2,6 +2,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { SearchIcon, HelpCircleIcon, ZapIcon, UserCircleIcon, OfficeBuildingIcon, SparklesIcon, ShieldCheckIcon } from '../constants';
 import Accordion, { AccordionItem } from './Accordion';
+import { Button } from './ui';
 import { VoiceTipsPanel } from './quickcapture/VoiceTipsPanel';
 import { useAloa } from '../contexts/AloaProvider';
 import { useUI } from '../contexts/UIContext';
@@ -121,6 +122,12 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
         { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
         { id: 'security-2fa', category: 'Account, Settings & Troubleshooting', title: 'Security & 2FA', subtitle: 'Two-factor authentication, biometrics, lockout recovery, admin reset', keywords: ['security', '2fa', 'two-factor', 'biometric', 'fingerprint', 'face id', 'lockout', 'recovery', 'disable', 'admin', 'account'] },
         { id: 'apk-updates', category: 'Account, Settings & Troubleshooting', title: 'App Updates & APK Installs (Android)', subtitle: 'Update banner, "failed to extract" install fix, safe downloads, storage', keywords: ['apk', 'update', 'updates', 'install', 'download', 'failed to extract', 'extract', 'cant open file', 'package', 'parsing', 'version', 'build', 'android', 'browser', 'chrome', 'opera mini', 'data saver', 'storage', 'reinstall', 'troubleshoot', 'unknown apps'] },
+        // SECURITY & ACCESS ARCHITECTURE — the LAST topic (owner brief
+        // 2026-12-15): the "how it works" / architecture & shipping
+        // reference for SentryPass lives HERE (Help), while the actionable
+        // controls stay in Settings → Security & Access. Property-only,
+        // like the feature itself.
+        { id: 'security-architecture', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Security & Access Architecture', subtitle: 'How visitor access codes are generated, verified, isolated and audited', keywords: ['security', 'access', 'architecture', 'visitor', 'codes', 'gatehouse', 'sentrypass', 'vms', 'sentry', 'cso', 'staff pass', 'audit', 'privacy', 'code generation', 'verification', 'data isolation', 'rotation', 'how it works'] },
     ], [assistantName]);
 
     // Filter sections based on search query — matching covers the category
@@ -295,32 +302,10 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                     )}
                 </div>
 
-                {/* Security & Access Architecture — quick link to the dedicated page.
-                    VMS ENTITLEMENT (2026-11-27): hidden on legal-only (Vega)
-                    workspaces — VMS is an Atrium/Komplete estate-operations
-                    add-on and the dedicated page hard-rejects Vega. */}
-                {hasPropertyFeatures && (
-                <div className="mb-12">
-                    <button
-                        onClick={() => navigateTo('securityAccess')}
-                        className="w-full bg-gradient-to-r from-slate-800 to-slate-900 dark:from-black dark:to-zinc-950 text-white p-6 rounded-lg border border-slate-700 dark:border-zinc-800 hover:shadow-xl transition-all text-left group hover:-translate-y-0.5 flex items-center gap-4"
-                    >
-                        <div className="w-12 h-12 bg-white/15 rounded-full flex items-center justify-center text-white flex-shrink-0 group-hover:scale-110 transition-transform">
-                            <ShieldCheckIcon className="w-6 h-6" />
-                        </div>
-                        <div className="flex-1">
-                            <h3 className="font-bold text-lg mb-1 text-white">Security & Access Architecture</h3>
-                            <p className="text-sm text-white/80">
-                                Learn how access codes are generated, verified, and shipped as a product.
-                                Understand the security model behind visitor management, data isolation, and audit trails.
-                            </p>
-                        </div>
-                        <svg className="w-5 h-5 text-white/50 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                        </svg>
-                    </button>
-                </div>
-                )}
+                {/* Security & Access Architecture — quick link card moved to
+                    the BOTTOM of the page (owner brief 2026-12-15): the topic
+                    is the LAST Help Center item, styled consistently with the
+                    topic cards above (see the card after the article list). */}
 
                 <div ref={accordionRef} className="bg-white dark:bg-zinc-900 rounded-lg shadow-sm border border-slate-200 dark:border-zinc-800 p-6 sm:p-8">
                     <Accordion>
@@ -1373,6 +1358,141 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                 </div>
                             </div>
                         </AccordionItem>
+
+                        {/* ── Security & Access Architecture — the LAST topic
+                            (owner brief 2026-12-15): the "how it works" /
+                            architecture & shipping reference for SentryPass.
+                            The actionable controls (Sentry Reports, Gatehouse
+                            Stations, Staff Passes, SentryPass Portal/CSO)
+                            live in Settings → Security & Access; the
+                            cross-link at the bottom of this section points
+                            there. Property-only, like the feature. */}
+                        {hasPropertyFeatures && <AccordionItem
+                            id="security-architecture"
+                            title="Security & Access Architecture"
+                            isOpen={isSectionOpen('security-architecture')}
+                            onToggle={() => handleSectionToggle('security-architecture')}
+                        >
+                            <div className="space-y-6 text-slate-600 dark:text-zinc-300">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">How visitor access codes work</h4>
+                                    <p className="text-sm mb-2">SentryPass is a secure, verifiable access-code system that lets residents grant temporary entry to their visitors. Codes are generated with collision detection, verified at the gatehouse, and logged for audit — giving property managers full visibility and residents full control.</p>
+                                    <p className="text-sm">The configurable controls for this system — <strong>Sentry Reports</strong>, <strong>Gatehouse Stations</strong>, <strong>Staff Passes</strong> and the <strong>SentryPass Portal (CSO &amp; rotating gatehouse credentials)</strong> — live in <strong>Settings → Portal Access → Security &amp; Access</strong>. This article explains the architecture behind them.</p>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Security Pillars</h4>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Code Generation (Production-Ready).</strong> Access codes are 6-digit numeric tokens generated server-side using cryptographically secure randomness (crypto-secure rejection sampling — never Math.random). Before a code is committed, the system checks for collisions against all active tokens in the same property over a 24-hour window — retrying up to 10 times until a unique code is found. No two visitors to the same property will ever have the same active code simultaneously.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Crypto-secure rejection sampling, zero-padded to 6 digits</li>
+                                                <li>Collision check: by_property_code index, 24h window, max 10 retries</li>
+                                                <li>Expiry configurable (2/6/12/24 hours) per portal settings</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Code Verification (Production-Ready).</strong> When a visitor arrives, the gatekeeper enters the 6-digit code (or the 12-character Pass ID) at the gatehouse terminal (/gatehouse). The system verifies the code against active tokens, checks validity (not expired, not revoked, not already used), and returns the visitor name, host name and unit number. The gatekeeper then approves entry, which logs the check-in with a timestamp. Once the estate admin provisions a Gatehouse Station, the terminal requires the station's PIN and every gate endpoint validates the station session.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Configurable grace period (default 30 minutes) for slight delays</li>
+                                                <li>States checked: active, expired, revoked, used, already inside, not yet valid</li>
+                                                <li>Offline fallback: last 100 verified tokens cached on the terminal</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Data Isolation (Always Active).</strong> Every access code is scoped to a specific firm, property and unit. The verification endpoint only returns data for the property the gatekeeper is configured for. Residents can only see and revoke their own codes, and the gatekeeper never sees financial data, messages, or any information beyond what is needed for entry.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Firm-level isolation on every query and mutation</li>
+                                                <li>Resident-level isolation: residents see only their own codes</li>
+                                                <li>No cross-firm data access — enforced at the database query level</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Audit Trail (Always Active).</strong> Every action in the VMS lifecycle is logged with a timestamp: code generation, verification, check-in, check-out and revocation. The audit trail is available to the firm admin for security investigations and dispute resolution, and records are never deleted — only archived.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Logged events: generate, verify, check-in, check-out, revoke</li>
+                                                <li>Retention: indefinite (no auto-deletion)</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Backend Security (Always Active).</strong> The VMS backend runs on Convex, a serverless database with built-in row-level security. All mutations validate their inputs and check ownership before writing, and a cleanup job runs every 15 minutes to mark expired tokens so stale codes can never be used.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Row-level security on all protected mutations</li>
+                                                <li>Input validation (types, ranges, required fields) on every endpoint</li>
+                                                <li>Expired-token cleanup cron every 15 minutes</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Product Shipping (Configurable).</strong> The VMS ships as a configurable add-on, not a separate product. Firm admins enable it in Portal Access Settings, after which residents see the Visitors tab in their portal and can generate codes immediately. The gatehouse URL (/gatehouse?firmId=xxx) can be shared with security guards — no PracticePro account needed.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Config: enable flag, grace period, default expiry hours</li>
+                                                <li>Delivery: resident shares the code via WhatsApp, or the system sends it</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Rollout — how an estate turns this on</h4>
+                                    <ol className="list-decimal pl-5 space-y-2 text-sm marker:text-slate-500">
+                                        <li><strong>Enable VMS</strong> — the firm admin requests access (founder-approved add-on) and configures the grace period and default expiry in Settings → Portal Access.</li>
+                                        <li><strong>Share the gatehouse URL</strong> — /gatehouse?firmId=xxx is bookmarked on a tablet or phone at the gatehouse. No login required.</li>
+                                        <li><strong>Residents generate codes</strong> — the Visitors tab in their portal: visitor name + phone + expiry window, shared via WhatsApp.</li>
+                                        <li><strong>Gatekeeper verifies</strong> — the 6-digit code entered at the gatehouse terminal shows the visitor name, host and unit; entry is approved with one tap.</li>
+                                        <li><strong>Audit &amp; monitor</strong> — all activity is logged; expired codes are auto-cleaned every 15 minutes.</li>
+                                    </ol>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Privacy &amp; Data Protection</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Minimum data sharing:</strong> the gatekeeper only sees the visitor name, host name and unit number — never financial data, messages, or personal information beyond what is needed for entry.</li>
+                                        <li><strong>No cross-resident visibility:</strong> residents can only see and revoke their own codes. One resident cannot see another resident's visitor history.</li>
+                                        <li><strong>Encrypted in transit:</strong> all API calls use HTTPS/WSS; TLS is enforced on every connection.</li>
+                                        <li><strong>Right to revoke:</strong> residents can revoke any active code at any time — revoked codes are immediately rejected at the gatehouse.</li>
+                                        <li><strong>Audit trail:</strong> all actions are logged indefinitely for security investigations and dispute resolution.</li>
+                                    </ul>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Platform Architecture</h4>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Backend</h5>
+                                            <p className="text-xs leading-relaxed">Convex serverless database. Automatic scaling, built-in row-level security, real-time sync. No servers to manage.</p>
+                                        </div>
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Clients</h5>
+                                            <p className="text-xs leading-relaxed">Resident portal (web + APK), gatehouse terminal (public web page), firm admin app (APK). All share the same backend.</p>
+                                        </div>
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Connectivity</h5>
+                                            <p className="text-xs leading-relaxed">Online-first with offline fallback. The gatehouse caches the last 100 verified tokens for network-outage resilience.</p>
+                                        </div>
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Compliance</h5>
+                                            <p className="text-xs leading-relaxed">NDPR-compliant (Nigeria Data Protection Regulation). Data is scoped to the firm, never shared across tenants.</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Where to configure</h4>
+                                    <p className="text-sm mb-3">The actionable controls for everything described above live in Settings, not here:</p>
+                                    <Button
+                                        variant="bare"
+                                        size="sm"
+                                        onClick={() => navigateTo('settings', null, { settingsTargetId: 'security-access' })}
+                                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-zinc-600 px-4 py-2 text-sm font-bold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+                                    >
+                                        Open Security &amp; Access in Settings
+                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                                        </svg>
+                                    </Button>
+                                </div>
+                            </div>
+                        </AccordionItem>}
                                             </Accordion>
 
                     {/* No results → ALOA fallback offer */}
@@ -1415,6 +1535,36 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         </div>
                     )}
                 </div>
+
+                {/* Security & Access Architecture — the LAST Help Center
+                    item (owner brief 2026-12-15): styled consistently with
+                    the topic cards at the top (same card pattern: tinted
+                    background, icon circle, title + description), placed
+                    AFTER the article list so every core topic comes first.
+                    Opens and scrolls to the security-architecture reference
+                    section above. VMS ENTITLEMENT (2026-11-27): hidden on
+                    legal-only (Vega) workspaces — VMS is an Atrium/Komplete
+                    estate-operations add-on. */}
+                {hasPropertyFeatures && (
+                <div className="mt-12">
+                    <Button
+                        variant="bare"
+                        onClick={() => handleCardClick('security-architecture')}
+                        className="w-full bg-slate-50 dark:bg-zinc-800/60 p-6 rounded-lg border border-slate-200 dark:border-zinc-700 hover:shadow-lg transition-all text-left group hover:-translate-y-0.5 flex items-center gap-4"
+                    >
+                        <div className="w-12 h-12 bg-slate-200 dark:bg-zinc-700 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 flex-shrink-0 group-hover:scale-110 transition-transform">
+                            <ShieldCheckIcon className="w-6 h-6" />
+                        </div>
+                        <div className="flex-1">
+                            <h3 className="font-bold text-lg mb-1 text-slate-900 dark:text-white">Security &amp; Access Architecture</h3>
+                            <p className="text-sm text-slate-600 dark:text-zinc-400">How visitor access codes are generated, verified, isolated and audited — plus the rollout and privacy model behind SentryPass.</p>
+                        </div>
+                        <svg className="w-5 h-5 text-slate-400 dark:text-zinc-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </Button>
+                </div>
+                )}
             </div>
         </div>
     );

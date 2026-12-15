@@ -105,7 +105,15 @@ export interface AiSettings { enableAllAiFeatures?: boolean; enableJurisdictiona
     /** OpenAI-compatible base URL (OpenRouter, Groq, vLLM, Ollama…). No trailing slash. */
     openaiBaseUrl?: string;
     /** The firm's model ladder, flash-first (fast → strong). */
-    openaiModels?: string[]; enabledAgents?: { jurisdictionScout: boolean; rpcGuardian: boolean; privacyShield: boolean; billingAuditor: boolean; draftingAssistant: boolean; }; }
+    openaiModels?: string[];
+    /** NOTE (agents honesty audit, 2026-12-15): there is NO per-agent
+     *  enable/disable anywhere — agents run automatically as part of the
+     *  assistant pipeline. The old per-agent flag shape that once lived
+     *  here was removed because nothing ever read or wrote it (and its
+     *  agent names did not exist in the pipeline). The real switches are
+     *  the firm-wide AI toggle (enableAllAiFeatures), the provider choice
+     *  and the API keys. */
+}
 export interface Integrations { googleCalendar: boolean; googleDrive: boolean; googleContacts: boolean; googleMeet: boolean; }
 export interface SubscriptionAddons { lawReports: boolean; }
 export interface PracticeJurisdictions { federalCourts: string[]; stateCourts: string[]; }

@@ -176,12 +176,17 @@ describe("browser→PWA hijack fix — the website handoff escapes the shell", (
     });
 });
 
-// ─── Part 2: Security & Access — actionable accordions FIRST ────────────
+// ─── Part 2: Security & Access — Settings = config, Help = architecture ──
+//
+// (Owner brief 2026-12-15, second pass — supersedes the earlier
+// "controls first, reference at the bottom" reorder: the reference tail
+// now lives in the HELP CENTER, not on the Settings page at all.)
 
-describe("Security & Access Architecture — controls first, reference at the bottom", () => {
+describe("Security & Access — Settings keeps the controls, Help owns the architecture", () => {
     const sav = read("src/components/SecurityAccessView.tsx");
+    const help = read("src/components/HelpView.tsx");
 
-    it("the four actionable accordions are wrapped in collapsible DisclosureGroups", () => {
+    it("the four actionable accordions stay in Settings as collapsible DisclosureGroups", () => {
         expect(sav).toContain('title="Sentry Reports"');
         expect(sav).toContain('title="Gatehouse Stations"');
         expect(sav).toContain('title="Staff Passes"');
@@ -193,34 +198,59 @@ describe("Security & Access Architecture — controls first, reference at the bo
         expect(sav).toContain("<SentryCsoPanel />");
     });
 
-    it("the accordions render ABOVE the Security Pillars and every reference block", () => {
-        // Scope to the RENDERED body (the file-top doc comment and the
-        // securityPillars data array also mention the pillar names).
-        const body = sav.slice(sav.indexOf('<VmsAccessGate onBack={onBack}>'));
-        expect(body.length).toBeGreaterThan(0);
-        const order = (needle: string) => body.indexOf(needle);
-        const controls = order('title="Sentry Reports"');
-        expect(controls).toBeGreaterThan(-1);
-        // Every actionable accordion precedes the explanatory tail…
-        for (const needle of [
-            'title="Gatehouse Stations"',
-            'title="Staff Passes"',
-            'title="SentryPass Portal — CSO & Rotating Gatehouse Credentials"',
-            "How it works — architecture & shipping reference",
+    it("the architecture reference moved OUT of Settings — one concise HelpLinkRow remains", () => {
+        // Settings = actionable config ONLY (owner brief 2026-12-15).
+        for (const gone of [
             "Security Pillars",
-            '"How to Ship This Feature"',
-            '"Privacy & Data Protection"',
-            '"Platform Architecture"',
+            "How to Ship This Feature",
+            "Privacy & Data Protection",
+            "Platform Architecture",
+            "expand on demand",
+            "tap to expand",
+            "tap a section to configure",
         ]) {
-            expect(order(needle)).toBeGreaterThan(controls);
+            expect(sav).not.toContain(gone);
         }
-        // The pillar rows (Code Generation / Code Verification / Data
-        // Isolation / Audit Trail / Backend Security / Product Shipping)
-        // live in the Security Pillars accordion data — still pinned by
-        // settingsRedesignUnifiedPass.test.ts.
-        // …and the reference tail is explicitly separated below the controls.
-        expect(sav).toContain("How it works — architecture & shipping reference");
-        expect(sav).toContain("Estate security controls");
+        // The single concise cross-link deep-links into the Help section.
+        expect(sav).toContain("<HelpLinkRow");
+        expect(sav).toContain("navigateTo('help', null, { activeSection: 'security-architecture' })");
+    });
+
+    it("Help Center carries the architecture article as the LAST topic", () => {
+        // SECTIONS metadata: security-architecture is the final entry.
+        const sectionsBlock = help.slice(help.indexOf("const SECTIONS = useMemo"), help.indexOf("], [assistantName])"));
+        const ids = [...sectionsBlock.matchAll(/\{ id: '([a-z-]+)'/g)].map((m) => m[1]);
+        expect(ids[ids.length - 1]).toBe("security-architecture");
+        expect(ids[0]).toBe("getting-started");
+        // The article renders as the last AccordionItem, property-gated.
+        expect(help).toContain('id="security-architecture"');
+        expect(help.indexOf('id="apk-updates"')).toBeLessThan(help.indexOf('id="security-architecture"'));
+        // The reference content lives in Help now (pillar prose, rollout,
+        // privacy, platform architecture).
+        expect(help).toContain("Security Pillars");
+        expect(help).toContain("Rollout — how an estate turns this on");
+        expect(help).toContain("Privacy &amp; Data Protection");
+        expect(help).toContain("Platform Architecture");
+        // …with a concise cross-link back to the Settings controls.
+        expect(help).toContain("settingsTargetId: 'security-access'");
+    });
+
+    it("the Help topic card is LAST on the page and styled like the other topic cards", () => {
+        // The old full-width dark gradient card is retired…
+        expect(help).not.toContain("dark:from-black dark:to-zinc-950 text-white p-6");
+        // …replaced by a consistently-styled card AFTER the article list
+        // (the accordion card closes before it, so every core topic leads).
+        const cardIdx = help.indexOf("handleCardClick('security-architecture')");
+        const accordionClose = help.lastIndexOf("</Accordion>");
+        expect(cardIdx).toBeGreaterThan(-1);
+        expect(cardIdx).toBeGreaterThan(accordionClose);
+        expect(help).toContain('variant="bare"');
+    });
+
+    it("no verbose filler labels anywhere in the split", () => {
+        expect(sav).not.toContain("expand on demand");
+        expect(help).not.toContain("Expand on demand");
+        expect(help).not.toContain("tap to expand");
     });
 
     it("the panels no longer duplicate the accordion titles as internal headers", () => {
