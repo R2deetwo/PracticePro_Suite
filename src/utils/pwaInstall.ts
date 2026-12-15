@@ -230,9 +230,43 @@ export function isAppShell(): boolean {
  * (window.open + noopener/noreferrer hands the URL to the OS browser),
  * never trap the user on a marketing landing page inside the PWA shell.
  * In a regular browser tab this simply opens a new tab.
+ *
+ * HIJACK FIX (2026-12-15): window.open alone is NOT enough on Android —
+ * a NEW-BROWSING-CONTEXT navigation to a URL inside an installed PWA's
+ * scope is handed to the PWA itself, so the "Open website" button looped
+ * straight back into this same login shell. The escape is now two-layered:
+ *
+ *   1. ANDROID STANDALONE — hand the URL to the real browser with an
+ *      intent:// navigation pinned to the Chrome package (the browser the
+ *      WebAPK itself runs in; the WebAPK also matches the https intent,
+ *      so the package pin is what keeps the loop out) with
+ *      S.browser_fallback_url covering every failure path.
+ *   2. EVERYWHERE ELSE — window.open; when that is blocked, an in-tab
+ *      navigation. Callers pass the URL through websiteUrlForShell() so
+ *      even a captured landing renders the MARKETING page (the ?web=1
+ *      marker) instead of the shell's login screen — no login loop on
+ *      any platform, worst case is marketing in an app window.
  */
 export function openMainSiteExternal(url: string): void {
   if (typeof window === 'undefined') return;
+  try {
+    // Android standalone shells only (a plain browser tab window.opens fine).
+    const nav = window.navigator as any;
+    const androidStandalone =
+      isStandaloneDisplay() &&
+      !nav?.Capacitor?.isNativePlatform?.() &&
+      /android/i.test(nav?.userAgent || '');
+    if (androidStandalone) {
+      const u = new URL(url, window.location.origin);
+      window.location.href =
+        `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;` +
+        `package=com.android.chrome;` +
+        `S.browser_fallback_url=${encodeURIComponent(u.href)};end`;
+      return;
+    }
+  } catch {
+    /* intent construction failed — fall through to window.open */
+  }
   const opened = window.open(url, '_blank', 'noopener,noreferrer');
   // Popup-blocked (rare — this runs from a click handler): fall back to an
   // in-tab navigation so the link is never a dead button.
@@ -243,6 +277,44 @@ export function openMainSiteExternal(url: string): void {
       /* never crash on a link */
     }
   }
+}
+
+// ─── In-shell website handoff (hijack fix, 2026-12-15) ──────────────────
+
+/** The query marker an in-shell "Open website" handoff carries. App.tsx
+ *  honours it by rendering the MARKETING page inside the shell instead of
+ *  the direct-to-auth login — the one sanctioned way a standalone shell
+ *  shows the website, so the handoff can never loop back into a login. */
+export const WEBSITE_ESCAPE_PARAM = 'web';
+
+/** Same-origin product/marketing page URL carrying the ?web=1 marker. */
+export function websiteUrlForShell(path: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  const withMarker = `${clean}${clean.includes('?') ? '&' : '?'}${WEBSITE_ESCAPE_PARAM}=1`;
+  try {
+    return new URL(withMarker, window.location.origin).href;
+  } catch {
+    return withMarker;
+  }
+}
+
+/** True when the CURRENT navigation explicitly asked for the website from
+ *  inside a shell (?web=1) — the standalone router must NOT intercept it
+ *  with the direct-to-auth landing. */
+export function isWebsiteEscapeRequest(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get(WEBSITE_ESCAPE_PARAM) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** The marketing page a workspace surface's "Open website" should show —
+ *  its OWN product page (a Vega shell shows the Vega site, not Atrium's). */
+export function surfaceWebsitePath(surface: PwaSurface): '/vega' | '/atrium' | '/' {
+  if (surface === 'vega') return '/vega';
+  if (surface === 'atrium') return '/atrium';
+  return '/';
 }
 
 /** The workspace surface an installed PWA belongs to. */

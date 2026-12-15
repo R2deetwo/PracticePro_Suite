@@ -7,7 +7,8 @@
  * (the owner's copy, word for word), the walkthrough booking as the
  * primary action, and a hairline-topped PATHWAY STRIP — Explore Atrium,
  * Explore Vega, Ask about Komplete — the clear routes off the parent page
- * (R21: products open their own pages in new tabs).
+ * (hijack fix 2026-12-15: product links open IN THIS TAB — new-tab links
+ * were captured by any installed same-origin PWA).
  *
  * Reduced motion holds a static composed frame (grid + ring, no spin).
  */
@@ -17,7 +18,11 @@ import { useScrollReveal } from '../hooks';
 
 // ─── HUB FINAL CTA (corporate hub) ─────────────────────────────────────────
 
-export const HubFinalCTASection: React.FC<{ onContactSales: () => void; scrollTo: (id: string) => void }> = ({ onContactSales, scrollTo }) => {
+export const HubFinalCTASection: React.FC<{
+    onContactSales: () => void;
+    scrollTo: (id: string) => void;
+    onOpenProduct: (p: 'vega' | 'atrium') => void;
+}> = ({ onContactSales, scrollTo, onOpenProduct }) => {
     const ref = useScrollReveal<HTMLDivElement>();
     return (
     <section className="relative py-20 md:py-28 overflow-hidden w7-dark">
@@ -112,18 +117,18 @@ export const HubFinalCTASection: React.FC<{ onContactSales: () => void; scrollTo
             <div className="max-w-3xl mx-auto border-t border-white/10 pt-8 grid sm:grid-cols-3 gap-6 sm:gap-4">
                 <Button
                     variant="bare"
-                    onClick={() => window.open('/atrium', '_blank', 'noopener,noreferrer')}
+                    onClick={() => onOpenProduct('atrium')}
                     className="group text-center sm:text-left"
-                    aria-label="Explore Atrium — opens its page in a new tab"
+                    aria-label="Explore Atrium — opens its page"
                 >
                     <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The estate</span>
                     <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Atrium</span>
                 </Button>
                 <Button
                     variant="bare"
-                    onClick={() => window.open('/vega', '_blank', 'noopener,noreferrer')}
+                    onClick={() => onOpenProduct('vega')}
                     className="group text-center sm:text-left"
-                    aria-label="Explore Vega — opens its page in a new tab"
+                    aria-label="Explore Vega — opens its page"
                 >
                     <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The practice</span>
                     <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Vega</span>

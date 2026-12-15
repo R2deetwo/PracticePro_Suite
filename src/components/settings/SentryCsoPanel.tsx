@@ -29,7 +29,6 @@ import {
     KeyIcon,
     MailIcon,
     RefreshIcon,
-    ShieldCheckIcon,
     PhoneIcon,
 } from '../../constants';
 import { whatsappShareUrl } from '../../utils/whatsappShare';
@@ -183,13 +182,10 @@ export const SentryCsoPanel: React.FC = () => {
     );
 
     return (
-        <section className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6">
-            <div className="flex items-center gap-2.5 mb-1">
-                <ShieldCheckIcon className="w-5 h-5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                    SentryPass Portal — CSO &amp; Rotating Gatehouse Credentials
-                </h2>
-            </div>
+        // Mounted inside the SentryPass Portal DisclosureGroup accordion
+        // (owner brief 2026-12-15) — the accordion header carries the title;
+        // the panel keeps the intro, every control and the live panels.
+        <section className="space-y-1">
             <p className="text-sm text-slate-500 dark:text-zinc-400 leading-relaxed mb-5">
                 Assign each estate's Chief Security Officer, choose how often gatehouse credentials
                 rotate, and cycle them instantly. Guards sign in at the{' '}

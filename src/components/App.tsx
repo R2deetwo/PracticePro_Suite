@@ -232,7 +232,7 @@ import { Button } from './ui'; // ADR-0004: the overflow banner's dismiss contro
 import { SectionErrorBoundary } from './ui'; // Documents crash-guard boundary (2026-11-24)
 import { useContentProtection } from '../hooks/useContentProtection';
 import { isNativePlatform } from '../utils/capacitor';
-import { isStandaloneDisplay } from '../utils/pwaInstall';
+import { isStandaloneDisplay, isWebsiteEscapeRequest } from '../utils/pwaInstall';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 
 
@@ -2003,7 +2003,14 @@ export const App: React.FC = () => {
             // gatehouse terminal (/gatehouse) are handled EARLIER in this
             // router — each already lands on its own dedicated login screen
             // in standalone mode.
-            if (!isNativePlatform() && isStandaloneDisplay()) {
+            // HIJACK FIX (2026-12-15): the ONE exception is the ?web=1
+            // marker — an explicit "Open website" handoff from inside a
+            // shell (openMainSiteExternal/websiteUrlForShell). When the
+            // escape lands back in a shell anyway (desktop app window,
+            // iOS standalone, a captured tab), the shell renders the
+            // MARKETING page instead of this login — so the handoff can
+            // never loop back into the PWA login screen.
+            if (!isNativePlatform() && isStandaloneDisplay() && !isWebsiteEscapeRequest(location.search)) {
                 return (
                     <React.Suspense fallback={<div className="h-[100dvh] w-full bg-slate-950" />}>
                         <PwaAuthLanding />

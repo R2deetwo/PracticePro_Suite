@@ -4,7 +4,7 @@
   "short_name": "Residents' Portal",
   "description": "Your tenancy at a glance — rent and service-charge invoices, receipts, maintenance requests, visitor passes and estate notices.",
   "start_url": "/portal/tenant/login",
-  "scope": "/",
+  "scope": "/portal/tenant",
   "display": "standalone",
   "background_color": "#FFFFFF",
   "theme_color": "#059669",

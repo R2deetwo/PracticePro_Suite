@@ -25,7 +25,7 @@ import { api } from '../../../convex/_generated/api';
 import { Button, Input, Select } from '../ui';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
-import { GateIcon, KeyIcon, ShieldCheckIcon, ClipboardIcon } from '../../constants';
+import { KeyIcon, ShieldCheckIcon, ClipboardIcon } from '../../constants';
 import { useGatehouseProperties } from '../../hooks/useGatehouseProperties';
 // Unified Pass (2026-12-15): the credentials handover shares the audited
 // wa.me builder — a text-only share (no phone prefill) so the admin picks
@@ -229,19 +229,18 @@ export const GatehouseAccountsPanel: React.FC = () => {
     const activeCount = (accounts ?? []).filter((a: any) => a.status === 'active').length;
 
     return (
-        <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-soft border border-slate-200 dark:border-zinc-700 p-5">
-            <div className="flex items-center gap-2 mb-1">
-                <div className="w-8 h-8 bg-sky-100 dark:bg-sky-900/30 rounded-lg flex items-center justify-center">
-                    <GateIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                </div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">Gatehouse Stations</h3>
+        // Mounted inside the Gatehouse Stations DisclosureGroup accordion
+        // (owner brief 2026-12-15) — the accordion header carries the title;
+        // the panel keeps its live status chips and every control.
+        <div>
+            <div className="flex items-center justify-end gap-2 mb-2">
                 {activeCount > 0 && (
-                    <span className="ml-auto text-2xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
+                    <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
                         {activeCount} active — gate terminal LOCKED
                     </span>
                 )}
                 {activeCount === 0 && accounts && accounts.length > 0 && (
-                    <span className="ml-auto text-2xs font-bold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-400">
+                    <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-400">
                         all revoked — terminal in open mode
                     </span>
                 )}

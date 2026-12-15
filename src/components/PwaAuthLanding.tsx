@@ -4,7 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import { Logo } from '../constants';
 import { useUI } from '../contexts/UIContext';
 import { cachedUserStorageKey } from '../utils/authStorage';
-import { openMainSiteExternal, resolvePwaSurface, type PwaSurface } from '../utils/pwaInstall';
+import { openMainSiteExternal, resolvePwaSurface, surfaceWebsitePath, websiteUrlForShell, type PwaSurface } from '../utils/pwaInstall';
 
 /**
  * PwaAuthLanding — the direct-to-auth screen for installed workspace PWAs
@@ -25,6 +25,13 @@ import { openMainSiteExternal, resolvePwaSurface, type PwaSurface } from '../uti
  * Chunk 2: the "Open website" link hands off to the EXTERNAL browser
  * (openMainSiteExternal) so a marketing page can never trap the user
  * inside the shell; Terms/Privacy stay as unobtrusive in-app views.
+ *
+ * HIJACK FIX (2026-12-15): the handoff is now surface-aware (a Vega shell
+ * opens the VEGA site, not Atrium's) and carries the ?web=1 marker — on
+ * Android it is forced out to the real browser via the Chrome intent; on
+ * any platform where the URL is still captured into a shell, the marker
+ * makes the shell render the marketing page instead of this login (no
+ * login-screen loop).
  */
 
 const SURFACE: Record<
@@ -163,7 +170,7 @@ const PwaAuthLanding: React.FC = () => {
                     Terms/Privacy are in-app doc views, not a marketing page). */}
                 <div className="flex items-center justify-center gap-3 pt-3 text-xs text-slate-500">
                     <button
-                        onClick={() => openMainSiteExternal(`${window.location.origin}/atrium`)}
+                        onClick={() => openMainSiteExternal(websiteUrlForShell(surfaceWebsitePath(surface)))}
                         className="inline-flex items-center gap-1 hover:text-slate-300 transition-colors"
                     >
                         Open website

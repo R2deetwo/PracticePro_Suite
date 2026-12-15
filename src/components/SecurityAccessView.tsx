@@ -20,7 +20,11 @@
  *                             staff passes) below.
  *
  * The old body (code generation / verification / data isolation / audit
- * trail docs) is unchanged and renders only for entitled workspaces.
+ * trail docs) renders only for entitled workspaces, and — owner brief
+ * 2026-12-15 — now sits BELOW the live controls: the four actionable
+ * accordions (Sentry Reports, Gatehouse Stations, Staff Passes, the
+ * SentryPass Portal/CSO) come first; Security Pillars, How to Ship,
+ * Privacy and Platform Architecture are the reference tail.
  */
 import React from 'react';
 import { Shield, KeyRound, Eye, FileCheck, Lock, Server, Smartphone, Wifi, Building2, ClipboardList, Ban, CheckCircle2, Clock } from 'lucide-react';
@@ -529,7 +533,7 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
               Security & Access Architecture
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-0.5">
-              How access codes are generated, verified, and shipped as a product
+              Reports, stations, staff passes and the SentryPass portal — architecture reference below
             </p>
           </div>
         </div>
@@ -553,6 +557,70 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
               </p>
             </div>
           </div>
+        </div>
+
+        {/* ── CONTROLS FIRST (owner brief 2026-12-15) ── the four
+            actionable, configurable surfaces, each a COLLAPSED accordion so
+            the page stays compact and configuration is always at the top.
+            The controls inside each panel are unchanged. */}
+        <div className="flex items-center justify-between gap-3 pt-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Estate security controls</h2>
+          <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">tap a section to configure</span>
+        </div>
+
+        {/* ROUND SENTRY 5: the live §5 report suite (daily / on-site /
+            historical / security). Each pull is authenticated and
+            audit-logged before the data is returned. */}
+        <DisclosureGroup
+          title="Sentry Reports"
+          description="Daily logs · on-site · historical access · security denials — every pull audit-logged"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400"><ClipboardList className="h-4 w-4" /></span>}
+        >
+          <SentryReportsPanel />
+        </DisclosureGroup>
+
+        {/* TASK 94 (2026-11-25): gatehouse station provisioning. The station
+            panel is the owner's test path — provision “Main Gate”, copy the
+            terminal URL, walk to /gatehouse and log in with the PIN. */}
+        <DisclosureGroup
+          title="Gatehouse Stations"
+          description="Provision guard posts with PINs — an active station locks the gate terminal"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-sky-50 text-sky-600 dark:bg-sky-900/20 dark:text-sky-400"><Building2 className="h-4 w-4" /></span>}
+        >
+          <GatehouseAccountsPanel />
+        </DisclosureGroup>
+
+        {/* The quiet staff time-tracking surface — in-house workers get
+            codes; the gate stamps arrival and departure. */}
+        <DisclosureGroup
+          title="Staff Passes"
+          description="Quiet time-tracking for in-house workers — arrivals and departures stamped at the gate"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400"><Clock className="h-4 w-4" /></span>}
+        >
+          <StaffPassesPanel />
+        </DisclosureGroup>
+
+        {/* SENTRY PORTAL (CSO brief, 2026-12-15): the standalone-portal
+            admin half — CSO assignment, rotation schedule, one-click
+            credential cycling through the Woosh API. Sits with the other
+            VMS surfaces behind the same entitlement gate. */}
+        <DisclosureGroup
+          title="SentryPass Portal — CSO & Rotating Gatehouse Credentials"
+          description="Assign the estate CSO, choose the rotation schedule, cycle credentials instantly"
+          icon={<span className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400"><KeyRound className="h-4 w-4" /></span>}
+        >
+          <SentryCsoPanel />
+        </DisclosureGroup>
+
+        {/* ── REFERENCE TAIL (owner brief 2026-12-15) ── every explanatory
+            and reference block now lives BELOW the controls, collapsed by
+            default: Security Pillars (Code Generation, Code Verification,
+            Data Isolation, Audit Trail, Backend Security, Product
+            Shipping), How to Ship This Feature, Privacy & Data Protection
+            and Platform Architecture. */}
+        <div className="flex items-center justify-between gap-3 pt-6 mt-2 border-t border-slate-200 dark:border-zinc-800">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">How it works — architecture & shipping reference</h2>
+          <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">expand on demand</span>
         </div>
 
         {/* Security Pillars — COLLAPSIBLE ACCORDION LIST (Chunk 5): one
@@ -709,30 +777,6 @@ const SecurityAccessView: React.FC<SecurityAccessViewProps> = ({ onBack }) => {
             </div>
           </div>
         </DisclosureGroup>
-
-          {/* ROUND SENTRY 5: the live §5 report suite (daily / on-site /
-              historical / security). Each pull is authenticated and
-              audit-logged before the data is returned. */}
-          <div className="mt-8">
-            <SentryReportsPanel />
-          </div>
-
-          {/* TASK 94 (2026-11-25): gatehouse station provisioning + the
-              quiet staff time-tracking surface. The station panel is the
-              owner's test path — provision “Main Gate”, copy the terminal
-              URL, walk to /gatehouse and log in with the PIN. */}
-          <div className="mt-8 space-y-8">
-            <GatehouseAccountsPanel />
-            <StaffPassesPanel />
-          </div>
-
-          {/* SENTRY PORTAL (CSO brief, 2026-12-15): the standalone-portal
-              admin half — CSO assignment, rotation schedule, one-click
-              credential cycling through the Woosh API. Sits with the other
-              VMS surfaces behind the same entitlement gate. */}
-          <div className="mt-8">
-            <SentryCsoPanel />
-          </div>
       </div>
     </div>
     </VmsAccessGate>

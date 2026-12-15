@@ -235,10 +235,15 @@ describe("W6 — the portfolio: products + client commissions", () => {
 
   it("Vega and Atrium link to their product pages", () => {
     // 2026-11-23: the footer's Products & Work column is retired; the
-    // product links live in the nav's Products dropdown (new tabs) and
-    // the portfolio cards' Explore CTAs.
-    expect(hub).toContain("label: 'Explore Vega', href: '/vega', external: true");
-    expect(hub).toContain("label: 'Explore Atrium', href: '/atrium', external: true");
+    // product links live in the nav's Products dropdown and the portfolio
+    // cards' Explore CTAs. HIJACK FIX (2026-12-15): same-origin product
+    // CTAs are IN-TAB links (external: false) — target="_blank" links
+    // were captured by any installed same-origin PWA and launched the
+    // app instead of the product page. Cross-origin cards (Kozy Care,
+    // Woosh) stay external.
+    expect(hub).toContain("label: 'Explore Vega', href: '/vega', external: false");
+    expect(hub).toContain("label: 'Explore Atrium', href: '/atrium', external: false");
+    expect(hub).toContain("label: 'Visit kozycare.ng', href: 'https://kozycare.ng', external: true");
   });
 
   it("Kozy Care joins the portfolio, live at kozycare.ng", () => {
@@ -710,19 +715,27 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     expect((atriumShell.match(/BY PRACTICEPRO/g) || []).length).toBe(1);
   });
 
-  it("selecting a product opens its own page in a NEW TAB (owner direction, R21)", () => {
-    // The in-tab SPA product switch is retired: openProductPage opens
-    // /vega or /atrium in a new tab and leaves this tab where it is.
-    expect(surfaces).toContain("window.open(p === 'vega' ? '/vega' : '/atrium', '_blank', 'noopener,noreferrer')");
-    expect(surfaces).not.toContain("navigate(target)");
-    // Every product-selection surface opens the new tab.
+  it("selecting a product STAYS IN THIS TAB (hijack fix 2026-12-15, supersedes R21)", () => {
+    // window.open('/vega', '_blank') was a NEW-BROWSING-CONTEXT navigation
+    // inside every installed PWA's manifest scope ('/'), so Android Chrome
+    // handed it to the installed WebAPK — the visitor tapped Products →
+    // Vega on the website and landed in the PWA's login screen. The
+    // product-selection surfaces now do a same-tab router navigation:
+    // pushState cannot be captured, and the product page renders in the
+    // tab the visitor is already browsing.
+    expect(surfaces).toContain("navigate(p === 'vega' ? '/vega' : '/atrium')");
+    expect(surfaces).not.toContain("window.open(p === 'vega'");
+    // Every product-selection surface navigates in-tab.
     expect(hub).toContain("onOpenProduct('vega')");
     expect(hub).toContain("onOpenProduct('atrium')");
-    // The work cards' Explore CTAs are external links now (2026-11-23:
-    // the footer's product column is retired — the cards and the nav
-    // dropdown carry the product links).
-    expect(hub).toContain("label: 'Explore Vega', href: '/vega', external: true");
-    expect(hub).toContain("label: 'Explore Atrium', href: '/atrium', external: true");
+    // The final-CTA pathway strip rides the same in-tab handler.
+    expect(hub).toContain("onClick={() => onOpenProduct('atrium')}");
+    expect(hub).toContain("onClick={() => onOpenProduct('vega')}");
+    // The work cards' Explore CTAs are in-tab anchors for same-origin
+    // products (2026-11-23 footer retirement stands; cross-origin cards
+    // keep target="_blank").
+    expect(hub).toContain("label: 'Explore Vega', href: '/vega', external: false");
+    expect(hub).toContain("label: 'Explore Atrium', href: '/atrium', external: false");
   });
 
   it("the hero sells the problem, not the product catalogue", () => {

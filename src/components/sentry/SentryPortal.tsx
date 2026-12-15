@@ -45,7 +45,7 @@ import { scopedAuthKey } from '../../utils/authStorage';
 // the Sentry/Gatehouse auth screen opens the marketing site in the
 // EXTERNAL browser when running inside an installed PWA or the APK — the
 // shell itself never navigates to a landing page.
-import { isAppShell, openMainSiteExternal } from '../../utils/pwaInstall';
+import { isAppShell, openMainSiteExternal, websiteUrlForShell } from '../../utils/pwaInstall';
 import { SentryVerifier } from './SentryVerifier';
 import { SentryGateLog } from './SentryGateLog';
 import { SentryCsoConsole } from './SentryCsoConsole';
@@ -491,7 +491,7 @@ const SentryPortalHeader: React.FC<{
                     onClick={(e) => {
                         if (isAppShell()) {
                             e.preventDefault();
-                            openMainSiteExternal(`${window.location.origin}/atrium`);
+                            openMainSiteExternal(websiteUrlForShell('/atrium'));
                         }
                     }}
                     target={isAppShell() ? '_blank' : undefined}

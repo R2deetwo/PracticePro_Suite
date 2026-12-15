@@ -4,7 +4,7 @@
   "short_name": "Clients' Portal",
   "description": "Your matters with your law firm — case updates, fee notes, documents and secure messages.",
   "start_url": "/portal/client/login",
-  "scope": "/",
+  "scope": "/portal/client",
   "display": "standalone",
   "background_color": "#FFFFFF",
   "theme_color": "#1E3A8A",

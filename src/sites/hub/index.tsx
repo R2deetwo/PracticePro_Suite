@@ -42,8 +42,8 @@ import { Z_CLASS } from '../../overlays/constants';
  * what we do, not with the visitor's pain.
  *
  * Keeps: P0 site split, honest copy, brand naming, structured data,
- * routing (legal/resources pages, products open in new tabs), self-hosted
- * R20 fonts, 12px label floor.
+ * routing (legal/resources pages; products open IN THIS TAB — hijack fix
+ * 2026-12-15), self-hosted R20 fonts, 12px label floor.
  */
 export const HubSite: React.FC = () => {
     const navigate = useNavigate();
@@ -67,10 +67,16 @@ export const HubSite: React.FC = () => {
     // Komplete signup entry — is retired by owner direction ("a little
     // too much"); the openSignup('komplete') wiring went with it.
 
-    // R21 (routing keep): selecting a product OPENS ITS OWN PAGE IN A
-    // NEW TAB — Vega and Atrium are separate product surfaces.
+    // HIJACK FIX (2026-12-15, supersedes the R21 new-tab rule): product
+    // links STAY IN THIS BROWSER TAB. window.open('/vega', '_blank') was a
+    // NEW-BROWSING-CONTEXT navigation to a URL inside every installed PWA's
+    // scope ('/'), so Android Chrome handed it to the installed WebAPK —
+    // the visitor tapped "Products → Vega" on the website and landed in the
+    // PWA's login screen instead. A router navigation is a same-tab
+    // pushState: no capture is possible, and the target page renders in
+    // the tab the user is already browsing.
     const openProductPage = (p: 'vega' | 'atrium') => {
-        window.open(p === 'vega' ? '/vega' : '/atrium', '_blank', 'noopener,noreferrer');
+        navigate(p === 'vega' ? '/vega' : '/atrium');
     };
 
     return (
@@ -137,6 +143,7 @@ export const HubSite: React.FC = () => {
                 <HubFinalCTASection
                     onContactSales={() => openContactSales('Hub Final CTA')}
                     scrollTo={scrollTo}
+                    onOpenProduct={openProductPage}
                 />
             </main>
 

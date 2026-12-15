@@ -1,5 +1,5 @@
 import React from 'react';
-import { Logo, ExternalLinkIcon } from '../../constants';
+import { Logo } from '../../constants';
 import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMarks';
 
 import { Z_CLASS } from '../../overlays/constants';
@@ -8,8 +8,9 @@ import { Z_CLASS } from '../../overlays/constants';
  * retired with the P1 redesign).
  *
  * Nav: light glass bar, the W8 fluid pill morphing between the corporate
- *      sections, the Products dropdown (opens each product's own page in a
- *      new tab — R21 routing keep) and a quiet "Talk to us" on the right.
+ *      sections, the Products dropdown (opens each product's own page IN
+ *      THIS TAB — hijack fix 2026-12-15, supersedes R21) and a quiet
+ *      "Talk to us" on the right.
  * Footer: the dark slate-950 colophon, hub columns.
  * FAB: NONE. Owner review (2026-11-16): the website assistant is a
  *      product thing — /vega (ALOA) and /atrium (ARIA) mount it; the
@@ -112,8 +113,9 @@ export const HubNavBar: React.FC<{
             <nav ref={navRef} className="hidden lg:flex items-center gap-1 relative" aria-label="Main navigation">
                 {/* W8: the fluid pill */}
                 <div ref={pillRef} className="w8-nav-pill" aria-hidden="true" />
-                {/* Products dropdown — each product opens its own page in a
-                    new tab (R21): they are separate product surfaces. */}
+                {/* Products dropdown — each product opens its own page IN
+                    THIS TAB (hijack fix 2026-12-15): new-tab/window.open
+                    links were captured by any installed same-origin PWA. */}
                 <div className="relative" ref={productsRef}>
                     <button
                         onClick={() => setProductsOpen(o => !o)}
@@ -133,7 +135,7 @@ export const HubNavBar: React.FC<{
                                 >
                                     <VegaMark className="w-4 h-4 opacity-80" />
                                     Vega
-                                    <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
+                                    <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
                                 </button>
                                 <button
                                     onClick={() => { onOpenProduct('atrium'); setProductsOpen(false); }}
@@ -141,7 +143,7 @@ export const HubNavBar: React.FC<{
                                 >
                                     <AtriumMark className="w-4 h-4 opacity-80" />
                                     Atrium
-                                    <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
+                                    <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
                                 </button>
                             </div>
                         </div>
@@ -208,10 +210,10 @@ export const HubNavBar: React.FC<{
                     <div className="mb-2">
                         <p className="text-xs font-bold uppercase tracking-wider text-slate-400 px-4 py-2">Products</p>
                         <button onClick={() => handleNavClick(() => onOpenProduct('vega'))} className="w-full text-left px-4 py-3 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-all duration-150 active:scale-[0.98] flex items-center gap-3">
-                            <VegaMark className="w-5 h-5 opacity-80" /> Vega — For Law Firms <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
+                            <VegaMark className="w-5 h-5 opacity-80" /> Vega — For Law Firms <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
                         </button>
                         <button onClick={() => handleNavClick(() => onOpenProduct('atrium'))} className="w-full text-left px-4 py-3 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-all duration-150 active:scale-[0.98] flex items-center gap-3">
-                            <AtriumMark className="w-5 h-5 opacity-80" /> Atrium — For Property Managers <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
+                            <AtriumMark className="w-5 h-5 opacity-80" /> Atrium — For Property Managers <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
                         </button>
                     </div>
                     {NAV_SECTIONS.map((s) => (
