@@ -25597,3 +25597,8 @@ Stage Summary:
   identity, the property surfaces are calm with hover-reveal actions and
   a working EXPIRED deep link, and the retention/licensing posture is
   documented exactly as it ships (90-day window, per-estate flat rate).
+
+### Task operations-cadence-six-chunk — production verification addendum
+- Pushed 71e41970 → origin/main; CI 5/5 green (E2E smoke, Tests, CodeQL, Deploy to Staging, Build Android APK).
+- Production promote dispatched (convex-production-deploy.yml + vercel-production-deploy.yml, both HTTP 204); both runs SUCCESS (Vercel + Convex targeted); version-bump bot committed 4023c3ad on top.
+- Live-verified with scripts/ops-live-verify.cjs: 32/32 PASS — version.json healthy (apk 1.0.1032); all six manifest ids (root "/", /atrium, /vega, /komplete, /portal/tenant/, /portal/client/); 197 lazy chunks discovered; every feature marker live (OperationsCadenceView lens/CSO/cadence/merged-model/audit note; NotesView collapse strip + selectionPath contract; SaveToNoteForm drawer wording; UnitsToolbar overflow filters + UnitsConsole cue/inline-no-match/deep-link filter; PropertyManagerView onJumpToExpired + interactive chip; HelpView operations/retention/product-scope topics; PrivacyPolicy retention clauses; TermsOfService per-estate licensing; WhatsNew v1.23.0; SentryCsoPanel retention control; VisitorPortal clear-history; Sidebar view:"operations").
