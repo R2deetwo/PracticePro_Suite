@@ -250,7 +250,8 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                         disabled={chainMatter.id === matter.id}
                         onClick={() => chainMatter.id !== matter.id && onOpenMatter(chainMatter.id)}
                         title={chainMatter.title}
-                        className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                        // 2026-12-16 (owner brief §3): px-3 py-1.5 — the pill is a ~30px touch target.
+                        className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-3 py-1.5 text-2xs font-semibold transition-colors ${
                           chainMatter.id === matter.id
                             ? "border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
                             : "border-slate-200 bg-white text-slate-700 hover:border-primary-300 hover:text-primary-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-primary-300"

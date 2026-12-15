@@ -31,7 +31,9 @@ import type { Matter } from '../../src/types';
 
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf8');
 
-const CHIP_CONTAINER = 'inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors';
+// 2026-12-16 (owner brief §3 "Hit Targets"): px-3 py-1.5 — the pill grew to
+// a ~30px touch target so a mis-tap never lands on the tab strip beneath.
+const CHIP_CONTAINER = 'inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-3 py-1.5 text-2xs font-semibold transition-colors';
 const TIER_SPAN = 'min-w-0 max-w-full break-words font-black opacity-80';
 const IDENTIFIER_SPAN = 'min-w-0 max-w-full break-words font-mono opacity-75';
 
@@ -107,7 +109,11 @@ describe('clean pill labels + containment — Matter Detail view', () => {
 
   it('the meta row and the Linked-matters row can shrink and never exceed their parent', () => {
     expect(view).toContain('flex items-center gap-2 mt-0.5 flex-wrap min-w-0 max-w-full');
-    expect(view).toContain('mb-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full');
+    // 2026-12-16 (owner brief §3): the row carries mb-3 + pb-3 — the pill
+    // row ENDS well above the tab strip (the nav below is mt-3), so clicking
+    // a linked matter can never trigger a tab underneath, or vice versa.
+    expect(view).toContain('mb-3 pb-3 flex flex-wrap items-center gap-2 min-w-0 max-w-full');
+    expect(view).toContain('<nav className="mt-3 flex w-full overflow-x-auto');
   });
 });
 

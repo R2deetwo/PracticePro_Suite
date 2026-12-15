@@ -57,11 +57,14 @@ import { FeesCard } from './FeesCard';
 // explicit Mark-as-reviewed vs Clear actions.
 import ReviewReminderBanner from './ReviewReminderBanner';
 
+// 2026-12-16 (owner brief §3 "Hit Targets"): the tabs carry explicit
+// py-2.5/py-2 padding so the touch target is ~36px tall — clicking a tab
+// never requires sniper accuracy on mobile.
 const TabButton: React.FC<{ label: string; isActive: boolean; onClick: () => void; badgeCount?: number; compact?: boolean; 'data-tour-id'?: string }> = ({ label, isActive, onClick, badgeCount, compact, ...rest }) => (
     <button
         onClick={onClick}
         data-tour-id={rest['data-tour-id']}
-        className={`flex-none text-center relative whitespace-nowrap border-b-2 font-semibold transition-colors ${compact ? 'px-2.5 sm:px-3 text-xs sm:text-sm' : 'px-4 text-sm'} ${isActive
+        className={`flex-none text-center relative whitespace-nowrap border-b-2 font-semibold transition-colors ${compact ? 'px-2.5 sm:px-3 py-2 text-xs sm:text-sm' : 'px-4 py-2.5 text-sm'} ${isActive
             ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-50/50 dark:bg-primary-900/10'
             : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
@@ -650,12 +653,16 @@ const MatterDetailViewContent: React.FC = () => {
                         INSIDE the pill — a long tier label (“STATE HIGH
                         COURT (ORIGINATING)”) or Appeal No
                         (CA/LAG/CV/1206/2026) can never spill past the card's
-                        right edge or clip its first letter in narrow panes. */}
+                        right edge or clip its first letter in narrow panes.
+                        2026-12-16 (owner brief §3): the row sits mb-3 with
+                        pb-3 of its own so the pill row ENDS well above the
+                        tab strip — a mis-tap on a chip can never land on a
+                        tab, and vice versa (the nav below is mt-3). */}
                     {(() => {
                         const chain = appealChainOf(matterData, matterState.matters);
                         if (chain.length === 0) return null;
                         return (
-                            <div className="mb-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                            <div className="mb-3 pb-3 flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                                 <span className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500 mr-0.5">Linked matters</span>
                                 {chain.map((chainMatter, index) => (
                                     <React.Fragment key={chainMatter.id}>
@@ -667,7 +674,8 @@ const MatterDetailViewContent: React.FC = () => {
                                             onClick={() => chainMatter.id !== matterData.id && navigateTo('matterDetail', chainMatter.id)}
                                             disabled={chainMatter.id === matterData.id}
                                             title={chainMatter.title}
-                                            className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-2 py-1 text-2xs font-semibold transition-colors ${
+                                            // 2026-12-16 (owner brief §3): px-3 py-1.5 — the pill is a ~30px touch target.
+                                            className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-3 py-1.5 text-2xs font-semibold transition-colors ${
                                                 chainMatter.id === matterData.id
                                                     ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300'
                                                     : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-primary-300 hover:text-primary-700 dark:hover:text-primary-300'
@@ -712,7 +720,10 @@ const MatterDetailViewContent: React.FC = () => {
 
 
 
-                <nav className="flex w-full overflow-x-auto custom-scrollbar border-t border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                {/* 2026-12-16 (owner brief §3): mt-3 keeps a clear dead zone
+                    between the header content (linked matters, banners) and
+                    the tab strip — no accidental cross-hits. */}
+                <nav className="mt-3 flex w-full overflow-x-auto custom-scrollbar border-t border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                     {/* Tab order: Endorsements (first) → Applications & Orders →
                         Tasks & Events → Financials → Documents (last).
                         2026-12-12 (the four-chunk brief): Applications and

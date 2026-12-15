@@ -33,6 +33,33 @@ export interface CadenceItem {
     title: string;
     detail: string;
     domain: Domain;
+    /** Present when the item comes from an estate's OWN custom template
+     *  (2026-12-16, owner brief §1.1) rather than the built-in cadence. */
+    templateId?: string;
+}
+
+/** A custom recurring checklist template (estate_cadence_templates). */
+export interface CadenceTemplate {
+    id: string;
+    title: string;
+    detail: string;
+    domain: Domain;
+    cycle: CadenceKey;
+}
+
+/** One dispatch row as the workspace reads it (estate_cadence_dispatches,
+ *  joined with the linked task's status at read time). */
+export interface CadenceDispatch {
+    key: string;
+    cycle: CadenceKey;
+    itemKey: string;
+    periodStart: number;
+    source: 'builtin' | 'template';
+    templateId: string | null;
+    taskId: string | null;
+    /** null = the linked task no longer exists → the item reads as due. */
+    taskStatus: string | null;
+    taskTitle: string | null;
 }
 
 export interface CadenceCycle {
@@ -268,16 +295,160 @@ export interface CycleProgress {
     total: number;
 }
 
-/** How much of a cycle is ticked off right now. */
+
+// ─── The period window (2026-12-16, owner brief §1.2) ───────────────────
+// A cadence task must never look vague or identical week after week: the
+// exact window it covers rides in the task title, description and due date.
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const QUARTER_MONTHS: Record<number, string> = { 0: 'Jan–Mar', 3: 'Apr–Jun', 6: 'Jul–Sep', 9: 'Oct–Dec' };
+
+function isoDate(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+/** Human window for one day: "14 Dec" / "3 Jan". */
+function dayMonth(d: Date): string {
+    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+}
+
+export interface PeriodWindow {
+    /** Same value as cycleStart() — the dispatch key. */
+    start: number;
+    /** Last millisecond of the period (inclusive). */
+    end: number;
+    /** "Week of 14–20 Dec" · "December 2026" · "Q4 2026 (Oct–Dec)" · "2026". */
+    label: string;
+    /** The concrete due date a cadence task carries (YYYY-MM-DD). */
+    dueDate: string;
+    /** One sentence naming the covered window in full. */
+    sentence: string;
+}
+
+export function periodWindow(cycle: CadenceKey, now: number = Date.now()): PeriodWindow {
+    const start = cycleStart(cycle, now);
+    const startDate = new Date(start);
+    const endDate = new Date(start);
+    const year = startDate.getFullYear();
+
+    if (cycle === 'weekly') {
+        endDate.setDate(endDate.getDate() + 6); // Sunday
+        const sameMonth = startDate.getMonth() === endDate.getMonth();
+        const range = sameMonth
+            ? `${startDate.getDate()}–${endDate.getDate()} ${MONTHS_SHORT[endDate.getMonth()]}`
+            : `${dayMonth(startDate)} – ${dayMonth(endDate)}`;
+        const label = `Week of ${range}`;
+        return {
+            start,
+            end: endDate.getTime() + 24 * 60 * 60 * 1000 - 1,
+            label,
+            dueDate: isoDate(endDate),
+            sentence: `This task covers the week beginning Monday ${dayMonth(startDate)} ${year} — complete it by Sunday ${dayMonth(endDate)} ${year}.`,
+        };
+    }
+    if (cycle === 'monthly') {
+        endDate.setMonth(endDate.getMonth() + 1, 0); // last day of the month
+        const label = `${MONTHS_LONG[startDate.getMonth()]} ${year}`;
+        return {
+            start,
+            end: endDate.getTime() + 24 * 60 * 60 * 1000 - 1,
+            label,
+            dueDate: isoDate(endDate),
+            sentence: `This task covers ${label} — complete it before the month ends (${dayMonth(endDate)}).`,
+        };
+    }
+    if (cycle === 'quarterly') {
+        endDate.setMonth(endDate.getMonth() + 3, 0); // last day of the quarter
+        const label = `Q${Math.floor(startDate.getMonth() / 3) + 1} ${year} (${QUARTER_MONTHS[startDate.getMonth()]})`;
+        return {
+            start,
+            end: endDate.getTime() + 24 * 60 * 60 * 1000 - 1,
+            label,
+            dueDate: isoDate(endDate),
+            sentence: `This task covers ${label} — complete it before the quarter ends (${dayMonth(endDate)} ${year}).`,
+        };
+    }
+    endDate.setMonth(11, 31); // 31 December
+    return {
+        start,
+        end: endDate.getTime() + 24 * 60 * 60 * 1000 - 1,
+        label: String(year),
+        dueDate: isoDate(endDate),
+        sentence: `This task covers the ${year} operating year — complete it before the year ends.`,
+    };
+}
+
+/** All four current period starts, keyed for the cadence-state query. */
+export function currentPeriodStarts(now: number = Date.now()): Record<CadenceKey, number> {
+    return {
+        weekly: cycleStart('weekly', now),
+        monthly: cycleStart('monthly', now),
+        quarterly: cycleStart('quarterly', now),
+        annual: cycleStart('annual', now),
+    };
+}
+
+// ─── Row state: tick ∪ dispatch (owner brief §1.4) ──────────────────────
+// What the operator sees for one checklist item in the CURRENT period:
+//   • 'done'   — ticked by hand for this period, OR its task is done;
+//   • 'active' — a real task exists for this period and is not yet done
+//                (the item leaves the due queue: no duplicate tasks);
+//   • 'due'    — nothing yet. A dispatch whose task was deleted also
+//                reads as due (the next Create task relinks it).
+
+export type CadenceRowState = 'due' | 'active' | 'done';
+
+export interface CadenceRowInfo {
+    state: CadenceRowState;
+    /** The linked task, when the state is 'active' or 'done'-via-task. */
+    taskId: string | null;
+    taskStatus: string | null;
+    taskTitle: string | null;
+}
+
+const TASK_DONE_STATUSES = new Set(['done', 'completed']);
+
+export function cadenceRowState(
+    cycle: CadenceKey,
+    item: CadenceItem,
+    progress: CadenceProgressEntry[] | undefined,
+    dispatches: CadenceDispatch[] | undefined,
+    now: number = Date.now(),
+): CadenceRowInfo {
+    const key = cadenceProgressKey(cycle, item.title);
+    const ticked = isDoneInCycle(
+        (progress ?? []).find(entry => entry.key === key),
+        cycle,
+        now,
+    );
+    const dispatch = (dispatches ?? []).find(d => d.key === key && d.periodStart === cycleStart(cycle, now));
+    if (dispatch?.taskStatus && TASK_DONE_STATUSES.has(dispatch.taskStatus)) {
+        return { state: 'done', taskId: dispatch.taskId, taskStatus: dispatch.taskStatus, taskTitle: dispatch.taskTitle };
+    }
+    if (ticked) {
+        return { state: 'done', taskId: dispatch?.taskId ?? null, taskStatus: dispatch?.taskStatus ?? null, taskTitle: dispatch?.taskTitle ?? null };
+    }
+    if (dispatch?.taskId && dispatch.taskStatus) {
+        return { state: 'active', taskId: dispatch.taskId, taskStatus: dispatch.taskStatus, taskTitle: dispatch.taskTitle };
+    }
+    return { state: 'due', taskId: null, taskStatus: null, taskTitle: null };
+}
+
+/** How much of a cycle is ticked off right now — counting BOTH manual ticks
+ *  and periods satisfied by a completed task (owner brief §1.4). */
 export function cycleProgress(
     cycle: CadenceKey,
     items: CadenceItem[],
     progress: CadenceProgressEntry[] | undefined,
     now: number = Date.now(),
+    dispatches?: CadenceDispatch[],
 ): CycleProgress {
-    const byKey = new Map((progress ?? []).map(entry => [entry.key, entry]));
     const done = items.filter(item =>
-        isDoneInCycle(byKey.get(cadenceProgressKey(cycle, item.title)), cycle, now),
+        cadenceRowState(cycle, item, progress, dispatches, now).state === 'done',
     ).length;
     return { done, total: items.length };
 }

@@ -1,8 +1,9 @@
 /**
  * estateOperations.ts — the PM/FM/CSO Operations Cadence backend
- * (owner brief 2026-12-15, Chunk 2 + gate-log retention).
+ * (owner brief 2026-12-15, Chunk 2 + gate-log retention; extended
+ * 2026-12-16 with the custom-template + dispatch model, owner brief §1).
  * ─────────────────────────────────────────────────────────────────────────
- * FOUR surfaces, all guarded + audited:
+ * Surfaces, all guarded (+ audited where it matters):
  *
  *   1. getEstateOperationsSettings — per-estate operating model read
  *      ('shared' peer PM+FM vs 'merged' one operator), staff-only.
@@ -16,6 +17,23 @@
  *      90, clamped 30–180) and write an audit row per purge batch. The
  *      residents' own residentClearedAt flags NEVER affect this clock —
  *      clearing a personal history view is not a retention event.
+ *   5. 2026-12-16 (owner brief §1) — the working-checklist backend:
+ *      • getEstateCadenceState — the estate's custom templates + the
+ *        CURRENT-period dispatches joined with their real task statuses.
+ *      • saveEstateCadenceTemplate / deleteEstateCadenceTemplate — the
+ *        estate's own recurring routines, validated + estate-scoped.
+ *      • upsertCadenceDispatch (internal helper, called by createTask) —
+ *        links a created task to the (cycle, item, PERIOD) it covers, so
+ *        the workspace can show "Task active" instead of offering a
+ *        duplicate, and a completed task satisfies its period.
+ *
+ * DESIGN NOTE (read-time satisfaction): a dispatch's task status is joined
+ * when the workspace is read, not patched by task-completion hooks. Tasks
+ * complete through many paths (TasksView, TaskDetailModal, ALOA, the
+ * automation engine); ONE read-side join is correct for all of them, where
+ * N write-side hooks would silently miss some. The period clock lives in
+ * src/utils/operationsCadence.ts and is passed in per read — no cron, no
+ * drift between two clocks.
  *
  * Conventions follow sentryPortal.ts / visitorManagement.ts: strict caller
  * resolution (bearer session only), firm-scope assertion on the estate, and
@@ -228,7 +246,301 @@ export const setCadenceItemDone = mutation({
   },
 });
 
-// ─── 5. Daily retention purge (cron) ────────────────────────────────────
+// ─── 5. Custom cadence templates (2026-12-16, owner brief §1.1) ─────────
+// The estate's OWN recurring routines, running alongside the built-in
+// PM/FM/CSO checks. Estate-scoped (per-estate licensing), validated, and
+// only editable by resolved staff callers.
+
+const CADENCE_CYCLES = ["weekly", "monthly", "quarterly", "annual"] as const;
+const CADENCE_DOMAINS = ["pm", "fm", "cso", "shared"] as const;
+const MAX_TEMPLATE_TITLE = 140;
+const MAX_TEMPLATE_DETAIL = 600;
+
+export const OPERATIONAL_ROLES = ["pm", "fm", "cso", "gatehouse", "maintenance"] as const;
+
+/** Shared validation for a template payload — throws in plain words. */
+function validateTemplateInput(title: string, detail: string | undefined, domain: string, cycle: string) {
+  const cleanTitle = String(title || "").trim();
+  if (!cleanTitle) throw new Error("Give the template a name — what has to happen?");
+  if (cleanTitle.length > MAX_TEMPLATE_TITLE) {
+    throw new Error(`Keep the template name under ${MAX_TEMPLATE_TITLE} characters.`);
+  }
+  const cleanDetail = String(detail || "").trim();
+  if (cleanDetail.length > MAX_TEMPLATE_DETAIL) {
+    throw new Error(`Keep the description under ${MAX_TEMPLATE_DETAIL} characters.`);
+  }
+  if (!(CADENCE_DOMAINS as readonly string[]).includes(domain)) {
+    throw new Error("Pick who owns it: PM, FM, CSO or Shared.");
+  }
+  if (!(CADENCE_CYCLES as readonly string[]).includes(cycle)) {
+    throw new Error("Pick a cycle: weekly, monthly, quarterly or annual.");
+  }
+  return { cleanTitle, cleanDetail: cleanDetail || undefined, domain, cycle };
+}
+
+export const saveEstateCadenceTemplate = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    templateId: v.optional(v.string()), // present = edit, absent = create
+    title: v.string(),
+    detail: v.optional(v.string()),
+    domain: v.string(),
+    cycle: v.string(),
+    active: v.optional(v.boolean()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const user = await requireStaffCaller(ctx, {
+      userEmail: args.userEmail,
+      sessionToken: args.sessionToken,
+      firmId: args.firmId,
+    });
+    await assertEstateInFirm(ctx, args.propertyId, String(user.firmId ?? args.firmId));
+
+    const { cleanTitle, cleanDetail, domain, cycle } = validateTemplateInput(
+      args.title, args.detail, String(args.domain || ""), String(args.cycle || ""),
+    );
+    const now = Date.now();
+
+    if (args.templateId) {
+      const existing: any = await ctx.db.get(args.templateId as any).catch(() => null);
+      if (!existing) throw new Error("That template no longer exists.");
+      if (String(existing.firmId) !== String(args.firmId) || String(existing.propertyId) !== String(args.propertyId)) {
+        throw new Error("Not authorized: this template belongs to another estate.");
+      }
+      await ctx.db.patch(existing._id, {
+        title: cleanTitle,
+        detail: cleanDetail,
+        domain,
+        cycle,
+        active: args.active === false ? false : true,
+        updatedAt: now,
+      });
+      return { success: true, templateId: String(existing._id) };
+    }
+
+    const id = await ctx.db.insert("estate_cadence_templates", {
+      firmId: args.firmId,
+      propertyId: args.propertyId,
+      title: cleanTitle,
+      detail: cleanDetail,
+      domain,
+      cycle,
+      active: args.active === false ? false : true,
+      createdBy: String(user._id),
+      createdByName: String(user.name || user.email || ""),
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { success: true, templateId: String(id) };
+  },
+});
+
+export const deleteEstateCadenceTemplate = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    templateId: v.string(),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const user = await requireStaffCaller(ctx, {
+      userEmail: args.userEmail,
+      sessionToken: args.sessionToken,
+      firmId: args.firmId,
+    });
+    await assertEstateInFirm(ctx, args.propertyId, String(user.firmId ?? args.firmId));
+    const existing: any = await ctx.db.get(args.templateId as any).catch(() => null);
+    if (!existing) return { success: true, deleted: false };
+    if (String(existing.firmId) !== String(args.firmId) || String(existing.propertyId) !== String(args.propertyId)) {
+      throw new Error("Not authorized: this template belongs to another estate.");
+    }
+    await ctx.db.delete(existing._id);
+    return { success: true, deleted: true };
+  },
+});
+
+// ─── 6. Dispatches + the cadence read (2026-12-16, owner brief §1.4) ────
+
+/** Upsert the dispatch row linking a created task to the (cycle, item,
+ *  PERIOD) it covers. Called by createTask inside the same transaction —
+ *  task + dispatch are born together, offline queueing included. Exported
+ *  for myFunctions.createTask; not a public API surface. */
+export async function upsertCadenceDispatch(
+  ctx: any,
+  opts: {
+    firmId: string;
+    propertyId: string;
+    cycle: string;
+    itemKey: string;
+    periodStart: number;
+    source?: string;
+    templateId?: string;
+    taskId: string;
+    createdBy?: string;
+  },
+): Promise<void> {
+  if (!(CADENCE_CYCLES as readonly string[]).includes(opts.cycle)) return;
+  if (!opts.itemKey || !opts.taskId) return;
+  const existing: any = await ctx.db
+    .query("estate_cadence_dispatches")
+    .withIndex("by_occurrence", (q: any) =>
+      q.eq("propertyId", opts.propertyId)
+        .eq("cycle", opts.cycle)
+        .eq("itemKey", opts.itemKey)
+        .eq("periodStart", opts.periodStart))
+    .first();
+  if (existing) {
+    // Re-creating for the same period (e.g. the earlier task was deleted)
+    // relinks the dispatch instead of stacking rows.
+    await ctx.db.patch(existing._id, {
+      taskId: opts.taskId,
+      source: opts.source ?? existing.source ?? "builtin",
+      templateId: opts.templateId ?? existing.templateId,
+    });
+    return;
+  }
+  await ctx.db.insert("estate_cadence_dispatches", {
+    firmId: opts.firmId,
+    propertyId: opts.propertyId,
+    cycle: opts.cycle,
+    itemKey: opts.itemKey,
+    periodStart: opts.periodStart,
+    source: opts.source ?? "builtin",
+    templateId: opts.templateId,
+    taskId: opts.taskId,
+    createdBy: opts.createdBy,
+    createdAt: Date.now(),
+  });
+}
+
+/**
+ * The workspace read: the estate's custom templates + every dispatch in the
+ * CURRENT periods, each joined with its real task's status. `periodStarts`
+ * comes from the client's period clock (src/utils/operationsCadence.ts) —
+ * the same clock that decides tick validity, so there is exactly one clock.
+ */
+export const getEstateCadenceState = query({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    periodStarts: v.object({
+      weekly: v.number(),
+      monthly: v.number(),
+      quarterly: v.number(),
+      annual: v.number(),
+    }),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const user = await requireStaffCaller(ctx, {
+      userEmail: args.userEmail,
+      sessionToken: args.sessionToken,
+      firmId: args.firmId,
+    });
+    await assertEstateInFirm(ctx, args.propertyId, String(user.firmId ?? args.firmId));
+
+    const starts = new Set<number>(Object.values(args.periodStarts));
+    const all: any[] = await ctx.db
+      .query("estate_cadence_dispatches")
+      .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
+      .collect();
+
+    const dispatches = [];
+    for (const d of all) {
+      if (!starts.has(d.periodStart)) continue;
+      let taskStatus: string | null = null;
+      let taskTitle: string | null = null;
+      if (d.taskId) {
+        const task: any = await ctx.db.get(d.taskId as any).catch(() => null);
+        if (task) {
+          taskStatus = String(task.status || "todo");
+          taskTitle = String(task.title || "");
+        }
+        // task deleted → taskStatus stays null: the row reads as due again
+        // and the next Create task relinks this same dispatch.
+      }
+      dispatches.push({
+        key: `${d.cycle}::${d.itemKey}`,
+        cycle: d.cycle,
+        itemKey: d.itemKey,
+        periodStart: d.periodStart,
+        source: d.source ?? "builtin",
+        templateId: d.templateId ?? null,
+        taskId: d.taskId ?? null,
+        taskStatus,
+        taskTitle,
+      });
+    }
+
+    const templates: any[] = await ctx.db
+      .query("estate_cadence_templates")
+      .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
+      .collect();
+    const templateRows = templates
+      .filter((t) => t.active !== false)
+      .map((t) => ({
+        id: String(t._id),
+        title: t.title,
+        detail: t.detail ?? "",
+        domain: t.domain,
+        cycle: t.cycle,
+        createdAt: t.createdAt ?? 0,
+      }))
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+    return { dispatches, templates: templateRows };
+  },
+});
+
+// ─── 7. The estate's operational role-holders (2026-12-16, §2) ──────────
+// Staff-facing: the PM / FM / CSO / gatehouse / maintenance contacts for one
+// estate, projected to the coordination fields only. The Residents' Portal
+// reads the same rows through portals.getResidentEstateDirectory (which
+// additionally requires the resident to LIVE on the estate and only returns
+// rows the firm flagged showInResidentDirectory).
+export const getEstateOperationalContacts = query({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const user = await requireStaffCaller(ctx, {
+      userEmail: args.userEmail,
+      sessionToken: args.sessionToken,
+      firmId: args.firmId,
+    });
+    await assertEstateInFirm(ctx, args.propertyId, String(user.firmId ?? args.firmId));
+
+    const rows: any[] = await ctx.db
+      .query("contacts")
+      .withIndex("by_operational_estate", (q: any) =>
+        q.eq("firmId", String(user.firmId ?? args.firmId)).eq("operationalEstateId", args.propertyId))
+      .collect();
+
+    return rows
+      .filter((c) => !!c.operationalRole && !c.isArchived && !c.mergedIntoId)
+      .map((c) => ({
+        id: String(c._id),
+        name: String(c.name || ""),
+        role: String(c.operationalRole),
+        phone: c.phone ? String(c.phone) : null,
+        whatsapp: c.whatsappNumber ? String(c.whatsappNumber) : null,
+        email: c.email ? String(c.email) : null,
+        dutyHours: c.dutyHours ? String(c.dutyHours) : null,
+        showInResidentDirectory: c.showInResidentDirectory === true,
+      }))
+      .sort((a, b) => a.role.localeCompare(b.role));
+  },
+});
+
+// ─── 8. Daily retention purge (cron) ────────────────────────────────────
 // Per estate: delete CONCLUDED visitor-pass records (any status other than
 // 'active') whose visit concluded (checkedOutAt ?? expiresAt ?? createdAt)
 // is older than the estate's retention window. An audit row records every

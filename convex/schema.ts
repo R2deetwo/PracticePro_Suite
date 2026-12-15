@@ -450,13 +450,35 @@ export default defineSchema({
     // and the enforceActiveUnitStatus pass-minting gate.
     externalResidentId: nullableString,
     accessStatus: v.optional(v.union(v.literal('active'), v.literal('suspended'))),
+    // ─── ESTATE OPERATIONAL ROLE (2026-12-16, owner brief §2) ─────────────
+    // A contact can BE an estate's operational role-holder: the PM, FM, CSO
+    // or a support role (gatehouse / maintenance lead) for ONE estate.
+    // operationalEstateId points at the property row; empty = an ordinary
+    // contact with no operational duty. dutyHours is the plain availability
+    // note ("Mon–Sat, 8am–6pm · emergencies 24/7"); showInResidentDirectory
+    // publishes ONLY this role block (name, role, phones, duty hours) to the
+    // Residents' Portal Estate Directory — contact notes, matter links and
+    // every other field on the row stay strictly internal.
+    operationalRole: v.optional(v.union(
+      v.literal('pm'),
+      v.literal('fm'),
+      v.literal('cso'),
+      v.literal('gatehouse'),
+      v.literal('maintenance'),
+    )),
+    operationalEstateId: nullableString,
+    dutyHours: nullableString,
+    showInResidentDirectory: v.optional(v.boolean()),
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .searchIndex("search_name", { searchField: "name" })
     // Phase 4 (perf): inbound WhatsApp/SMS tenant matching (sentry.ts)
     // previously full-scanned contacts on EVERY message. Exact-match seek.
     .index("by_phone", ["phone"])
     // Sentry external sync: resident lookup by the PMS's own id.
-    .index("by_firm_external_resident", ["firmId", "externalResidentId"]),
+    .index("by_firm_external_resident", ["firmId", "externalResidentId"])
+    // Estate operations + the Residents' Portal directory (2026-12-16):
+    // the role-holders of one estate, in one seek.
+    .index("by_operational_estate", ["firmId", "operationalEstateId"]),
 
   tasks: defineTable({
     firmId: nullableString,
@@ -3387,6 +3409,57 @@ export default defineSchema({
   })
     .index("by_firm", ["firmId"])
     .index("by_property", ["propertyId"]),
+
+  // ─── ESTATE CADENCE TEMPLATES (2026-12-16, owner brief §1) ───────────────
+  // Estate-specific recurring checklist items that run ALONGSIDE the built-in
+  // PM/FM/CSO cadence. One row per template, scoped to ONE estate (per-estate
+  // licensing: a template never silently spans estates). 'active' is the
+  // soft-off switch — an inactive template stops appearing in the cadence
+  // but its past dispatch rows keep their copied title.
+  estate_cadence_templates: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate this routine belongs to
+    title: v.string(),               // the checklist item ("Dewatering pump check")
+    detail: v.optional(v.string()),  // one-plain-sentence how-to
+    // 'pm' | 'fm' | 'cso' | 'shared'
+    domain: v.string(),
+    // 'weekly' | 'monthly' | 'quarterly' | 'annual'
+    cycle: v.string(),
+    active: v.optional(v.boolean()), // default true
+    createdBy: v.optional(v.string()),
+    createdByName: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"]),
+
+  // ─── ESTATE CADENCE DISPATCHES (2026-12-16, owner brief §1.4) ────────────
+  // The bridge between a checklist item and the REAL task created for it.
+  // One row per (estate, cycle, item, PERIOD): creating a task for the week
+  // of Dec 14 keys to periodStart = that Monday, so the same item is free
+  // again the following week (the period clock in
+  // src/utils/operationsCadence.ts decides when a period rolls over — the
+  // reader compares doneAt/periodStart against the current window; NO cron).
+  // The linked task's status is joined at READ time (a task completed
+  // anywhere in the app satisfies the period — no write-path hook needed).
+  estate_cadence_dispatches: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    cycle: v.string(),               // weekly | monthly | quarterly | annual
+    itemKey: v.string(),             // the checklist item title
+    periodStart: v.number(),         // the period window's start (ms)
+    // 'builtin' | 'template'
+    source: v.optional(v.string()),
+    templateId: v.optional(v.string()),
+    taskId: v.optional(v.string()),  // the real Atrium task this dispatch created
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"])
+    .index("by_occurrence", ["propertyId", "cycle", "itemKey", "periodStart"])
+    .index("by_task", ["taskId"]),
 
   // ─── SENTRY SHIFTS (rotating gatehouse credential sets) ─────────────────
   // One row per rotation. The ACTIVE row for an estate is the only set

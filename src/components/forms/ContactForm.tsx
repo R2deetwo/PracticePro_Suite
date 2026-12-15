@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Contact, ContactCategory, ContactType, Property } from '../../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Contact, ContactCategory, ContactType, Property, EstateOperationalRole } from '../../types';
 import { v4 as uuidv4 } from 'uuid';
 import { UserCircleIcon, PhoneIcon, MailIcon, MapPinIcon, BriefcaseIcon, GlobeIcon, SaveIcon, XIcon, PlusIcon, InfoIcon, TagIcon, TrashIcon } from '../../constants';
 import { Building as BuildingIcon, ShieldCheck as ShieldCheckIcon, Building2 as OfficeBuildingIcon, ChevronRight as ChevronRightIcon } from 'lucide-react';
 import { inputModern } from '../../utils/formStyles';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/CollapsibleAccordion';
+import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { Input, Select } from '../ui';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useDataActions } from '../../contexts/DataContext';
@@ -75,6 +77,14 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
     const [dateOfBirth, setDateOfBirth] = useState('');
     const [rcNumber, setRcNumber] = useState('');
     const [dateOfIncorporation, setDateOfIncorporation] = useState('');
+    // ─── 2026-12-16 (owner brief §2): estate operational role-holding ───
+    // A contact can BE an estate's PM / FM / CSO / gatehouse / maintenance
+    // lead for ONE estate, with the details residents need to reach them.
+    const [operationalRole, setOperationalRole] = useState<EstateOperationalRole | ''>('');
+    const [operationalEstateId, setOperationalEstateId] = useState('');
+    const [contactWhatsapp, setContactWhatsapp] = useState('');
+    const [dutyHours, setDutyHours] = useState('');
+    const [showInResidentDirectory, setShowInResidentDirectory] = useState(false);
 
     const [pickerSupport, setPickerSupport] = useState<{ isSupported: boolean; availableProperties: string[] }>({
         isSupported: false,
@@ -206,6 +216,12 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 setNextOfKin(contactToEdit.nextOfKin || '');
             }
             setTaxId(contactToEdit.taxId || '');
+            // Estate operational role (owner brief §2)
+            setOperationalRole((contactToEdit.operationalRole || '') as EstateOperationalRole | '');
+            setOperationalEstateId(contactToEdit.operationalEstateId || '');
+            setContactWhatsapp(contactToEdit.whatsappNumber || '');
+            setDutyHours(contactToEdit.dutyHours || '');
+            setShowInResidentDirectory(contactToEdit.showInResidentDirectory === true);
         } else {
             // Apply initial context (e.g. preset category from lead)
             const context = initialContext;
@@ -215,6 +231,24 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             }
         }
     }, [isEditing, contactToEdit, initialContext, contactCategories]);
+
+    // 2026-12-16 (owner brief §2): the estate a contact's operational role
+    // binds to — the same distinct-estate grouping the operations workspace
+    // uses (one representative per address), so the role lands on the SAME
+    // estate id the Operations page and the Residents' Portal read.
+    const estateOptions = useMemo(() => {
+        const props: any[] = (coreState.properties || []);
+        const byKey = new Map<string, any>();
+        for (const prop of props) {
+            if (!prop?._id && !prop?.id) continue;
+            const key = String(prop.address || prop.name || prop._id || prop.id).toLowerCase().trim();
+            if (!byKey.has(key)) byKey.set(key, prop);
+        }
+        return [...byKey.values()].map(prop => ({
+            value: String(prop._id ?? prop.id),
+            label: String(prop.name || prop.address || prop.title || 'Estate'),
+        }));
+    }, [coreState.properties]);
 
     const handleAddProperty = () => {
         if (!isEditing) {
@@ -272,7 +306,15 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 identificationNumber: finalIdNumber,
                 taxId,
                 nextOfKin: contactType === ContactType.Individual ? nextOfKin : undefined,
-                dateOfBirth: contactType === ContactType.Individual ? dateOfBirth : dateOfIncorporation
+                dateOfBirth: contactType === ContactType.Individual ? dateOfBirth : dateOfIncorporation,
+                // Estate operational role (owner brief §2): one role on one
+                // estate; clearing the role clears the estate binding and the
+                // directory flag with it, so a stale role can never linger.
+                operationalRole: operationalRole || undefined,
+                operationalEstateId: operationalRole ? (operationalEstateId || undefined) : undefined,
+                whatsappNumber: contactWhatsapp || undefined,
+                dutyHours: operationalRole ? (dutyHours || undefined) : undefined,
+                showInResidentDirectory: operationalRole ? showInResidentDirectory : false,
             };
 
             if (isEditing && contactToEdit) {
@@ -631,6 +673,101 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                         )}
                                     </div>
                                 )}
+                            </AccordionContent>
+                        </AccordionItem>
+                        )}
+
+                        {/* ─── Estate operations role (owner brief §2, 2026-12-16) ───
+                            Tag this contact as the estate's PM / FM / CSO /
+                            gatehouse / maintenance lead for ONE estate, with
+                            the details internal staff and (optionally) the
+                            Residents' Portal directory need to reach them. */}
+                        {hasPropertyFeatures && (
+                        <AccordionItem value="estate-role" className="bg-slate-50/50 dark:bg-zinc-800/30 border border-slate-100 dark:border-zinc-700/50 rounded-lg overflow-hidden transition-all duration-300">
+                            <AccordionTrigger className="px-4 sm:px-8 py-3 sm:py-5 hover:no-underline hover:bg-slate-100/50 dark:hover:bg-zinc-800/50 transition-colors">
+                                <div className="flex items-center gap-3 sm:gap-4">
+                                    <div className="p-2 sm:p-2.5 bg-emerald-600 text-white rounded-lg sm:rounded-2xl shadow-sm ring-2 sm:ring-4 ring-emerald-500/10">
+                                        <ShieldCheckIcon className="w-4 h-4" />
+                                    </div>
+                                    <div className="text-left">
+                                        <h3 className="text-sm font-black text-slate-800 dark:text-white tracking-tight">Estate operations role</h3>
+                                    </div>
+                                </div>
+                            </AccordionTrigger>
+                            <AccordionContent className="px-4 sm:px-8 pb-4 sm:pb-8 pt-2">
+                                <div className="space-y-4">
+                                    <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                        Give this contact a duty on one estate. Internal staff see them on the Estate Operations
+                                        page for call-outs and escalations; residents see them in their portal's Estate
+                                        Directory only when the switch below is on. Notes and everything else on this record
+                                        stay internal — the directory publishes the role block only.
+                                    </p>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        <Select
+                                            label="Operational role"
+                                            value={operationalRole}
+                                            onChange={(e) => setOperationalRole(e.target.value as EstateOperationalRole | '')}
+                                            options={[
+                                                { value: '', label: 'None — ordinary contact' },
+                                                { value: 'pm', label: 'Property Manager (PM)' },
+                                                { value: 'fm', label: 'Facilities Manager (FM)' },
+                                                { value: 'cso', label: 'Chief Security Officer (CSO)' },
+                                                { value: 'gatehouse', label: 'Gatehouse' },
+                                                { value: 'maintenance', label: 'Maintenance Lead' },
+                                            ]}
+                                            styleVariant="modern"
+                                        />
+                                        {operationalRole && (
+                                            <Select
+                                                label="Estate"
+                                                value={operationalEstateId}
+                                                onChange={(e) => setOperationalEstateId(e.target.value)}
+                                                placeholder="— choose the estate —"
+                                                options={estateOptions}
+                                                styleVariant="modern"
+                                            />
+                                        )}
+                                    </div>
+
+                                    {operationalRole && (
+                                        <>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                <Input
+                                                    label="WhatsApp number"
+                                                    type="tel"
+                                                    value={contactWhatsapp}
+                                                    onChange={(e) => setContactWhatsapp(e.target.value)}
+                                                    placeholder="0803 000 0000"
+                                                    styleVariant="modern"
+                                                />
+                                                <Input
+                                                    label="Duty hours / availability"
+                                                    type="text"
+                                                    value={dutyHours}
+                                                    onChange={(e) => setDutyHours(e.target.value)}
+                                                    placeholder="Mon–Sat, 8am–6pm · emergencies 24/7"
+                                                    styleVariant="modern"
+                                                />
+                                            </div>
+
+                                            <div className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">Show in the Residents' Portal Estate Directory</p>
+                                                    <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                                                        Residents see this name, role, phone, WhatsApp, email and duty hours — one tap
+                                                        to call or message. Turn off to keep the role internal only.
+                                                    </p>
+                                                </div>
+                                                <ToggleSwitch
+                                                    checked={showInResidentDirectory}
+                                                    onChange={setShowInResidentDirectory}
+                                                    label="Show in the Residents' Portal Estate Directory"
+                                                />
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
                             </AccordionContent>
                         </AccordionItem>
                         )}

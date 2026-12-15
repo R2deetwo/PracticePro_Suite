@@ -430,7 +430,8 @@ export interface Property {
     maintenanceHistory?: MaintenanceRecord[];
     rentPaymentHistory?: RentPayment[];
 }
-export interface Contact { id: string; firmId: string; name: string; email: string; phone: string; address?: string; contactType: ContactType; category: string; jobTitle?: string; companyName?: string; website?: string; notes?: string; properties?: Property[]; userId?: string; identificationNumber?: string; taxId?: string; nextOfKin?: string; dateOfBirth?: string; matterIds?: string[]; isArchived?: boolean; archivedAt?: string | null; }
+export type EstateOperationalRole = 'pm' | 'fm' | 'cso' | 'gatehouse' | 'maintenance';
+export interface Contact { id: string; firmId: string; name: string; email: string; phone: string; address?: string; contactType: ContactType; category: string; jobTitle?: string; companyName?: string; website?: string; notes?: string; properties?: Property[]; userId?: string; identificationNumber?: string; taxId?: string; nextOfKin?: string; dateOfBirth?: string; matterIds?: string[]; isArchived?: boolean; archivedAt?: string | null; /** 2026-12-16 (owner brief §2): estate operational role-holding — who answers for PM / FM / CSO / gatehouse / maintenance on ONE estate. The Residents' Portal directory publishes only the fields the firm flags showInResidentDirectory. */ operationalRole?: EstateOperationalRole | null; operationalEstateId?: string | null; whatsappNumber?: string | null; dutyHours?: string | null; showInResidentDirectory?: boolean; }
 export interface WorkflowDefinition { id: string; firmId: string; type: MatterType; default: { stages: string[]; suggestions: Record<string, any>; }; subCategories?: Record<string, any>; }
 export interface ChecklistItem { id: string; text: string; completed: boolean; }
 export interface Checklist { id: string; templateName?: string; items: ChecklistItem[]; }
@@ -452,7 +453,7 @@ export interface Matter { id: string; firmId: string; referenceNumber: string; s
     // Enterprise Specialty Data — keyed by specialty to allow multi-specialty matters
     specialtyData?: MatterSpecialtyData;
 }
-export interface Task { id: string; _id?: string; firmId: string; title: string; description?: string; status: TaskStatus; dueDate?: string | null; assignedUsers: string[]; assigneeType?: 'team' | 'client' | 'tenant'; isSharedWithPortal?: boolean; matterId?: string; createdAt: string; creatorId: string; priority: TaskPriority; checklist?: Checklist; }
+export interface Task { id: string; _id?: string; firmId: string; title: string; description?: string; status: TaskStatus; dueDate?: string | null; assignedUsers: string[]; assigneeType?: 'team' | 'client' | 'tenant'; isSharedWithPortal?: boolean; matterId?: string; createdAt: string; creatorId: string; priority: TaskPriority; checklist?: Checklist; /** 2026-12-16 (owner brief §1): present ONLY on tasks created from the Estate Operations cadence — links the task to the checklist item and the exact period it covers, so the workspace shows "Task active" instead of offering a duplicate, and a completed task satisfies its period. */ cadenceDispatch?: { propertyId: string; cycle: 'weekly' | 'monthly' | 'quarterly' | 'annual'; itemKey: string; periodStart: number; source?: 'builtin' | 'template'; templateId?: string; }; }
 export interface DocumentCategory { id: string; firmId: string; name: string; parentId: string | null; isCore?: boolean; product?: Product; }
 export interface FileDetails { name: string; type: string; size: number; filePath: string; dataUrl?: string; storageId?: string; }
 export interface DocumentComment { id: string; content: string; authorId: string; timestamp: string; }

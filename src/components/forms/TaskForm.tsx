@@ -61,6 +61,13 @@ const TaskForm: React.FC<TaskFormProps> = ({
   const [priority, setPriority] = useState<TaskPriority>(TaskPriority.Medium);
   const [status, setStatus] = useState<TaskStatus>(TaskStatus.Todo);
   const [assigneeType, setAssigneeType] = useState<'team' | 'client' | 'tenant'>('team');
+  // 2026-12-16 (owner brief §1.3): when the caller scopes this task to
+  // internal operators (Estate Operations cadence), the external segments
+  // are not offered at all.
+  const [internalOnly, setInternalOnly] = useState(false);
+  // Owner brief §1.4: the cadence block rides with the task into createTask
+  // so the dispatch row (task ↔ checklist item ↔ period) is born atomically.
+  const [cadenceDispatch, setCadenceDispatch] = useState<any>(null);
 
   const isEditing = !!taskToEdit;
 
@@ -142,6 +149,14 @@ const TaskForm: React.FC<TaskFormProps> = ({
         else setPriority(TaskPriority.Medium);
       }
 
+      // 2026-12-16 (owner brief §1.3): cadence-created tasks are INTERNAL
+      // work — the client/resident segments are hidden and the picker is
+      // scoped to the internal team, so operational tasks can never be
+      // assigned to external stakeholders by accident.
+      if (context.internalOnly === true) setInternalOnly(true);
+      if (context.assigneeType) setAssigneeType(context.assigneeType);
+      if (context.cadenceDispatch) setCadenceDispatch(context.cadenceDispatch);
+
       if (context.assignedUsers) {
         setAssignedUsers(new Set(context.assignedUsers));
       } else if (appMode === 'multi' && currentUser) {
@@ -179,6 +194,7 @@ const TaskForm: React.FC<TaskFormProps> = ({
       isSharedWithPortal: assigneeType !== 'team',
       matterId,
       priority,
+      ...(cadenceDispatch ? { cadenceDispatch } : {}),
     };
 
     setIsSubmitting(true);
@@ -333,7 +349,10 @@ const TaskForm: React.FC<TaskFormProps> = ({
                   <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Assignment</h3>
               </div>
 
-              {/* ASSIGNEE TYPE SEGMENTATION — Internal Team vs External Stakeholders */}
+              {/* ASSIGNEE TYPE SEGMENTATION — Internal Team vs External Stakeholders.
+                  Hidden entirely when the caller scoped this task to internal
+                  operators (Estate Operations cadence, owner brief §1.3). */}
+              {!internalOnly && (
               <div className="flex gap-2 py-1">
                 <button
                   type="button"
@@ -357,6 +376,7 @@ const TaskForm: React.FC<TaskFormProps> = ({
                   Resident
                 </button>
               </div>
+              )}
 
               {/* NOTIFICATION DISPATCH PREVIEW — shown when external stakeholder is selected.
                   Placed ABOVE the chips so it's never cropped by the footer. */}

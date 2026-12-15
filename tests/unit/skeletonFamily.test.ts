@@ -108,6 +108,8 @@ describe('UX-47: ONE skeleton family', () => {
     // Vox session-capture recording mic is the live-recording attention
     // ring, and 2026-12-12's estate walkthrough action health dot mirrors
     // the app's own UnitHealthBadge action pulse).
-    expect(semantic).toBeLessThanOrEqual(85);
+    // +1 2026-12-16: the Estate Operations "Task active" live dot —
+  // an attention state (an open cadence task in flight), not a skeleton.
+  expect(semantic).toBeLessThanOrEqual(86);
   });
 });

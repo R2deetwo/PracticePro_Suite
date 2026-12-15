@@ -101,6 +101,13 @@ const fetchText = async (url) => {
     ['OperationsCadenceView: one-operator model copy', 'One person or team covers both roles'],
     ['OperationsCadenceView: audit note', 'timestamp and estate scope'],
     ['OperationsCadenceView: reference collapsed', 'Who does what on this estate'],
+    // 2026-12-16 (owner brief §1 + §2): the working-checklist extensions.
+    ['OperationsCadenceView: due-queue state', 'Task active'],
+    ['OperationsCadenceView: satisfied-by-task state', 'Done via task'],
+    ['OperationsCadenceView: custom templates panel', 'Custom checklist templates'],
+    ['OperationsCadenceView: internal staff contact strip', 'Your people on this estate'],
+    ['Contacts: estate role tagging', 'Estate operations role'],
+    ['TenantPortal: estate directory tab', 'Estate Directory'],
     // NOTE ON MARKERS: minified bundles rename identifiers (withSaveTimeout,
     // topLevelPagesFor) — checks use surviving STRING LITERALS from the same
     // feature area; the logic itself is pinned by the unit suites.

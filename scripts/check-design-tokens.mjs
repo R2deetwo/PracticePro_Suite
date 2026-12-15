@@ -71,7 +71,10 @@ const Z_INDEX_EXEMPT = /src[\\/]overlays[\\/]constants\.ts$/;
 // family. New raw animate-pulse loading placeholders
 // fail this ratchet — use <Skeleton>/<SkeletonList>/composites.
 const ANIMATE_PULSE_RE = /\banimate-pulse\b/g;
-const ANIMATE_PULSE_BASELINE = 85;
+// +1 2026-12-16 for the Estate Operations "Task active" live dot — an
+// attention state (an open cadence task in flight), same class as the
+// live-AI dot and the recording mic, not a loading placeholder.
+const ANIMATE_PULSE_BASELINE = 86;
 const ANIMATE_PULSE_EXEMPT = /src[\\/]components[\\/]ui[\\/]Skeleton\.tsx$/;
 
 /** Recursively collect .tsx/.ts files under a directory. */

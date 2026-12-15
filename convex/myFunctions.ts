@@ -28,6 +28,7 @@ import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./code
 import { pickUserRecord, stripAuthFields, userLookupArgs } from "./userResolution";
 import { requireFirmUser, requireAdmin } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, requireFounderCaller, assertSameFirm, resolveCaller } from "./callerAuth";
+import { upsertCadenceDispatch } from "./estateOperations";
 import { loadVisibility, filterByMatter, filterByMatterRefs } from "./matterVisibility";
 // ALOA X round (2026-11-19): changeOwnPassword resolves the caller from
 // their session token and hashes the current token to protect it from the
@@ -5635,6 +5636,19 @@ export const createTask = mutation({
     userEmail: v.optional(v.string()),
     // P11: Idempotency key — prevents duplicate tasks on double-submit (mobile retries)
     idempotencyKey: v.optional(v.string()),
+    // 2026-12-16 (owner brief §1): when a task is created FROM the Estate
+    // Operations cadence, the workspace passes this block so the task and
+    // its (cycle, item, PERIOD) dispatch row are born in the SAME
+    // transaction — offline queueing included. Optional; every other
+    // caller passes nothing and is unaffected.
+    cadenceDispatch: v.optional(v.object({
+      propertyId: v.string(),
+      cycle: v.string(),
+      itemKey: v.string(),
+      periodStart: v.number(),
+      source: v.optional(v.string()),
+      templateId: v.optional(v.string()),
+    })),
   },
   handler: async (ctx, args) => {
     // P11 DEDUP: If idempotencyKey is provided, check for an existing record.
@@ -5684,7 +5698,30 @@ export const createTask = mutation({
       createdAt: now,
       updatedAt: now,
     };
-    await ctx.db.insert("tasks", taskDoc);
+    const taskDocId = await ctx.db.insert("tasks", taskDoc);
+
+    // 4b. Estate Operations cadence dispatch (2026-12-16, owner brief §1):
+    // link the new task to the checklist item + PERIOD it covers so the
+    // workspace shows "Task active" instead of offering a duplicate, and a
+    // completed task satisfies its period. Best-effort: a dispatch failure
+    // must never fail the task itself.
+    if (args.cadenceDispatch) {
+      try {
+        await upsertCadenceDispatch(ctx, {
+          firmId,
+          propertyId: args.cadenceDispatch.propertyId,
+          cycle: args.cadenceDispatch.cycle,
+          itemKey: args.cadenceDispatch.itemKey,
+          periodStart: args.cadenceDispatch.periodStart,
+          source: args.cadenceDispatch.source,
+          templateId: args.cadenceDispatch.templateId,
+          taskId: String(taskDocId),
+          createdBy: creatorId,
+        });
+      } catch (e) {
+        console.error("[createTask] cadence dispatch link failed:", e);
+      }
+    }
 
     // 4. Create notifications for ALL assignees
     //    - Internal team: in-app (+ push via the notification pipeline) +

@@ -101,7 +101,9 @@ export const formatDate = (ts: number) => {
 };
 
 // ─── Tab Type ─────────────────────────────────────────────────────────────────
-export type TabId = 'dashboard' | 'notices' | 'ledger' | 'receipts' | 'maintenance' | 'messages' | 'payments' | 'documents' | 'visitors' | 'security' | 'community';
+// 2026-12-16 (owner brief §2): 'directory' — the Residents' Portal Estate
+// Directory (who to contact, and for what, with one-tap call/WhatsApp).
+export type TabId = 'dashboard' | 'notices' | 'directory' | 'ledger' | 'receipts' | 'maintenance' | 'messages' | 'payments' | 'documents' | 'visitors' | 'security' | 'community';
 
 // ─── Tab Error Boundary ────────────────────────────────────────────────────────
 // Catches rendering errors in individual tabs so a broken tab doesn't crash

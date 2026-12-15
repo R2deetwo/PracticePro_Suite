@@ -8206,3 +8206,77 @@ export const getPortalBrandingContext = internalQuery({
     return { estateName, propertyName, firmName };
   },
 });
+
+// ─── RESIDENTS' PORTAL ESTATE DIRECTORY (2026-12-16, owner brief §2) ─────
+/**
+ * The resident-facing "who to contact" list for the resident's OWN estate:
+ * the contacts the firm tagged as its PM / FM / CSO / gatehouse /
+ * maintenance role-holders AND flagged showInResidentDirectory.
+ *
+ * Guarded twice:
+ *   1. requirePortalCaller + assertSameFirm — portal identity, right firm.
+ *   2. RESIDENCY — the caller must actually live on the requested estate
+ *      (the property's currentTenantId/tenantId or the tenancy email), so a
+ *      resident of estate A can never enumerate estate B's staff contacts.
+ *
+ * PROJECTION: name, role, phone, WhatsApp, email, duty hours — nothing else.
+ * Contact notes, matter links, portal/account fields and every other column
+ * on the contact row NEVER cross this boundary (owner brief §2: "keeping
+ * private internal-only notes/staff records strictly hidden").
+ */
+export const getResidentEstateDirectory = query({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requirePortalCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    assertSameFirm(caller, args.firmId);
+
+    const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+    if (!property || String(property.firmId) !== String(args.firmId)) {
+      throw new Error("Not authorized: estate not found in your workspace.");
+    }
+
+    // RESIDENCY CHECK — the same matching getTenantInfo uses: the property's
+    // tenant id (legacy single-tenant model) or the tenancy email.
+    const callerId = String(caller._id);
+    const callerEmail = String((caller as any).email || "").toLowerCase().trim();
+    const propTenantId = String(property.currentTenantId || property.tenantId || "");
+    const propTenantEmail = String(
+      property.rentalDetails?.tenantEmail || property.tenantEmail || "",
+    ).toLowerCase().trim();
+    const livesHere =
+      (propTenantId && propTenantId === callerId) ||
+      (callerEmail && propTenantEmail && propTenantEmail === callerEmail);
+    if (!livesHere) {
+      throw new Error("Not authorized: you are not a resident of this estate.");
+    }
+
+    const rows: any[] = await ctx.db
+      .query("contacts")
+      .withIndex("by_operational_estate", (q: any) =>
+        q.eq("firmId", String(args.firmId)).eq("operationalEstateId", args.propertyId))
+      .collect();
+
+    const ROLE_ORDER: Record<string, number> = { pm: 0, fm: 1, cso: 2, gatehouse: 3, maintenance: 4 };
+    return rows
+      .filter((c) =>
+        !!c.operationalRole &&
+        c.showInResidentDirectory === true &&
+        !c.isArchived &&
+        !c.mergedIntoId)
+      .map((c) => ({
+        id: String(c._id),
+        name: String(c.name || ""),
+        role: String(c.operationalRole),
+        phone: c.phone ? String(c.phone) : null,
+        whatsapp: c.whatsappNumber ? String(c.whatsappNumber) : null,
+        email: c.email ? String(c.email) : null,
+        dutyHours: c.dutyHours ? String(c.dutyHours) : null,
+      }))
+      .sort((a, b) => (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9));
+  },
+});

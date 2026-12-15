@@ -207,6 +207,10 @@ export const useTasks = (appState: AppState, actions: any) => {
         };
         if (t.dueDate) args.dueDate = t.dueDate;
         if (t.matterId) args.matterId = t.matterId;
+        // 2026-12-16 (owner brief §1.4): cadence tasks carry their dispatch
+        // block into createTask, which links task ↔ checklist item ↔ period
+        // in the SAME transaction (offline queueing included).
+        if (t.cadenceDispatch) args.cadenceDispatch = t.cadenceDispatch;
         if (currentUser?.id) args.creatorId = currentUser.id;
         if (currentUser?.name) args.creatorName = currentUser.name;
         if (currentUser?.email) args.userEmail = currentUser.email;

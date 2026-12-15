@@ -102,7 +102,7 @@ describe("Rebuilt page — the checklists are a working checklist", () => {
   it("every cadence item is tickable, and the tick is per period", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("role=\"checkbox\"");
-    expect(view).toContain("aria-checked={ticked}");
+    expect(view).toContain("aria-checked={info.state === 'active' ? 'mixed' : doneState}");
     expect(view).toContain("handleToggle(cycle, item)");
     expect(view).toContain("api.estateOperations.setCadenceItemDone");
     // Optimistic: the checkbox answers on the tap, the server confirms it.
@@ -294,12 +294,81 @@ describe("Still pinned from the 2026-12-15 brief", () => {
   it("one-click cadence tasks are REAL tasks (newTask modal, prefilled + assignee)", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("openModal('newTask', null, {");
-    expect(view).toContain("title: `[${CADENCE[cycle].short}] ${item.title}`");
+    // 2026-12-16 (owner brief §1.2): the task title carries the EXACT period
+    // window, never a bare "[Week]" that looks identical every week.
+    expect(view).toContain("title: `[${period.label}] ${item.title}`");
     expect(view).toContain("assignedUsers: currentUser?.id ? [currentUser.id] : undefined");
     // TaskForm's prefill contract (initialContext) is what consumes these.
     const form = read("src/components/forms/TaskForm.tsx");
     expect(form).toContain("if (context.title) setTitle(context.title);");
     expect(form).toContain("if (context.assignedUsers) {");
+  });
+
+  it("cadence tasks are DATE-STAMPED: window in title, description AND due date", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    // The exact period window rides in all three places.
+    expect(view).toContain("dueDate: period.dueDate");
+    expect(view).toContain("Period: ${period.sentence}");
+    const util = read("src/utils/operationsCadence.ts");
+    expect(util).toContain("export function periodWindow(");
+    // Concrete labels: a week range, a month, a quarter, a year.
+    expect(util).toContain("`Week of ${range}`");
+    expect(util).toContain("MONTHS_LONG[startDate.getMonth()]} ${year}");
+    expect(util).toContain("Q${Math.floor(startDate.getMonth() / 3) + 1} ${year}");
+  });
+
+  it("operations assignments are scoped to INTERNAL operators (no client/resident noise)", () => {
+    // 2026-12-16 (owner brief §1.3).
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("assigneeType: 'team'");
+    expect(view).toContain("internalOnly: true");
+    const form = read("src/components/forms/TaskForm.tsx");
+    expect(form).toContain("if (context.internalOnly === true) setInternalOnly(true);");
+    expect(form).toContain("{!internalOnly && (");
+  });
+
+  it("a converted item leaves the DUE queue and its completion advances the sequence", () => {
+    // 2026-12-16 (owner brief §1.4).
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("Task active");
+    expect(view).toContain("Done via task");
+    expect(view).toContain("cadenceRowState(cycle, item, savedProgress, dispatches)");
+    const util = read("src/utils/operationsCadence.ts");
+    // The state machine: due → active (task open) → done (tick or completed task).
+    expect(util).toContain("export type CadenceRowState = 'due' | 'active' | 'done';");
+    // The dispatch rides into createTask — task and dispatch are born together.
+    expect(view).toContain("cadenceDispatch: activeEstateId");
+    const hooks = read("src/hooks/useTasks.ts");
+    expect(hooks).toContain("if (t.cadenceDispatch) args.cadenceDispatch = t.cadenceDispatch;");
+    const myFunctions = read("convex/myFunctions.ts");
+    expect(myFunctions).toContain("cadenceDispatch: v.optional(v.object({");
+    expect(myFunctions).toContain("await upsertCadenceDispatch(ctx, {");
+  });
+
+  it("custom recurring templates: create, edit, remove — and they join the cadence", () => {
+    // 2026-12-16 (owner brief §1.1).
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("Custom checklist templates");
+    expect(view).toContain("api.estateOperations.saveEstateCadenceTemplate");
+    expect(view).toContain("api.estateOperations.deleteEstateCadenceTemplate");
+    expect(view).toContain("const cycleWork = useCallback((cycle: CadenceKey): CadenceItem[] => {");
+    const mod = read("convex/estateOperations.ts");
+    expect(mod).toContain("export const saveEstateCadenceTemplate = mutation({");
+    expect(mod).toContain("export const deleteEstateCadenceTemplate = mutation({");
+    expect(mod).toContain('throw new Error("Pick who owns it: PM, FM, CSO or Shared.");');
+    expect(mod).toContain('throw new Error("Pick a cycle: weekly, monthly, quarterly or annual.");');
+    const schema = read("convex/schema.ts");
+    expect(schema).toContain("estate_cadence_templates: defineTable({");
+    expect(schema).toMatch(/estate_cadence_templates[\s\S]*?\.index\("by_property", \["propertyId"\]\)/);
+  });
+
+  it("the estate's assigned PM/FM/CSO contacts are one tap away on the page", () => {
+    // 2026-12-16 (owner brief §2.2, internal side).
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    expect(view).toContain("Your people on this estate");
+    expect(view).toContain("api.estateOperations.getEstateOperationalContacts");
+    expect(view).toContain("waLink(c.whatsapp || c.phone)");
+    expect(view).toContain("telLink(c.phone || c.whatsapp)");
   });
 
   it("the CSO security reporting line + PM/FM duties stay available, in plain words", () => {
