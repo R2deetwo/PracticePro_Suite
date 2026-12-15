@@ -504,3 +504,47 @@ describe("Product boundaries — Vega-only features never leak into standalone A
     expect(sidebar).toContain("standalone Vega never sees it");
   });
 });
+
+describe("2026-12-16 owner brief — bug fixes + analytics (reconciled on top of the dispatch architecture)", () => {
+  it("BUG FIX: the done checkbox renders ONE check — no duplicate icon prop", () => {
+    const view = read("src/components/atrium/OperationsCadenceView.tsx");
+    // ui/Button renders its `icon` prop AND its children (documented iconOnly
+    // contract), so `icon={doneState ? Check : undefined}` + the child <Check>
+    // drew two overlapping ticks (owner screenshot). The child stays — its
+    // transparent→white class flip is the tick — and the prop must never
+    // return in either spelling.
+    expect(view).not.toContain("icon={doneState ? Check : undefined}");
+    expect(view).not.toContain("icon={ticked ? Check : undefined}");
+    expect(view).toContain('<Check className="w-3.5 h-3.5" aria-hidden="true" />');
+    expect(view).toMatch(/doneState\s*\?\s*'border-emerald-400 bg-emerald-500 text-white[\s\S]*?:\s*'text-transparent'/);
+  });
+
+  it("BUG FIX: the New Task modal passes the bearer session token to createTask", () => {
+    // 2026-12-16 (owner report): `[CONVEX M(myFunctions:createTask)]
+    // Unauthenticated: a verified session is required` while signed in —
+    // handleAddTask was the only task handler that never attached the token
+    // (requireFirmUser is bearer-only: convex/authHelpers.ts).
+    const hook = read("src/hooks/useTasks.ts");
+    expect(hook).toContain("if (bearerToken) args.sessionToken = bearerToken;");
+    // …and the callback depends on it (no stale closure).
+    expect(hook).toContain("[createTaskMutation, currentUser, bearerToken, addToast, isOnline, queueMutation]");
+  });
+
+  it("Part 4: Property Analytics surfaces the estate-operations pulse", () => {
+    const reports = read("src/components/reports/PropertyReports.tsx");
+    expect(reports).toContain("import EstateOperationsAnalytics from './EstateOperationsAnalytics'");
+    expect(reports).toContain("<EstateOperationsAnalytics />");
+    const analytics = read("src/components/reports/EstateOperationsAnalytics.tsx");
+    // The pulse: open checklist items, duties running via tasks, satisfied periods.
+    expect(analytics).toContain("Estate operations pulse");
+    expect(analytics).toContain("Running via tasks");
+    expect(analytics).toContain("Satisfied this period");
+    // Cadence completion per estate through the SAME clock the workspace uses.
+    expect(analytics).toContain("Cadence completion");
+    expect(analytics).toContain("api.estateOperations.getEstateCadenceState");
+    expect(analytics).toContain("api.estateOperations.getEstateOperationsSettings");
+    expect(analytics).toContain("cycleProgress(");
+    // Custom template items join the duty book per cycle, like the page renders them.
+    expect(analytics).toContain("t.cycle === cycle");
+  });
+});

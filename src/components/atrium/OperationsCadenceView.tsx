@@ -624,7 +624,6 @@ const OperationsCadenceView: React.FC = () => {
                                                     size="sm"
                                                     variant="outline"
                                                     iconOnly
-                                                    icon={doneState ? Check : undefined}
                                                     role="checkbox"
                                                     aria-checked={info.state === 'active' ? 'mixed' : doneState}
                                                     aria-label={`Mark "${item.title}" done for ${group.label.toLowerCase()}`}

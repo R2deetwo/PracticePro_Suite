@@ -214,6 +214,13 @@ export const useTasks = (appState: AppState, actions: any) => {
         if (currentUser?.id) args.creatorId = currentUser.id;
         if (currentUser?.name) args.creatorName = currentUser.name;
         if (currentUser?.email) args.userEmail = currentUser.email;
+        // FIX (2026-12-16, owner-reported): the New Task modal failed with
+        // `[CONVEX M(myFunctions:createTask)] Unauthenticated: a verified
+        // session is required` — handleAddTask was the ONLY task handler in
+        // this hook that never attached the bearer session token (status /
+        // edit / delete all pass it). requireFirmUser is bearer-only: no
+        // token → exactly that spurious error while the user is signed in.
+        if (bearerToken) args.sessionToken = bearerToken;
 
         // OFFLINE PATH — queue task creation.
         if (!isOnline) {
@@ -235,7 +242,7 @@ export const useTasks = (appState: AppState, actions: any) => {
             addToast(errMsg, { type: 'error' });
             throw e;
         }
-    }, [createTaskMutation, currentUser, addToast, isOnline, queueMutation]);
+    }, [createTaskMutation, currentUser, bearerToken, addToast, isOnline, queueMutation]);
 
     return {
         handleUpdateTaskStatus,

@@ -108,6 +108,10 @@ const fetchText = async (url) => {
     ['OperationsCadenceView: internal staff contact strip', 'Your people on this estate'],
     ['Contacts: estate role tagging', 'Estate operations role'],
     ['TenantPortal: estate directory tab', 'Estate Directory'],
+    // 2026-12-16 (owner brief Part 4): the estate-operations analytics slice.
+    ['EstateOperationsAnalytics: pulse card', 'Estate operations pulse'],
+    ['EstateOperationsAnalytics: running-via-tasks KPI', 'Running via tasks'],
+    ['EstateOperationsAnalytics: cadence completion', 'Cadence completion'],
     // NOTE ON MARKERS: minified bundles rename identifiers (withSaveTimeout,
     // topLevelPagesFor) — checks use surviving STRING LITERALS from the same
     // feature area; the logic itself is pinned by the unit suites.

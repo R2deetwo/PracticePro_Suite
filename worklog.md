@@ -25665,3 +25665,22 @@ Stage Summary:
   for the roles a firm publishes — inside the residents' portal, with the
   private record strictly fenced off. Matter links got real spacing and
   real hit targets.
+
+### Task ops-bugfix-analytics-reconcile
+Agent: Main agent (Super Z)
+Task: Owner brief 2026-12-16 (four-part) — reconciled on top of the sibling session's dispatch-architecture commit (9f8a06ad, build-1465). Their tree already shipped: cadence templates, period-window task stamping, internal-only assignment UI, dispatch-based progression. This commit ships the parts their tree still lacked, verified against origin/main before writing a line.
+
+Work Log:
+- RECONCILIATION: pulled origin (9f8a06ad + build bots) first; audited their §1–§3 delivery; identified the remaining gaps — (a) the double-tick checkbox bug is STILL LIVE (their rebuilt tick keeps `icon={doneState ? Check : undefined}` + the child <Check> — ui/Button renders icon prop AND children), (b) the New Task modal Unauthenticated error is STILL LIVE (handleAddTask remains the only task handler in useTasks that never attaches sessionToken), (c) Part 4 (Analytics) is untouched.
+- BUG 1 — single clean checkmark: removed `icon={doneState ? Check : undefined}` from the tick Button (regression-pinned in BOTH spellings); the child <Check> stays — transparent→white flip, same size/border/alignment as the unchecked box; their aria contract (role=checkbox, aria-checked mixed/doneState, disabled-when-active) untouched.
+- BUG 2 — createTask Unauthenticated: `if (bearerToken) args.sessionToken = bearerToken;` in handleAddTask (+ dep). requireFirmUser (convex/authHelpers.ts) is bearer-only; the offline replay already refreshes tokens, so only the ONLINE path was broken. Now every task handler in the hook passes the token identically.
+- ANALYTICS (Part 4 — evaluated, implemented deliberately small): NEW src/components/reports/EstateOperationsAnalytics.tsx rendered in PropertyReports (product-gated tab). The pulse: open checklist items (all estates), duties running via tasks, periods satisfied this period — summed from per-estate rows via a stats callback. Cadence completion: one row per estate, W/M/Q/A progress through the SAME cadenceRowState/cycleProgress clock the workspace uses (getEstateOperationsSettings ticks + getEstateCadenceState dispatches, custom template items merged per cycle exactly like the page renders them, currentPeriodStarts shared). Role split stays in the workspace lens pills — no clutter; tokens only, thin rows, no new buttons.
+- Verify: ops-live-verify.cjs +3 markers (pulse card, running-via-tasks KPI, cadence completion) — 47 checks total.
+- Tests: atriumOperations +3 pins (single checkmark both spellings, createTask sessionToken + deps, analytics wiring + same-clock reads). Full suite green.
+- Gates: vitest 5,599 passed + 1 skipped; tsc 0 (root); eslint clean incl. ui-primitives ratchet; vite build clean.
+
+Stage Summary:
+- The two owner-reported bugs are gone from production's mainline with
+  regression pins, and Analytics finally reads the operational cadence
+  through the same clock the workspace runs on — built on top of, not
+  against, the sibling session's dispatch architecture.
