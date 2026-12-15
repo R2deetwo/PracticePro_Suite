@@ -25684,3 +25684,9 @@ Stage Summary:
   regression pins, and Analytics finally reads the operational cadence
   through the same clock the workspace runs on — built on top of, not
   against, the sibling session's dispatch architecture.
+
+### Task operations-contacts-directory-matters-2026-12-16 — production verification addendum
+- Pushed 9f8a06ad → origin/main; CI caught ONE regression the local run missed (rounded-xl 74 → 80 — the directory cards/buttons and the contact-role block) — fixed to rounded-md on both surfaces, re-pushed as 3af3be8f: CI 5/5 green. LESSON: the design-token gate is the one gate whose summary lines are easy to skim past in a long tail — read every ✓ line.
+- Production promote dispatched (convex-production-deploy.yml + vercel-production-deploy.yml, both HTTP 204); both runs SUCCESS (version-bump bots on top; the 1.0.1037/1.0.1038 line includes the sibling session's reconcile commit f7e60825 — the two bugs it fixes (double-tick checkbox, createTask sessionToken) were in this task's delivery, credit to the reconcile pass).
+- Live-verified with scripts/ops-live-verify.cjs: 41/41 PASS at this task's ship state — the six new markers (Task active due-queue state, Done via task, the custom templates panel, the internal contact strip, Contacts estate-role tagging, the portal Estate Directory tab) all live; the sibling reconcile then extended the script to 47 checks with its analytics markers.
+- Note for the next session: the directory tab shows the honest "No directory published yet" state until a firm tags contacts with estate roles AND flags them showInResidentDirectory; the cadence dispatch store starts empty per estate and fills as tasks are created from the page.
