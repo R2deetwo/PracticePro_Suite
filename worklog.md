@@ -25492,3 +25492,85 @@ every explanatory/reference block moves to the bottom. Plus: answer the
   49510880047 SUCCESS; live-verified version.json sha fe25ed3e healthy,
   both portal manifests serving the narrowed scopes, /sentry + hub 200.
   Evidence: download/browser-pwa-handoff-verification/.
+
+---
+Task ID: helpdata-four-part
+Agent: main (Super Z)
+Task: Owner brief 2026-12-15 — (1) Help Center topic order + clean
+styling + the Settings-config / Help-architecture split; (2) verify &
+fix "Active AI Agents" against the real codebase; (3) replace raw .json
+data portability with categorized CSV / ZIP exports. Skins (Vega /
+Atrium / Komplete), permissions and design tokens preserved.
+
+Work Log:
+- Part 1: HelpView gains 'security-architecture' (property-only) as the
+  LAST SECTIONS entry + last AccordionItem — the full architecture
+  reference moved there from the Settings page (Security Pillars with
+  Code Generation / Code Verification / Data Isolation / Audit Trail /
+  Backend Security / Product Shipping, the rollout sequence, Privacy &
+  Data Protection, Platform Architecture) + a concise "Open Security &
+  Access in Settings" deep-link (new tabMapping 'security-access').
+  The quick-link card moved from ABOVE the articles (dark full-width
+  gradient) to the BOTTOM, restyled consistently with the topic cards
+  (ui/Button variant=bare, tinted card + icon circle).
+  SecurityAccessView keeps ONLY the four actionable DisclosureGroups
+  (Sentry Reports, Gatehouse Stations, Staff Passes, SentryPass Portal —
+  CSO & Rotating Gatehouse Credentials) + one HelpLinkRow
+  ("Architecture in Help" → activeSection security-architecture);
+  header retitled "Security & Access"; ALL verbose filler labels gone
+  ("expand on demand", "6 pillars · tap to expand", "tap a section to
+  configure").
+- Part 2 (audit findings): NO per-agent enable/disable exists anywhere —
+  src/agents/* are plain modules invoked inline; convex/ai.ts configures
+  provider + keys only; the only real switches are the firm-wide AI
+  toggle, provider choice and API keys. The old fake toggle cards were
+  already replaced by honest AgentRow list (kept). Two fixes: the
+  Atrium agent list dropped the "Research — In Studio" row (Research
+  Studio route is requiredProduct=legal — the row was inaccurate for
+  pure Atrium), and the dead enabledAgents shape was removed from
+  AiSettings in types.ts (never read/written; its five agent names did
+  not exist in the pipeline) with an honesty note in its place.
+- Part 3: new src/utils/dataPortabilityExport.ts — 15 curated entity
+  definitions (matters.csv, contacts.csv, properties.csv, invoices.csv,
+  tasks.csv, documents.csv, events.csv, time-entries.csv, expenses.csv,
+  notes/research/workflows/checklist-templates) with human-readable
+  columns; RFC-4180 quoting via the shared csvExport helpers; UTF-8
+  BOM on every CSV (₦ renders cleanly in Excel/Sheets).
+  handleExportData now downloads a .zip bundle (JSZip) of categorized
+  CSVs for every non-empty product-appropriate table + a README.txt
+  manifest (file list, row counts, descriptions, notes). New
+  handleExportCategory action + product-filtered single-category chips
+  in Settings → Data & Export; Download Archive rebuilt on ui/Button
+  (outline). The old single-JSON dump is gone (the card copy no longer
+  promises "a JSON backup file" it never delivered).
+- Tests: +17 — dataPortabilityExport.test.ts (cell honesty, quoting,
+  BOM, filenames, product filtering vega/atrium/unified, README, real
+  ZIP assembly, no-.json-default, source wiring), agentsHonesty.test.ts
+  (no toggle affordances, honest copy, Atrium drops Research, dead
+  shape gone, Convex clean); browserPwaHandoff.test.ts Part 2 and the
+  unified-pass pillar pins rewritten for the split (supersedes the
+  "reference tail below controls" contract). dataPortabilityExport
+  registered in proceedingsWriters.allowlist.json (read-only
+  disposition — matters.csv projects nextAdjournedDate).
+- Gates: vitest 5,496 + 1 skipped; root + convex tsc clean;
+  design-tokens PASS; ui-primitives ratchet improved 2149 → 2147
+  (tighter baseline committed); eslint 0 errors; vite build 30.96s.
+  Playwright (scripts/helpdata-verify.cjs, Atrium demo): 10/10 —
+  Security & Access Architecture LAST in Help with the consistent card,
+  filler labels gone, article carries pillars/rollout/privacy/platform
+  + the Settings cross-link, nav groups present. The Convex-gated
+  panels (Security & Access, Data & Export, demo-gated Agents) cannot
+  be exercised by the demo session (Unauthenticated on getVmsAccessState
+  / getJoinedFirms — pre-existing demo limitation), so their contracts
+  are pinned by the unit/source tests instead.
+- Shipped: 320f435d pushed to origin/main (rebased over the 1.0.1029 /
+  build-1457 [skip ci] pair); CI 5/5 green (E2E smoke, Tests, CodeQL,
+  Staging, APK); production promote run 49528194871 dispatched with the
+  pinned SHA.
+
+Stage Summary:
+- All four parts live pending the promote verification. Data portability
+  now downloads spreadsheet files lawyers can actually open; the
+  Security & Access architecture reference lives in Help (last topic)
+  while Settings keeps the actionable controls; the agents registry is
+  honest about running automatically.
