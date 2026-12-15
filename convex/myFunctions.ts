@@ -12074,10 +12074,49 @@ export const getOrgPayoutDetails = query({
 });
 
 /**
+ * query: getOrgPayoutConfigStatus
+ * Founder-only — the Financial Hub's status read. getOrgPayoutDetails
+ * intentionally returns null BOTH when no account was ever saved AND when
+ * transfers are paused (that is what drives the checkout notice), so the
+ * founder UI cannot distinguish the two states from it. This query returns
+ * the full picture: whether a configuration exists at all, whether it is
+ * currently accepting transfers, and the latest saved details (even when
+ * paused) so the founder can edit without re-typing everything.
+ */
+export const getOrgPayoutConfigStatus = query({
+  args: { sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    await requireFounderCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    const active = await ctx.db
+      .query("organization_payout_details")
+      .withIndex("by_active", (q: any) => q.eq("isActive", true))
+      .first();
+    // Latest saved record of any kind (paused rows included) — deterministic
+    // JS-side pick by updatedAt; the table is founder-managed and tiny.
+    const rows = (await ctx.db.query("organization_payout_details").take(500))
+      .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const latest = rows[0] || null;
+    return {
+      hasConfig: !!latest,
+      enabled: !!active,
+      details: latest,
+    };
+  },
+});
+
+/**
  * mutation: updateOrgPayoutDetails
  * Founder-only — updates the corporate bank account details.
  * Deactivates any previously-active record and creates a new one,
  * preserving audit history.
+ *
+ * 2026-12-16 (founder payment account workstream): the save now also
+ * carries the receiving account's CONTEXT — currency ('NGN' default |
+ * 'USD' domiciliary) and optional billing notes (free-text instructions
+ * shown to payers under the account details at checkout). The checkout
+ * modal reads these through getOrgPayoutDetails, so a save lifts the
+ * "Payment account not configured" dead end immediately — no code edit,
+ * no redeploy.
  */
 export const updateOrgPayoutDetails = mutation({
   args: {
@@ -12087,6 +12126,9 @@ export const updateOrgPayoutDetails = mutation({
     accountNumber: v.string(),
     accountName: v.string(),
     founderEmail: v.string(),
+    // ── founder payment account context (optional, validated) ──
+    currency: v.optional(v.string()),
+    billingNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     // Round 8 auth retrofit: the hardcoded FOUNDER_EMAILS allowlist only
@@ -12097,6 +12139,20 @@ export const updateOrgPayoutDetails = mutation({
     // Validate NUBAN: 10 digits
     if (!/^\d{10}$/.test(args.accountNumber)) {
       throw new Error("Account number must be exactly 10 digits (NUBAN)");
+    }
+
+    // Currency whitelist — the checkout UI renders exactly two receiving
+    // denominations. Anything else is a typo, not a configuration.
+    const currency = (args.currency ?? "NGN").toUpperCase();
+    if (!["NGN", "USD"].includes(currency)) {
+      throw new Error("Currency must be NGN or USD");
+    }
+
+    // Billing notes: hard length bound so the checkout card cannot be
+    // turned into a wall of text by a stray paste.
+    const billingNotes = args.billingNotes?.trim() ?? "";
+    if (billingNotes.length > 300) {
+      throw new Error("Billing notes must be 300 characters or fewer");
     }
 
     // Deactivate any previously-active record
@@ -12114,12 +12170,70 @@ export const updateOrgPayoutDetails = mutation({
       bankName: args.bankName,
       accountNumber: args.accountNumber,
       accountName: args.accountName,
+      currency,
+      billingNotes: billingNotes || undefined,
       isActive: true,
       updatedBy: args.founderEmail,
       updatedAt: Date.now(),
     });
 
     return { success: true };
+  },
+});
+
+/**
+ * mutation: setOrgPayoutAccountEnabled
+ * Founder-only — pause or resume bank-transfer acceptance WITHOUT editing
+ * or re-entering the account details. Pausing flips the active record's
+ * isActive flag, which makes getOrgPayoutDetails return null, which makes
+ * every checkout surface the honest "Payment account not configured"
+ * notice again. Resuming reactivates the most recently saved COMPLETE
+ * record (bank + 10-digit NUBAN + holder name) — no re-typing.
+ */
+export const setOrgPayoutAccountEnabled = mutation({
+  args: {
+    enabled: v.boolean(),
+    founderEmail: v.string(),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounderCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.founderEmail });
+
+    if (!args.enabled) {
+      // PAUSE — deactivate every active record (same bounded sweep as the
+      // update path). The row keeps its details for instant re-enable.
+      const active = await ctx.db
+        .query("organization_payout_details")
+        .withIndex("by_active", (q: any) => q.eq("isActive", true))
+        .take(500);
+      for (const record of active) {
+        await ctx.db.patch(record._id, { isActive: false });
+      }
+      return { success: true, enabled: false };
+    }
+
+    // RESUME — reactivate the most recent complete record. The table is
+    // founder-managed and tiny (one row per save), so a bounded JS-side
+    // pick by updatedAt is deterministic and avoids relying on index-less
+    // ordering semantics.
+    const candidates = (await ctx.db.query("organization_payout_details").take(500))
+      .filter((r: any) => r.bankName && /^\d{10}$/.test(r.accountNumber || "") && r.accountName)
+      .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (candidates.length === 0) {
+      throw new Error("No saved bank details to enable. Save the account details first.");
+    }
+    // Deactivate anything still active, then flip the chosen record on.
+    const stillActive = await ctx.db
+      .query("organization_payout_details")
+      .withIndex("by_active", (q: any) => q.eq("isActive", true))
+      .take(500);
+    for (const record of stillActive) {
+      if (record._id !== candidates[0]._id) {
+        await ctx.db.patch(record._id, { isActive: false });
+      }
+    }
+    await ctx.db.patch(candidates[0]._id, { isActive: true });
+    return { success: true, enabled: true };
   },
 });
 

@@ -1680,6 +1680,13 @@ export default defineSchema({
     accountNumber: v.string(),         // 10-digit NUBAN
     accountName: v.string(),           // verified corporate holder name
     isActive: v.boolean(),
+    // Founder-set transfer context (2026-12-16). currency: the receiving
+    // account's denomination — plan prices are Naira-denominated, so 'NGN'
+    // is the default and 'USD' marks a domiciliary account. billingNotes:
+    // free-text instructions shown to payers under the account details at
+    // checkout (e.g. "Include your workspace name as the transfer narration").
+    currency: v.optional(v.string()),  // 'NGN' (default) | 'USD'
+    billingNotes: v.optional(v.string()),
     updatedBy: v.string(),             // founder email
     updatedAt: v.number(),
   }).index("by_active", ["isActive"]),

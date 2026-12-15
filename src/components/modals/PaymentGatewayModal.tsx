@@ -8,6 +8,7 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useQuery, useAction, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { UserRole } from '../../types';
 
 interface PaymentGatewayModalProps {
   amount: number;
@@ -99,6 +100,25 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
           accountNumber: String(payoutConfig.accountNumber || ''),
           accountName: String(payoutConfig.accountName || ''),
         }
+      : null;
+
+  // Founder payment account context (2026-12-16): the Financial Hub can
+  // save the receiving currency (USD marks a domiciliary account) and
+  // billing notes — both render under the transfer details so payers get
+  // complete instructions. Platform-account only: invoice overrides and
+  // firm accounts carry no such fields.
+  const platformCurrency =
+    forcePracticeProAccount && payoutConfig?.currency ? String(payoutConfig.currency) : null;
+  const platformBillingNotes =
+    forcePracticeProAccount && payoutConfig?.billingNotes ? String(payoutConfig.billingNotes).trim() : '';
+
+  // Founder dead-end lift: a Founder viewing the not-configured notice gets
+  // a direct path to the Founder Financial Hub (web) instead of a support
+  // email loop. Payers never see this link — it is role-gated.
+  const isFounderViewer = currentUser?.role === UserRole.Founder;
+  const founderConfigUrl =
+    typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      ? `${window.location.origin}/admin.html`
       : null;
 
   // Effective account: invoice override (the FIRM's projected account for
@@ -333,6 +353,26 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Receiving currency — USD marks a domiciliary account; the
+                quoted plan price stays in Naira, so say so plainly. */}
+            {platformCurrency === 'USD' && (
+              <div className="pt-2 border-t border-slate-200 dark:border-zinc-700">
+                <span className="inline-block px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-2xs font-black uppercase tracking-widest">USD account</span>
+                <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                  This account receives USD. The quoted price is in Naira — transfer the USD equivalent at the prevailing rate and note it in the narration.
+                </p>
+              </div>
+            )}
+
+            {/* Founder-set billing notes — saved in the Founder Financial
+                Hub and shown here verbatim under the account details. */}
+            {platformBillingNotes && (
+              <div className="pt-2 border-t border-slate-200 dark:border-zinc-700">
+                <p className="text-2xs font-bold text-slate-400 uppercase mb-1">Notes</p>
+                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">{platformBillingNotes}</p>
+              </div>
+            )}
           </div>
           ) : null}
 
@@ -361,9 +401,24 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
               <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Payment account not configured</p>
               <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
                 {forcePracticeProAccount
-                  ? 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact practiceprosystems@gmail.com to complete your subscription.'
+                  ? (isFounderViewer
+                    ? 'No PracticePro receiving account is configured yet, so this checkout cannot complete. Configure the account in the Founder Financial Hub — saving it lifts this block immediately for every payer, with no redeploy.'
+                    : 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact practiceprosystems@gmail.com to complete your subscription.')
                   : 'No bank account is configured for this payment, so the transfer step cannot be completed right now. Contact your firm (or reply to the invoice) to arrange payment.'}
               </p>
+              {/* Founder-only direct path out of the dead end. Rendered as
+                  an anchor (navigation, not an action), which also keeps the
+                  raw-element ratchet in src/components untouched. */}
+              {forcePracticeProAccount && isFounderViewer && founderConfigUrl && (
+                <a
+                  href={founderConfigUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-1.5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors"
+                >
+                  Configure receiving account — Founder Financial Hub
+                </a>
+              )}
             </div>
           )}
 
