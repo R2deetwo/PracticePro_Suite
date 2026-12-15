@@ -751,7 +751,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                                 />
                                             </div>
 
-                                            <div className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3">
+                                            <div className="flex items-start justify-between gap-3 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3">
                                                 <div className="min-w-0">
                                                     <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">Show in the Residents' Portal Estate Directory</p>
                                                     <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">

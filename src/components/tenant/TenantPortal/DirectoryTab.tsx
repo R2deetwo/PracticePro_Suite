@@ -78,11 +78,11 @@ export const DirectoryTab: React.FC<DirectoryTabProps> = ({ effectiveFirmId, pro
       {directory === undefined ? (
         <div className="space-y-3" aria-live="polite" aria-busy="true">
           {[0, 1, 2].map(i => (
-            <Skeleton key={i} className="h-20 rounded-xl" />
+            <Skeleton key={i} className="h-20 rounded-md" />
           ))}
         </div>
       ) : entries.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 text-center">
+        <div className="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 text-center">
           <p className="text-sm font-bold text-slate-700 dark:text-zinc-200">No directory published yet</p>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
             Your estate management hasn't published contact roles yet. For anything urgent, use the
@@ -98,7 +98,7 @@ export const DirectoryTab: React.FC<DirectoryTabProps> = ({ effectiveFirmId, pro
             return (
               <li
                 key={entry.id}
-                className="rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-4"
+                className="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -127,7 +127,7 @@ export const DirectoryTab: React.FC<DirectoryTabProps> = ({ effectiveFirmId, pro
                         href={tel}
                         aria-label={`Call ${entry.name} (${meta.label})`}
                         title={`Call ${entry.name}`}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm hover:bg-emerald-500 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-emerald-600 text-white shadow-sm hover:bg-emerald-500 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
                       >
                         <Phone className="w-4 h-4" aria-hidden="true" />
                       </a>
@@ -139,7 +139,7 @@ export const DirectoryTab: React.FC<DirectoryTabProps> = ({ effectiveFirmId, pro
                         rel="noopener"
                         aria-label={`WhatsApp ${entry.name} (${meta.label})`}
                         title={`WhatsApp ${entry.name}`}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-300 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-emerald-300 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
                       >
                         <MessageCircle className="w-4 h-4" aria-hidden="true" />
                       </a>
