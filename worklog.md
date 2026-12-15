@@ -25629,3 +25629,9 @@ Stage Summary:
   reference material sits below the work in plain words. Nothing from the
   2026-12-15 brief was lost — same duties, same routing, same audited model
   — only the order, the vocabulary and the usefulness changed.
+
+### Task operations-page-rebuild-2026-12-16 — production verification addendum
+- Pushed 0308b1f6 → origin/main; CI 5/5 green on the push (E2E smoke, Tests, CodeQL, Deploy to Staging, Build Android APK). Version-bump bot committed 650767a6 + f0d6358e on top (APK 1.0.1034 / build-1463).
+- Production promote dispatched (convex-production-deploy.yml + vercel-production-deploy.yml, both HTTP 204); both runs SUCCESS on f0d6358e.
+- Live-verified with scripts/ops-live-verify.cjs: 35/35 PASS — version.json healthy (apk 1.0.1034); all six manifest ids; every feature marker live, including the rebuilt Operations page (lens aria-label "Show duties for", the working-checklist line "ticks clear when the next period starts", both model descriptions, the audit line, the collapsed "Who does what on this estate" reference) and the rewritten Help article ("no separate PM and FM pages").
+- Note for the next session: the tick store is live in production (estate_operations_settings.cadenceProgress) but empty until a user ticks an item — the first tick on each estate creates the settings row.
