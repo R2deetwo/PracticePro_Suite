@@ -899,6 +899,28 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         The formatted text lands in the field for you to review and edit in place before drafting.
                                     </p>
                                 </div>
+                                <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-4 py-3">
+                                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Smart Clean vs Verbatim</p>
+                                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        Every capture keeps two tiers: the <strong>Verbatim</strong> transcript
+                                        (your exact words, never edited) and the <strong>Smart Clean</strong> /
+                                        formatted tier (filler words stripped, professional wording, format matched
+                                        to the destination — diary entries get one-line action summaries, case
+                                        notes get paragraphs or bullets). Toggle the tier on the capture card
+                                        before saving.
+                                    </p>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-4 py-3">
+                                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Start in ALOA Vox (mobile)</p>
+                                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        By default the app opens the full workspace on every device. If you want
+                                        your phone to open straight into the ALOA Vox voice capture screen, flip
+                                        on <strong>ALOA Vox (Mobile)</strong> in Settings → Preferences →
+                                        Startup View — or use the switch inside ALOA Vox's own ⚙ menu on a
+                                        phone. It only affects mobile launches, is saved per device, and can be
+                                        changed at any time.
+                                    </p>
+                                </div>
                                 <VoiceTipsPanel bare />
                             </div>
                         </AccordionItem>)}

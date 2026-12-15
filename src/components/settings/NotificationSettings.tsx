@@ -60,6 +60,22 @@ import {
 // pref switches below are deduped into one PrefSwitch component (a single
 // switch control per file instead of one per row).
 import { Button, Select } from '../ui';
+// SIMPLE/ADVANCED + ACCORDIONS (Settings Overhaul Pass 2, §2): the
+// firm-wide email engine is Advanced-only surface — in Simple mode it
+// groups behind the same "Advanced options" disclosure tile Profile uses
+// (consistent chevron affordance); its large grouped sections (Portal /
+// Accounts, Legal / Clients, Property / Residence, System) become
+// collapsible DisclosureGroup accordions — multiple may be open at once,
+// none forced open by default. panelManifest declares
+// notifications:['email-notification-types'], so the footer hint stays
+// honest and the panel never shows a duplicate bottom banner.
+import { DisclosureGroup } from '../ui';
+import { AdvancedDisclosure } from './AdvancedDisclosure';
+// HAPTICS & SOUNDS (Pass 2, §3): the two device-feel toggles moved out of
+// Display (Preferences) into this panel's device home — they are
+// notification-adjacent behaviour, not appearance.
+import { haptics } from '../../utils/haptics';
+import { notificationManager } from '../../utils/notifications';
 
 // ── PrefSwitch — one shared switch control for every notification toggle ──
 // (ADR-0004 ratchet: previously each toggle row hand-rolled its own switch
@@ -302,7 +318,15 @@ export const NotificationSettings: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Firm Email Notifications ── */}
+      {/* ── Firm Email Notifications (SIMPLE/ADVANCED, Pass 2 §2) ──
+          The firm-wide email engine is Advanced surface: in Simple mode it
+          groups behind the "Advanced notification options" disclosure tile
+          (same chevron pattern as Profile's Advanced options), in Advanced
+          mode it renders inline. Inside, every grouped section is a
+          collapsible DisclosureGroup accordion — multiple may be open at
+          once, none forced open by default. */}
+      <div id="email-notification-types" className="space-y-6">
+      <AdvancedDisclosure label="Advanced notification options">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -339,7 +363,10 @@ export const NotificationSettings: React.FC = () => {
         </div>
       </div>
 
-      {/* Category sections */}
+      {/* Category sections — collapsible accordions (Pass 2 §2): each
+          category folds behind its own chevron header (count badge always
+          visible), multiple accordions can be open at the same time, and
+          none are force-expanded by default. */}
       {Object.entries(NOTIFICATION_TYPES).map(([category, types]) => {
         const meta = CATEGORY_META[category];
         if (!meta) return null;
@@ -350,22 +377,20 @@ export const NotificationSettings: React.FC = () => {
         if (category === 'property' && !hasPropertyFeatures) return null;
         if (category === 'legal' && !isLegal) return null;
 
-        return (
-          <div key={category} className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 overflow-hidden">
-            {/* Category header */}
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center gap-2.5">
-              <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${meta.color}`}>
-                {meta.icon}
-              </div>
-              <div className="flex-1">
-                <h3 className="text-xs font-bold text-slate-800 dark:text-zinc-200">{meta.label}</h3>
-                <p className="text-2xs text-slate-500 dark:text-zinc-400">{meta.description}</p>
-              </div>
-              <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500">
-                {types.filter(t => localPrefs[t.key]?.enabled ?? t.defaultEnabled).length}/{types.length} on
-              </span>
-            </div>
+        const onCount = types.filter(t => localPrefs[t.key]?.enabled ?? t.defaultEnabled).length;
 
+        return (
+          <DisclosureGroup
+            key={category}
+            title={meta.label}
+            description={meta.description}
+            icon={<span className={`flex h-8 w-8 items-center justify-center rounded-md ${meta.color}`}>{meta.icon}</span>}
+            badge={
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-2xs font-bold tabular-nums text-slate-500 dark:bg-zinc-800 dark:text-zinc-400">
+                {onCount}/{types.length} on
+              </span>
+            }
+          >
             {/* Type rows */}
             <div className="divide-y divide-slate-50 dark:divide-zinc-800/50">
               {types.map(type => {
@@ -377,7 +402,7 @@ export const NotificationSettings: React.FC = () => {
                 return (
                   <div
                     key={type.key}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition-colors"
+                    className="flex items-center justify-between gap-3 py-3 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition-colors"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -420,7 +445,7 @@ export const NotificationSettings: React.FC = () => {
                 );
               })}
             </div>
-          </div>
+          </DisclosureGroup>
         );
       })}
 
@@ -428,6 +453,8 @@ export const NotificationSettings: React.FC = () => {
       <div className="flex items-center gap-2 text-2xs text-slate-400 dark:text-zinc-500 px-1">
         <LockClosedIcon className="w-3 h-3" />
         <span>Locked items are always enabled for security and compliance. They cannot be turned off.</span>
+      </div>
+      </AdvancedDisclosure>
       </div>
 
       {/* ─── Test Push Notification ─────────────────────────────────── */}
@@ -457,6 +484,11 @@ const RemindersAndDeviceCard: React.FC = () => {
   const { currentUser } = useAuth();
   const { handleUpdateUser } = useDataActions();
   const { addToast } = useUI();
+  // HAPTICS & SOUNDS (Pass 2, §3): the two device-feel toggles moved here
+  // from Display (Preferences) — they are notification behaviour, not
+  // appearance. Both read/write localStorage-backed managers; the counter
+  // re-renders the card after a flip.
+  const [deviceFeelTick, setDeviceFeelTick] = useState(0);
   const [deviceStatus, setDeviceStatus] = useState<'checking' | 'granted' | 'default' | 'denied' | 'unsupported'>(() => {
     if (Capacitor.isNativePlatform()) return 'checking';
     return (webNotificationPermission() as any) || 'unsupported';
@@ -620,6 +652,45 @@ const RemindersAndDeviceCard: React.FC = () => {
             ))}
           </Select>
           <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-1">The Snooze quick action on a reminder notification.</p>
+        </div>
+      </div>
+
+      {/* Haptics & Sounds — relocated from Display (Pass 2, §3). Mobile
+          device feedback + notification sounds; no-ops on web. The key
+          re-mounts the block so the toggles reflect the managers after a
+          flip (they read localStorage, not React state). */}
+      <div className="pt-4 mt-4 border-t border-slate-100 dark:border-zinc-700/60 space-y-2.5" key={deviceFeelTick}>
+        <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest">Haptics &amp; Sounds</p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Haptic Feedback</p>
+            <p className="text-xs text-slate-400 dark:text-zinc-500">Vibrate lightly when you tap buttons or submit forms (mobile app only).</p>
+          </div>
+          <PrefSwitch
+            checked={haptics.isEnabled()}
+            label="Haptic Feedback"
+            onToggle={() => {
+              const next = !haptics.isEnabled();
+              haptics.setEnabled(next);
+              if (next) haptics.light(); // test tap
+              setDeviceFeelTick((t) => t + 1);
+            }}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Notification Sounds</p>
+            <p className="text-xs text-slate-400 dark:text-zinc-500">Play a sound when a new notification arrives. Turn off for silent operation.</p>
+          </div>
+          <PrefSwitch
+            checked={notificationManager.isSoundEnabled()}
+            label="Notification Sounds"
+            onToggle={() => {
+              const next = !notificationManager.isSoundEnabled();
+              notificationManager.setSoundEnabled(next);
+              setDeviceFeelTick((t) => t + 1);
+            }}
+          />
         </div>
       </div>
     </div>

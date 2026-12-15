@@ -372,9 +372,19 @@ const PortalSection: React.FC<{
   onDelete: (invite: any) => void;
   onCopyLink: (invite: any, portalType: string) => void;
   onPreview: (invite: any) => void;
-}> = ({ portalType, invites, firmId, inviterId, canUsePortal, isUnified, hasRelatedData, relatedDataHint, resendingId, onResend, onRevoke, onDelete, onCopyLink, onPreview }) => {
+  /** Pass 2 §4: when true (unified/Komplete layout) the section folds
+   * into a collapsible accordion — Portal Settings and the VMS card stay
+   * expanded up front, while the Clients / Residents invite managers
+   * fold neatly until needed. Single-product layouts keep the section
+   * expanded (it IS the page's primary surface). */
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+}> = ({ portalType, invites, firmId, inviterId, canUsePortal, isUnified, hasRelatedData, relatedDataHint, resendingId, onResend, onRevoke, onDelete, onCopyLink, onPreview, collapsible = false, defaultOpen = false }) => {
   const isProperty = portalType === 'resident';
   const [showInviteForm, setShowInviteForm] = useState(false);
+  // Controlled accordion state for the collapsible variant — the header's
+  // Invite button expands the group AND reveals the form in one click.
+  const [groupOpen, setGroupOpen] = useState(defaultOpen);
 
   const title = isProperty ? "Residents' Portal" : 'Client Portal';
   const inviteLabel = isProperty ? 'Resident' : 'Client';
@@ -402,6 +412,84 @@ const PortalSection: React.FC<{
           Upgrade your subscription to invite {isProperty ? 'residents' : 'clients'} and grant them self-service access.
         </p>
       </div>
+    );
+  }
+
+  const body = (
+    <>
+      {/* Invite Form */}
+      {showInviteForm && (
+        <InviteForm
+          firmId={firmId}
+          inviterId={inviterId}
+          portalType={portalType}
+          onSent={() => setShowInviteForm(false)}
+          onCancel={() => setShowInviteForm(false)}
+        />
+      )}
+
+      {/* Invite List */}
+      <InviteList
+        invites={invites}
+        portalType={portalType}
+        resendingId={resendingId}
+        onResend={onResend}
+        onRevoke={onRevoke}
+        onDelete={onDelete}
+        onCopyLink={(invite) => onCopyLink(invite, portalType)}
+        onPreview={(invite) => onPreview(invite)}
+      />
+    </>
+  );
+
+  // COLLAPSIBLE (Pass 2 §4): the unified layout folds each portal's invite
+  // manager behind a DisclosureGroup accordion header (chip + title + live
+  // invitation count + chevron). The header carries the primary action so
+  // inviting stays one click even while collapsed.
+  if (collapsible) {
+    return (
+      <DisclosureGroup
+        title={isProperty ? 'Residents' : 'Clients'}
+        description={description}
+        icon={
+          <span className={`flex h-8 w-8 items-center justify-center rounded-md ${chipClasses}`}>
+            {isProperty
+              ? <OfficeBuildingIcon className="h-4 w-4" />
+              : <UsersIcon className="h-4 w-4" />}
+          </span>
+        }
+        badge={
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-2xs font-bold tabular-nums text-slate-500 dark:bg-zinc-800 dark:text-zinc-400">
+            {invites.length} invitation{invites.length === 1 ? '' : 's'}
+          </span>
+        }
+        headerTrailing={
+          !showInviteForm ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={(e: React.MouseEvent) => {
+                e.stopPropagation();
+                setShowInviteForm(true);
+                setGroupOpen(true);
+              }}
+              className="shrink-0"
+            >
+              <PlusIcon className="w-3.5 h-3.5" />
+              Invite {inviteLabel}
+            </Button>
+          ) : undefined
+        }
+        open={groupOpen}
+        onOpenChange={setGroupOpen}
+      >
+        <div className="space-y-4">
+          {!hasRelatedData && (
+            <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">{relatedDataHint}</p>
+          )}
+          {body}
+        </div>
+      </DisclosureGroup>
     );
   }
 
@@ -445,28 +533,7 @@ const PortalSection: React.FC<{
         )}
       </div>
 
-      {/* Invite Form */}
-      {showInviteForm && (
-        <InviteForm
-          firmId={firmId}
-          inviterId={inviterId}
-          portalType={portalType}
-          onSent={() => setShowInviteForm(false)}
-          onCancel={() => setShowInviteForm(false)}
-        />
-      )}
-
-      {/* Invite List */}
-      <InviteList
-        invites={invites}
-        portalType={portalType}
-        resendingId={resendingId}
-        onResend={onResend}
-        onRevoke={onRevoke}
-        onDelete={onDelete}
-        onCopyLink={(invite) => onCopyLink(invite, portalType)}
-        onPreview={(invite) => onPreview(invite)}
-      />
+      {body}
     </div>
   );
 };
@@ -1065,8 +1132,10 @@ export const PortalAccessSettings: React.FC = () => {
         )}
 
         {/* Client Portal Section — primary for Komplete/lawyers.
-            The tinted violet wrapper is retired (P4): PortalSection is its
-            own standard card with a violet header chip. */}
+            PASS 2 §4: in the unified layout the invite manager folds into a
+            collapsible accordion ("Clients") — Portal Settings and the VMS
+            card above stay expanded up front; the Clients accordion defaults
+            open because it is the primary portal for legal teams. */}
         <PortalSection
           portalType="client"
           invites={clientInvites}
@@ -1082,9 +1151,12 @@ export const PortalAccessSettings: React.FC = () => {
           onDelete={handleDeleteRequest}
           onCopyLink={handleCopyInviteLink}
           onPreview={handlePreviewWithDuplicateCheck}
+          collapsible
+          defaultOpen
         />
 
-        {/* Residents' Portal Section — secondary for Komplete/lawyers */}
+        {/* Residents' Portal Section — secondary for Komplete/lawyers:
+            same collapsible accordion, collapsed by default. */}
         <PortalSection
           portalType="resident"
           invites={residentInvites}
@@ -1100,6 +1172,7 @@ export const PortalAccessSettings: React.FC = () => {
           onDelete={handleDeleteRequest}
           onCopyLink={handleCopyInviteLink}
           onPreview={handlePreviewWithDuplicateCheck}
+          collapsible
         />
 
         {/* Active Portal Users — collapsible table card (brief Prompt B) */}

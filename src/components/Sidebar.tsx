@@ -19,6 +19,10 @@ import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
 import { useAloa } from '../contexts/AloaProvider';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
+// PASS 2 §5: the workspace switcher's diagnose call needs the bearer —
+// R16 strict identity rejects email-only calls, which is why the dropdown
+// always fell back to "No other workspaces found.".
+import { useAuth } from '../contexts/AuthContext';
 
 // V7 (A: initial payload): the onboarding checklist (~40 KB source) rode
 // the eager entry chunk via Sidebar's static import though it only renders
@@ -155,6 +159,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const { isSidebarRetracted, openModal, addToast } = useUI();
     const { isLegal, isProperty, isUnified, product, hasPropertyFeatures, terminology } = useProduct();
     const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+    const { bearerToken } = useAuth();
 
     // Data fetching for workspaces
     const diagnoseMutation = useMutation(api.myFunctions.diagnoseConnectivity);
@@ -208,14 +213,36 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const firmInitials = (coreState.firmDetails.name || 'F').substring(0, 2).toUpperCase();
     const logoUrl = coreState.firmDetails.logoUrl;
 
-    // Fetch available workspaces when dropdown opens
+    // Fetch available workspaces when dropdown opens.
+    // PASS 2 §5 (single source of truth): the call now carries the bearer
+    // session (R16 strict identity) — diagnoseConnectivity previously got
+    // ONLY the email, so resolveCaller threw Unauthenticated, the catch
+    // zeroed the list, and the dropdown showed "No other workspaces
+    // found." for everyone. The server response lists the CURRENT firm
+    // first (status 'Linked') plus every firm the user created, joined or
+    // is linked to — the dropdown therefore shows ALL workspaces with
+    // "Active" on the current one, one-click switching for the rest, and
+    // the empty message only when the user truly has no workspaces.
     useEffect(() => {
         if (isWorkspaceOpen && currentUser?.email && canUseMultiFirm) {
             setIsLoadingWorkspaces(true);
-            diagnoseMutation({ email: currentUser.email })
+            diagnoseMutation({
+                email: currentUser.email,
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser.email,
+            })
                 .then((result) => {
                     if (result.availableFirms) {
-                        setAvailableWorkspaces(result.availableFirms);
+                        // Stable order: the linked (current) firm first, then
+                        // the others oldest-created first — same ordering the
+                        // ConnectionStatus diagnostics list uses.
+                        const sorted = [...result.availableFirms].sort((a: any, b: any) => {
+                            const aLinked = a.status === 'Linked' ? 0 : 1;
+                            const bLinked = b.status === 'Linked' ? 0 : 1;
+                            if (aLinked !== bLinked) return aLinked - bLinked;
+                            return (a.createdAt || 0) - (b.createdAt || 0);
+                        });
+                        setAvailableWorkspaces(sorted);
                     }
                 })
                 .catch(() => {
@@ -223,7 +250,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 })
                 .finally(() => setIsLoadingWorkspaces(false));
         }
-    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm]);
+    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm, bearerToken]);
 
     const handleSwitchWorkspace = async (targetFirmId: string) => {
         if (targetFirmId === coreState.firmDetails.id) return;
@@ -310,16 +337,26 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                                         <button
                                             key={firm.id}
                                             onClick={() => handleSwitchWorkspace(firm.id)}
+                                            disabled={isActive}
+                                            title={isActive ? 'This is your current workspace' : `Switch to ${firm.name}`}
                                             className={`
-                                                w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors 
+                                                w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm transition-colors 
                                                 ${isActive
-                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400'
+                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400 cursor-default'
                                                     : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-700'
                                                 }
                                             `}
                                         >
                                             <span className="truncate">{firm.name}</span>
-                                            {isActive && <CheckCircleIcon className="w-3.5 h-3.5" />}
+                                            {isActive ? (
+                                                <span className="flex shrink-0 items-center gap-1 text-2xs font-bold text-primary-600 dark:text-primary-400">
+                                                    <CheckCircleIcon className="w-3.5 h-3.5" /> Active
+                                                </span>
+                                            ) : (
+                                                <span className="shrink-0 text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                                                    Switch
+                                                </span>
+                                            )}
                                         </button>
                                     );
                                 })

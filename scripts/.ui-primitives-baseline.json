@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-15T00:33:33.998Z",
+  "generatedAt": "2026-12-15T01:48:13.970Z",
   "totals": {
-    "button": 1547,
+    "button": 1546,
     "input": 405,
     "select": 140,
     "textarea": 58
   },
-  "total": 2150,
+  "total": 2149,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -313,7 +313,7 @@
       "textarea": 1
     },
     "src/components/auth/ConnectionStatus.tsx": {
-      "button": 8,
+      "button": 9,
       "input": 1
     },
     "src/components/auth/Login.tsx": {
@@ -716,7 +716,6 @@
       "input": 1
     },
     "src/components/modals/JoinFirmModal.tsx": {
-      "button": 4,
       "input": 1
     },
     "src/components/modals/KeyboardShortcutsModal.tsx": {
@@ -895,7 +894,7 @@
       "select": 1
     },
     "src/components/settings/DisplaySettings.tsx": {
-      "button": 3,
+      "button": 5,
       "select": 2
     },
     "src/components/settings/EstateCommunitySettings.tsx": {

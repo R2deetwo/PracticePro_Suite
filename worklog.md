@@ -25279,3 +25279,142 @@ front-end + manifests + tests.
   clean; identity audit PASS; design tokens PASS; ui-primitives ratchet
   IMPROVED 2152 → 2150 (baseline committed at 2150); audit-gate PASS;
   vite build clean (PwaAuthLanding chunk emitted).
+
+## r100-settings-overhaul-pass2 (2026-12-15) — nav search & exact Back, Notifications accordions, Preferences, OLED fixes, workspace switcher + real sync pill
+
+Five-section Settings Overhaul Pass 2 + Workspace/Sync & Search Autofill.
+All brands, permissions and design tokens preserved (primary-* accents,
+CARD_ELEVATED, BORDER_STANDARD, styleVariant="settings", text-2xs/3xs).
+
+### §1 — Settings nav search & exact Back navigation
+- settingsSearch.ts: optional `keywords: string[]` on groups AND children
+  (same case-insensitive substring grammar, both directions) — "password"
+  now finds Security, "theme"/"oled" find Preferences, "invoice" finds
+  Billing, "gatehouse"/"sentrypass" find Security & Access. Every nav
+  group/child in SettingsView carries curated synonyms.
+- Autofill hardening on the "Search settings" input: type="search" +
+  autoComplete="off" + name="settings-nav-filter" + data-lpignore /
+  data-1p-ignore / data-form-type="other" + spellCheck off + readOnly
+  until first focus (browsers never pop saved credentials on a readonly
+  field; the flag lifts on focus). Verified: filters and clears cleanly,
+  navigation untouched.
+- Exact Back navigation: activeTab/activeSubTab persist onto the CURRENT
+  history entry's context (updateCurrentHistoryEntry on every change —
+  the write lands on the settings entry because historyIndex points at
+  it while Settings is active); initial state reads the context back
+  (tab whitelist via tabMapping, deep-link settingsTargetId still wins).
+  Content scroll offset persists to a session cache
+  (practicepro_settings_scroll) written passively on scroll and replayed
+  on the first mount effect run (first-run guard skips scroll-to-top);
+  deep-link targets still scrollIntoView their own element. "View team
+  standards" (compliance) and every HelpLinkRow deep-link return to the
+  exact tab + scroll via Back.
+
+### §2 — Profile & Notifications
+- Profile: the "Advanced options" accordion is properly wired (aria-
+  controls + React.useId on the body) and stays consistent with the top
+  Simple|Advanced toggle (inline children in Advanced, one disclosure in
+  Simple). The redundant bottom "Simple mode is active — Switch to
+  Advanced" banner is GONE for every panel that has the in-page
+  disclosure: new PANEL_INLINE_DISCLOSURE set (profile, data,
+  notifications) gates the AdvancedModeHint footer — one affordance per
+  panel, never a duplicate.
+- Notifications: proper Simple vs Advanced — the firm-wide Email
+  Notifications engine (header + how-it-works + per-type toggles) is now
+  advanced surface behind an "Advanced notification options"
+  AdvancedDisclosure tile (panelManifest declares
+  notifications:['email-notification-types'] with an honest hint). Inside,
+  the four grouped sections (Property/Residents, Legal/Clients,
+  Portal/Account, System/Security) are collapsible DisclosureGroup
+  accordions — chevron + live "n/m on" count badge, multiple open at
+  once, none force-expanded. Per-user cards (Reminders & Device,
+  Reminder Channels, My In-App) stay in Simple.
+
+### §3 — Display → Preferences; Firm Details
+- Display is now Preferences (nav label + mobile header): Appearance
+  (ThemePicker unchanged), Accent colour as a COMPACT DROPDOWN (same
+  popover pattern as the theme picker — trigger with active swatch,
+  option list with swatch + label + description + check, click-outside/
+  ESC, radiogroup semantics preserved) replacing the wide stacked
+  radio-card block; Font size segmented control kept (scales mobile →
+  desktop); Startup view cleaned to exactly two plain-language options
+  (Full Office / ALOA Vox (Mobile)) — the confusing legacy-Auto third
+  card is retired (stored 'auto' still maps to Full Office) and all
+  "forced into capture" jargon removed; Calendar day start unchanged.
+- ALOA Vox & Voice explainer card REMOVED from Display — the guidance
+  now lives in Help Center → "ALOA Vox & Voice Guide" (added the Smart
+  Clean vs Verbatim + Start in ALOA Vox blocks there; read-only
+  questions + Voice Tips were already covered). Haptics & Sounds
+  information dump REMOVED from Display — the two real toggles moved to
+  Notifications → Reminders & Device Notifications (Haptics & Sounds
+  section, PrefSwitch rows, localStorage-backed as before).
+- FirmSettings: the harsh white borders are fixed at the ROOT CAUSE —
+  SettingsCard's dark border used the dim-* ramp which is INVERTED in
+  dark mode (dim-700 = rgb(228,228,231), near-white). Standard surface
+  tokens replace it (zinc-800 border / zinc-900 surface; ambiguous
+  dark:bg-[#1f2937] duplicate dropped); same fix applied to the four
+  sibling panels (DataManagement, Categories, Automation, Agent) and to
+  SecuritySettings' toggle tracks (dark:bg-dim-700 → zinc-700).
+- Financial Configuration: new clickable (i) pro-tip
+  (FinancialAccountsInfoTip) — separate accounts by billing purpose
+  (legal / property-estate / shared-segregated) for clearer accounting
+  without excessive accounts.
+- Team Compliance: card retitled plainly, toggle rides the shared
+  ToggleSwitch primitive, "View team standards →" kept (Back returns to
+  the exact place — §1). Trust Accounting toggle also migrated to
+  ToggleSwitch.
+
+### §4 — Portal Access & Firm Configuration (OLED)
+- Unified/Komplete Portal Access: Portal Settings and the VMS
+  (SentryPass) card stay expanded up front; the Clients and Residents
+  invite managers fold into collapsible accordions (DisclosureGroup
+  controlled mode — NEW open/onOpenChange props — with the Invite button
+  in the header expanding the group AND revealing the form in one
+  click). Single-product layouts keep the section expanded (it IS the
+  page). "How visitor codes work" HelpLinkRow + exact-return Back kept.
+- Firm Configuration (TemplatesSettings): OLED black fix — the sub-tab
+  pills' active state was black text on a black pill on OLED (dark:
+  zinc-900 bg + dark:text-slate-900 text, both remap to pure black in
+  theme-oled, plus an ambiguous dark:bg-white duplicate). Now
+  bg-slate-900 text-white / dark:bg-zinc-100 dark:text-zinc-900 —
+  maximum contrast in every theme, selected or not. Slim layout: cards
+  p-4/sm:p-5, base-size titles, space-y-4, wrapping pill rows.
+- HelpOnboardingPanel: the bright white border around the action list
+  (border-black/5 dark:border-white/5) replaced with the standard
+  slate-200/zinc-800 token pair; What's New untouched.
+
+### §5 — Workspace switcher, top-bar ONLINE pill, Join Workspace modal
+- Sidebar workspace dropdown (single source of truth): the diagnose call
+  now carries the R16 bearer session — previously email-only, so
+  resolveCaller threw and the dropdown ALWAYS showed "No other
+  workspaces found." Lists all workspaces (current first, then
+  oldest-created), "Active" + check on the current one, one-click
+  switching for others, "+ Connect New Workspace" kept at the bottom.
+- Top-bar pill = real connection & sync status (ConnectionStatus
+  rework): Online (green) when connected + queue empty; "Syncing… (n)"
+  with spinner while the offline queue replays; Offline with "n queued"
+  when the device has no network. Compact popover: connection state,
+  last-synced time (new practicepro_last_synced_at stamp — written on
+  successful flushes and on (re)connect with an empty queue), pending
+  count, Sync Now (replayQueue) when items are queued. Workspace
+  switching is OUT of the pill — the orphaned "Setup Needed" /
+  offline-mode "Reconnect" recovery flows are preserved verbatim.
+  Popover uses the Z_CLASS.panelRaise tier (no raw z literal).
+- Join Workspace modal refresh: clean hero (icon chip, no boxed
+  duplicate), labeled mono INV-XXXX input with a plain-words helper,
+  Verify Code / Cancel / Join / Back all on ui/Button primitives
+  (primary / outline / success), dark-mode-correct success card. The
+  Privilege Transfer Warning kept VERBATIM (Admin → Pending + admin
+  approval copy).
+
+### Tests & gates
+- NEW tests/unit/settingsOverhaulPass2.test.ts (18 source-contract
+  checks across all five sections). Updated
+  settingsRedesignUnifiedPass.test.ts (hint condition now excludes
+  inline-disclosure panels; notifications declared advanced) and
+  settingsBrandAndSplash.test.ts (ToggleSwitch adoption + Team
+  Compliance retitle assertions).
+- GATES: vitest 5,464 passed + 1 skipped (282 files); tsc x2 clean;
+  identity audit PASS; design tokens PASS (z-index zero-tolerance held);
+  ui-primitives ratchet IMPROVED 2150 → 2149 (baseline committed);
+  audit-gate PASS; vite build clean.

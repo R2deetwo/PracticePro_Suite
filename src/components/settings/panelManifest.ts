@@ -46,6 +46,9 @@ export type SettingsTab =
  *  • agents   — the AI granular surface (provider switch, base URL +
  *    model ladders, Brain memory index, legal-knowledge corpus, agents
  *    registry) — already wired to the mode via the `advanced` prop.
+ *  • notifications — the firm-wide Email Notifications engine (per-type
+ *    toggles grouped into category accordions) is Advanced-only; the
+ *    per-user reminder/device cards stay in Simple (Pass 2, §2).
  *  • data     — the Danger Zone (destructive exports / repair / purge)
  *    sits behind AdvancedDisclosure.
  */
@@ -62,12 +65,27 @@ export const PANEL_ADVANCED_MAP: Record<SettingsTab, string[]> = {
     legalIntel: [],
     recovery: [],
     communications: [],
-    notifications: [],
+    notifications: ['email-notification-types'],
     portal: [],
     securityAccess: [],
     categories: [],
     display: [],
 };
+
+/**
+ * Panels whose advanced blocks are ALREADY reachable in Simple mode via an
+ * in-page "Advanced options" disclosure (AdvancedDisclosure). For these
+ * panels the footer AdvancedModeHint would be a REDUNDANT second affordance
+ * (Pass 2, §2: "without a duplicate/redundant bottom banner") — the
+ * accordion IS the honest Simple-mode gateway, so SettingsView skips the
+ * footer hint for them. Panels that hide advanced content entirely in
+ * Simple mode (agents) keep the footer hint.
+ */
+export const PANEL_INLINE_DISCLOSURE: ReadonlySet<SettingsTab> = new Set([
+    'profile',
+    'data',
+    'notifications',
+]);
 
 /** Does the active panel have any mode-dependent (advanced) content? */
 export function panelHasAdvanced(tab: SettingsTab): boolean {
@@ -81,4 +99,5 @@ export const PANEL_ADVANCED_HINTS: Partial<Record<SettingsTab, string>> = {
     agents:
         'Provider routing, base URLs, model ladders, memory indexing and the agents registry are available in Advanced mode.',
     data: 'Danger-zone tools (destructive exports, repairs and purges) are available in Advanced mode.',
+    notifications: 'The firm-wide email notification engine (per-event-type toggles) is available in Advanced mode.',
 };

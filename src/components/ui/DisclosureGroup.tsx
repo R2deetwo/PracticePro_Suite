@@ -15,6 +15,11 @@ import { CARD_ELEVATED } from '../../utils/designTokens';
  *
  * Multiple groups on one page each keep their own open state — this is a
  * disclosure, not an exclusive accordion.
+ *
+ * CONTROLLED MODE (Pass 2 §4): pass `open` (+ `onOpenChange`) when a parent
+ * needs to drive the state — e.g. the Portal Access accordions whose
+ * header-trailing “Invite” button must expand the group. Uncontrolled
+ * callers keep using `defaultOpen`.
  */
 export const DisclosureGroup: React.FC<{
     title: string;
@@ -24,17 +29,26 @@ export const DisclosureGroup: React.FC<{
     /** Icon shown in a compact chip before the title (color as accent). */
     icon?: React.ReactNode;
     defaultOpen?: boolean;
+    /** Controlled open state — when set, the group stops managing itself. */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
     children: React.ReactNode;
     className?: string;
     /** Extra node pinned to the header's right edge, before the chevron. */
     headerTrailing?: React.ReactNode;
-}> = ({ title, badge, description, icon, defaultOpen = false, children, className = '', headerTrailing }) => {
-    const [open, setOpen] = useState(defaultOpen);
+}> = ({ title, badge, description, icon, defaultOpen = false, open: controlledOpen, onOpenChange, children, className = '', headerTrailing }) => {
+    const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+    const open = controlledOpen ?? uncontrolledOpen;
+    const toggle = () => {
+        const next = !open;
+        if (controlledOpen === undefined) setUncontrolledOpen(next);
+        onOpenChange?.(next);
+    };
     return (
         <div className={`${CARD_ELEVATED} overflow-hidden ${className}`}>
             <button
                 type="button"
-                onClick={() => setOpen((o) => !o)}
+                onClick={toggle}
                 aria-expanded={open}
                 className="flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50 sm:p-5 dark:hover:bg-zinc-800/50"
             >

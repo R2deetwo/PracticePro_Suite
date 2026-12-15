@@ -22,6 +22,10 @@ export const AdvancedDisclosure: React.FC<{
 }> = ({ label = 'Advanced options', children, className = '' }) => {
     const { isAdvanced } = useSettingsMode();
     const [open, setOpen] = useState(false);
+    // Stable id so the header button's aria-controls points at the body it
+    // reveals (Pass 2 §2: the accordion must be properly wired, not just
+    // visually toggling).
+    const bodyId = React.useId();
 
     if (isAdvanced) return <>{children}</>;
 
@@ -31,6 +35,7 @@ export const AdvancedDisclosure: React.FC<{
                 type="button"
                 onClick={() => setOpen((o) => !o)}
                 aria-expanded={open}
+                aria-controls={bodyId}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 min-h-[44px] dark:hover:bg-zinc-800/50"
             >
                 <span className="text-sm font-bold text-slate-700 dark:text-zinc-300">{label}</span>
@@ -42,7 +47,7 @@ export const AdvancedDisclosure: React.FC<{
                 />
             </button>
             {open && (
-                <div className="space-y-4 border-t border-slate-100 px-4 pb-4 pt-4 dark:border-zinc-800">{children}</div>
+                <div id={bodyId} className="space-y-4 border-t border-slate-100 px-4 pb-4 pt-4 dark:border-zinc-800">{children}</div>
             )}
         </div>
     );

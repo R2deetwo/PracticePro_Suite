@@ -12,6 +12,9 @@ import InviteColleagueRow from '../workspace/InviteColleagueRow';
 // Button (bare carries the exact classes + switch semantics), so this
 // round adds ZERO raw form elements.
 import { Button } from '../ui';
+// PASS 2 §3: the compliance + trust toggles ride the shared ToggleSwitch
+// primitive (consistent switch styling across every settings panel).
+import { ToggleSwitch } from '../ui';
 import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
@@ -23,10 +26,18 @@ import EstateCommunitySettings from './EstateCommunitySettings';
 import { copyToClipboard } from '../../utils/clipboard';
 
 export const SettingsCard: React.FC<{ title: string; children: React.ReactNode; id?: string, className?: string, onTitleClick?: () => void }> = ({ title, children, id, className, onTitleClick }) => (
-    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-900 dark:bg-[#1f2937] border border-slate-200 dark:border-dim-700 rounded-lg shadow-md p-6 ${className || ''}`}>
+    // PASS 2 §3 (OLED/dark border fix): the card used to carry a dim-700
+    // border override — but the dim-* ramp is INVERTED in dark mode
+    // (dim-700 maps to rgb(228,228,231), a near-white), so every Firm
+    // Details card rendered with a harsh bright border on dark/OLED
+    // backgrounds. Standard surface tokens replace it (zinc-800 border,
+    // zinc-900 surface — the same pair the rest of Settings uses), and the
+    // ambiguous raw gray-800 hex override (CSS-order-dependent with the
+    // zinc-900 surface) is dropped for ONE unambiguous surface token.
+    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg shadow-md p-4 sm:p-5 ${className || ''}`}>
         <div className="relative z-10">
             <h3
-                className={`text-xl font-bold text-slate-900 dark:text-white mb-4 ${onTitleClick ? 'cursor-pointer select-none active:text-primary-500' : ''}`}
+                className={`text-base font-bold text-slate-900 dark:text-white mb-4 ${onTitleClick ? 'cursor-pointer select-none active:text-primary-500' : ''}`}
                 onClick={onTitleClick}
             >
                 {title}
@@ -92,6 +103,39 @@ const RoleBadge: React.FC<{ role: UserRole, isPrimaryAdmin: boolean }> = ({ role
             )}
             {label}
         </span>
+    );
+};
+
+// ── FinancialAccountsInfoTip (Pass 2, §3) ─────────────────────────────────
+// The clickable (i) beside "Manage the bank accounts…": firms/operators can
+// keep separate accounts by billing purpose (legal, property/estate, or
+// shared/segregated accounts) for clearer accounting — without creating
+// excessive accounts. Collapsed to one icon; expands inline.
+const FinancialAccountsInfoTip: React.FC = () => {
+    const [open, setOpen] = useState(false);
+    return (
+        <div className="flex flex-col items-end gap-2">
+            <button
+                type="button"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                aria-label="How to organize accounts by billing purpose"
+                title="How to organize accounts by billing purpose"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-slate-300 text-xs font-bold text-slate-500 transition-colors hover:border-primary-400 hover:text-primary-600 dark:border-zinc-600 dark:text-zinc-400 dark:hover:border-primary-500 dark:hover:text-primary-400"
+            >
+                i
+            </button>
+            {open && (
+                <div className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
+                    <p className="mb-1 font-bold text-slate-700 dark:text-zinc-200">Keeping accounts by purpose</p>
+                    You can keep separate accounts for different billing purposes — e.g. one for legal
+                    (client) funds, one for property/estate collections, or a shared/segregated account
+                    per line of business. On Komplete each account is designated by purpose
+                    (Law Firm, Estate / Property, or Unified) when you add or edit it, so money stays
+                    clearly separated for accounting without creating excessive accounts.
+                </div>
+            )}
+        </div>
     );
 };
 
@@ -330,7 +374,7 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
             <SettingsCard title={isProperty ? "Portfolio Profile" : "Firm Profile"} onTitleClick={handleTitleClick} id="firm-details">
                 <div className="flex items-start justify-between gap-4">
                     <div className="flex gap-4">
-                        <div className="w-20 h-20 bg-slate-100 dark:bg-zinc-700 rounded-lg border border-slate-200 dark:border-dim-600 flex items-center justify-center overflow-hidden">
+                        <div className="w-20 h-20 bg-slate-100 dark:bg-zinc-700 rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center justify-center overflow-hidden">
                             {firmDetails && firmDetails.logoUrl ? (
                                 <img src={firmDetails.logoUrl} alt="Firm Logo" className="w-full h-full object-contain" />
                             ) : (
@@ -354,9 +398,16 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
 
             {/* Financial Configuration Section */}
             <SettingsCard title="Financial Configuration" id="financial-config">
-                <p className="text-sm text-slate-600 dark:text-zinc-400 mb-4">
-                    Manage the bank accounts that appear on your invoices.
-                </p>
+                <div className="flex items-start justify-between gap-3 mb-4">
+                    <p className="text-sm text-slate-600 dark:text-zinc-400">
+                        Manage the bank accounts that appear on your invoices.
+                    </p>
+                    {/* SEGREGATED-ACCOUNTS PRO-TIP (Pass 2, §3): a clickable
+                        (i) explaining that firms/operators can keep separate
+                        accounts by billing purpose — clearer accounting
+                        without creating excessive accounts. */}
+                    <FinancialAccountsInfoTip />
+                </div>
                 <div className="space-y-3">
                     {bankAccounts.length > 0 ? (
                         bankAccounts.map(account => (
@@ -426,12 +477,17 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                 2026-11-25) — the standalone Compliance nav item retired;
                 firm-wide tracking is THIS toggle (OFF by default), and each
                 member's own record lives in Settings → My Profile →
-                Professional Standards. */}
+                Professional Standards.
+                PASS 2 §3: retitled "Team Compliance" (one plain name for
+                the card, the toggle and the deep link copy), and the toggle
+                now rides the shared ToggleSwitch primitive so its styling
+                matches every other settings switch (the hand-rolled variant
+                had inconsistent sizing/track colours across themes). */}
             {isLegal && (
-                <SettingsCard title="Compliance & Professional Standards" id="compliance-tracking">
+                <SettingsCard title="Team Compliance" id="compliance-tracking">
                     <div className="flex items-center justify-between gap-4">
                         <div className="flex-1">
-                            <p className="font-semibold text-slate-900 dark:text-white text-sm">Track Compliance & Professional Standards</p>
+                            <p className="font-semibold text-slate-900 dark:text-white text-sm">Track Team Compliance &amp; Professional Standards</p>
                             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
                                 When on, members of this firm can fill and maintain their own Professional Standards record — Last Practicing Fee Paid, NBA Status, CPD Hours and the Stamp &amp; Seal slot — visible to admins and team members for internal verification and trust.
                             </p>
@@ -439,19 +495,14 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                                 Off by default. Turning it on never changes existing records — it simply shows the Professional Standards card in each member's profile.
                             </p>
                         </div>
-                        <Button
-                            variant="bare"
-                            role="switch"
-                            aria-checked={!!firmDetails.complianceTrackingEnabled}
-                            aria-label="Track compliance and professional standards"
-                            onClick={() => onUpdateFirmDetails({
+                        <ToggleSwitch
+                            label="Track Team Compliance and Professional Standards"
+                            checked={!!firmDetails.complianceTrackingEnabled}
+                            onChange={(next) => onUpdateFirmDetails({
                                 ...firmDetails,
-                                complianceTrackingEnabled: !firmDetails.complianceTrackingEnabled,
+                                complianceTrackingEnabled: next,
                             })}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${firmDetails.complianceTrackingEnabled ? 'bg-primary-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
-                        >
-                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${firmDetails.complianceTrackingEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                        </Button>
+                        />
                     </div>
                     {permissions.canManageFirmDetails && (
                         <Button
@@ -478,15 +529,14 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                                 You can turn this off anytime — existing trust transactions are preserved.
                             </p>
                         </div>
-                        <button
-                            onClick={() => onUpdateFirmDetails({
+                        <ToggleSwitch
+                            label="Enable Trust Account"
+                            checked={!!firmDetails.trustAccountingEnabled}
+                            onChange={(next) => onUpdateFirmDetails({
                                 ...firmDetails,
-                                trustAccountingEnabled: !firmDetails.trustAccountingEnabled,
+                                trustAccountingEnabled: next,
                             })}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${firmDetails.trustAccountingEnabled ? 'bg-primary-600' : 'bg-slate-300 dark:bg-zinc-600'}`}
-                        >
-                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${firmDetails.trustAccountingEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                        </button>
+                        />
                     </div>
                 </SettingsCard>
             )}

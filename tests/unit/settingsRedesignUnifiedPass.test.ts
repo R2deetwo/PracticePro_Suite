@@ -34,10 +34,12 @@ describe('Settings redesign — honest Simple/Advanced manifest (Chunk 4)', () =
         }
     });
 
-    it('honesty rule: only mode-wired panels declare ids (profile, agents, data)', () => {
+    it('honesty rule: only mode-wired panels declare ids (profile, agents, data, notifications)', () => {
         expect(manifest).toContain("profile: ['professional-standards', 'in-app-guidance']");
         expect(manifest).toContain("agents: ['api-config', 'brain-index', 'legal-knowledge-index', 'agent-config']");
         expect(manifest).toContain("data: ['danger-zone']");
+        // PASS 2 §2: the firm-wide email engine is now Advanced surface.
+        expect(manifest).toContain("notifications: ['email-notification-types']");
         // The flagship panels with NO mode-dependent content declare empty arrays —
         // no more over-promising hints on Portal / Security & Access / Templates.
         expect(manifest).toMatch(/portal: \[\]/);
@@ -47,7 +49,11 @@ describe('Settings redesign — honest Simple/Advanced manifest (Chunk 4)', () =
 
     it('SettingsView renders the hint ONLY when the active panel has advanced blocks', () => {
         expect(settingsView).toContain('panelHasAdvanced(activeTab)');
-        expect(settingsView).toMatch(/\{!isAdvanced && panelHasAdvanced\(activeTab\) && \(/);
+        // PASS 2 §2: panels that already expose their advanced blocks via an
+        // in-page "Advanced options" disclosure (profile, data, notifications)
+        // skip the footer hint — one affordance, never a duplicate bottom
+        // banner. Panels that hide advanced content (agents) keep the hint.
+        expect(settingsView).toMatch(/\{!isAdvanced && panelHasAdvanced\(activeTab\) && !PANEL_INLINE_DISCLOSURE\.has\(activeTab\) && \(/);
         expect(settingsView).toContain("from './panelManifest'");
     });
 
