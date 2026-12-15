@@ -32,8 +32,8 @@ export const SettingsCard: React.FC<{ title: string; children: React.ReactNode; 
     // Details card rendered with a harsh bright border on dark/OLED
     // backgrounds. Standard surface tokens replace it (zinc-800 border,
     // zinc-900 surface — the same pair the rest of Settings uses), and the
-    // ambiguous raw gray-800 hex override (CSS-order-dependent with the
-    // zinc-900 surface) is dropped for ONE unambiguous surface token.
+    // ambiguous duplicate raw-hex surface override (CSS-order-dependent
+    // with the zinc-900 token) is dropped for ONE unambiguous token.
     <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg shadow-md p-4 sm:p-5 ${className || ''}`}>
         <div className="relative z-10">
             <h3
