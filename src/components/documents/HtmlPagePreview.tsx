@@ -585,7 +585,10 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     </div>
                 </div>
 
-                {/* Right: right-aligned page indicator + Tools toggle pill */}
+                {/* Right: right-aligned page indicator + Tools toggle pill
+                    + a PROMINENT Close/Exit (owner polish round 2026-12-16 —
+                    same grammar as the PDF viewer: the exit lives in row 1,
+                    always visible, no Tools expansion needed). */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                     <span className={`text-2xs font-bold w-16 text-center tabular-nums ${isDark ? 'text-zinc-400' : 'text-slate-500 dark:text-zinc-400'}`}>
                         {safeCurrentPage + 1} / {pageCount}
@@ -604,6 +607,17 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         Tools
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
                     </button>
+                    {onRequestClose && (
+                        <button
+                            onClick={onRequestClose}
+                            className="h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors flex-shrink-0"
+                            title="Close viewer (Esc)"
+                            aria-label="Close document viewer"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                            Close
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -611,13 +625,16 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             {toolsOpen && (
             <div
                 id="html-tools-strip"
-                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
+                className={`flex flex-nowrap items-center gap-x-2 px-3 py-2 border-b flex-shrink-0 overflow-x-auto custom-scrollbar sm:flex-wrap sm:justify-between ${
                     isDark
                         ? 'bg-zinc-900 border-zinc-800'
                         : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
                 }`}
             >
-                {/* Center: page navigation */}
+                {/* Center: page navigation — first cluster in the strip so the
+                    << < > > step/jump controls stay within reach while the
+                    strip scrolls horizontally on phones (owner polish round
+                    2026-12-16). */}
                 <div className="flex items-center gap-1 flex-shrink-0">
                     <button
                         onClick={() => goToPage(0)}
@@ -739,18 +756,10 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         <Printer className="w-4 h-4" />
                     </button>
 
-                    {/* Exit Immersive Mode — the ONE close affordance, beside
-                        Print, exact toolbar-button styling (2026-12-01). */}
-                    {isFullScreen && onRequestClose && (
-                        <button
-                            onClick={onRequestClose}
-                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
-                            title="Exit Immersive Mode (Esc)"
-                            aria-label="Exit Immersive Mode"
-                        >
-                            <X className="w-4 h-4" />
-                        </button>
-                    )}
+                    {/* Exit control: the row-1 Close pill above is THE exit
+                        affordance (owner polish round 2026-12-16) — always
+                        visible, no Tools expansion needed. The strip keeps
+                        Print only. */}
 
                     {/* Download as HTML */}
                     <button

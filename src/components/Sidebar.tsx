@@ -490,7 +490,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink
-                        item={{ view: 'messaging', text: 'Messages', icon: <MessagingIcon /> }}
+                        item={{ view: 'messaging', text: 'Conversations', icon: <MessagingIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink

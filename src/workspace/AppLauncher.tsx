@@ -94,6 +94,13 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
   useEffect(() => {
     if (isOpen) {
       setQuery('');
+      // Owner polish round (2026-12-16): tapping "Apps" must open the tray
+      // in its normal BROWSE state — auto-focusing the search input popped
+      // the on-screen keyboard immediately and skipped straight into search
+      // mode. Only fine-pointer (mouse/trackpad) devices keep the instant
+      // search focus; touch devices start un-focused on the app grid.
+      const isFinePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      if (!isFinePointer) return;
       const timer = window.setTimeout(() => inputRef.current?.focus(), 60);
       return () => window.clearTimeout(timer);
     }

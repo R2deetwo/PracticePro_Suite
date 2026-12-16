@@ -63,12 +63,20 @@ describe('ROUND 57 — CHUNK 1: layered appeals, Appeal No, who appealed, Linked
     expect(form).toContain('matterData.onAppeal = isEditing ? (goneOnAppeal || linkedChildren > 0) : false');
   });
 
-  it('Matter Details shows the Linked Matters strip + the derived On-appeal marker', () => {
+  it('Matter Details shows the compact appeal toggle + the derived On-appeal marker', () => {
     const view = read('src/components/details/MatterDetailView.tsx');
-    expect(view).toContain('Linked matters');
+    // Owner polish round (2026-12-16): the "LINKED MATTERS" strip is GONE —
+    // the chain renders as compact toggle pills in the title row instead of
+    // the stacked per-rung boxes.
+    expect(view).not.toContain('>Linked matters</span>');
     expect(view).toContain('appealChainOf(matterData, matterState.matters)');
     expect(view).toContain('isOnAppeal(matterData, matterState.matters)');
-    expect(view).toContain('Appeal No: {matterData.appealNumber}');
+    // The current file's number rides the title row verbatim (suit number on
+    // the trial file, appeal number on the appellate file) — the old
+    // "Appeal No:" prefix span is gone.
+    expect(view).toContain('appealChipIdentifier(matterData)');
+    expect(view).not.toContain('Appeal No: {matterData.appealNumber}');
+    // The toggle pills navigate the chain.
     expect(view).toContain("navigateTo('matterDetail', chainMatter.id)");
   });
 

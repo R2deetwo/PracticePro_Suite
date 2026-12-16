@@ -52,6 +52,37 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         };
     }, []);
 
+    // Owner polish round (2026-12-16): BACK-BUTTON SUPPORT. On a phone,
+    // Android back (and browser back) now closes the viewer instead of
+    // leaving the app — previously the only way out of the immersive
+    // preview was force-quitting. A sentinel history entry is pushed on
+    // mount; popstate (back) closes the viewer; closing via the X/Esc
+    // consumes the sentinel so history stays balanced.
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
+    useEffect(() => {
+        let closedViaPop = false;
+        try {
+            window.history.pushState({ practiceProDocPreview: true }, '');
+        } catch {
+            return;
+        }
+        const handlePop = () => {
+            closedViaPop = true;
+            onCloseRef.current();
+        };
+        window.addEventListener('popstate', handlePop);
+        return () => {
+            window.removeEventListener('popstate', handlePop);
+            if (!closedViaPop) {
+                // Closed via the Close pill / Esc — consume the sentinel
+                // entry. The popstate listener is already gone, so this
+                // cannot re-trigger onClose.
+                try { window.history.back(); } catch { /* noop */ }
+            }
+        };
+    }, []);
+
     return createPortal(
         <div
             data-document-preview-overlay

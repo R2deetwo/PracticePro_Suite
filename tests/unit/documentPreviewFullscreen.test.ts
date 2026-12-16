@@ -78,7 +78,7 @@ describe('full-screen document reader', () => {
         expect(htmlPreview).toContain('aria-label="Open Immersive Mode"');
     });
 
-    it('immersive bar: left side is ONLY file type + name; the one × sits beside Print', () => {
+    it('immersive bar: left side is ONLY file type + name; the Close pill is ALWAYS visible in row 1', () => {
         const pdfViewer = read('src/components/documents/PdfViewer.tsx');
         const htmlPreview = read('src/components/documents/HtmlPagePreview.tsx');
         const modal = read('src/components/documents/DocumentPreviewModal.tsx');
@@ -87,14 +87,15 @@ describe('full-screen document reader', () => {
             // No close button on the left side anymore.
             expect(src).not.toContain('Left: file info + close');
             expect(src).toContain('Left: file info ONLY');
-            // The single × beside Print, exact toolbar styling + Exit label.
-            expect(src).toContain('title="Exit Immersive Mode (Esc)"');
-            expect(src).toContain('aria-label="Exit Immersive Mode"');
-            // The × uses the same toolbar button classes as Print (w-7 h-7
-            // slate-100/zinc-700 pill), not the old 40px floating circle.
-            expect(src).toMatch(
-                /Exit Immersive Mode[\s\S]{0,600}?className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700/
-            );
+            // Owner polish round (2026-12-16): the exit is the row-1 Close
+            // pill — always visible (no Tools expansion, no force-quit),
+            // dark-solid styling, explicit aria-label.
+            expect(src).toContain('title="Close viewer (Esc)"');
+            expect(src).toContain('aria-label="Close document viewer"');
+            expect(src).toContain('bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200');
+            // The old tools-strip × (hidden until Tools was expanded) is gone.
+            expect(src).not.toContain('title="Exit Immersive Mode (Esc)"');
+            expect(src).not.toContain('aria-label="Exit Immersive Mode"');
         }
 
         // The floating overlapping close (top-3 right-3 circle) is GONE —
@@ -104,6 +105,29 @@ describe('full-screen document reader', () => {
         // Esc still exits from anywhere (both viewers).
         expect(pdfViewer).toMatch(/e\.key === 'Escape'[\s\S]{0,400}?onClose\(\)/);
         expect(htmlPreview).toMatch(/e\.key === 'Escape'[\s\S]{0,400}?onRequestClose\(\)/);
+    });
+
+    it('mobile viewer ergonomics: back-button exit, scrollable tools strip, transform-based pinch', () => {
+        const pdfViewer = read('src/components/documents/PdfViewer.tsx');
+        const htmlPreview = read('src/components/documents/HtmlPagePreview.tsx');
+        const modal = read('src/components/documents/DocumentPreviewModal.tsx');
+
+        // Back-button support (owner polish round 2026-12-16): Android back
+        // closes the viewer via a sentinel history entry, balanced on unmount.
+        expect(modal).toContain('practiceProDocPreview');
+        expect(modal).toContain("window.addEventListener('popstate', handlePop)");
+
+        // The tools strip scrolls horizontally on phones instead of wrapping
+        // into clipped rows — << < > > stays the FIRST cluster in the strip.
+        for (const src of [pdfViewer, htmlPreview]) {
+            expect(src).toMatch(/flex flex-nowrap items-center gap-x-2[\s\S]{0,220}?overflow-x-auto custom-scrollbar sm:flex-wrap/);
+        }
+
+        // Pinch-to-zoom is a CSS transform during the gesture (no re-render
+        // per touchmove) committed ONCE on release.
+        expect(pdfViewer).toContain('root.style.transformOrigin');
+        expect(pdfViewer).toContain("root.style.transform = `scale(");
+        expect(pdfViewer).toContain('el.style.touchAction = \'none\'');
     });
 
     it('wraps long document titles and keeps status pills readable in dark mode', () => {

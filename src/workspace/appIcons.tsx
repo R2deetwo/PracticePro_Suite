@@ -4,15 +4,30 @@
  */
 import React from 'react';
 import {
-  DashboardIcon, MattersIcon, TasksIcon, DocumentsIcon, CalendarIcon,
+  MattersIcon, TasksIcon, DocumentsIcon, CalendarIcon,
   ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
   ResearchIcon, OfficeBuildingIcon, ArchiveIcon, HelpIcon,
 } from '../constants';
 import { CalendarCheck, Sparkles } from 'lucide-react';
 import type { WorkspaceAppId } from './appRegistry';
 
+/**
+ * WorkspaceHomeIcon (owner polish round 2026-12-16): Home previously wore
+ * the same 2×2 grid glyph as the launcher's "Apps" button — on the phone
+ * app bar the two sat side by side and were indistinguishable at a glance.
+ * Home now carries a distinct OFFICE glyph (a two-tower office complex).
+ * Deliberately NOT the single-tower OfficeBuildingIcon (that stays the
+ * Properties app), and it only replaces the grid INSIDE the Modern
+ * workspace surfaces — the Classic shell keeps its DashboardIcon.
+ */
+export const WorkspaceHomeIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 21V5.25A1.5 1.5 0 016 3.75h4.5a1.5 1.5 0 011.5 1.5V21M12 21V9.75a1.5 1.5 0 011.5-1.5H18a1.5 1.5 0 011.5 1.5V21M7.5 7.5h1.5m-1.5 3h1.5m-1.5 3h1.5m6-3h1.5m-1.5 3h1.5m-1.5 3h1.5" />
+  </svg>
+);
+
 export const APP_ICONS: Record<WorkspaceAppId, React.ReactNode> = {
-  dashboard: <DashboardIcon />,
+  dashboard: <WorkspaceHomeIcon />,
   matters: <MattersIcon />,
   documents: <DocumentsIcon />,
   research: <ResearchIcon />,

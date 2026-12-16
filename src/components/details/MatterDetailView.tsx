@@ -41,10 +41,11 @@ import { resolveContactById } from '../../utils/resolveContact';
 // diary agree on what counts as a court matter.
 import { getCourtModeMatters } from '../aloa/courtModeUtils';
 import { useProduct } from '../../contexts/ProductContext';
-// ROUND 57 (owner spec 2026-12-09, appeals chunk): the appeal-chain strip —
-// Linked Matters navigation (originating matter → Court of Appeal → Supreme
-// Court) and the derived "On appeal" marker.
-import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
+// ROUND 57 (owner spec 2026-12-09, appeals chunk) + owner polish round
+// (2026-12-16): the appeal chain now renders as the COMPACT toggle pills in
+// the title row (identifier + "On appeal · CA/SC" / back-to-parent pills) —
+// the bulky Linked-Matters strip is gone.
+import { appealChainOf, appealChipTier, appealChipIdentifier, appealTierShort, appealWhoLabel, isOnAppeal } from '../../utils/matterAppeals';
 // ROUND 1 — C4: the court-orders surface (read + record + the append-only
 // status transitions). 2026-12-12 (the four-chunk brief): the orders and
 // the applications moved OUT of Endorsements into their own dedicated
@@ -628,76 +629,88 @@ const MatterDetailViewContent: React.FC = () => {
                     </div>
                     <div className="mb-1">
                         <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight truncate">{matterData.title}</h2>
+                        {/* Owner polish round (2026-12-16) — COMPACT APPEAL HEADER.
+                            The old layout stacked a "LINKED MATTERS" label plus
+                            one bulky pill per court rung (High Court · suit no,
+                            Court of Appeal · appeal no) under the title, eating
+                            two rows of the matter's vertical space. It is now a
+                            single slim row:
+                              • the CURRENT file's number, verbatim — the suit
+                                number on the trial file ("LSD/5321/2026", no
+                                "High Court" prefix), the appeal number on an
+                                appellate file ("CA/LAG/CV/1206/2026");
+                              • an interactive toggle pill per ADJACENT rung —
+                                "On appeal · CA" (soft amber, the existing tint)
+                                / "On appeal · SC" (soft rose for the Supreme
+                                Court) to climb the ladder, or the parent rung's
+                                name to drop back down ("High Court"). Tapping a
+                                pill opens THAT matter's view, which shows its
+                                own number and its own toggle back — a clean
+                                two-way switch instead of the stacked boxes.
+                            Everything stays inside min-w-0 + max-w-full and
+                            wraps/truncates within the pill — narrow panes can
+                            never clip or spill (containment contract kept). */}
                         <div className="flex items-center gap-2 mt-0.5 flex-wrap min-w-0 max-w-full">
                             <span className="text-2xs font-mono text-slate-400">{matterData.referenceNumber}</span>
-                            {matterData.appealNumber ? (
-                                <span className="text-2xs font-mono text-amber-700 dark:text-amber-400 min-w-0 max-w-full break-words">Appeal No: {matterData.appealNumber}</span>
+                            {appealChipIdentifier(matterData) ? (
+                                <span className="text-2xs font-mono text-slate-600 dark:text-zinc-300 min-w-0 max-w-full break-words">{appealChipIdentifier(matterData)}</span>
                             ) : null}
-                            {/* ROUND 57 (appeals chunk): the derived "Gone on
-                                appeal" marker — true when the flag is set OR a
-                                linked appellate matter exists, so it can never
-                                drift from the chain. */}
-                            {isOnAppeal(matterData, matterState.matters) ? (
-                                <span className="inline-flex items-center gap-1 text-2xs font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/50 rounded-full px-2 py-0.5 min-w-0 max-w-full">
-                                    On appeal{matterData.whoAppealed ? ` — ${appealWhoLabel(matterData.whoAppealed).toLowerCase()}` : ''}
-                                </span>
-                            ) : null}
+                            {(() => {
+                                const chain = appealChainOf(matterData, matterState.matters);
+                                if (chain.length === 0) {
+                                    // No linked appellate file yet — the derived
+                                    // "On appeal" marker stays a quiet status pill
+                                    // (flag-only matters, e.g. flagged before the
+                                    // appeal file was opened).
+                                    if (!isOnAppeal(matterData, matterState.matters)) return null;
+                                    return (
+                                        <span className="inline-flex items-center gap-1 text-2xs font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/50 rounded-full px-2 py-0.5 min-w-0 max-w-full">
+                                            On appeal{matterData.whoAppealed ? ` — ${appealWhoLabel(matterData.whoAppealed).toLowerCase()}` : ''}
+                                        </span>
+                                    );
+                                }
+                                const index = chain.findIndex((chainMatter) => chainMatter.id === matterData.id);
+                                type TogglePill = { target: typeof chain[number]; label: string; tone: 'back' | 'ca' | 'sc' };
+                                const pills: TogglePill[] = [];
+                                // Down the ladder: the parent rung (e.g. the CA file
+                                // toggles back to "High Court").
+                                const parent = index > 0 ? chain[index - 1] : null;
+                                if (parent) {
+                                    pills.push({ target: parent, label: appealChipTier(parent), tone: 'back' });
+                                }
+                                // Up the ladder: the next appellate rung.
+                                const child = index >= 0 && index + 1 < chain.length ? chain[index + 1] : null;
+                                if (child) {
+                                    const short = appealTierShort(child);
+                                    pills.push({ target: child, label: `On appeal · ${short}`, tone: short === 'SC' ? 'sc' : 'ca' });
+                                }
+                                return pills.map(({ target: chainMatter, label, tone }) => (
+                                    <Button
+                                        key={chainMatter.id}
+                                        variant="ghost"
+                                        size="sm"
+                                        type="button"
+                                        onClick={() => chainMatter.id !== matterData.id && navigateTo('matterDetail', chainMatter.id)}
+                                        title={chainMatter.title}
+                                        className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-2xs font-semibold transition-colors ${
+                                            tone === 'back'
+                                                ? 'border-slate-200 bg-slate-50 dark:border-zinc-700 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:border-primary-300 hover:text-primary-700 dark:hover:text-primary-300'
+                                                : tone === 'sc'
+                                                    ? 'border-rose-200 bg-rose-50 dark:border-rose-800/50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 hover:border-rose-300'
+                                                    : 'border-amber-200 bg-amber-50 dark:border-amber-700/50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 hover:border-amber-300'
+                                        }`}
+                                    >
+                                        {tone === 'back' ? (
+                                            <svg className="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                                                <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+                                            </svg>
+                                        ) : null}
+                                        <span className="min-w-0 max-w-full truncate">{label}</span>
+                                    </Button>
+                                ));
+                            })()}
                         </div>
                     </div>
-                    {/* ROUND 57 (appeals chunk): Linked Matters navigation —
-                        move back and forth along the appeal chain (originating
-                        matter → Court of Appeal → Supreme Court). Current
-                        matter is highlighted; every other chip navigates.
-                        CONTAINMENT (UI polish round): the row and every chip
-                        carry min-w-0 + max-w-full, and the chips wrap/truncate
-                        INSIDE the pill — a long tier label (“STATE HIGH
-                        COURT (ORIGINATING)”) or Appeal No
-                        (CA/LAG/CV/1206/2026) can never spill past the card's
-                        right edge or clip its first letter in narrow panes.
-                        2026-12-16 (owner brief §3): the row sits mb-3 with
-                        pb-3 of its own so the pill row ENDS well above the
-                        tab strip — a mis-tap on a chip can never land on a
-                        tab, and vice versa (the nav below is mt-3). */}
-                    {(() => {
-                        const chain = appealChainOf(matterData, matterState.matters);
-                        if (chain.length === 0) return null;
-                        return (
-                            <div className="mb-3 pb-3 flex flex-wrap items-center gap-2 min-w-0 max-w-full">
-                                <span className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500 mr-0.5">Linked matters</span>
-                                {chain.map((chainMatter, index) => (
-                                    <React.Fragment key={chainMatter.id}>
-                                        {index > 0 ? <span className="text-slate-300 dark:text-zinc-600 text-xs" aria-hidden="true">→</span> : null}
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            type="button"
-                                            onClick={() => chainMatter.id !== matterData.id && navigateTo('matterDetail', chainMatter.id)}
-                                            disabled={chainMatter.id === matterData.id}
-                                            title={chainMatter.title}
-                                            // 2026-12-16 (owner brief §3): px-3 py-1.5 — the pill is a ~30px touch target.
-                                            className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full border px-3 py-1.5 text-2xs font-semibold transition-colors ${
-                                                chainMatter.id === matterData.id
-                                                    ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300'
-                                                    : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-primary-300 hover:text-primary-700 dark:hover:text-primary-300'
-                                            }`}
-                                        >
-                                            {/* UI polish (owner spec): the pill is the clean
-                                                COURT RUNG + its identifier — 'High Court · LSD/54321/2026',
-                                                'Court of Appeal · CA/LAG/CV/1206/2026'. The matter title is
-                                                NEVER repeated inside the pill — it lives on the tooltip. */}
-                                            <span className="min-w-0 max-w-full break-words font-black opacity-80">{appealChipTier(chainMatter)}</span>
-                                            {appealChipIdentifier(chainMatter) ? (
-                                                <>
-                                                    <span className="shrink-0 opacity-40" aria-hidden="true">·</span>
-                                                    <span className="min-w-0 max-w-full break-words font-mono opacity-75">{appealChipIdentifier(chainMatter)}</span>
-                                                </>
-                                            ) : null}
-                                        </Button>
-                                    </React.Fragment>
-                                ))}
-                            </div>
-                        );
-                    })()}
                     {/* UI polish round (owner spec): the review-reminder banner —
                         overdue / imminent file reviews, unmistakable, with the
                         explicit completion flow. Renders only when the reminder
@@ -721,8 +734,8 @@ const MatterDetailViewContent: React.FC = () => {
 
 
                 {/* 2026-12-16 (owner brief §3): mt-3 keeps a clear dead zone
-                    between the header content (linked matters, banners) and
-                    the tab strip — no accidental cross-hits. */}
+                    between the header content (compact appeal pills, banners)
+                    and the tab strip — no accidental cross-hits. */}
                 <nav className="mt-3 flex w-full overflow-x-auto custom-scrollbar border-t border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                     {/* Tab order: Endorsements (first) → Applications & Orders →
                         Tasks & Events → Financials → Documents (last).

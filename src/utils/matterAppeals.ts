@@ -136,6 +136,22 @@ export function appealChipIdentifier(matter: Matter): string {
   return String(matter.suitNumber || '').trim();
 }
 
+/**
+ * Owner polish round (2026-12-16): the SHORT rung abbreviation for the
+ * compact appeal toggle pill — 'CA' (Court of Appeal), 'SC' (Supreme
+ * Court), 'HC' (High Court). Any other court value passes through whole
+ * (it would not fit an abbreviation anyway).
+ */
+export function appealTierShort(matter: Matter): string {
+  const tier = appealChipTier(matter);
+  if (/court of appeal/i.test(tier)) return 'CA';
+  if (/supreme court/i.test(tier)) return 'SC';
+  // EXACT "High Court" only — "Federal High Court" and other named courts
+  // keep their own name (an abbreviation would mangle them).
+  if (/^high court$/i.test(tier)) return 'HC';
+  return tier;
+}
+
 // ─── Who appealed / appeal type (Nigerian appellate posture) ────────────────
 
 export type AppealWho = 'client' | 'opposing' | 'cross';

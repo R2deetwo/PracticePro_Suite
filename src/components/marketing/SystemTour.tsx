@@ -154,7 +154,7 @@ export const TOUR_STOPS: Record<TourSystem, TourStop[]> = {
             mobile: { src: '/assets/landing/work/vega-calendar.jpg', url: 'the mobile app', badge: MOBILE, kind: 'phone' },
         },
         {
-            id: 'messages', label: 'Messages',
+            id: 'messages', label: 'Conversations',
             headline: 'Meet clients where they already are',
             caption: 'One outbox for WhatsApp, email and the portal — every send recorded on the matter.',
             takes: [

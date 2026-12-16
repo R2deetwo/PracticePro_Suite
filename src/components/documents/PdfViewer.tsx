@@ -86,13 +86,23 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
     const actualScaleRef = useRef(1);
     const [actualScale, setActualScale] = useState(1);
     const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
-    // For touch pinch-zoom tracking
-    const touchStateRef = useRef<{
-        initialDistance: number;
-        initialScale: number;
-    } | null>(null);
     // For touch swipe navigation
     const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+    // Owner polish round (2026-12-16) — smooth pinch: the gesture is applied
+    // as a CSS transform on the ALREADY-RENDERED page (no React state, no
+    // canvas re-render) and committed to the pdf.js render pipeline exactly
+    // ONCE when the last finger lifts. The old handler called setZoom on
+    // every touchmove — each step re-rendered the canvas mid-gesture (judder
+    // that read as an accidental shrink-back) and, in continuous mode,
+    // re-rendered EVERY page while zooming. A pinch also suppresses the
+    // horizontal page-swipe: lifting two fingers after a pinch used to be
+    // read as a fast swipe and flipped the page underneath the user.
+    const pinchRef = useRef<{ initialDistance: number; initialScale: number } | null>(null);
+    const pinchActiveRef = useRef(false);
+    const pinchPercentRef = useRef<number | null>(null);
+    // Continuous mode zooms the whole page column; single/reading zoom the
+    // one rendered page wrapper.
+    const continuousContentRef = useRef<HTMLDivElement | null>(null);
 
     // ─── Load the PDF document ────────────────────────────────────────
     useEffect(() => {
@@ -223,6 +233,9 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                 canvas.style.height = `${Math.floor(viewport.height)}px`;
                 pageWrapper.style.width = canvas.style.width;
                 pageWrapper.style.height = canvas.style.height;
+                // Kill any leftover pinch visual transform — the canvas is
+                // now rendered AT the committed scale (owner polish round).
+                pageWrapper.style.transform = '';
 
                 const ctx = canvas.getContext('2d');
                 if (!ctx) return;
@@ -448,6 +461,21 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
     }, [nextPage, prevPage, goToPage, numPages, zoomIn, zoomOut, zoomReset, viewMode, isFullScreen, onClose]);
 
     // ─── Touch handlers: swipe (horizontal) + pinch-to-zoom ───────────
+    // Owner polish round (2026-12-16): pinch-to-zoom is a CSS transform on
+    // the live page during the gesture and ONE commit when the fingers
+    // lift — never a re-render per touchmove. See the ref block above.
+    const visualZoomRoot = useCallback(
+        () => (viewMode === 'continuous' ? continuousContentRef.current : pageWrapperRef.current),
+        [viewMode]
+    );
+
+    const clearVisualZoom = useCallback(() => {
+        const root = visualZoomRoot();
+        if (root) root.style.transform = '';
+        const wrapper = pageWrapperRef.current;
+        if (wrapper && wrapper !== root) wrapper.style.transform = '';
+    }, [visualZoomRoot]);
+
     const handleTouchStart = useCallback((e: React.TouchEvent) => {
         if (e.touches.length === 1) {
             touchStartRef.current = {
@@ -458,38 +486,75 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
         } else if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
             const dy = e.touches[0].clientY - e.touches[1].clientY;
-            touchStateRef.current = {
+            pinchRef.current = {
                 initialDistance: Math.hypot(dx, dy),
                 initialScale: actualScaleRef.current,
             };
+            pinchActiveRef.current = true;
+            pinchPercentRef.current = null;
+            // Freeze native panning for the duration of the pinch so the
+            // page doesn't drift under the fingers (restored on release).
+            const el = containerRef.current;
+            if (el) el.style.touchAction = 'none';
         }
     }, []);
 
     const handleTouchMove = useCallback((e: React.TouchEvent) => {
-        if (e.touches.length === 2 && touchStateRef.current) {
-            e.preventDefault();
+        const state = pinchRef.current;
+        if (e.touches.length === 2 && state) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
             const dy = e.touches[0].clientY - e.touches[1].clientY;
             const dist = Math.hypot(dx, dy);
-            if (touchStateRef.current.initialDistance > 0) {
-                const ratio = dist / touchStateRef.current.initialDistance;
-                const newPercent = Math.round(
-                    Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, touchStateRef.current.initialScale * ratio * 100))
+            if (state.initialDistance > 0) {
+                const ratio = dist / state.initialDistance;
+                const percent = Math.round(
+                    Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.initialScale * ratio * 100))
                 );
-                setZoom({ mode: 'custom', percent: newPercent });
+                pinchPercentRef.current = percent;
+                // Live feedback ONLY — scale the already-rendered page.
+                // actualScaleRef is the scale the canvas was last rendered
+                // at, so the transform is target ÷ rendered. No setZoom
+                // here: the render pipeline is touched exactly once, on
+                // release.
+                const root = visualZoomRoot();
+                if (root) {
+                    const rendered = actualScaleRef.current || 1;
+                    root.style.transformOrigin = 'center center';
+                    root.style.transform = `scale(${(percent / 100) / rendered})`;
+                }
             }
         }
-    }, []);
+    }, [visualZoomRoot]);
 
     const handleTouchEnd = useCallback(
         (e: React.TouchEvent) => {
+            // A pinch owns the whole gesture: commit the zoom ONCE when the
+            // LAST finger lifts, then bail — no swipe navigation.
+            if (pinchActiveRef.current) {
+                if (e.touches.length === 0) {
+                    pinchActiveRef.current = false;
+                    pinchRef.current = null;
+                    const el = containerRef.current;
+                    if (el) el.style.touchAction = '';
+                    clearVisualZoom();
+                    const percent = pinchPercentRef.current;
+                    pinchPercentRef.current = null;
+                    touchStartRef.current = null;
+                    // Same-scale pinch (or a stray two-finger tap): nothing
+                    // to re-render.
+                    if (percent != null && percent !== Math.round(actualScaleRef.current * 100)) {
+                        setZoom({ mode: 'custom', percent });
+                    }
+                }
+                return;
+            }
             const start = touchStartRef.current;
             touchStartRef.current = null;
-            touchStateRef.current = null;
             if (!start || viewMode === 'continuous') return;
             if (isFullScreen && window.getSelection()?.toString()) return;
-            // Single-finger swipe that ended quickly
-            if (e.changedTouches.length === 1) {
+            // Single-finger swipe that ended quickly (ALL fingers up — a
+            // finger still resting means the gesture isn't finished).
+            if (e.changedTouches.length === 1 && e.touches.length === 0) {
                 const dx = e.changedTouches[0].clientX - start.x;
                 const dy = e.changedTouches[0].clientY - start.y;
                 const elapsed = Date.now() - start.time;
@@ -499,7 +564,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                 }
             }
         },
-        [nextPage, prevPage, viewMode, isFullScreen]
+        [nextPage, prevPage, viewMode, isFullScreen, clearVisualZoom]
     );
 
     // ─── Print + download ─────────────────────────────────────────────
@@ -563,7 +628,12 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                     </div>
                 </div>
 
-                {/* Right: right-aligned page indicator + Tools toggle pill */}
+                {/* Right: right-aligned page indicator + Tools toggle pill
+                    + a PROMINENT Close/Exit (owner polish round 2026-12-16:
+                    the × used to live only inside the expanded tools strip —
+                    on a phone, exiting the viewer required opening Tools
+                    first (or force-quitting the app). The Close pill is
+                    always visible whenever the viewer is closable. */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                     <span
                         className={`text-2xs font-bold w-16 text-center tabular-nums ${
@@ -586,6 +656,17 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                         Tools
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
                     </button>
+                    {onClose && (
+                        <button
+                            onClick={onClose}
+                            className="h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors flex-shrink-0"
+                            title="Close viewer (Esc)"
+                            aria-label="Close document viewer"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                            Close
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -593,13 +674,18 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
             {toolsOpen && (
             <div
                 id="pdf-tools-strip"
-                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
+                className={`flex flex-nowrap items-center gap-x-2 px-3 py-2 border-b flex-shrink-0 overflow-x-auto custom-scrollbar sm:flex-wrap sm:justify-between ${
                     isDark
                         ? 'bg-zinc-900 border-zinc-800'
                         : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
                 }`}
             >
-                {/* Center: page navigation */}
+                {/* Center: page navigation. Owner polish round (2026-12-16):
+                    on a phone the strip HORIZONTALLY SCROLLS instead of
+                    wrapping into clipped rows — the << < > > cluster is the
+                    FIRST thing in the strip so the page step/jump controls
+                    are always within reach; every cluster is shrink-0 so
+                    nothing is compressed or cut off. */}
                 <div className="flex items-center gap-1 flex-shrink-0">
                     <button
                         onClick={() => goToPage(1)}
@@ -637,7 +723,6 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
 
                 {/* Right: view mode, zoom, actions */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {/* View mode toggle */}
                     <div className="flex items-center bg-slate-100 dark:bg-zinc-700 rounded-lg p-0.5">
                         <button
                             onClick={() => setViewMode('single')}
@@ -750,18 +835,10 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                         <Printer className="w-4 h-4" />
                     </button>
 
-                    {/* Exit Immersive Mode — the ONE close affordance, beside
-                        Print, exact toolbar-button styling (2026-12-01). */}
-                    {isFullScreen && onClose && (
-                        <button
-                            onClick={onClose}
-                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center"
-                            title="Exit Immersive Mode (Esc)"
-                            aria-label="Exit Immersive Mode"
-                        >
-                            <X className="w-4 h-4" />
-                        </button>
-                    )}
+                    {/* Exit control: the row-1 Close pill above is THE exit
+                        affordance (owner polish round 2026-12-16) — always
+                        visible, no Tools expansion needed. The strip keeps
+                        Print/Download only. */}
 
                     {/* Download */}
                     {onDownload && (
@@ -810,7 +887,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                         ref={scrollAreaRef}
                         className={`flex-1 overflow-auto custom-scrollbar ${isDark ? 'bg-zinc-950' : 'bg-slate-300/40 dark:bg-zinc-900/30'}`}
                     >
-                        <div className="flex flex-col items-center gap-4 py-4 px-4">
+                        <div className="flex flex-col items-center gap-4 py-4 px-4" ref={continuousContentRef}>
                             {Array.from({ length: numPages }, (_, i) => i + 1).map(pageNum => (
                                 <PdfPageCanvas
                                     key={`${(pdfDoc as any)?.docId || 'doc'}-${pageNum}`}
@@ -842,7 +919,7 @@ const PdfViewer: React.FC<PdfViewerProps> = ({
                         <div className="min-h-full w-full flex items-center justify-center p-4">
                             <div
                                 ref={pageWrapperRef}
-                                className="relative flex-shrink-0 bg-white dark:bg-zinc-900 shadow-2xl ring-1 ring-slate-300 dark:ring-zinc-700"
+                                className="relative flex-shrink-0 bg-white dark:bg-zinc-900 shadow-2xl ring-1 ring-slate-300 dark:ring-zinc-700 overflow-hidden"
                             >
                                 <canvas ref={canvasRef} className="block" />
                                 {isFullScreen && (
@@ -980,6 +1057,9 @@ const PdfPageCanvas: React.FC<{
                 canvas.style.height = `${Math.floor(viewport.height)}px`;
                 pageWrapper.style.width = canvas.style.width;
                 pageWrapper.style.height = canvas.style.height;
+                // Kill any leftover pinch visual transform — the canvas is
+                // now rendered AT the committed scale (owner polish round).
+                pageWrapper.style.transform = '';
 
                 const ctx = canvas.getContext('2d');
                 if (!ctx) return;

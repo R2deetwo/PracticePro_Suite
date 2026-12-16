@@ -125,12 +125,16 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
   },
   {
     id: 'messaging',
-    label: 'Messages',
+    // Owner polish round (2026-12-16): the user-facing label is now
+    // "Conversations". The app id, the view and the route stay 'messaging'
+    // (internal compatibility), and the keyword list still carries
+    // 'messages' so searching for the old name lands here cleanly.
+    label: 'Conversations',
     description: 'Team and client conversations',
     view: 'messaging',
     group: 'main',
     product: 'shared',
-    keywords: ['messages', 'chat', 'inbox', 'whatsapp'],
+    keywords: ['messages', 'conversations', 'chat', 'inbox', 'whatsapp'],
   },
   {
     id: 'calendar',
