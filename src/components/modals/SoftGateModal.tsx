@@ -9,6 +9,7 @@ import { annualSavingsPct } from '../../constants/tiers';
 import NairaSymbol from '../NairaSymbol';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 /**
  * SoftGateModal — CRO AUDIT Track C (C6)
  *
@@ -51,6 +52,8 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
   const { openModal, closeModal } = useUI();
   const { currentUser } = useAuth();
   const [billingInterval, setBillingInterval] = React.useState<'monthly' | 'annual'>('annual');
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  useOverlayBehavior({ isOpen: true, onClose, panelRef });
 
   const price = billingInterval === 'annual' ? annualPrice : monthlyPrice;
 
@@ -108,8 +111,8 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
   };
 
   return (
-    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50 animate-fade-in`}>
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5">
+    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50 animate-fade-in`} role="dialog" aria-modal="true" aria-label={`Upgrade to ${targetPlan}`}>
+      <div ref={panelRef} className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5">
         {/* Header */}
         <div className="text-center">
           <div className="w-14 h-14 bg-amber-100 dark:bg-amber-900/30 rounded-full flex items-center justify-center mx-auto mb-3">

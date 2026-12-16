@@ -146,6 +146,12 @@ import {
 } from './ui/Skeleton';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { ModalLayer } from '../overlays/layers/ModalLayer';
+import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
+import { resolveWorkspaceApps } from '../workspace/appRegistry';
+import { ModernWorkspaceShell } from '../workspace/ModernWorkspaceShell';
+import { useIsMobile } from '../hooks/use-mobile';
+import { usePermissions } from '../hooks/usePermissions';
+import { useFeatures } from '../hooks/useFeatures';
 import LockScreen from './LockScreen';
 import SplashScreen from './SplashScreen';
 import ProductReveal from './ProductReveal';
@@ -280,7 +286,30 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     // PRODUCT BOUNDARY (Atrium isolation): pure Atrium workspaces have no
     // legal surfaces — the quickCapture (ALOA Vox) view and its boot
     // redirect are legal-only. isProperty === pure Atrium (ARIA branding).
-    const { product, isProperty } = useProduct();
+    const { product, isProperty, isLegal, hasPropertyFeatures, terminology } = useProduct();
+    // MODERN WORKSPACE (Round 2): the presentation-layer switch. Classic is
+    // the default and stays byte-for-byte the existing shell; Modern is an
+    // opt-in launcher + tabs shell for desktop. Both render the same view
+    // content — this branch changes chrome only (guardrails 2, 3, 5).
+    const { isModern } = useWorkspaceMode();
+    // Synchronous first-paint check (the hook settles after mount) so a
+    // phone never flashes the desktop shell before falling back to Classic.
+    const isMobileViewport = useIsMobile() || (typeof window !== 'undefined' && window.innerWidth < 768);
+    const workspacePermissions = usePermissions();
+    const workspaceFeatures = useFeatures();
+    const [aloaXEnabled] = React.useState(() =>
+        typeof window !== 'undefined' && window.localStorage.getItem('aloax_sidebar_enabled') === 'true'
+    );
+    const modernApps = React.useMemo(() => resolveWorkspaceApps({
+        isLegal,
+        hasPropertyFeatures,
+        canViewBilling: workspacePermissions.canViewBilling,
+        canViewArchive: workspacePermissions.canViewArchive,
+        canUseAdvancedBilling: workspaceFeatures.canUseAdvancedBilling,
+        canUseReportGenerator: workspaceFeatures.canUseReportGenerator,
+        isHighTier: workspaceFeatures.currentPlan === 'Enterprise' || workspaceFeatures.currentPlan === 'Komplete',
+        showAloaX: aloaXEnabled,
+    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseAdvancedBilling, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
 
     useBrainAutoIndex();
 
@@ -786,6 +815,32 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         );
     }
 
+    // ── WORKSPACE CONTENT (Classic + Modern share this node) ──────────
+    // The Modern shell changes only the chrome around the view; the view
+    // subtree (and its Convex subscriptions) is the same node in both modes.
+    const workspaceContent = currentUser ? (
+        /* VOX SHELL (owner bug report 2026-11-24): the capture view is a
+           fixed full-viewport shell — its own header, stage and bottom tab
+           bar with their own safe-area insets and its own internal scrolling.
+           1. overflow-hidden (NOT overflow-y-auto): the mobile bottom-nav
+              spacing rule targets .overflow-y-auto and would lift the whole
+              Vox screen 56px off the bottom edge.
+           2. no pb-* at all: the Vox view renders its own bottom tab bar
+              flush to the bottom edge. */
+        <div key={product} className={`flex-1 h-full w-full relative animate-fade-in flex flex-col isolate ${isQuickCapture ? 'overflow-hidden no-nav-pad' : 'overflow-y-auto pb-[calc(3.5rem+var(--safe-bottom))] md:pb-0'} min-h-0`}>
+            <ErrorBoundary fallback={<div className="h-full flex items-center justify-center text-rose-500 bg-slate-50 dark:bg-zinc-900 p-8"><div className="text-center"><h3 className="font-bold text-lg mb-2">View Error</h3><p className="text-sm opacity-80">Failed to render this view. Please refresh or navigate away.</p></div></div>}>
+                {renderView()}
+            </ErrorBoundary>
+            {/* NOTE: The duplicate AloaXView render was removed.
+                Previously, when view==='indexer', AloaXView was
+                rendered BOTH inside renderView() AND again here.
+                This caused double Convex subscriptions, double
+                state, and visually stacked content. */}
+        </div>
+    ) : <DashboardSkeleton />;
+
+    const useModernShell = isModern && !isMobileViewport && !!currentUser && !isPortalUser && !isQuickCapture;
+
     return (
         <div
             // SAFE-AREA OWNERSHIP (owner bug report 2026-11-24): the ALOA Vox
@@ -809,55 +864,35 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     <span>Content protected</span>
                 </div>
             )}
-            {currentUser && !isPortalUser && !isQuickCapture && <Sidebar currentView={view} setView={navigateTo} currentUser={currentUser} />}
-            <div className={`flex-1 flex flex-col transition-all duration-300 relative ${currentUser && !isPortalUser && !isQuickCapture ? (isSidebarRetracted ? 'md:ml-20' : 'md:ml-64') : ''} min-w-0 h-full overflow-hidden`}>
-                {currentUser && !isPortalUser && !isQuickCapture && <Header />}
-                {/* UNIFIED BANNER SYSTEM (2026-08-31): the standalone
-                    CriticalLeaseBanner that was pinned here (between Header
-                    and content) has been retired. Critical lease/rent alerts
-                    now render INSIDE the BroadcastBanner carousel on the
-                    Dashboard — one banner system, one location, per-type
-                    styles (crimson glass for critical). Legacy dismissal
-                    state (dismissed_critical_banner_<id>) is preserved. */}
-                {/* Main content area: on desktop, fills remaining height.
-                    On mobile, the BottomNav is position:fixed and overlays
-                    the content. We add paddingBottom on mobile to ensure
-                    the last items aren't hidden behind the nav. The nav is
-                    h-14 (3.5rem = 56px). We use a CSS media query via the
-                    'pb-14 md:pb-0' class which applies 56px padding on
-                    screens < 768px (md breakpoint) and 0 on desktop. */}
-                <main id="main-content" className="flex-1 relative overflow-hidden min-h-0">
-                    {currentUser ? (
-                        /* VOX SHELL (owner bug report 2026-11-24): the capture
-                           view is a fixed full-viewport shell — its own header,
-                           stage and bottom tab bar with their own safe-area
-                           insets and its own internal scrolling. Two critical
-                           differences from every other view:
-                           1. overflow-hidden (NOT overflow-y-auto): the
-                              mobile "bottom nav spacing" CSS rule in index.css
-                              targets .overflow-y-auto with
-                              padding-bottom: 3.5rem !important on <768px — that
-                              hijacked this wrapper and lifted the ENTIRE Vox
-                              screen (tab bar included) 56px off the bottom
-                              edge, the "large white gap above the gesture bar".
-                              no-nav-pad is the CSS rule's own opt-out class,
-                              kept as belt-and-braces.
-                           2. no pb-* at all: the Vox view renders its own
-                              bottom tab bar flush to the bottom edge. */
-                        <div key={product} className={`flex-1 h-full w-full relative animate-fade-in flex flex-col isolate ${isQuickCapture ? 'overflow-hidden no-nav-pad' : 'overflow-y-auto pb-[calc(3.5rem+var(--safe-bottom))] md:pb-0'} min-h-0`}>
-                            <ErrorBoundary fallback={<div className="h-full flex items-center justify-center text-rose-500 bg-slate-50 dark:bg-zinc-900 p-8"><div className="text-center"><h3 className="font-bold text-lg mb-2">View Error</h3><p className="text-sm opacity-80">Failed to render this view. Please refresh or navigate away.</p></div></div>}>
-                                {renderView()}
-                            </ErrorBoundary>
-                            {/* NOTE: The duplicate AloaXView render was removed.
-                                Previously, when view==='indexer', AloaXView was
-                                rendered BOTH inside renderView() AND again here.
-                                This caused double Convex subscriptions, double
-                                state, and visually stacked content. */}
-                        </div>
-                    ) : <DashboardSkeleton />}
-                </main>
-                {currentUser && !isPortalUser && !isQuickCapture && <BottomNav currentView={view} setView={navigateTo} />}
-            </div>
+            {useModernShell ? (
+                <ModernWorkspaceShell
+                    apps={modernApps}
+                    currentView={view}
+                    navigateTo={navigateTo}
+                    currentUser={currentUser}
+                    contactsLabel={terminology.clients}
+                    header={<Header />}
+                >
+                    {workspaceContent}
+                </ModernWorkspaceShell>
+            ) : (
+                <>
+                    {currentUser && !isPortalUser && !isQuickCapture && <Sidebar currentView={view} setView={navigateTo} currentUser={currentUser} />}
+                    <div className={`flex-1 flex flex-col transition-all duration-300 relative ${currentUser && !isPortalUser && !isQuickCapture ? (isSidebarRetracted ? 'md:ml-20' : 'md:ml-64') : ''} min-w-0 h-full overflow-hidden`}>
+                        {currentUser && !isPortalUser && !isQuickCapture && <Header />}
+                        {/* UNIFIED BANNER SYSTEM (2026-08-31): the standalone
+                            CriticalLeaseBanner that was pinned here (between Header
+                            and content) has been retired. Critical lease/rent alerts
+                            now render INSIDE the BroadcastBanner carousel on the
+                            Dashboard — one banner system, one location, per-type
+                            styles (crimson glass for critical). */}
+                        <main id="main-content" className="flex-1 relative overflow-hidden min-h-0">
+                            {workspaceContent}
+                        </main>
+                        {currentUser && !isPortalUser && !isQuickCapture && <BottomNav currentView={view} setView={navigateTo} />}
+                    </div>
+                </>
+            )}
             {currentUser && flowState === 'app' && !isPortalUser && (
                 <>
                     <ContextMenu />

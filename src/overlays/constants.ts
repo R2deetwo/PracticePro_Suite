@@ -178,6 +178,11 @@ const SYSTEM = {
    * every product surface incl. the refresh banner so it can measure them;
    * below crash screens. Genuinely no rung existed for dev tooling. */
   diagnostics: 10001,
+  /** Boot splash (consumer + founder APKs) - the full-viewport brand
+   *  stage that owns the screen until the first authenticated frame is
+   *  ready. Above diagnostics (it is the screen, not a tool over it),
+   *  below crash screens. Genuinely no rung existed for boot chrome. */
+  splash: 10002,
   /** Crash screens — nothing renders above this. */
   crashScreen: 99999,
 } as const;
@@ -263,6 +268,7 @@ export const Z_CLASS = {
   systemAlert: 'z-[9999]',
   refreshBanner: 'z-[10000]',
   diagnostics: 'z-[10001]',
+  splash: 'z-[10002]',
   crashScreen: 'z-[99999]',
 } as const;
 

@@ -1,0 +1,299 @@
+/**
+ * Workspace app registry — ONE source of truth for the applications the
+ * Modern Workspace can launch.
+ *
+ * The registry mirrors the navigation gates the Classic Sidebar applies
+ * (product features, role permissions, plan entitlements, the ALOA-X
+ * opt-in) so the launcher can never expose a module the firm is not
+ * entitled to. It is pure data + a pure resolver: no React, no Convex,
+ * no side effects — which keeps it trivially testable and lets the
+ * Classic Sidebar stay exactly as it is (guardrail 5: no duplication of
+ * product components; this is navigation metadata, not a second UI).
+ *
+ * Round 2 scope: app-level launcher entries. Record-level tabs and
+ * cross-app jump actions arrive in Round 3/5.
+ */
+import type { View } from '../types';
+
+export type WorkspaceAppId =
+  | 'dashboard'
+  | 'matters'
+  | 'documents'
+  | 'research'
+  | 'indexer'
+  | 'properties'
+  | 'operations'
+  | 'tasks'
+  | 'messaging'
+  | 'calendar'
+  | 'contacts'
+  | 'billing'
+  | 'reporting'
+  | 'archive'
+  | 'help'
+  | 'settings';
+
+export type WorkspaceAppGroup = 'main' | 'operations';
+
+export interface WorkspaceApp {
+  id: WorkspaceAppId;
+  label: string;
+  /** Short description shown in the launcher card. */
+  description: string;
+  /** The view the app opens. Record-level tabs (Round 3) will extend this. */
+  view: View;
+  group: WorkspaceAppGroup;
+  /** Product boundary: legal = Vega/Komplete, property = Atrium/Komplete,
+   *  shared = every product. */
+  product: 'legal' | 'property' | 'shared';
+  /** Search keywords (lowercase). */
+  keywords: string[];
+}
+
+export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
+  {
+    id: 'dashboard',
+    label: 'Home',
+    description: 'Firm overview, activity and priorities',
+    view: 'dashboard',
+    group: 'main',
+    product: 'shared',
+    keywords: ['home', 'dashboard', 'overview', 'activity'],
+  },
+  {
+    id: 'matters',
+    label: 'Matters',
+    description: 'Legal matters and proceedings',
+    view: 'matters',
+    group: 'main',
+    product: 'legal',
+    keywords: ['matters', 'cases', 'litigation', 'proceedings'],
+  },
+  {
+    id: 'documents',
+    label: 'Documents',
+    description: 'Document management and drafts',
+    view: 'documents',
+    group: 'main',
+    product: 'legal',
+    keywords: ['documents', 'files', 'drafts', 'uploads'],
+  },
+  {
+    id: 'research',
+    label: 'Research',
+    description: 'Case law, practice notes and analysis',
+    view: 'research',
+    group: 'main',
+    product: 'legal',
+    keywords: ['research', 'case law', 'notes', 'analyzer'],
+  },
+  {
+    id: 'indexer',
+    label: 'ALOA-X',
+    description: 'AI workspace index',
+    view: 'indexer',
+    group: 'main',
+    product: 'legal',
+    keywords: ['aloa', 'indexer', 'ai'],
+  },
+  {
+    id: 'properties',
+    label: 'Properties',
+    description: 'Estates, units and leases',
+    view: 'properties',
+    group: 'main',
+    product: 'property',
+    keywords: ['properties', 'estates', 'units', 'leases'],
+  },
+  {
+    id: 'operations',
+    label: 'Operations',
+    description: 'Estate operations cadence',
+    view: 'operations',
+    group: 'main',
+    product: 'property',
+    keywords: ['operations', 'cadence', 'estate', 'maintenance'],
+  },
+  {
+    id: 'tasks',
+    label: 'Tasks',
+    description: 'Assignments and follow-ups',
+    view: 'tasks',
+    group: 'main',
+    product: 'shared',
+    keywords: ['tasks', 'todos', 'assignments'],
+  },
+  {
+    id: 'messaging',
+    label: 'Messages',
+    description: 'Team and client conversations',
+    view: 'messaging',
+    group: 'main',
+    product: 'shared',
+    keywords: ['messages', 'chat', 'inbox', 'whatsapp'],
+  },
+  {
+    id: 'calendar',
+    label: 'Calendar',
+    description: 'Hearings, deadlines and events',
+    view: 'calendar',
+    group: 'main',
+    product: 'shared',
+    keywords: ['calendar', 'events', 'hearings', 'deadlines'],
+  },
+  {
+    id: 'contacts',
+    label: 'Clients',
+    description: 'Clients and relationships',
+    view: 'contacts',
+    group: 'main',
+    product: 'shared',
+    keywords: ['contacts', 'clients', 'people', 'relationships'],
+  },
+  {
+    id: 'billing',
+    label: 'Financials',
+    description: 'Billing, invoices and payments',
+    view: 'billing',
+    group: 'operations',
+    product: 'shared',
+    keywords: ['financials', 'billing', 'invoices', 'payments', 'rent'],
+  },
+  {
+    id: 'reporting',
+    label: 'Analytics',
+    description: 'Reports and practice analytics',
+    view: 'reporting',
+    group: 'operations',
+    product: 'shared',
+    keywords: ['analytics', 'reports', 'reporting'],
+  },
+  {
+    id: 'archive',
+    label: 'Archive',
+    description: 'Closed and archived records',
+    view: 'archive',
+    group: 'operations',
+    product: 'shared',
+    keywords: ['archive', 'closed', 'archived'],
+  },
+  {
+    id: 'help',
+    label: 'Help',
+    description: 'Help center and guidance',
+    view: 'help',
+    group: 'operations',
+    product: 'shared',
+    keywords: ['help', 'support', 'guides'],
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    description: 'Firm, team and workspace settings',
+    view: 'settings',
+    group: 'operations',
+    product: 'shared',
+    keywords: ['settings', 'firm', 'team', 'preferences'],
+  },
+];
+
+/** Product/entitlement inputs the resolver needs — supplied by the shell. */
+export interface AppVisibilityInput {
+  isLegal: boolean;
+  hasPropertyFeatures: boolean;
+  canViewBilling: boolean;
+  canViewArchive: boolean;
+  canUseAdvancedBilling: boolean;
+  canUseReportGenerator: boolean;
+  /** ALOA-X is a high-tier, explicitly enabled nav item. */
+  isHighTier: boolean;
+  showAloaX: boolean;
+}
+
+export interface ResolvedWorkspaceApp extends WorkspaceApp {
+  /** Present but requires an upgrade (classic lock behaviour). */
+  locked: boolean;
+  /** Hidden entirely — the firm/role cannot see this app at all. */
+  hidden: boolean;
+}
+
+/**
+ * Resolve the launcher list for a firm. Pure and order-preserving: the
+ * registry order is the launcher order.
+ */
+export function resolveWorkspaceApps(input: AppVisibilityInput): ResolvedWorkspaceApp[] {
+  return WORKSPACE_APPS.map((app) => {
+    let hidden = false;
+    let locked = false;
+
+    if (app.product === 'legal' && !input.isLegal) hidden = true;
+    if (app.product === 'property' && !input.hasPropertyFeatures) hidden = true;
+
+    switch (app.id) {
+      case 'indexer':
+        if (!input.isHighTier || !input.showAloaX) hidden = true;
+        break;
+      case 'billing':
+        if (!input.canViewBilling) hidden = true;
+        // Property-capable firms never lock Financials (their revenue hub);
+        // Vega-only firms below Pro do — same rule as the Sidebar.
+        else if (!input.hasPropertyFeatures && !input.canUseAdvancedBilling) locked = true;
+        break;
+      case 'reporting':
+        if (!input.canViewBilling) hidden = true;
+        else if (!input.canUseReportGenerator) locked = true;
+        break;
+      case 'archive':
+        if (!input.canViewArchive) hidden = true;
+        break;
+      default:
+        break;
+    }
+
+    return { ...app, locked, hidden };
+  });
+}
+
+/** Find the app that owns a view (detail views map to their parent app). */
+export function appForView(view: View): WorkspaceApp | undefined {
+  const map: Partial<Record<View, WorkspaceAppId>> = {
+    dashboard: 'dashboard',
+    matters: 'matters',
+    matterDetail: 'matters',
+    documents: 'documents',
+    documentDetail: 'documents',
+    research: 'research',
+    notes: 'research',
+    analyzer: 'research',
+    indexer: 'indexer',
+    properties: 'properties',
+    propertyDetail: 'properties',
+    operations: 'operations',
+    tasks: 'tasks',
+    messaging: 'messaging',
+    calendar: 'calendar',
+    contacts: 'contacts',
+    contactDetail: 'contacts',
+    billing: 'billing',
+    invoiceDetail: 'billing',
+    receiptDetail: 'billing',
+    reporting: 'reporting',
+    archive: 'archive',
+    help: 'help',
+    settings: 'settings',
+  };
+  const id = map[view];
+  return id ? WORKSPACE_APPS.find((app) => app.id === id) : undefined;
+}
+
+/** Case-insensitive search used by the launcher. */
+export function searchWorkspaceApps(apps: ResolvedWorkspaceApp[], query: string): ResolvedWorkspaceApp[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return apps;
+  return apps.filter(
+    (app) =>
+      app.label.toLowerCase().includes(q) ||
+      app.description.toLowerCase().includes(q) ||
+      app.keywords.some((k) => k.includes(q))
+  );
+}

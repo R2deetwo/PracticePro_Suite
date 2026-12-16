@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useIsProperty } from '../contexts/ProductContext';
 
-import { Z_CLASS } from '../overlays/constants';
+import { Z_CLASS, Z_TIERS } from '../overlays/constants';
 // ─── GLASSMORPHIC ICON SET ──────────────────────────────────────────────────
 // A consistent icon vocabulary tied to app sections.
 // Each icon uses a glassmorphic pill wrapper so they match the card aesthetic.
@@ -483,7 +483,7 @@ const markSeen = (id: string) => localStorage.setItem(STORAGE_KEY, id);
 // ─── STYLES ──────────────────────────────────────────────────────────────────
 const S = {
     backdrop: {
-        position: 'fixed' as const, inset: 0, zIndex: 9999,
+        position: 'fixed' as const, inset: 0, zIndex: Z_TIERS.refreshBanner,
         background: 'rgba(0,0,0,0.55)',
         backdropFilter: 'blur(6px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
