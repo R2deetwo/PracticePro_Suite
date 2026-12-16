@@ -1,4 +1,60 @@
 ---
+Task ID: workspace-rounds-3-5-promote (record tabs + split compare + command centre; owner-directed production push)
+Agent: Super Z (main)
+Date: 2026-12-16
+
+Task: The owner said "push to production first then carry on with the other
+rounds". This session promoted Rounds 0-2 to production, then built, verified
+and promoted Rounds 3, 4 and 5 — each round gated and deployed separately.
+
+Work Log:
+- ROUNDS 0-2 PROMOTE: main fast-forward bb5f34c (main was still at the branch
+  base), CI 6/6 green on main (Tests, E2E, CodeQL, Staging, both APKs), BOTH
+  targeted production workflows dispatched pinned to bb5f34c and SUCCESS;
+  live-verified: version.json healthy @ bb5f34c + 7/7 workspace bundle markers
+  (mode switch strings, workspace_mode_/pinned_ storage keys, launcher labels).
+- ROUND 3 (record tabs + persistence): new tabMapping.ts — navigation
+  (view+selectedId) -> stable descriptor (`matters:root` vs `matters:m1`),
+  detail views own record tabs; useWorkspaceTabs v2 — upsert/activate on
+  navigation, title refresh as record data hydrates, close with neighbour
+  fallback (last close -> fresh Home tab), closeOthers/closeToRight (pinned
+  survive), pin/unpin with pinned-prefix normalization, HTML5 drag reorder,
+  recently-closed reopen (ui/Menu), 12-tab cap dropping the OLDEST unpinned
+  tab into recently closed, per-user localStorage persistence
+  (practicepro_workspace_tabs_<userId>) + ONE-SHOT context restoration after
+  reload/login; WorkspaceTabBar v2 (drag, per-tab pin+close, reopen menu,
+  active derived from the model); App passes selectedId + resolveRecordTitle
+  (matters/contacts/properties/documents/invoices lookups, graceful fallback).
+  Promoted: main 598d4a1..bd2698e, deploys SUCCESS, live markers verified
+  (workspace_tabs_, Reopen closed tab, Close/Unpin templates), apk 1.0.1047.
+- ROUND 4 (split compare — safe scope): RecordSummaryPane — resizable
+  (20-60% persisted via practicepro_workspace_split_) preview pane beside the
+  main view showing the most recent RECORD tab that is NOT the active one
+  (pane follows navigation => Swap is a true A/B exchange with zero extra
+  state); Swap/Close/drag-divider/Escape; hidden below lg. DELIBERATE SCOPE:
+  read-only summaries from context state the app ALREADY subscribes to via
+  describeRecord (App) — NO duplicate view tree, NO new Convex subscriptions,
+  NO second selectedId context (that needs the per-pane workspace state
+  manager, queued). proceedingsWriters.allowlist registered the App.tsx
+  next-hearing read (guard caught it exactly as designed).
+- ROUND 5 (command centre step 1): CommandPalette gains 'Switch to
+  Classic/Modern Workspace' (useWorkspaceMode) + 'Open Application Launcher'
+  (LAUNCHER_OPEN_EVENT -> shell listener); record search results already
+  open as record tabs in Modern mode.
+- Promoted together: main 0d4131c..71f6167, Tests/E2E/CodeQL/Staging green,
+  both production workflows SUCCESS, live markers verified (split storage key,
+  Open/Close split pane, Resize, Swap template, Open Application Launcher),
+  apk 1.0.1048.
+- GATES per round: tsc clean; vitest 5,692 -> 5,698 passed + 1 skipped;
+  npm run lint ALL gates green (ratchet 2139 held, sole-writer guards);
+  production build green; public/version.json restored after every build.
+- REMAINING: Round 6 (Capacitor device verification + responsive polish +
+  rollout cutover) and the Round 4b follow-up (per-pane workspace state
+  manager for true second-view splits + formal dock contract for ALOA/ARIA).
+
+---
+
+---
 Task ID: workspace-rounds-0-2 (PracticePro Workspace — Classic/Modern shell, overlay governance)
 Agent: Super Z (main)
 Date: 2026-12-16

@@ -115,9 +115,12 @@ A census of `fixed inset-0` found **64 files**. They fall into four groups:
 
 ## 8. Known gaps carried forward
 
-1. **Record-level tabs** (matter detail, property detail, document preview as tabs) — Round 3.
-2. **Tab pinning, drag reordering, recently-closed restore, reload persistence** — Round 3.
-3. **Split-screen and dockable panels** — Round 4; blocked on the overlay consolidation completed in Round 1.
-4. **Mobile Modern shell** — Round 6; phones currently always render Classic.
-5. **Launcher pinned/recent preferences are per-device**, not firm-wide — intentional for Round 2; a firm-level default would need a schema change and is out of scope.
-6. **`useOverlayBehavior` adoption** covers the three highest-traffic standalone dialogs; the remaining standalone overlays already sit on governed tiers and can migrate incrementally without behaviour change.
+Rounds 3–5 shipped the same day (see worklog `workspace-rounds-3-5-promote`):
+
+1. ~~Record-level tabs~~ — **DONE (Round 3)**: detail views get their own tab, separate from the app's list tab; pinning, drag reorder, close others/right, recently-closed restore, 12-tab cap and per-user persistence + one-shot context restoration.
+2. ~~Split-screen~~ — **DONE as the Round 4 safe scope**: a resizable compare pane (20–60%, persisted) summarising the most recent record tab that is not active, built ONLY from context state the app already subscribes to (`describeRecord`) — no duplicate view tree, no new subscriptions. Full second-view routing (document + ALOA, matter + matter documents) requires the per-pane workspace state manager and remains queued.
+3. ~~Universal command centre~~ — **Round 5 step 1**: the palette now carries 'Switch to Classic/Modern Workspace' and 'Open Application Launcher' (launcher event); record search results already open as record tabs in Modern mode. Deeper palette actions (per-tab targeting, split targeting) queue with per-pane routing.
+4. **Dockable ALOA/ARIA panels** — the existing AloaPanel already docks; a formal dock/z-tier contract is queued with per-pane routing.
+5. **Mobile Modern shell** — Round 6; phones always render Classic. Capacitor device verification pending.
+6. **Launcher pinned/recent preferences are per-device**, not firm-wide — intentional; a firm-level default would need a schema change and is out of scope.
+7. **`useOverlayBehavior` adoption** covers the three highest-traffic standalone dialogs; the remaining standalone overlays already sit on governed tiers and can migrate incrementally without behaviour change.
