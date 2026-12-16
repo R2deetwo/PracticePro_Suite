@@ -156,6 +156,8 @@ import { normalizeSplashProduct } from './splashEndCard';
 // auth resolves.
 import { getCachedSplashProduct, cacheSplashProduct } from '../utils/splashProductCache';
 import ToastContainer from './ToastContainer';
+// Non-blocking background-setup pill (owner brief §4, 2026-12-16).
+import SetupProgressIndicator from './SetupProgressIndicator';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
@@ -2383,6 +2385,13 @@ export const App: React.FC = () => {
                     </ErrorBoundary>
                     <ErrorBoundary fallback={null}>
                         <ToastContainer />
+                    </ErrorBoundary>
+                    {/* Non-blocking background-setup pill (owner brief §4
+                        2026-12-16): shows "Setting up your office… → ready"
+                        while the onboarding blueprint seeds in the background
+                        after the wizard hands the user into the workspace. */}
+                    <ErrorBoundary fallback={null}>
+                        <SetupProgressIndicator />
                     </ErrorBoundary>
                 </>
             )}

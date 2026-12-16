@@ -120,6 +120,12 @@ const MODAL = {
    * the thumbnail strip's first page numbers). Transient toasts stay at
    * their own rungs — only the persistent pill moved. */
   whatsNew: 2900,
+  /** Background setup progress pill (2026-12-16, owner brief §4): the
+   * non-blocking "Setting up your office… → ready" status indicator shown
+   * while the onboarding blueprint seeds in the background. A PASSIVE
+   * status surface — same rule as whatsNew: visible while browsing, but
+   * never covers focused modal work, so it sits under the modal tier. */
+  setupProgress: 2950,
   /** Terms-acceptance bar (below modals so its dimmer never covers them). */
   termsBar: 2990,
   /** THE modal tier — both render paths (registry ModalShell, legacy Modal). */
@@ -234,6 +240,7 @@ export const Z_CLASS = {
   docked: 'z-[2101]',
   // MODAL
   whatsNew: 'z-[2900]',
+  setupProgress: 'z-[2950]',
   termsBar: 'z-[2990]',
   modal: 'z-[3000]',
   modalRaised: 'z-[4000]',

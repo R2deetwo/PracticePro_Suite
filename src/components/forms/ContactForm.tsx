@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Contact, ContactCategory, ContactType, Property, EstateOperationalRole } from '../../types';
+import { Contact, ContactCategory, ContactType, Property, EstateOperationalRole, ContactKycDetails, ContactDutySchedule, PropertyCategory, PropertyStatus } from '../../types';
 import { v4 as uuidv4 } from 'uuid';
 import { UserCircleIcon, PhoneIcon, MailIcon, MapPinIcon, BriefcaseIcon, GlobeIcon, SaveIcon, XIcon, PlusIcon, InfoIcon, TagIcon, TrashIcon } from '../../constants';
-import { Building as BuildingIcon, ShieldCheck as ShieldCheckIcon, Building2 as OfficeBuildingIcon, ChevronRight as ChevronRightIcon } from 'lucide-react';
+import { Building as BuildingIcon, ShieldCheck as ShieldCheckIcon, Building2 as OfficeBuildingIcon, ChevronRight as ChevronRightIcon, ChevronDown as ChevronDownIcon } from 'lucide-react';
 import { inputModern } from '../../utils/formStyles';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/CollapsibleAccordion';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
@@ -14,6 +14,26 @@ import { useProduct } from '../../contexts/ProductContext';
 import { getAssistantName } from '../../utils/assistantIdentity';
 import { useMatterState } from '../../contexts/MatterContext';
 import { isNativePlatform } from '../../utils/capacitor';
+// 2026-12-16 (onboarding/contacts brief §5): clean enterprise category model —
+// primary chips + "Others", role-/entity-aware KYC profiles, structured duty
+// schedules with the live On-Duty/Closed badge (Africa/Lagos).
+import {
+  resolveCategoryPicker,
+  resolveActiveCategory,
+  isOperationalContactCategory,
+  getKycFields,
+  getCategoryHint,
+  getLagosNowParts,
+  isOnDuty,
+  formatDutyHours,
+  minutesToTimeLabel,
+  sanitizeDutySchedule,
+  DEFAULT_DUTY_SCHEDULE,
+  TIME_OPTIONS,
+  DUTY_DAY_OPTIONS,
+  type KycFieldId,
+  type CategoryProduct,
+} from '../../utils/contactCategories';
 
 interface ContactFormProps {
     onAddContact: (contact: Omit<Contact, 'id'>, createPortalAccount: boolean) => void;
@@ -83,8 +103,32 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
     const [operationalRole, setOperationalRole] = useState<EstateOperationalRole | ''>('');
     const [operationalEstateId, setOperationalEstateId] = useState('');
     const [contactWhatsapp, setContactWhatsapp] = useState('');
-    const [dutyHours, setDutyHours] = useState('');
     const [showInResidentDirectory, setShowInResidentDirectory] = useState(false);
+
+    // ─── 2026-12-16 (onboarding/contacts brief §5) ──────────────────────
+    // Role-aware KYC extras (structured, category-driven), the structured
+    // duty schedule (live On-Duty/Closed badge), the explicit property /
+    // facility association, the "Others" category popover, the explicit
+    // estate-ops toggle, and the inline estate creator for the empty-
+    // estate state.
+    const [kyc, setKyc] = useState<ContactKycDetails>({});
+    const [dutySchedule, setDutySchedule] = useState<ContactDutySchedule>(DEFAULT_DUTY_SCHEDULE);
+    const [facilityPropertyId, setFacilityPropertyId] = useState('');
+    const [showOthersMenu, setShowOthersMenu] = useState(false);
+    const [showEstateOpsToggle, setShowEstateOpsToggle] = useState(false);
+    const [legacyDutyHours, setLegacyDutyHours] = useState('');
+    const [inlineEstateOpen, setInlineEstateOpen] = useState(false);
+    const [inlineEstateName, setInlineEstateName] = useState('');
+    const [inlineEstateAddress, setInlineEstateAddress] = useState('');
+    const [isCreatingEstate, setIsCreatingEstate] = useState(false);
+    const [inlineEstates, setInlineEstates] = useState<{ value: string; label: string }[]>([]);
+    // Live clock (Africa/Lagos) for the On-Duty / Closed badge — refreshed
+    // every minute; only ticks while the estate-ops section is relevant.
+    const [lagosNow, setLagosNow] = useState(() => getLagosNowParts());
+    useEffect(() => {
+        const t = window.setInterval(() => setLagosNow(getLagosNowParts()), 60000);
+        return () => window.clearInterval(t);
+    }, []);
 
     const [pickerSupport, setPickerSupport] = useState<{ isSupported: boolean; availableProperties: string[] }>({
         isSupported: false,
@@ -220,8 +264,14 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             setOperationalRole((contactToEdit.operationalRole || '') as EstateOperationalRole | '');
             setOperationalEstateId(contactToEdit.operationalEstateId || '');
             setContactWhatsapp(contactToEdit.whatsappNumber || '');
-            setDutyHours(contactToEdit.dutyHours || '');
             setShowInResidentDirectory(contactToEdit.showInResidentDirectory === true);
+            // 2026-12-16 (brief §5): structured duty schedule / role-aware KYC
+            // extras / property association. A legacy free-text duty note is
+            // surfaced once so the structured pickers visibly replace it.
+            setDutySchedule(sanitizeDutySchedule(contactToEdit.dutySchedule) || DEFAULT_DUTY_SCHEDULE);
+            setLegacyDutyHours(!contactToEdit.dutySchedule && contactToEdit.dutyHours ? contactToEdit.dutyHours : '');
+            setKyc({ ...(contactToEdit.kycDetails || {}) });
+            setFacilityPropertyId(contactToEdit.facilityPropertyId || '');
         } else {
             // Apply initial context (e.g. preset category from lead)
             const context = initialContext;
@@ -249,6 +299,129 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             label: String(prop.name || prop.address || prop.title || 'Estate'),
         }));
     }, [coreState.properties]);
+
+    // Estates created inline via the empty-state "+ Create Estate" mini-form
+    // merge into the same option list (the DataProvider sync may lag a beat).
+    const allEstateOptions = useMemo(() => {
+        const seen = new Set(estateOptions.map(e => e.value));
+        return [...estateOptions, ...inlineEstates.filter(i => !seen.has(i.value))];
+    }, [estateOptions, inlineEstates]);
+
+    // ─── CATEGORY MODEL (brief §5.1): primary chips + "Others" popover ───
+    const categoryProduct: CategoryProduct = isUnified ? 'unified' : (isPropertyFirm ? 'property' : 'legal');
+    const categoryPicker = useMemo(
+        () => resolveCategoryPicker(contactCategories, categoryProduct),
+        [contactCategories, categoryProduct],
+    );
+    const activeCategory = useMemo(
+        () => resolveActiveCategory(category, contactCategories),
+        [category, contactCategories],
+    );
+    const isPrimaryActive = !!activeCategory && categoryPicker.primaries.some(p => p.key === activeCategory.key);
+    const isOtherActive = !!activeCategory && !isPrimaryActive;
+
+    // ─── ROLE-AWARE KYC (brief §5.2): fields follow category + entity ────
+    const kycEntity: 'individual' | 'company' = contactType === ContactType.Company ? 'company' : 'individual';
+    const kycFields = getKycFields(activeCategory?.key ?? 'other', kycEntity);
+
+    // ─── ESTATE-OPS VISIBILITY (brief §5.3): NEVER auto-shown for
+    // Landlord / ordinary contacts — only for operational categories,
+    // contacts that already hold a role, or an explicit user toggle. ─────
+    const isOperationalCategory = isOperationalContactCategory(activeCategory);
+    const showEstateOps = hasPropertyFeatures && (
+        isOperationalCategory ||
+        (isEditing && !!contactToEdit?.operationalRole) ||
+        showEstateOpsToggle
+    );
+    // Landlord-only view: a lightweight "property association" block (§5.6)
+    // — NOT the estate-operations-role section.
+    const showLandlordAssociation = hasPropertyFeatures && !showEstateOps && activeCategory?.key === 'landlord';
+    // Live On-Duty / Closed badge (§5.5) — computed on the Africa/Lagos clock.
+    const onDutyNow = isOnDuty(dutySchedule, lagosNow);
+    const dutySummary = formatDutyHours(dutySchedule);
+
+    const setKycField = (id: keyof ContactKycDetails, value: string) => {
+        setKyc(prev => ({ ...prev, [id]: value }));
+    };
+
+    // KYC grid value/onChange routing — core identity fields keep their
+    // existing state slots (identificationNumber / dateOfBirth / taxId /
+    // nextOfKin / rcNumber / dateOfIncorporation); category-specific extras
+    // live in the structured kycDetails object.
+    const kycFieldValue = (id: KycFieldId): string => {
+        switch (id) {
+            case 'nin': return identificationNumber;
+            case 'dob': return dateOfBirth;
+            case 'tin': return taxId;
+            case 'nok': return nextOfKin;
+            case 'rc': return rcNumber;
+            case 'incorp': return dateOfIncorporation;
+            case 'emergency': return kyc.emergencyContact || '';
+            case 'occupation': return kyc.occupation || '';
+            case 'titleRef': return kyc.titleVerificationRef || '';
+            case 'remittance': return kyc.remittanceDetails || '';
+            case 'trade': return kyc.tradeCategory || '';
+            case 'settlement': return kyc.settlementDetails || '';
+            case 'sla': return kyc.slaInsurance || '';
+            case 'certification': return kyc.certification || '';
+            case 'ministry': return kyc.ministry || '';
+            case 'department': return kyc.department || '';
+            default: return '';
+        }
+    };
+    const kycFieldSetter = (id: KycFieldId, v: string) => {
+        switch (id) {
+            case 'nin': setIdentificationNumber(v); break;
+            case 'dob': setDateOfBirth(v); break;
+            case 'tin': setTaxId(v); break;
+            case 'nok': setNextOfKin(v); break;
+            case 'rc': setRcNumber(v); break;
+            case 'incorp': setDateOfIncorporation(v); break;
+            case 'emergency': setKycField('emergencyContact', v); break;
+            case 'occupation': setKycField('occupation', v); break;
+            case 'titleRef': setKycField('titleVerificationRef', v); break;
+            case 'remittance': setKycField('remittanceDetails', v); break;
+            case 'trade': setKycField('tradeCategory', v); break;
+            case 'settlement': setKycField('settlementDetails', v); break;
+            case 'sla': setKycField('slaInsurance', v); break;
+            case 'certification': setKycField('certification', v); break;
+            case 'ministry': setKycField('ministry', v); break;
+            case 'department': setKycField('department', v); break;
+        }
+    };
+
+    // ─── INLINE ESTATE CREATION (brief §5.4): the empty-estate escape ────
+    const handleInlineCreateEstate = async () => {
+        if (!inlineEstateName.trim()) {
+            addToast('Give the estate a name first.', { type: 'info' });
+            return;
+        }
+        setIsCreatingEstate(true);
+        try {
+            const payload = {
+                firmId: coreState.firmDetails.id,
+                name: inlineEstateName.trim(),
+                address: inlineEstateAddress.trim() || inlineEstateName.trim(),
+                category: PropertyCategory.Other,
+                status: PropertyStatus.Occupied,
+                ownershipType: 'managed',
+            };
+            const result = await dataHandlers.addItem('properties', payload, payload.name);
+            const newId = (result as any)?.id || result;
+            if (newId) {
+                setInlineEstates(prev => [...prev, { value: String(newId), label: payload.name }]);
+                setOperationalEstateId(String(newId));
+                setInlineEstateOpen(false);
+                setInlineEstateName('');
+                setInlineEstateAddress('');
+                addToast(`Estate "${payload.name}" created — linked to this contact.`, { type: 'success' });
+            }
+        } catch (e) {
+            addToast('Could not create the estate — save the contact and add it from Properties.', { type: 'error' });
+        } finally {
+            setIsCreatingEstate(false);
+        }
+    };
 
     const handleAddProperty = () => {
         if (!isEditing) {
@@ -290,6 +463,13 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             
             const finalIdNumber = contactType === ContactType.Company ? rcNumber : identificationNumber;
 
+            // Role-aware KYC extras (brief §5.2): only non-empty structured
+            // fields are persisted; ordinary contacts carry no kycDetails.
+            const kycExtras: ContactKycDetails = {};
+            for (const [k, v] of Object.entries(kyc)) {
+                if (typeof v === 'string' && v.trim()) (kycExtras as any)[k] = v.trim();
+            }
+
             const contactData: Omit<Contact, 'id'> = {
                 firmId: coreState.firmDetails.id,
                 name,
@@ -298,7 +478,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 address,
                 contactType,
                 category: categoryName,
-                jobTitle: contactType === ContactType.Individual ? jobTitle : undefined,
+                // Department/Title (government officials) and other job-title
+                // contexts now persist from the KYC grid via kyc.department.
+                jobTitle: kyc.department?.trim() || jobTitle || undefined,
                 companyName: contactType === ContactType.Individual ? companyName : undefined,
                 website,
                 notes,
@@ -313,8 +495,18 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 operationalRole: operationalRole || undefined,
                 operationalEstateId: operationalRole ? (operationalEstateId || undefined) : undefined,
                 whatsappNumber: contactWhatsapp || undefined,
-                dutyHours: operationalRole ? (dutyHours || undefined) : undefined,
+                // Structured schedule (brief §5.5) drives the live On-Duty /
+                // Closed badge; dutyHours stays the human-readable rendering
+                // the Residents' Portal directory already displays.
+                dutySchedule: operationalRole ? dutySchedule : undefined,
+                dutyHours: operationalRole ? (dutySummary || undefined) : undefined,
                 showInResidentDirectory: operationalRole ? showInResidentDirectory : false,
+                // Role-aware KYC extras + explicit property/facility
+                // association (brief §5.2/§5.6). facilityPropertyId is a
+                // directory/operations binding ONLY — it never grants app
+                // access (authentication flows through verified users).
+                kycDetails: Object.keys(kycExtras).length > 0 ? kycExtras : undefined,
+                facilityPropertyId: !operationalRole && facilityPropertyId ? facilityPropertyId : undefined,
             };
 
             if (isEditing && contactToEdit) {
@@ -477,46 +669,62 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                     </button>
                                 </div>
                             ) : (
-                                <select id="contactCategory" value={category} onChange={e => setCategory(e.target.value)} className={commonInputClass}>
-                                    {contactCategories.length === 0 ? (
-                                        <>
-                                            <option value="">Select Category</option>
-                                            {/* SIMPLIFY FIX: deduped the fallback list — Client and
-                                                Vendor appeared twice for legal and property firms. */}
-                                            {hasLegalFeatures && (
-                                                <>
-                                                    <option value="Client">Client</option>
-                                                    <option value="Registrar">Registrar</option>
-                                                    <option value="Bailiff">Bailiff</option>
-                                                    <option value="Lawyer">Lawyer</option>
-                                                    <option value="Witness">Witness</option>
-                                                    <option value="Court Staff">Court Staff</option>
-                                                    <option value="Opposing Counsel">Opposing Counsel</option>
-                                                    <option value="Advocate">Advocate</option>
-                                                </>
+                                /* 2026-12-16 (brief §5.1): PRIMARY CATEGORIES UPFRONT
+                                    + "Others" expansion — Landlord, Facility Manager,
+                                    Tenant, Vendor, Agent sit upfront on property
+                                    firms (Client / Lawyer / Opposing Counsel /
+                                    Witness on Vega); specialised categories
+                                    (Government Official / Agency, Guarantor, Next
+                                    of Kin, External Counsel / Inspector, …) and
+                                    firm-created categories are revealed on demand
+                                    under Others. The old single <select> dumped
+                                    every category — primary or specialised — into
+                                    one undifferentiated dropdown. */
+                                <div className="space-y-1.5">
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {categoryPicker.primaries.map(rc => (
+                                            <button
+                                                type="button"
+                                                key={rc.key}
+                                                onClick={() => { setCategory(rc.value); setShowOthersMenu(false); }}
+                                                className={`px-3 py-1.5 text-2xs font-bold rounded-full border-2 transition-all ${activeCategory?.key === rc.key ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-500'}`}
+                                            >
+                                                {rc.label}
+                                            </button>
+                                        ))}
+                                        <div className="relative">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowOthersMenu(v => !v)}
+                                                aria-expanded={showOthersMenu}
+                                                className={`px-3 py-1.5 text-2xs font-bold rounded-full border-2 transition-all inline-flex items-center gap-1 ${isOtherActive ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-500'}`}
+                                            >
+                                                {isOtherActive && activeCategory ? activeCategory.label : 'Others'}
+                                                <ChevronDownIcon className={`w-3 h-3 transition-transform ${showOthersMenu ? 'rotate-180' : ''}`} />
+                                            </button>
+                                            {showOthersMenu && (
+                                                <div className="absolute left-0 top-full mt-1 w-72 max-h-60 overflow-y-auto custom-scrollbar rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 shadow-xl z-20 p-1.5">
+                                                    {categoryPicker.others.length === 0 && (
+                                                        <p className="text-2xs text-slate-400 px-2.5 py-2">No additional categories — use + Add New.</p>
+                                                    )}
+                                                    {categoryPicker.others.map(rc => (
+                                                        <button
+                                                            type="button"
+                                                            key={`${rc.key}-${rc.value}`}
+                                                            onClick={() => { setCategory(rc.value); setShowOthersMenu(false); }}
+                                                            className={`w-full text-left px-2.5 py-2 text-2xs font-semibold rounded-lg transition-colors ${activeCategory?.value === rc.value ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800'}`}
+                                                        >
+                                                            {rc.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
                                             )}
-                                            {/* Property categories — shown for Atrium AND Komplete (hasPropertyFeatures). */}
-                                            {hasPropertyFeatures && (
-                                                <>
-                                                    <option value="Resident">Resident</option>
-                                                    <option value="Landlord">Landlord</option>
-                                                    <option value="Tenant">Tenant</option>
-                                                    <option value="Vendor">Vendor</option>
-                                                    <option value="Facility Manager">Facility Manager</option>
-                                                    <option value="Estate Agent">Estate Agent</option>
-                                                    <option value="Contractor">Contractor</option>
-                                                </>
-                                            )}
-                                            {/* Fallback when a firm has neither feature flag
-                                                (pure trial default) — Client covers the common case. */}
-                                            {!hasLegalFeatures && !hasPropertyFeatures && (
-                                                <option value="Client">Client</option>
-                                            )}
-                                        </>
-                                    ) : (
-                                        contactCategories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)
+                                        </div>
+                                    </div>
+                                    {getCategoryHint(activeCategory?.key ?? null) && (
+                                        <p className="text-2xs text-slate-400 dark:text-zinc-500 ml-1 leading-snug">{getCategoryHint(activeCategory?.key ?? null)}</p>
                                     )}
-                                </select>
+                                </div>
                             )}
                         </div>
                     </div>
@@ -576,43 +784,43 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                 </div>
                             </AccordionTrigger>
                             <AccordionContent className="px-4 sm:px-8 pb-4 sm:pb-8 pt-2">
-                                <div className={`grid ${gridClass} gap-3 sm:gap-4`}>
-                                    {contactType === ContactType.Individual ? (
-                                        <>
-                                            <div className="space-y-2 group">
-                                                <label className={labelClass}>Identification Number</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="text" value={identificationNumber} onChange={e => setIdentificationNumber(e.target.value)} className={commonInputClass} placeholder="NIN / Passport" />
+                                {/* 2026-12-16 (brief §5.2): ROLE- & ENTITY-AWARE KYC —
+                                    only the compliance fields relevant to the selected
+                                    category (+ individual vs corporate entity) render.
+                                    No blanket fields: tenants/guarantors get ID +
+                                    occupation + guarantor + emergency contact; landlords
+                                    get title verification + remittance details; vendors
+                                    get trade/settlement/SLA (never personal DOB/NIN on a
+                                    company); FMs/agents get agency certification only;
+                                    government officials get ministry/department ONLY —
+                                    never personal DOB or NIN. Ordinary contacts show a
+                                    quiet "nothing needed" hint instead of empty fields. */}
+                                {kycFields === null ? (
+                                    <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                        No compliance fields needed for this category — add anything specific in Notes below.
+                                    </p>
+                                ) : kycFields.length === 0 ? (
+                                    <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                        No compliance fields needed for this entity type.
+                                    </p>
+                                ) : (
+                                    <div className={`grid ${gridClass} gap-3 sm:gap-4`}>
+                                        {kycFields.map(f => (
+                                            <div key={f.id} className={`space-y-2 group ${f.wide ? 'md:col-span-2' : ''}`}>
+                                                <label className={labelClass}>{f.label}</label>
+                                                <input
+                                                    autoComplete="off"
+                                                    data-lpignore="true"
+                                                    type={f.type === 'date' ? 'date' : f.type === 'tel' ? 'tel' : 'text'}
+                                                    value={kycFieldValue(f.id)}
+                                                    onChange={e => kycFieldSetter(f.id, e.target.value)}
+                                                    className={commonInputClass}
+                                                    placeholder={f.placeholder}
+                                                />
                                             </div>
-                                            <div className="space-y-2 group">
-                                                <label className={labelClass}>Date of Birth</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} className={commonInputClass} />
-                                            </div>
-                                            <div className="space-y-2 group">
-                                                <label className={labelClass}>Taxpayer ID (TIN)</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="text" value={taxId} onChange={e => setTaxId(e.target.value)} className={commonInputClass} placeholder="TIN-XXXXX" />
-                                            </div>
-                                            <div className="space-y-2 group">
-                                                <label className={labelClass}>Next of Kin</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="text" value={nextOfKin} onChange={e => setNextOfKin(e.target.value)} className={commonInputClass} placeholder="Name & Relationship" />
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div className="space-y-2 group">
-                                                <label className={labelClass}>RC Registration Number</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="text" value={rcNumber} onChange={e => setRcNumber(e.target.value)} className={commonInputClass} placeholder="RC123456" />
-                                            </div>
-                                            <div className="space-y-2 group">
-                                                <label className={labelClass}>Corporate Tax ID</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="text" value={taxId} onChange={e => setTaxId(e.target.value)} className={commonInputClass} placeholder="Company TIN" />
-                                            </div>
-                                            <div className="space-y-2 md:col-span-2 group">
-                                                <label className={labelClass}>Date of Incorporation</label>
-                                                <input autoComplete="off" data-lpignore="true"  type="date" value={dateOfIncorporation} onChange={e => setDateOfIncorporation(e.target.value)} className={commonInputClass} />
-                                            </div>
-                                        </>
-                                    )}
-                                </div>
+                                        ))}
+                                    </div>
+                                )}
                             </AccordionContent>
                         </AccordionItem>
 
@@ -677,12 +885,17 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                         </AccordionItem>
                         )}
 
-                        {/* ─── Estate operations role (owner brief §2, 2026-12-16) ───
-                            Tag this contact as the estate's PM / FM / CSO /
-                            gatehouse / maintenance lead for ONE estate, with
-                            the details internal staff and (optionally) the
-                            Residents' Portal directory need to reach them. */}
-                        {hasPropertyFeatures && (
+                        {/* ─── Estate operations role (owner brief §2, 2026-12-16;
+                                brief §5.3/§5.4/§5.5/§5.6 polish) ────────────────
+                                CONDITIONAL VISIBILITY: never auto-shown for a
+                                Landlord or ordinary contact — only operational
+                                categories (FM / caretaker / PM-like), contacts
+                                that already hold a role, or an explicit toggle.
+                                Carries the structured duty schedule (live
+                                On-Duty/Closed badge, Africa/Lagos), the
+                                empty-estate escape (+ Create Estate inline),
+                                and the contact-vs-account auth separation. */}
+                        {hasPropertyFeatures && showEstateOps && (
                         <AccordionItem value="estate-role" className="bg-slate-50/50 dark:bg-zinc-800/30 border border-slate-100 dark:border-zinc-700/50 rounded-lg overflow-hidden transition-all duration-300">
                             <AccordionTrigger className="px-4 sm:px-8 py-3 sm:py-5 hover:no-underline hover:bg-slate-100/50 dark:hover:bg-zinc-800/50 transition-colors">
                                 <div className="flex items-center gap-3 sm:gap-4">
@@ -692,6 +905,15 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                     <div className="text-left">
                                         <h3 className="text-sm font-black text-slate-800 dark:text-white tracking-tight">Estate operations role</h3>
                                     </div>
+                                    {/* LIVE STATUS (brief §5.5): On Duty / Closed badge,
+                                        computed from the structured schedule against the
+                                        Africa/Lagos clock (refreshes every minute). */}
+                                    {operationalRole && (
+                                        <span className={`ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-black uppercase tracking-widest border flex-shrink-0 ${dutySchedule.alwaysOn || onDutyNow ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'}`}>
+                                            <span className={`w-1.5 h-1.5 rounded-full ${dutySchedule.alwaysOn || onDutyNow ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                                            {dutySchedule.alwaysOn ? 'On duty · 24/7' : onDutyNow ? 'On duty now' : 'Closed · Off duty'}
+                                        </span>
+                                    )}
                                 </div>
                             </AccordionTrigger>
                             <AccordionContent className="px-4 sm:px-8 pb-4 sm:pb-8 pt-2">
@@ -718,20 +940,141 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                             ]}
                                             styleVariant="modern"
                                         />
-                                        {operationalRole && (
+                                        {operationalRole && allEstateOptions.length > 0 && (
                                             <Select
                                                 label="Estate"
                                                 value={operationalEstateId}
                                                 onChange={(e) => setOperationalEstateId(e.target.value)}
                                                 placeholder="— choose the estate —"
-                                                options={estateOptions}
+                                                options={allEstateOptions}
                                                 styleVariant="modern"
                                             />
                                         )}
                                     </div>
 
+                                    {/* EMPTY ESTATE STATE (brief §5.4): never dead-end
+                                        the user on "— choose the estate —" when no
+                                        estate exists yet — explain, allow saving with a
+                                        pending/unassigned link, and offer a quick inline
+                                        + Create Estate. */}
+                                    {operationalRole && allEstateOptions.length === 0 && (
+                                        <div className="rounded-md border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 p-3 space-y-2">
+                                            <p className="text-xs font-bold text-amber-800 dark:text-amber-300">No estate exists yet</p>
+                                            <p className="text-2xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                                                You haven't created a property or estate in this workspace yet. Save this contact
+                                                with the role unassigned and link the estate once it's created — or create one right here.
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => setInlineEstateOpen(v => !v)}
+                                                className="inline-flex items-center gap-1 text-2xs font-black text-primary-600 dark:text-primary-300 uppercase tracking-widest hover:underline"
+                                            >
+                                                <PlusIcon className="w-3 h-3" /> {inlineEstateOpen ? 'Hide estate form' : 'Create Estate'}
+                                            </button>
+                                            {inlineEstateOpen && (
+                                                <div className="space-y-2 pt-1">
+                                                    <input
+                                                        autoComplete="off" data-lpignore="true"
+                                                        type="text"
+                                                        value={inlineEstateName}
+                                                        onChange={(e) => setInlineEstateName(e.target.value)}
+                                                        placeholder="Estate name — e.g. Victoria Garden Court"
+                                                        className={commonInputClass}
+                                                    />
+                                                    <input
+                                                        autoComplete="off" data-lpignore="true"
+                                                        type="text"
+                                                        value={inlineEstateAddress}
+                                                        onChange={(e) => setInlineEstateAddress(e.target.value)}
+                                                        placeholder="Address (optional)"
+                                                        className={commonInputClass}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleInlineCreateEstate}
+                                                        disabled={isCreatingEstate || !inlineEstateName.trim()}
+                                                        className="px-3 py-2 bg-primary-600 text-white text-2xs font-black uppercase tracking-widest rounded-md hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                                                    >
+                                                        {isCreatingEstate ? 'Creating…' : 'Create Estate'}
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {operationalRole && (
                                         <>
+                                            {/* STRUCTURED DUTY SCHEDULE (brief §5.5): day chips
+                                                + start/end time selectors (defaults 8:00 AM –
+                                                6:00 PM) + an explicit 24/7 emergencies toggle.
+                                                The free-text "Duty hours" input is gone — the
+                                                schedule renders the readable dutyHours string
+                                                the directory shows, and drives the live badge. */}
+                                            <div className="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 space-y-3">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">Duty days &amp; hours</p>
+                                                    <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-2xs font-black uppercase tracking-widest border ${dutySchedule.alwaysOn || onDutyNow ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${dutySchedule.alwaysOn || onDutyNow ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                                                        {dutySchedule.alwaysOn ? 'On duty · 24/7' : onDutyNow ? 'On duty now' : 'Closed · Off duty'}
+                                                    </span>
+                                                </div>
+                                                {legacyDutyHours && (
+                                                    <p className="text-2xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                                                        Previous availability note: &ldquo;{legacyDutyHours}&rdquo; — pick the schedule below to replace it.
+                                                    </p>
+                                                )}
+                                                {!dutySchedule.alwaysOn && (
+                                                    <>
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {DUTY_DAY_OPTIONS.map(d => {
+                                                                const active = dutySchedule.days.includes(d.value);
+                                                                return (
+                                                                    <button
+                                                                        key={d.value}
+                                                                        type="button"
+                                                                        onClick={() => setDutySchedule(s => ({
+                                                                            ...s,
+                                                                            days: active ? s.days.filter(x => x !== d.value) : [...s.days, d.value],
+                                                                        }))}
+                                                                        className={`px-2.5 py-1 text-2xs font-bold rounded-full border-2 transition-all ${active ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-slate-300'}`}
+                                                                    >
+                                                                        {d.label}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                            <Select
+                                                                label="Duty starts"
+                                                                value={String(dutySchedule.startMinutes)}
+                                                                onChange={(e) => setDutySchedule(s => ({ ...s, startMinutes: Number(e.target.value) }))}
+                                                                options={TIME_OPTIONS.map(t => ({ value: String(t.value), label: t.label }))}
+                                                                styleVariant="modern"
+                                                            />
+                                                            <Select
+                                                                label="Duty ends"
+                                                                value={String(dutySchedule.endMinutes)}
+                                                                onChange={(e) => setDutySchedule(s => ({ ...s, endMinutes: Number(e.target.value) }))}
+                                                                options={TIME_OPTIONS.map(t => ({ value: String(t.value), label: t.label }))}
+                                                                styleVariant="modern"
+                                                            />
+                                                        </div>
+                                                    </>
+                                                )}
+                                                <label className="flex items-center gap-2.5 cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={dutySchedule.alwaysOn}
+                                                        onChange={(e) => setDutySchedule(s => ({ ...s, alwaysOn: e.target.checked }))}
+                                                        className="w-4 h-4 text-primary-600 border-slate-300 rounded focus:ring-primary-500"
+                                                    />
+                                                    <span className="text-xs font-semibold text-slate-600 dark:text-zinc-300">24/7 emergencies — reachable around the clock</span>
+                                                </label>
+                                                <p className="text-2xs text-slate-400 dark:text-zinc-500 leading-snug">
+                                                    {dutySummary || 'Pick duty days and hours — this availability shows to residents.'} · Lagos time
+                                                </p>
+                                            </div>
+
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                                 <Input
                                                     label="WhatsApp number"
@@ -741,15 +1084,20 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                                     placeholder="0803 000 0000"
                                                     styleVariant="modern"
                                                 />
-                                                <Input
-                                                    label="Duty hours / availability"
-                                                    type="text"
-                                                    value={dutyHours}
-                                                    onChange={(e) => setDutyHours(e.target.value)}
-                                                    placeholder="Mon–Sat, 8am–6pm · emergencies 24/7"
-                                                    styleVariant="modern"
-                                                />
                                             </div>
+
+                                            {/* AUTH SEPARATION (brief §5.6): a contact card is
+                                                NOT an account. Facility/workspace privileges
+                                                only exist when linked to a verified user. */}
+                                            <p className="text-2xs text-slate-500 dark:text-zinc-400 leading-relaxed flex gap-1.5">
+                                                <InfoIcon className="w-3 h-3 mt-0.5 flex-shrink-0 text-slate-400" />
+                                                <span>
+                                                    Saving this contact <strong>never creates an app login or grants workspace access</strong> —
+                                                    contact records and authenticated accounts stay strictly separate. Facility/workspace
+                                                    privileges apply only when this person is linked to an already signed-up, verified
+                                                    workspace user (invite them from <strong>Settings → Team</strong>, then link from their profile).
+                                                </span>
+                                            </p>
 
                                             <div className="flex items-start justify-between gap-3 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3">
                                                 <div className="min-w-0">
@@ -770,6 +1118,66 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                 </div>
                             </AccordionContent>
                         </AccordionItem>
+                        )}
+
+                        {/* ─── Landlord property association (brief §5.6) ─────────
+                            NOT the estate-operations-role section — a lightweight
+                            binding of "Landlord FOR THIS property" vs external/
+                            general, so the landlord appears properly in that
+                            property's operations and directory. Still never an
+                            app account. */}
+                        {hasPropertyFeatures && showLandlordAssociation && (
+                        <AccordionItem value="property-association" className="bg-slate-50/50 dark:bg-zinc-800/30 border border-slate-100 dark:border-zinc-700/50 rounded-lg overflow-hidden transition-all duration-300">
+                            <AccordionTrigger className="px-4 sm:px-8 py-3 sm:py-5 hover:no-underline hover:bg-slate-100/50 dark:hover:bg-zinc-800/50 transition-colors">
+                                <div className="flex items-center gap-3 sm:gap-4">
+                                    <div className="p-2 sm:p-2.5 bg-amber-600 text-white rounded-lg sm:rounded-2xl shadow-sm ring-2 sm:ring-4 ring-amber-500/10">
+                                        <BuildingIcon className="w-4 h-4" />
+                                    </div>
+                                    <div className="text-left">
+                                        <h3 className="text-sm font-black text-slate-800 dark:text-white tracking-tight">Property association</h3>
+                                    </div>
+                                </div>
+                            </AccordionTrigger>
+                            <AccordionContent className="px-4 sm:px-8 pb-4 sm:pb-8 pt-2">
+                                <div className="space-y-3">
+                                    <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                        Mark which property this landlord is attached to — they then appear in that property's
+                                        operations and directory context as its owner. Leave it as <strong>General / external</strong>
+                                        if the landlord is not tied to one specific property.
+                                    </p>
+                                    <Select
+                                        label="Property association"
+                                        value={facilityPropertyId}
+                                        onChange={(e) => setFacilityPropertyId(e.target.value)}
+                                        placeholder="General / external (not estate-specific)"
+                                        options={allEstateOptions}
+                                        styleVariant="modern"
+                                    />
+                                    <p className="text-2xs text-slate-500 dark:text-zinc-400 leading-relaxed flex gap-1.5">
+                                        <InfoIcon className="w-3 h-3 mt-0.5 flex-shrink-0 text-slate-400" />
+                                        <span>
+                                            This is a directory and operations link only — it <strong>never creates an app login</strong>.
+                                            The landlord accesses the Residents' Portal only through their own invited, verified account.
+                                        </span>
+                                    </p>
+                                </div>
+                            </AccordionContent>
+                        </AccordionItem>
+                        )}
+
+                        {/* QUIET EXPLICIT TOGGLE (brief §5.3): any contact can still be
+                            marked as estate operations staff on demand — but the section
+                            itself stays out of the way for Landlord / ordinary contacts. */}
+                        {hasPropertyFeatures && !showEstateOps && !showLandlordAssociation && (
+                            <div className="px-1 py-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowEstateOpsToggle(true)}
+                                    className="text-2xs font-black text-slate-400 hover:text-primary-600 dark:hover:text-primary-300 uppercase tracking-widest transition-colors inline-flex items-center gap-1"
+                                >
+                                    <PlusIcon className="w-3 h-3" /> Mark as estate operations staff
+                                </button>
+                            </div>
                         )}
                     </Accordion>
                 </div>

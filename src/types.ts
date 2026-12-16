@@ -431,7 +431,31 @@ export interface Property {
     rentPaymentHistory?: RentPayment[];
 }
 export type EstateOperationalRole = 'pm' | 'fm' | 'cso' | 'gatehouse' | 'maintenance';
-export interface Contact { id: string; firmId: string; name: string; email: string; phone: string; address?: string; contactType: ContactType; category: string; jobTitle?: string; companyName?: string; website?: string; notes?: string; properties?: Property[]; userId?: string; identificationNumber?: string; taxId?: string; nextOfKin?: string; dateOfBirth?: string; matterIds?: string[]; isArchived?: boolean; archivedAt?: string | null; /** 2026-12-16 (owner brief §2): estate operational role-holding — who answers for PM / FM / CSO / gatehouse / maintenance on ONE estate. The Residents' Portal directory publishes only the fields the firm flags showInResidentDirectory. */ operationalRole?: EstateOperationalRole | null; operationalEstateId?: string | null; whatsappNumber?: string | null; dutyHours?: string | null; showInResidentDirectory?: boolean; }
+/** Structured duty schedule behind the live On-Duty / Closed badge
+ *  (2026-12-16 onboarding/contacts brief §5.5). days are JS weekdays
+ *  (0=Sun…6=Sat); minutes are minutes-from-midnight in Africa/Lagos.
+ *  dutyHours remains the human-readable rendering for directory display. */
+export interface ContactDutySchedule { days: number[]; startMinutes: number; endMinutes: number; alwaysOn: boolean; }
+/** Role-aware KYC extras (brief §5.2) — only the fields relevant to the
+ *  contact's category are collected; no blanket DOB/NIN on every record. */
+export interface ContactKycDetails {
+    /** Tenant / Guarantor. */
+    occupation?: string;
+    emergencyContact?: string;
+    /** Landlord / Property Owner. */
+    titleVerificationRef?: string;
+    remittanceDetails?: string;
+    /** Vendor / Contractor. */
+    tradeCategory?: string;
+    settlementDetails?: string;
+    slaInsurance?: string;
+    /** Facility Manager / Agent / CSO / caretaker. */
+    certification?: string;
+    /** Government Official / Agency — NEVER personal DOB/NIN. */
+    ministry?: string;
+    department?: string;
+}
+export interface Contact { id: string; firmId: string; name: string; email: string; phone: string; address?: string; contactType: ContactType; category: string; jobTitle?: string; companyName?: string; website?: string; notes?: string; properties?: Property[]; userId?: string; identificationNumber?: string; taxId?: string; nextOfKin?: string; dateOfBirth?: string; matterIds?: string[]; isArchived?: boolean; archivedAt?: string | null; /** 2026-12-16 (owner brief §2): estate operational role-holding — who answers for PM / FM / CSO / gatehouse / maintenance on ONE estate. The Residents' Portal directory publishes only the fields the firm flags showInResidentDirectory. */ operationalRole?: EstateOperationalRole | null; operationalEstateId?: string | null; whatsappNumber?: string | null; dutyHours?: string | null; showInResidentDirectory?: boolean; /** 2026-12-16 (onboarding/contacts brief §5): structured duty schedule (live On-Duty/Closed badge), role-aware KYC extras, and the explicit property/facility association. facilityPropertyId is a directory/operations binding ONLY — it never grants app access; authentication flows exclusively through verified workspace users. */ dutySchedule?: ContactDutySchedule | null; kycDetails?: ContactKycDetails | null; facilityPropertyId?: string | null; }
 export interface WorkflowDefinition { id: string; firmId: string; type: MatterType; default: { stages: string[]; suggestions: Record<string, any>; }; subCategories?: Record<string, any>; }
 export interface ChecklistItem { id: string; text: string; completed: boolean; }
 export interface Checklist { id: string; templateName?: string; items: ChecklistItem[]; }

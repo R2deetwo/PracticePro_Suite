@@ -469,6 +469,23 @@ export default defineSchema({
     operationalEstateId: nullableString,
     dutyHours: nullableString,
     showInResidentDirectory: v.optional(v.boolean()),
+    // ─── CONTACT COMPLIANCE & FACILITY ASSIGNMENT (2026-12-16, onboarding/
+    // contacts brief §5) ──────────────────────────────────────────────────
+    // kycDetails: structured role-aware KYC extras — ONLY the fields relevant
+    // to the contact's category are collected (tenant: occupation/emergency
+    // contact; landlord: title ref/remittance details; vendor: trade/SLA;
+    // government: ministry) — never a blanket DOB/NIN on every record.
+    // dutySchedule: the structured availability that drives the live
+    // On-Duty/Closed badge ({ days, startMinutes, endMinutes, alwaysOn });
+    // dutyHours above remains the human-readable rendering for the portal
+    // directory and operations views.
+    // facilityPropertyId: the explicit property/facility association ("FM /
+    // CSO / Landlord FOR THIS property" vs external/general). A DIRECTORY
+    // and operations binding only — it NEVER grants app access; workspace
+    // authentication flows exclusively through verified users (users table).
+    kycDetails: v.optional(v.any()),
+    dutySchedule: v.optional(v.any()),
+    facilityPropertyId: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .searchIndex("search_name", { searchField: "name" })
     // Phase 4 (perf): inbound WhatsApp/SMS tenant matching (sentry.ts)
