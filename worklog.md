@@ -1,4 +1,73 @@
 ---
+Task ID: workspace-rounds-0-2 (PracticePro Workspace — Classic/Modern shell, overlay governance)
+Agent: Super Z (main)
+Date: 2026-12-16
+
+Task: The owner approved the Odoo-style Workspace direction (OpenAI audit + the
+Gemini-unified master spec, Rounds 0–6) and asked for it "step by step, let's not
+break the app". This session executed Round 0 (updated audit), Round 1 (overlay
+consolidation) and Round 2 (shared workspace shell + app launcher) on the feature
+branch `feat/practicepro-workspace` — main untouched, Classic the default.
+
+Work Log:
+- ROUND 0 (updated audit): docs/audits/2026-12-16-workspace-round0-audit.md —
+  re-censused the overlay stack against main @ b1bc25d3 (build-1476). The
+  November UX-01 Critical is RESOLVED on main: one ModalLayer pipeline, legacy
+  ModalManager/Modal deleted, 90 registry entries, Z_TIERS/Z_CLASS ladder with
+  54 governed tiers, ZERO raw z-[NNNN] literals outside the tier file, 0 raw
+  zIndex style literals. 64 `fixed inset-0` files categorised (full-screen views,
+  standalone dialogs, drawers, marketing shells). Shell inventory + the
+  Classic/Modern separation strategy documented; gaps carried forward to
+  Rounds 3–6.
+- ROUND 1 (overlay consolidation): new `splash` z-tier (10002) + Z_CLASS twin;
+  VoidInvoiceModal raw `z-50` → Z_CLASS.modal (it rendered UNDER the bottom nav
+  1000 / side panel 2000 / every modal 3000); WhatsNew, SplashScreen and
+  FounderSplashScreen raw `zIndex: 9999` → Z_TIERS.refreshBanner / Z_TIERS.splash;
+  new `src/overlays/primitives/useOverlayBehavior.ts` (focus trap + body scroll
+  lock + Escape, opt-out per behaviour) adopted by SoftGateModal,
+  TeamMessageModal and ConflictReviewDialog, all three now also carry
+  role="dialog" + aria-modal="true".
+- ROUND 2 (Modern workspace, opt-in, desktop-only, default classic):
+  `src/workspace/` — workspaceMode.ts (per-user localStorage preference, same
+  discipline as themeStorage, NO schema change), WorkspaceModeContext.tsx
+  (mounted in AppProvider after Auth), appRegistry.ts (16 apps; pure
+  resolveWorkspaceApps mirrors the Sidebar's product/role/plan gates — Atrium
+  firms never see legal modules, Vega-below-Pro sees Financials LOCKED not
+  hidden, ALOA-X needs isHighTier + the explicit opt-in), appIcons.tsx,
+  workspacePreferences.ts (pinned/recent, best-effort localStorage),
+  useWorkspaceTabs.ts (app-level tabs synced to navigation; record tabs/pin/
+  drag = Round 3), AppLauncher.tsx (search + Pinned/Recent/All sections, locked
+  apps visible with upgrade affordance, hidden apps never render, Z_CLASS.modal
+  stacking so it covers the header/FAB/install prompt), WorkspaceTabBar.tsx,
+  ModernWorkspaceShell.tsx (icon rail + the EXISTING Header + tab strip + one
+  shared view-content node). App.tsx computes `workspaceContent` once and
+  branches Classic/Modern around it — no product view duplicated or remounted.
+  Account menu gains "Switch to Classic/Modern workspace". Phones always render
+  Classic (synchronous first-paint width check prevents the desktop-shell flash).
+- TESTS: +41 — tests/unit/workspaceMode.test.ts (7), appRegistry.test.ts (14,
+  includes the entitlement-isolation matrix), useWorkspaceTabs.test.ts (9,
+  react-dom createRoot probe pattern), workspaceShell.test.ts (6, source
+  contract: one shared content node, provider mounted, no raw z literals),
+  tests/preview/modernWorkspaceRender.test.tsx (4 + visual harness that writes
+  /tmp/render/modern-shell.html + modern-launcher.html).
+- VISUAL PROOF: compiled-CSS Playwright screenshots of the rendered shell
+  (rail + tab strip + content) and the launcher (Pinned/Recent/All grid) at
+  1440×900 — both correct.
+- GATES: `npx tsc --noEmit` clean; `npx vitest run` 5,675 passed + 1 skipped
+  (baseline 5,634); eslint + ui-primitives ratchet 2139/2139 held + all
+  sole-writer allowlist gates green; `npm run build` green (public/version.json
+  restored after the build).
+- PUSH + CI: a51b702 pushed to `origin/feat/practicepro-workspace` (force-push
+  after amending audit numbers 57→54 tiers, 5,668→5,675 tests); CI (Tests)
+  GREEN on the amended head. NO production dispatch — guardrail 8: no
+  production deployment before staging/preview verification.
+- NOT YET DONE (needs the owner or a preview pass): authenticated runtime
+  inspection of the Modern shell on the Vercel preview; then Round 3
+  (record-level tabs, pinning, drag reorder, recently-closed restore, reload
+  persistence) → Round 4 (split/dock) → Round 5 (command centre) → Round 6
+  (mobile + Capacitor verification + rollout).
+
+---
 Task ID: task-98 (owner decision brief + dedicated-rounds readiness + the unblock push)
 Agent: Super Z (main)
 Date: 2026-12-12
