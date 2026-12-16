@@ -8,21 +8,17 @@
  *     notes + USD chip; the "I've Made Payment" confirmation path is offered
  *     when subscriptionContext is present (no dead end).
  *  2. NOT configured, payer view    → honest "Payment account not
- *     configured" notice with the support-email fallback; NO founder link.
- *  3. NOT configured, founder view  → same notice, but with a direct
- *     "Configure receiving account" path to the Founder Financial Hub
- *     instead of leaving the founder in an email loop.
+ *     configured" notice with the support-email fallback; NO founder form.
+ *  3. NOT configured, founder view  → the same notice, but with an INLINE
+ *     role-gated quick-configure form (bank / NUBAN / account name /
+ *     currency / notes + save) — "configure it right away" instead of an
+ *     email loop. Saving flips the reactive query and lifts the block.
  *
  * Run: npx vitest run tests/preview/paymentGatewayModalRender.test.tsx
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
-
-// The modal derives the founder config URL from window.location.origin.
-// vitest's default environment is node (no window) — stub a production-like
-// origin so the link logic is exercised for real.
-vi.stubGlobal('window', { location: { origin: 'https://practice-pro-vega.vercel.app' } });
 
 // ── Mutable auth state — each test points the role at payer or founder. ──
 // (vitest hoists vi.mock factories; `mock`-prefixed vars are referenceable.)
@@ -118,14 +114,20 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
         expect(html).not.toContain('Made Payment \u2014 Notify My Legal Team');
     });
 
-    it('not configured, FOUNDER view → direct path to the Founder Financial Hub replaces the email dead end', () => {
+    it('not configured, FOUNDER view → inline quick-configure form replaces the email dead end', () => {
         mockPayoutConfig = null;
         mockAuthState.currentUser = { id: 'u-founder', firmId: '', email: 'founder@practicepro.ng', name: 'Founder', role: 'Founder' };
         const html = renderToStaticMarkup(React.createElement(PaymentGatewayModal, baseProps));
 
         expect(html).toContain('Payment account not configured');
         expect(html).toContain('Configure receiving account');
-        expect(html).toContain('/admin.html');
+        // The form fields are present (labels from ui/ primitives).
+        expect(html).toContain('Bank name');
+        expect(html).toContain('Account number (NUBAN)');
+        expect(html).toContain('Account name');
+        expect(html).toContain('Currency');
+        expect(html).toContain('Billing notes');
+        expect(html).toContain('Save receiving account');
         // The payer-facing email loop is not what the founder needs.
         expect(html).not.toContain('practiceprosystems@gmail.com');
     });
