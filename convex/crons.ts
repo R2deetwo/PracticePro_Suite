@@ -532,4 +532,18 @@ crons.daily(
   {}
 );
 
+// ─── FIRS ATRS FISCALIZATION QUEUE DRAIN (2026-12-17, Blueprint CHUNK 5) ─
+// Every 2 minutes: pick up queued ATRS bills (fee notes, rent demands,
+// service-charge receipts) and submit them through the OAuth2 + MD5-SID
+// signed /v1/bills/report call. Offline tolerance is statutory: while
+// ATRS_ENABLED is false or the endpoint is down, bills stay queued (3
+// attempts, 1000 ms between tries, then parked 'failed' for review —
+// the ₦200k penalty guard surfaces in the Tax console).
+crons.interval(
+  "atrsDrainQueue",
+  { minutes: 2 },
+  internal.atrsNode.atrsDrainQueue,
+  {}
+);
+
 export default crons;

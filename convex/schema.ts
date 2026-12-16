@@ -4751,6 +4751,81 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_firm_record", ["firmId", "recordId"]),
 
+  // ─── WHT Credit Note Ledger (2026-12-17, Master Blueprint CHUNK 3) ───────
+  // Corporate clients deduct withholding tax at source (5% with TIN / 10%
+  // without on legal professional fees; 10% on corporate rent). The
+  // deducted WHT is a receivable credit the firm reconciles against its
+  // own tax liabilities — one row per credit note, additive ledger,
+  // one-way status transitions (recorded → reconciled | disputed).
+  wht_credit_notes: defineTable({
+    firmId: v.string(),
+    invoiceId: v.string(),
+    clientId: v.string(),
+    clientName: v.string(),
+    amountKobo: v.number(),
+    creditNoteNumber: v.string(),
+    taxAuthority: v.string(), // 'FIRS' | 'State IRS'
+    product: v.string(), // 'legal' | 'property'
+    status: v.string(), // 'recorded' | 'reconciled' | 'disputed'
+    period: v.optional(v.string()), // ISO YYYY-MM
+    note: v.optional(v.string()),
+    reconciledAt: v.optional(v.number()),
+    reconciledBy: v.optional(v.string()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_client", ["firmId", "clientId"])
+    .index("by_firm_invoice", ["firmId", "invoiceId"]),
+
+  // ─── FIRS ATRS 2026 Fiscalization (2026-12-17, Master Blueprint CHUNK 5) ─
+  // Firm signing configuration (vat_number, business_place,
+  // business_device). The OAuth client_secret NEVER lives here — it is a
+  // Convex env var read only by the node action (atrsNode.ts).
+  atrs_settings: defineTable({
+    firmId: v.string(),
+    environment: v.string(), // 'production' | 'sandbox'
+    vatNumber: v.string(),
+    businessPlace: v.string(),
+    businessDevice: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_firm", ["firmId"]),
+
+  // One row per fiscalization attempt family: queued → submitting →
+  // fiscalized (IRN + QR payload) | failed after 3 attempts. The queue is
+  // the offline-tolerance mechanism — transactions are never lost while
+  // ATRS or the network is down (statutory penalty exposure otherwise).
+  atrs_bills: defineTable({
+    firmId: v.string(),
+    appContext: v.string(), // 'vega_legal_fee_note' | 'atrium_rent_demand' | 'atrium_service_charge_receipt'
+    sourceId: v.string(),
+    sourceNumber: v.string(),
+    buyerName: v.string(),
+    buyerTin: v.optional(v.string()),
+    lines: v.array(v.object({
+      id: v.string(),
+      description: v.string(),
+      subtotalKobo: v.number(),
+      vatKobo: v.number(),
+    })),
+    totalSubtotalKobo: v.number(),
+    totalVatKobo: v.number(),
+    issuedAt: v.string(),
+    status: v.string(), // 'queued' | 'submitting' | 'fiscalized' | 'failed'
+    attempts: v.number(),
+    irn: v.optional(v.string()),
+    qrPayload: v.optional(v.string()),
+    responseJson: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_source", ["firmId", "sourceId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
   // ─── Tax Compliance Obligations (2026-12-17, owner brief §6) ──────────────
   // The GUIDED layer of Tax & Compliance: one row per obligation the firm is
   // actively working (VAT on legal fees, WHT on rent, PAYE, Land Use

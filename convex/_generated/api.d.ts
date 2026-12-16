@@ -15,6 +15,8 @@ import type * as aiModels from "../aiModels.js";
 import type * as alox from "../alox.js";
 import type * as analytics from "../analytics.js";
 import type * as applications from "../applications.js";
+import type * as atrs from "../atrs.js";
+import type * as atrsNode from "../atrsNode.js";
 import type * as authHelpers from "../authHelpers.js";
 import type * as authUtils from "../authUtils.js";
 import type * as authorityLibrary from "../authorityLibrary.js";
@@ -138,6 +140,7 @@ import type * as whatsappOptIn from "../whatsappOptIn.js";
 import type * as whatsappProvider from "../whatsappProvider.js";
 import type * as whatsappTemplateRegistry from "../whatsappTemplateRegistry.js";
 import type * as whatsappTemplates from "../whatsappTemplates.js";
+import type * as whtLedger from "../whtLedger.js";
 import type * as woosh from "../woosh.js";
 import type * as wooshGatehouse from "../wooshGatehouse.js";
 
@@ -155,6 +158,8 @@ declare const fullApi: ApiFromModules<{
   alox: typeof alox;
   analytics: typeof analytics;
   applications: typeof applications;
+  atrs: typeof atrs;
+  atrsNode: typeof atrsNode;
   authHelpers: typeof authHelpers;
   authUtils: typeof authUtils;
   authorityLibrary: typeof authorityLibrary;
@@ -278,6 +283,7 @@ declare const fullApi: ApiFromModules<{
   whatsappProvider: typeof whatsappProvider;
   whatsappTemplateRegistry: typeof whatsappTemplateRegistry;
   whatsappTemplates: typeof whatsappTemplates;
+  whtLedger: typeof whtLedger;
   woosh: typeof woosh;
   wooshGatehouse: typeof wooshGatehouse;
 }>;
