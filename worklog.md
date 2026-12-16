@@ -35,6 +35,22 @@ Work Log:
   (Apps + Matters-active + Financials + Home + Documents), the 2-col
   launcher with visible pin badges and touch footer copy, and the DESKTOP
   shell unchanged at 1280px (rail, split toggle, reopen control intact).
+- PROMOTE (owner-directed "push to production when done"): rebased onto the
+  build-1480 CI bumps (434c785/516cc64) and pushed main 516cc64..a1003d6;
+  CI 6/6 GREEN (Tests x2, E2E smoke, Deploy to Staging, CodeQL, Build
+  Android APK — the APK job failed once on a transient Maven Central 429
+  rate-limit, re-ran green; no code or Android config involved); BOTH
+  targeted production workflows dispatched pinned to a1003d6 and SUCCESS
+  (Vercel production frontend + Convex production backend);
+  live-verified: version.json healthy @ a1003d6 (buildTimestamp
+  05:30:19Z) and 12/13 bundle markers in the deployed main chunk — all 4
+  Round 6 strings (Workspace app bar, Tap outside to close, the
+  [@media(hover:none)] touch hatch, hidden lg:flex split toggle guard) +
+  all rounds 0-5 regression markers (mode switch, launcher label, reopen
+  menu, split toggle, workspace_mode_/tabs_/split_/pinned_ keys); the 1
+  MISS is the minified TS gate expression (source-pinned by
+  workspaceShell.test.ts, correctly absent after minification).
+  Round 6 APK: tag build-1481 (v1.0.1051) built from a1003d6.
 - REMAINING: physical-device pass on the APK (CI builds both flavors on
   every push — the build path is proven, the device pass is owner-side);
   Round 4b follow-up (per-pane workspace state manager for true second-view
