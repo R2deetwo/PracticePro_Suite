@@ -226,6 +226,46 @@ describe('AppLauncher — grid contract', () => {
     });
 });
 
+describe('ModernWorkspaceShell — mobile app bar (Round 6)', () => {
+    it('renders the phone app bar with the launcher and pinned/recent slots', () => {
+        const html = renderToStaticMarkup(
+            React.createElement(ModernWorkspaceShell, {
+                children: React.createElement('div', null, 'VIEW CONTENT'),
+                apps,
+                currentView: 'matters',
+                navigateTo: () => undefined,
+                currentUser,
+                contactsLabel: 'Clients',
+            })
+        );
+        // The bar exists alongside the desktop rail (CSS picks one per viewport).
+        expect(html).toContain('aria-label="Workspace app bar"');
+        expect(html).toContain('md:hidden');
+        // Launcher entry + seeded pinned app (matters) + seeded recent app (billing).
+        expect(html).toContain('>Apps</span>');
+        expect(html).toContain('aria-label="Open Matters"');
+        expect(html).toContain('aria-label="Open Financials"');
+        // The active app's slot is marked for assistive tech.
+        expect(html).toContain('aria-current="page"');
+    });
+
+    it('keeps locked apps out of the bar slots', () => {
+        const lockedApps = resolveWorkspaceApps({ ...FULL_ACCESS, canUseReportGenerator: false });
+        const html = renderToStaticMarkup(
+            React.createElement(ModernWorkspaceShell, {
+                children: React.createElement('div', null, 'x'),
+                apps: lockedApps,
+                currentView: 'matters',
+                navigateTo: () => undefined,
+                currentUser,
+                contactsLabel: 'Clients',
+            })
+        );
+        // Analytics is locked → never a bar slot (the launcher owns upgrades).
+        expect(html).not.toContain('aria-label="Open Analytics"');
+    });
+});
+
 describe('Modern Workspace — visual harness', () => {
     it('writes renderable HTML for the shell and the launcher', () => {
         const outDir = '/tmp/render';
@@ -262,7 +302,13 @@ describe('Modern Workspace — visual harness', () => {
         );
         fs.writeFileSync(`${outDir}/modern-launcher.html`, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="./modern-preview.css"></head><body class="bg-slate-50">${launcherHtml}</body></html>`, 'utf8');
 
+        // Round 6: the same shell at phone width — open in a ~390px window
+        // (or devtools responsive mode) to eyeball the mobile app bar, the
+        // scrollable tab strip and the full-screen launcher chrome.
+        fs.writeFileSync(`${outDir}/modern-mobile.html`, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="./modern-preview.css"></head><body class="bg-slate-50"><!-- PHONE CHECK (Round 6): view at <= 430px width. The icon rail hides, the bottom Workspace app bar shows. -->${shellHtml}</body></html>`, 'utf8');
+
         expect(fs.existsSync(`${outDir}/modern-shell.html`)).toBe(true);
         expect(fs.existsSync(`${outDir}/modern-launcher.html`)).toBe(true);
+        expect(fs.existsSync(`${outDir}/modern-mobile.html`)).toBe(true);
     });
 });

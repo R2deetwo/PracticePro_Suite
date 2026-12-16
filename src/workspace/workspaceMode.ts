@@ -44,10 +44,16 @@ export const saveWorkspaceMode = (userId: string | null | undefined, mode: Works
   writeStorage(storageKey(userId), mode);
 };
 
-/** True when the Modern shell may render. Desktop only — the mobile shell
- *  keeps the proven BottomNav experience (Round 6 handles responsive
- *  verification; until then a phone always gets Classic). */
-export const canUseModernWorkspace = (isMobile: boolean) => !isMobile;
+/** True when the Modern shell may render. ROUND 6 (mobile cutover): the
+ *  shell is responsive — the icon rail shows at `md` and up, and phones
+ *  get a thumb-friendly h-14 app bar with the same launcher + tabs model —
+ *  so Modern is available on EVERY viewport and Classic stays the default
+ *  mode. This stays a named policy function (not an inline `true`) so a
+ *  future staged rollout can re-tighten eligibility in exactly one place. */
+export const canUseModernWorkspace = (isMobile: boolean) => {
+  void isMobile;
+  return true;
+};
 
 /** Cross-component event: the command palette opens the launcher (Round 5). */
 export const LAUNCHER_OPEN_EVENT = 'practicepro:open-launcher';

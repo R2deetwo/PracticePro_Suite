@@ -17,6 +17,12 @@
  * record titles are resolved by the caller (`resolveRecordTitle`) with
  * graceful fallbacks until record data hydrates — the tab model refreshes
  * titles on every navigation pass.
+ *
+ * Round 6: the shell is responsive. `md`+ keeps the icon rail; phones get
+ * a fixed h-14 bottom app bar (launcher + up to four pinned/recent app
+ * slots) with the EXACT geometry the Classic BottomNav contract reserves,
+ * so the shared content node's mobile bottom padding stays pixel-exact.
+ * No second shell, no duplicated views — one component, CSS-selected chrome.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, ChevronDown } from 'lucide-react';
@@ -34,6 +40,7 @@ import { AppLauncher } from './AppLauncher';
 import { APP_ICONS } from './appIcons';
 import { RecordSummaryPane, type RecordSummary } from './SplitViewPane';
 import { LAUNCHER_OPEN_EVENT } from './workspaceMode';
+import { Z_CLASS } from '../overlays/constants';
 import { loadSplitRatio, saveSplitRatio } from './workspacePreferences';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { useWorkspaceTabs } from './useWorkspaceTabs';
@@ -186,6 +193,26 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     .filter((app): app is ResolvedWorkspaceApp => app != null && !app.locked);
   const activeAppId = activeApp?.id ?? null;
 
+  // ROUND 6: the phone app bar's slots — pinned first, then recent, then
+  // the remaining visible apps, capped at four. Locked apps stay OUT of the
+  // bar (the launcher owns the upgrade affordance); hidden apps never get
+  // this far (visibleApps is already filtered).
+  const barApps = useMemo<ResolvedWorkspaceApp[]>(() => {
+    const recentApps = recentIds
+      .map((id) => visibleApps.find((app) => app.id === id))
+      .filter((app): app is ResolvedWorkspaceApp => app != null && !app.locked);
+    const seen = new Set<WorkspaceAppId>();
+    const out: ResolvedWorkspaceApp[] = [];
+    for (const app of [...pinnedApps, ...recentApps, ...visibleApps]) {
+      if (seen.has(app.id)) continue;
+      seen.add(app.id);
+      out.push(app);
+      if (out.length >= 4) break;
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pinnedApps derives from pinnedIds + visibleApps, both listed
+  }, [pinnedIds, recentIds, visibleApps]);
+
   return (
     <div className="flex h-full w-full min-w-0">
       {/* ── Icon rail ─────────────────────────────────────────────── */}
@@ -278,6 +305,55 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           )}
         </div>
       </div>
+
+      {/* ── Mobile app bar (Round 6) ─────────────────────────────────
+          The icon rail's phone counterpart: thumb-reachable launcher +
+          up to four pinned/recent app slots. It borrows the EXACT h-14 +
+          pb-safe geometry the BottomNav contract reserves, so the shared
+          content node's mobile bottom padding
+          (pb-[calc(3.5rem+var(--safe-bottom))]) stays pixel-exact and no
+          product view needs a Modern-specific spacing rule. Same z rung
+          as the Classic bottom nav — the two never render together. */}
+      <nav
+        aria-label="Workspace app bar"
+        className={`fixed bottom-0 left-0 right-0 md:hidden flex items-stretch ${Z_CLASS.bottomNav} bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-700 pb-safe pt-1`}
+      >
+        <button
+          type="button"
+          onClick={() => setLauncherOpen(true)}
+          aria-label="Open application launcher"
+          aria-expanded={launcherOpen}
+          className="flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-slate-500 dark:text-zinc-400 transition-colors"
+        >
+          <span className="flex h-5 w-5 items-center justify-center" aria-hidden="true">
+            <LayoutGrid className="h-5 w-5" />
+          </span>
+          <span className="text-2xs font-medium whitespace-nowrap">Apps</span>
+        </button>
+        {barApps.map((app) => {
+          const isActive = app.id === activeAppId;
+          const label = labelOverrides[app.id] ?? app.label;
+          return (
+            <button
+              key={app.id}
+              type="button"
+              onClick={() => handleOpenApp(app)}
+              aria-label={`Open ${label}`}
+              aria-current={isActive ? 'page' : undefined}
+              className={`active-press flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 transition-colors ${
+                isActive
+                  ? 'text-primary-600 dark:text-primary-400'
+                  : 'text-slate-500 dark:text-zinc-400'
+              }`}
+            >
+              <span className="flex h-5 w-5 items-center justify-center" aria-hidden="true">
+                {APP_ICONS[app.id]}
+              </span>
+              <span className="text-2xs font-medium whitespace-nowrap max-w-full truncate px-0.5">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <AppLauncher
         isOpen={launcherOpen}

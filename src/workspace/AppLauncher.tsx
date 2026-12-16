@@ -74,7 +74,7 @@ const AppCard: React.FC<{
       className={`absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition-opacity ${
         pinned
           ? 'opacity-100 bg-primary-600 border-primary-600 text-white'
-          : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-400 dark:text-zinc-500 hover:text-primary-600'
+          : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-400 dark:text-zinc-500 hover:text-primary-600 [@media(hover:none)]:opacity-100'
       }`}
     >
       {pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
@@ -112,7 +112,7 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 ${Z_CLASS.modal} flex items-start justify-center px-4 pt-[8vh] pb-8 bg-slate-900/40 backdrop-blur-sm animate-fade-in`}
+      className={`fixed inset-0 ${Z_CLASS.modal} flex items-start justify-center px-3 pt-[5vh] pb-4 sm:px-4 sm:pt-[8vh] sm:pb-8 bg-slate-900/40 backdrop-blur-sm animate-fade-in`}
       role="presentation"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
@@ -188,7 +188,9 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
         </div>
 
         <div className="border-t border-slate-200 dark:border-zinc-800 px-4 py-2 text-2xs text-slate-400 dark:text-zinc-500">
-          Esc to close · Type to search
+          {/* ROUND 6: touch devices have no Esc — the hint names the real gesture. */}
+          <span className="hidden sm:inline">Esc to close · Type to search</span>
+          <span className="sm:hidden">Tap outside to close · Type to search</span>
         </div>
       </div>
     </div>

@@ -294,8 +294,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     // opt-in launcher + tabs shell for desktop. Both render the same view
     // content — this branch changes chrome only (guardrails 2, 3, 5).
     const { isModern } = useWorkspaceMode();
-    // Synchronous first-paint check (the hook settles after mount) so a
-    // phone never flashes the desktop shell before falling back to Classic.
+    // Synchronous first-paint check (the hook settles after mount) so no
+    // viewport flashes the wrong chrome while the media query settles.
+    // ROUND 6: this no longer gates Modern to desktop — the shell itself is
+    // responsive (rail ≥ md, app bar < md) — it only keeps first paint exact.
     const isMobileViewport = useIsMobile() || (typeof window !== 'undefined' && window.innerWidth < 768);
     const workspacePermissions = usePermissions();
     const workspaceFeatures = useFeatures();
@@ -957,7 +959,13 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         </div>
     ) : <DashboardSkeleton />;
 
-    const useModernShell = isModern && !isMobileViewport && !!currentUser && !isPortalUser && !isQuickCapture;
+    // ROUND 6 (mobile cutover): Modern is no longer desktop-only. The shell
+    // is responsive — the icon rail shows ≥ md and a thumb app bar (h-14,
+    // the same geometry the mobile content padding contract reserves) below
+    // md — so both chrome paths are correct on any viewport and the shared
+    // content node's bottom-nav padding stays exact. Portal users and the
+    // Vox capture shell keep their dedicated full-screen experiences.
+    const useModernShell = isModern && !!currentUser && !isPortalUser && !isQuickCapture;
 
     return (
         <div

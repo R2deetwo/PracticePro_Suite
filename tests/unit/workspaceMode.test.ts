@@ -79,8 +79,8 @@ describe('split pane ratio persistence (Round 4)', () => {
 });
 
 describe('modern workspace eligibility', () => {
-  it('is desktop-only in Round 2', () => {
+  it('is available on every viewport (Round 6 mobile cutover — the shell is responsive)', () => {
     expect(canUseModernWorkspace(false)).toBe(true);
-    expect(canUseModernWorkspace(true)).toBe(false);
+    expect(canUseModernWorkspace(true)).toBe(true);
   });
 });

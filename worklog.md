@@ -1,4 +1,48 @@
 ---
+Task ID: workspace-round-6-mobile (mobile Modern shell — responsive cutover; owner-directed production push)
+Agent: Super Z (main)
+Date: 2026-12-16
+
+Task: The owner said "do round 6 now. push to production when done". Round 6
+per the rounds 3-5 worklog: Capacitor/mobile verification + responsive polish
++ rollout cutover — the Modern Workspace stops being desktop-only.
+
+Work Log:
+- GATE CHANGE: canUseModernWorkspace no longer excludes phones (kept as a
+  named policy function so a staged rollout can re-tighten in one place);
+  App.tsx drops `!isMobileViewport` from useModernShell (portal + Vox
+  capture keep their dedicated full-screen shells; Classic stays default).
+- ONE SHELL, CSS-SELECTED CHROME (no second shell, no duplicated views):
+  ModernWorkspaceShell gains a fixed h-14 mobile app bar (`md:hidden`,
+  Z_CLASS.bottomNav, pb-safe — the EXACT BottomNav geometry contract, so the
+  shared content node's pb-[calc(3.5rem+var(--safe-bottom))] stays
+  pixel-exact): launcher + up to four pinned/recent app slots (locked apps
+  excluded — the launcher owns the upgrade affordance; aria-current marks
+  the active app). The desktop icon rail is untouched.
+- RESPONSIVE POLISH: `[@media(hover:none)]` touch hatch on the tab-bar pin
+  and launcher pin controls (hover-reveal is unreachable on touch); tab
+  close buttons 24px on touch; split-pane toggle `hidden lg:flex` to match
+  the pane's own `hidden lg:flex` (no silent no-op control); launcher hugs
+  phone widths (5vh inset) and says "Tap outside to close" on <sm instead
+  of Esc.
+- VERIFICATION: tsc clean; vitest 5,705 passed + 1 skipped (was 5,698 —
+  +7: workspaceShell Round 6 contract x5, mobile-bar render x2 incl.
+  locked-apps exclusion); npm run lint all gates green (ratchet 2139 held,
+  sole-writer guards green, touched files zero warnings); production build
+  green; version.json restored after build.
+- VISUAL HARNESS: modern-mobile.html written by the render test (phone-width
+  eyeball page); Playwright screenshots at 390x844 verified the mobile bar
+  (Apps + Matters-active + Financials + Home + Documents), the 2-col
+  launcher with visible pin badges and touch footer copy, and the DESKTOP
+  shell unchanged at 1280px (rail, split toggle, reopen control intact).
+- REMAINING: physical-device pass on the APK (CI builds both flavors on
+  every push — the build path is proven, the device pass is owner-side);
+  Round 4b follow-up (per-pane workspace state manager for true second-view
+  splits + formal dock contract for ALOA/ARIA).
+
+---
+
+---
 Task ID: workspace-rounds-3-5-promote (record tabs + split compare + command centre; owner-directed production push)
 Agent: Super Z (main)
 Date: 2026-12-16

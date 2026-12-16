@@ -86,3 +86,44 @@ describe('Modern Workspace integration contract', () => {
     }
   });
 });
+
+describe('Round 6 — mobile Modern shell (responsive cutover)', () => {
+  it('the shell gate no longer excludes mobile viewports', () => {
+    const app = read('src/components/App.tsx');
+    expect(app).toContain(
+      'const useModernShell = isModern && !!currentUser && !isPortalUser && !isQuickCapture;'
+    );
+    // The desktop-only restriction is gone; the first-paint sync check stays.
+    expect(app).not.toContain('isModern && !isMobileViewport');
+  });
+
+  it('the shell renders a phone app bar on the BottomNav geometry contract', () => {
+    const shell = read('src/workspace/ModernWorkspaceShell.tsx');
+    expect(shell).toContain('aria-label="Workspace app bar"');
+    expect(shell).toContain('md:hidden');
+    // Same z rung and same safe-area discipline as the Classic bottom nav —
+    // the shared content node's mobile padding contract stays exact.
+    expect(shell).toContain('Z_CLASS.bottomNav');
+    expect(shell).toContain('pb-safe');
+    // Locked apps never take a bar slot — the launcher owns the upgrade.
+    expect(shell).toContain('!app.locked');
+    // The desktop rail is untouched (hidden on phones, visible at md+).
+    expect(shell).toContain('hidden md:flex');
+  });
+
+  it('hover-revealed controls stay reachable on touch devices', () => {
+    expect(read('src/workspace/WorkspaceTabBar.tsx')).toContain('[@media(hover:none)]:opacity-100');
+    expect(read('src/workspace/AppLauncher.tsx')).toContain('[@media(hover:none)]:opacity-100');
+  });
+
+  it('the split-pane toggle is hidden where the pane cannot render', () => {
+    expect(read('src/workspace/WorkspaceTabBar.tsx')).toContain('hidden lg:flex h-7');
+    expect(read('src/workspace/SplitViewPane.tsx')).toContain('hidden lg:flex');
+  });
+
+  it('the launcher names the touch gesture, not just Esc', () => {
+    const launcher = read('src/workspace/AppLauncher.tsx');
+    expect(launcher).toContain('Tap outside to close');
+    expect(launcher).toContain('hidden sm:inline');
+  });
+});

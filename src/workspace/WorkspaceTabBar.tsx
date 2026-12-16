@@ -102,7 +102,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               className={`flex h-5 w-5 items-center justify-center rounded-md transition-opacity ${
                 tab.isPinned
                   ? 'text-primary-600 dark:text-primary-400 opacity-100'
-                  : 'text-slate-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-200/70 dark:hover:bg-zinc-700'
+                  : 'text-slate-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-200/70 dark:hover:bg-zinc-700 [@media(hover:none)]:opacity-100'
               }`}
             >
               {tab.isPinned ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
@@ -111,7 +111,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               type="button"
               onClick={() => onClose(tab.key)}
               aria-label={`Close ${label} tab`}
-              className={`flex h-5 w-5 items-center justify-center rounded-md transition-colors ${
+              className={`flex h-5 w-5 items-center justify-center rounded-md transition-colors [@media(hover:none)]:h-6 [@media(hover:none)]:w-6 ${
                 isActive
                   ? 'text-primary-500 hover:bg-primary-100 dark:hover:bg-primary-900/40'
                   : 'text-slate-400 hover:bg-slate-200/70 dark:hover:bg-zinc-700 hover:text-slate-600 dark:hover:text-zinc-300'
@@ -131,11 +131,8 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             aria-label={splitOpen ? 'Close split pane' : 'Open split pane'}
             aria-pressed={splitOpen}
             title={splitOpen ? 'Close compare pane' : 'Compare another open record side-by-side'}
-            className={`flex h-7 items-center gap-1 rounded-md px-2 text-2xs font-bold ${
-              splitOpen
-                ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-300'
-                : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300'
-            }`}
+            className="hidden lg:flex h-7 items-center gap-1 rounded-md px-2 text-2xs font-bold text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300 data-[open=true]:bg-primary-50 data-[open=true]:text-primary-700 dark:data-[open=true]:bg-primary-950/30 dark:data-[open=true]:text-primary-300"
+            data-open={splitOpen ? 'true' : 'false'}
           >
             <PanelRight className="h-3.5 w-3.5" />
           </button>
