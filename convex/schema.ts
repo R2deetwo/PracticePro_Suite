@@ -1201,11 +1201,38 @@ export default defineSchema({
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_user", ["userId"]),
 
+  // PRACTICE NOTES SECTIONS (2026-12-17): the Notebook → Section → Page
+  // hierarchy for the dedicated Practice Notes workspace. A notebook may
+  // contain multiple sections (e.g. Litigation: Civil Procedure, Evidence,
+  // Appeals); pages live inside a section via notePages.sectionId. Fully
+  // additive/nullable — the legacy notebook→page flows (matter notes,
+  // ALOA saved notes, save-to-note) keep working untouched, and
+  // practiceNotes.ensureNotebookSections lazily assigns legacy pages to a
+  // default "General" section without touching their content.
+  noteSections: defineTable({
+    firmId: nullableString,
+    notebookId: nullableString,
+    name: nullableString,
+    color: nullableString,
+    order: nullableNumber,
+    scope: nullableString, // 'firm' | 'private' — mirrors the parent notebook
+    userId: nullableString, // creator
+    archivedAt: nullableNumber,
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_notebook", ["notebookId"])
+    .index("by_firm", ["firmId"]),
+
   notePages: defineTable({
     firmId: nullableString,
     title: nullableString,
     content: nullableString,
     notebookId: nullableString,
+    // SECTION (2026-12-17): which noteSections row this page belongs to.
+    // Null for legacy pages not yet ensured into a default section (the
+    // workspace's ensureNotebookSections assigns them on first open).
+    sectionId: nullableString,
     parentId: nullableString,
     matterId: nullableString,
     propertyId: nullableString,
@@ -1218,6 +1245,11 @@ export default defineSchema({
     order: nullableNumber,
     type: nullableString,
     systemNoteIcon: nullableString,
+    // TAGS + PIN (2026-12-17, Practice Notes workspace): reusable page tags
+    // (Urgent, Research, Hearing…) and a pinned timestamp for the sidebar's
+    // quick-return area. Both nullable — zero impact on legacy consumers.
+    tags: v.optional(v.array(v.string())),
+    pinnedAt: nullableNumber,
     // DICTATION (Vega dual-output architecture — Aug 2026)
     // rawTranscript: verbatim transcript exactly as recognized by Web Speech API,
     //   never edited automatically. Preserved so a lawyer can verify the cleaned
@@ -1246,7 +1278,8 @@ export default defineSchema({
     .index("by_matter", ["matterId"])
     .index("by_property", ["propertyId"])
     .index("by_context", ["contextType"])
-    .index("by_archived", ["archivedAt"]),
+    .index("by_archived", ["archivedAt"])
+    .index("by_section", ["sectionId"]),
 
   eventTypes: defineTable({
     firmId: nullableString,

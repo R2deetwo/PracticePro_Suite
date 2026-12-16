@@ -110,6 +110,8 @@ describe('UX-47: ONE skeleton family', () => {
     // the app's own UnitHealthBadge action pulse).
     // +1 2026-12-16: the Estate Operations "Task active" live dot —
   // an attention state (an open cadence task in flight), not a skeleton.
-  expect(semantic).toBeLessThanOrEqual(86);
+    // +1 2026-12-16: the Practice Notes dictation "Listening…" live dot —
+  // a recording attention state (voice capture in flight), not a skeleton.
+  expect(semantic).toBeLessThanOrEqual(87);
   });
 });

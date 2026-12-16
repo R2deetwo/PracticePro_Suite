@@ -99,6 +99,9 @@ export interface ExtendedDataActions extends DataActionsContextType {
     handleDeleteAllDoneTasks: () => Promise<void>;
     handleArchiveAllDoneTasks: () => Promise<void>;
     handleUpdatePageContent: (id: string, title: string, content: string) => Promise<void>;
+    /** PRACTICE NOTES (2026-12-17): tag / pin / section metadata patches on
+     *  a page through the generic offline-capable updateItem path. */
+    handleUpdatePageMeta: (id: string, patch: Partial<{ tags: string[] | null; pinnedAt: number | null; sectionId: string | null; title: string; order: number }>) => Promise<void>;
     handleDeleteNotebook: (id: string, name: string) => Promise<void>;
     handleRestoreItem: (item: any) => Promise<void>;
     // V3 (V-MATTER-4/8): accepts the archive row (for matters, which route to

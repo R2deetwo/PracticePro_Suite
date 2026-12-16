@@ -68,7 +68,17 @@ describe("A2: getFirmData filters the full-state payload", () => {
     expect(myFunctions).toContain("contacts: fContacts,");
     expect(myFunctions).toContain("tasks: fTasks,");
     expect(myFunctions).toContain("noteNotebooks: fNoteNotebooks,");
-    expect(myFunctions).toContain("notePages: lightNotePages,");
+    // PRACTICE NOTES REBUILD (2026-12-17): notePages leave getFirmData
+    // filtered through a stronger rule than the matter scope — pages inside
+    // a PRIVATE notebook are visible to the owner only (server-enforced,
+    // matching what the legacy UI used to filter client-side), and the new
+    // noteSections layer inherits the same private-notebook rule.
+    expect(myFunctions).toContain(
+      "notePages: (lightNotePages || []).filter((p: any) => {"
+    );
+    expect(myFunctions).toContain(
+      "noteSections: (noteSections || []).filter((s: any) => {"
+    );
     expect(myFunctions).toContain("properties: fProperties,");
     expect(myFunctions).toContain("chatConversations: fChatConversations,");
     expect(myFunctions).toContain("clientMessages: fClientMessages,");

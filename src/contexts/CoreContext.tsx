@@ -4,7 +4,7 @@ import {
     Email, AutomationRule, IntakeFormTemplate, ArchivedItem,
     Theme, AppMode, CustomEventType, ContactCategory, ChecklistTemplate,
     DocumentTemplate, DocumentTemplateCategory, DocumentCategory,
-    ExternalCounselInvite, NoteNotebook, StudioAnalysisResult,
+    ExternalCounselInvite, NoteNotebook, NoteSection, StudioAnalysisResult,
     ResearchMessage, UserRole, Property,
     LedgerEntry, ServiceCharge, LeadPipelineEntry, AutomationLog
 } from '../types';
@@ -35,6 +35,7 @@ export interface CoreState {
     chatConversations: any[]; // Missing from previous
     chatMessages: any[]; // Missing from previous
     noteNotebooks: NoteNotebook[];
+    noteSections: NoteSection[];
     bookmarkedCaseIds: string[];
     researchAnalysisResults: StudioAnalysisResult[];
     properties: Property[];
@@ -194,6 +195,7 @@ export const CoreProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         documentTemplates: appState.documentTemplates || [],
         chatConversations: appState.chatConversations || [],
         noteNotebooks: appState.noteNotebooks || [],
+        noteSections: appState.noteSections || [],
         bookmarkedCaseIds: appState.bookmarkedCaseIds || [],
         researchAnalysisResults: appState.researchAnalysisResults || [],
         properties: appState.properties || [],

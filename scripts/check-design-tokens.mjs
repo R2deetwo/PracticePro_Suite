@@ -74,7 +74,10 @@ const ANIMATE_PULSE_RE = /\banimate-pulse\b/g;
 // +1 2026-12-16 for the Estate Operations "Task active" live dot — an
 // attention state (an open cadence task in flight), same class as the
 // live-AI dot and the recording mic, not a loading placeholder.
-const ANIMATE_PULSE_BASELINE = 86;
+// +1 2026-12-16 for the Practice Notes dictation "Listening…" live dot —
+// a recording attention state (voice capture in flight), same class as
+// the Vox session-capture recording mic, not a loading placeholder.
+const ANIMATE_PULSE_BASELINE = 87;
 const ANIMATE_PULSE_EXEMPT = /src[\\/]components[\\/]ui[\\/]Skeleton\.tsx$/;
 
 /** Recursively collect .tsx/.ts files under a directory. */

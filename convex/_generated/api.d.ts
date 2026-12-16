@@ -87,6 +87,7 @@ import type * as payments from "../payments.js";
 import type * as paystack from "../paystack.js";
 import type * as portalSecurity from "../portalSecurity.js";
 import type * as portals from "../portals.js";
+import type * as practiceNotes from "../practiceNotes.js";
 import type * as proactive from "../proactive.js";
 import type * as proceedings from "../proceedings.js";
 import type * as propertyRelationships from "../propertyRelationships.js";
@@ -226,6 +227,7 @@ declare const fullApi: ApiFromModules<{
   paystack: typeof paystack;
   portalSecurity: typeof portalSecurity;
   portals: typeof portals;
+  practiceNotes: typeof practiceNotes;
   proactive: typeof proactive;
   proceedings: typeof proceedings;
   propertyRelationships: typeof propertyRelationships;

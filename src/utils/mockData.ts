@@ -19,6 +19,7 @@ export const EMPTY_APP_STATE: AppState = {
     chatMessages: [],
     clientMessages: [],
     noteNotebooks: [],
+    noteSections: [],
     notePages: [],
     workflows: [
         {

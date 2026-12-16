@@ -20,6 +20,11 @@ export interface DocumentActions {
     handleDeleteNotebook: (id: string, name: string) => void;
     onDeletePage: (id: string) => void;
     handleAddMatterNote: (matterId: string, title: string, content: string, type?: 'user' | 'endorsement') => void | Promise<void>;
+    /** PRACTICE NOTES (2026-12-17): tag/pin metadata patches through the
+     *  generic offline-capable updateItem path. */
+    handleUpdatePageMeta: (id: string, patch: Partial<{ tags: string[] | null; pinnedAt: number | null; title: string; order: number }>) => Promise<void>;
+    /** Generic offline-capable create (used for new note pages). */
+    addItem: (table: string, data: any, itemName?: string) => Promise<any>;
 }
 
 import { useDataState, useDataActions } from './DataContext';
@@ -58,7 +63,9 @@ export const DocumentProvider: React.FC<{ children?: React.ReactNode }> = ({ chi
         handleRenamePage: actions.handleRenamePage,
         handleDeleteNotebook: (id, name) => actions.handleDeleteNotebook(id, name),
         onDeletePage: (id) => actions.deleteItem('notePages', id, 'page'),
-        handleAddMatterNote: actions.handleAddMatterNote
+        handleAddMatterNote: actions.handleAddMatterNote,
+        handleUpdatePageMeta: (id, patch) => actions.handleUpdatePageMeta(id, patch),
+        addItem: (table: string, data: any, itemName?: string) => (actions.addItem as (t: any, d: any, n?: string) => Promise<any>)(table, data, itemName)
     }), [actions, currentUser?.id]);
 
     const value = useMemo(() => ({ documentState, documentActions }), [documentState, documentActions]);

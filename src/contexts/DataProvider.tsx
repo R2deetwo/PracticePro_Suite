@@ -848,6 +848,9 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         },
         handleInviteExternalCounsel: async (_invite: any) => addToast('External counsel invitations are not yet available. This feature is on our roadmap.', { type: 'info' }),
         handleUpdatePageContent: async (id: string, title: string, content: string) => baseActions.updateItem('notePages', { id, title, content }, 'Page'),
+        // PRACTICE NOTES (2026-12-17): tag / pin / section metadata — the
+        // generic updateItem preserves the offline queue + optimistic merge.
+        handleUpdatePageMeta: async (id: string, patch: Record<string, any>) => baseActions.updateItem('notePages', { id, ...patch }, 'Page'),
         handleDeleteNotebook: async (id: string, name: string) => baseActions.deleteItem('noteNotebooks', id, name),
         handleRestoreItem: async (item: any) => {
             // Fix: the archive table stores 'itemType' and 'originalData', not 'type' and 'data'.

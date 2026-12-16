@@ -625,7 +625,7 @@ export const getFirmData = query({
       noteNotebooks, researchNotebooks, eventTypes, contactCategories,
       documentCategories, checklistTemplates, documentTemplates,
       documentTemplateCategories, externalCounselInvites, automationRules,
-      intakeForms, archive, notePages, researchSources, properties,
+      intakeForms, archive, noteSections, notePages, researchSources, properties,
       ledgerEntries, serviceCharges, documentFolders
     ] = await Promise.all([
       fetchByFirm("matters"),
@@ -656,6 +656,9 @@ export const getFirmData = query({
       fetchByFirm("timeEntries"),
       fetchByFirm("expenses"),
       fetchByFirm("noteNotebooks"),
+      // PRACTICE NOTES SECTIONS (2026-12-17): the Notebook → Section → Page
+      // middle layer for the dedicated Practice Notes workspace.
+      fetchByFirm("noteSections"),
       fetchByFirm("researchNotebooks"),
       fetchByFirm("eventTypes"),
       fetchByFirm("contactCategories"),
@@ -765,7 +768,28 @@ export const getFirmData = query({
       // Note: firmActivity is NO longer here. Loaded separately via getFirmActivity.
       firmActivity: [], // keep key for backward compatibility
       noteNotebooks: fNoteNotebooks,
-      notePages: lightNotePages,
+      // Sections are filtered by the same visibility scope as notebooks —
+      // a private notebook's sections must not leak through getFirmData.
+      noteSections: (noteSections || []).filter((s: any) => {
+        if (String(s.firmId ?? "") !== String(targetFirmId)) return false;
+        const parent = (noteNotebooks || []).find((nb: any) => String(nb.id ?? "") === String(s.notebookId ?? ""));
+        if (!parent) return true; // section without a parent row stays visible to the firm
+        if (parent.scope === "private") return String(parent.userId ?? "") === String((authUser as any)?._id ?? (authUser as any)?.id ?? "");
+        return true;
+      }),
+      // PRIVATE-NOTEBOOK PRIVACY (2026-12-17): pages inside a private
+      // notebook now leave getFirmData for everyone except the owner —
+      // matching what the legacy UI already displayed client-side
+      // (NotesView filtered private notebooks by nb.userId). Matter notes,
+      // endorsements and ALOA saved notes live in firm-scope notebooks and
+      // are unaffected.
+      notePages: (lightNotePages || []).filter((p: any) => {
+        const parent = (noteNotebooks || []).find((nb: any) => String(nb.id ?? "") === String(p.notebookId ?? ""));
+        if (parent && parent.scope === "private") {
+          return String(parent.userId ?? "") === String((authUser as any)?._id ?? (authUser as any)?.id ?? "");
+        }
+        return true;
+      }),
       researchNotebooks: fResearchNotebooks,
       researchSources: lightResearchSources,
       // Note: researchMessages excluded. Loaded separately via getResearchMessages.
