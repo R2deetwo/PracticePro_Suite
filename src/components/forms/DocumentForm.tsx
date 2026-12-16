@@ -140,7 +140,9 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
     }, [title, matterId, matters]);
 
     const fullDoc = useQuery(api.myFunctions.getDocumentContent,
-        (isEditing && documentToEdit) ? { documentId: documentToEdit.id, firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : "skip"
+        // ID FIX (2026-12-17): prefer the Convex `_id` over the client-preserved
+        // UUID in `id` — the server's db.get() throws on non-base32 ids.
+        (isEditing && documentToEdit) ? { documentId: ((documentToEdit as any)._id ? String((documentToEdit as any)._id) : documentToEdit.id), firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : "skip"
     );
 
     useEffect(() => {

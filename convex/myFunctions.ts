@@ -1576,7 +1576,30 @@ export const getNotePage = query({
     // verified session — the firmId comparison below previously trusted
     // the caller-supplied firmId alone (plus a "system" bypass).
     await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId: args.firmId });
-    const page: any = await ctx.db.get(args.pageId as any);
+    // ID-RESOLUTION HARDENING (Practice Notes crash, 2026-12-17): the client
+    // keys optimistic/hydrated rows on the client-generated UUID preserved in
+    // the document's `id` field (DataProvider.addItem / createPage use
+    // crypto.randomUUID; the Phase B merge sets id: item.id || item._id), so
+    // the editor can open a page with pageId = UUID. ctx.db.get() THROWS on
+    // any non-Convex id ("Unable to decode ID: ID wasn't valid base32"),
+    // which surfaced through the query to the error boundary and crashed the
+    // whole Research → Practice Notes screen ("Something went wrong") on
+    // every freshly created note. Resolve the same way resolveRecordForUpdate
+    // does: try db.get (null for a valid-but-unknown id, throw for an
+    // invalid one), then fall back to the firm-scoped client-id lookup.
+    let page: any = null;
+    try {
+      page = await ctx.db.get(args.pageId as any);
+    } catch (_e) {
+      // pageId is a client UUID / non-Convex id — resolve via the fallback below.
+    }
+    if (!page) {
+      page = await ctx.db
+        .query("notePages")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+        .filter((q: any) => q.eq(q.field("id"), args.pageId))
+        .first();
+    }
     if (!page) return null;
     if (page.firmId !== args.firmId && page.firmId !== "system") {
       console.warn(`[getNotePage] SECURITY ALERT: Cross-firm access blocked for ${args.pageId} by ${args.firmId}`);
@@ -1594,7 +1617,23 @@ export const getDocumentContent = query({
     // the caller-supplied firmId alone, so knowing a document's firmId
     // was enough to read its full content.
     await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId: args.firmId });
-    const doc: any = await ctx.db.get(args.documentId as any);
+    // Same ID-resolution hardening as getNotePage (2026-12-17): the client
+    // may pass the client-preserved UUID (documents created via addItem)
+    // instead of a Convex internal id — db.get() would throw on it. Try
+    // db.get, then fall back to the firm-scoped client-id lookup.
+    let doc: any = null;
+    try {
+      doc = await ctx.db.get(args.documentId as any);
+    } catch (_e) {
+      // documentId is a client UUID / non-Convex id — resolve via the fallback below.
+    }
+    if (!doc) {
+      doc = await ctx.db
+        .query("documents")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+        .filter((q: any) => q.eq(q.field("id"), args.documentId))
+        .first();
+    }
     if (!doc) return null;
     if (doc.firmId !== args.firmId) {
       console.warn(`[getDocumentContent] SECURITY ALERT: Cross-firm access blocked for ${args.documentId} by ${args.firmId}`);

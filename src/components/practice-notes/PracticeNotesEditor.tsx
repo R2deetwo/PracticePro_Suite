@@ -856,9 +856,16 @@ export const PracticeNotesEditor: React.FC<PracticeNotesEditorProps> = ({ page, 
     const isDemo = currentUser?.email === 'demo@practicepro.ng';
 
     // PHASE 1: Fetch full content on-demand if missing
+    // ID FIX (Practice Notes crash, 2026-12-17): the row's `id` is the
+    // client-preserved UUID (createPage/addItem), NOT the Convex document id
+    // — passing it to getNotePage made ctx.db.get throw "ID wasn't valid
+    // base32" and crashed the whole screen. The Convex `_id` rides along on
+    // hydrated rows (Phase B merge keeps it) — prefer it, fall back to `id`
+    // (the server now resolves both).
+    const pageConvexId = (page as any)?._id ? String((page as any)._id) : page.id;
     const fullPage = useQuery(
         api.myFunctions.getNotePage,
-        !isDemo && currentUser?.firmId ? { pageId: page.id, firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : 'skip'
+        !isDemo && currentUser?.firmId ? { pageId: pageConvexId, firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : 'skip'
     ) as any;
 
     useEffect(() => {
