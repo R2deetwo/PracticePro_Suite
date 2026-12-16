@@ -25713,3 +25713,10 @@ Work Log:
 - Gates: vitest 5,611 passed + 1 skipped (291 files); tsc --noEmit clean; eslint 0 errors; ui-primitives ratchet 2146 = 2146; design-token gate green (gray 0, roundedXl 74); production build clean. public/version.json left to the bot.
 
 Files touched: convex/schema.ts, convex/myFunctions.ts, src/admin/views/FinancialSettings.tsx, src/components/modals/PaymentGatewayModal.tsx, tests/unit/roundV1BSecurity.test.ts, tests/preview/paymentGatewayModalRender.test.tsx (NEW).
+
+### Task founder-payment-account-config-2026-12-16 — production verification addendum
+- Pushed f9495b2e → origin/main; CI 6/6 green (Tests, E2E smoke, CodeQL, Build Admin APK, Build Android APK, Deploy to Staging). The follow-up commit 19a1636e (inline founder form replacing the /admin.html anchor) also shipped CI 6/6 green.
+- Production promote dispatched (convex-production-deploy.yml + vercel-production-deploy.yml, both HTTP 204); both runs SUCCESS — Convex functions (extended updateOrgPayoutDetails, NEW setOrgPayoutAccountEnabled, NEW getOrgPayoutConfigStatus) and the frontend deployed from the payment workstream commit.
+- Live-verified with scripts/ops-live-verify.cjs: **44/44 PASS** at this task's ship state.
+- Task-specific live check: the deployed PaymentGatewayModal chunk (PaymentGatewayModal-nAB4Rq1v.js) carries "Configure receiving account" + "Save receiving account" (the founder-only inline form), "USD account" (the domiciliary chip) and the honest "Payment account not configured" notice; the Financial Hub markers ship via the Admin APK build (web /admin.html is the SPA catch-all — see the CHECKOUT bullet for the discovery that shaped the inline form).
+- Note for the next session: the payment gate is DATA-driven — the dead end persists only while organization_payout_details has no active row. The founder can now fix it from the checkout itself (inline form) or from the Founder APK → Financials (full surface: pause/resume, currency, notes, Paystack rail status, payer-view preview). Pausing intentionally re-arms the honest notice everywhere.
