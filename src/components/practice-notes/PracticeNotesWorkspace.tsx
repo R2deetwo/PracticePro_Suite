@@ -722,7 +722,7 @@ export const PracticeNotesWorkspace: React.FC<{ noBox?: boolean; deepLinkPageId?
                                                 {matterTopPages.map(p => {
                                                     const matter = matters.find(mm => mm.id === p.matterId);
                                                     return (
-                                                        <div key={p.id} className="border border-slate-200 dark:border-dim-700 rounded-xl p-3 bg-white dark:bg-zinc-800">
+                                                        <div key={p.id} className="border border-slate-200 dark:border-dim-700 rounded-2xl p-3 bg-white dark:bg-zinc-800">
                                                             <MatterPageReadOnly
                                                                 page={p}
                                                                 matter={matter || null}
@@ -741,7 +741,7 @@ export const PracticeNotesWorkspace: React.FC<{ noBox?: boolean; deepLinkPageId?
                         ) : selectedPage ? (
                             <>
                                 {recoverDraft && (
-                                    <div className="flex-shrink-0 mx-3 mt-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 flex items-center justify-between gap-2">
+                                    <div className="flex-shrink-0 mx-3 mt-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 flex items-center justify-between gap-2">
                                         <p className="text-xs text-amber-800 dark:text-amber-300">
                                             A newer unsaved draft from {new Date(recoverDraft.savedAt).toLocaleTimeString()} was found for this page.
                                         </p>
