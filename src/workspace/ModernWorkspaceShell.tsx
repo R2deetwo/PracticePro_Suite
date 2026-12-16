@@ -11,12 +11,14 @@
  * Classic shell renders, so Convex subscriptions, lazy chunks and view
  * state behave identically in both modes (guardrails 2, 3, 5).
  *
- * The existing Header is reused verbatim — search, notifications, ALOA
- * mic and the account menu keep working; only the Sidebar is replaced by
- * the launcher rail. The Header's sidebar toggle is hidden because there
- * is no sidebar to retract in this mode.
+ * Round 3: the tab strip carries RECORD tabs (a matter, property, contact,
+ * document or invoice detail gets its own tab, separate from its app's
+ * list tab). The descriptor is derived from the current navigation here;
+ * record titles are resolved by the caller (`resolveRecordTitle`) with
+ * graceful fallbacks until record data hydrates — the tab model refreshes
+ * titles on every navigation pass.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, ChevronDown } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import { useCoreState } from '../contexts/CoreContext';
@@ -32,6 +34,7 @@ import { AppLauncher } from './AppLauncher';
 import { APP_ICONS } from './appIcons';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { useWorkspaceTabs } from './useWorkspaceTabs';
+import { buildTabDescriptor, WorkspaceTab } from './tabMapping';
 import {
   loadPinnedApps,
   loadRecentApps,
@@ -44,19 +47,23 @@ interface ModernWorkspaceShellProps {
   children: React.ReactNode;
   apps: ResolvedWorkspaceApp[];
   currentView: View;
+  /** The selected record id (detail views) — drives record tabs. */
+  selectedId?: string | null;
   navigateTo: (view: View, id?: string | null, context?: any) => void;
   currentUser: any;
   contactsLabel: string;
+  /** Resolve a record title for the tab strip (falls back to the app label). */
+  resolveRecordTitle?: (appId: WorkspaceAppId, recordId: string) => string | undefined;
   /** The existing Header, rendered above the tab bar. */
   header?: React.ReactNode;
 }
 
 export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
-  children, apps, currentView, navigateTo, currentUser, contactsLabel, header,
+  children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, header,
 }) => {
   const { openModal } = useUI();
   const { coreState } = useCoreState();
-  const { isUnified, isProperty } = useProduct();
+  const { isProperty } = useProduct();
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<WorkspaceAppId[]>(() => loadPinnedApps(currentUser?.id));
   const [recentIds, setRecentIds] = useState<WorkspaceAppId[]>(() => loadRecentApps(currentUser?.id));
@@ -64,14 +71,43 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   // Hidden apps never reach the rail, the tab strip or the launcher.
   const visibleApps = useMemo(() => apps.filter((app) => !app.hidden), [apps]);
   const activeApp = appForView(currentView);
-  const activeAppId = activeApp?.id ?? null;
 
-  const navigateToApp = React.useCallback((id: WorkspaceAppId) => {
-    const app = visibleApps.find((candidate) => candidate.id === id);
-    if (app) navigateTo(app.view, null);
-  }, [visibleApps, navigateTo]);
+  const labelOverrides = useMemo<Partial<Record<WorkspaceAppId, string>>>(() => ({ contacts: contactsLabel }), [contactsLabel]);
 
-  const { openAppIds, closeTab } = useWorkspaceTabs({ activeAppId, navigateToApp });
+  // ── Current navigation → tab descriptor ─────────────────────────────
+  const currentTab = useMemo<WorkspaceTab | null>(() => {
+    if (!activeApp) return null;
+    const isRecord = !!selectedId &&
+      (currentView === 'matterDetail' || currentView === 'contactDetail' ||
+       currentView === 'documentDetail' || currentView === 'propertyDetail' ||
+       currentView === 'invoiceDetail');
+    const recordId = isRecord ? String(selectedId) : null;
+    const fallbackTitle = labelOverrides[activeApp.id] ?? activeApp.label;
+    const title = recordId && resolveRecordTitle
+      ? (resolveRecordTitle(activeApp.id, recordId) ?? fallbackTitle)
+      : fallbackTitle;
+    return buildTabDescriptor(activeApp, currentView, recordId ? selectedId : null, title);
+  }, [activeApp, currentView, selectedId, resolveRecordTitle, labelOverrides]);
+
+  const navigateToTab = useCallback((tab: WorkspaceTab) => {
+    navigateTo(tab.view, tab.recordId ?? null);
+  }, [navigateTo]);
+
+  const {
+    tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen,
+  } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab });
+
+  // Recent apps follow navigation (one source of truth for launcher + tabs).
+  useEffect(() => {
+    const appId = activeApp?.id;
+    if (!appId) return;
+    setRecentIds((prev) => {
+      const next = pushRecentApp(prev, appId);
+      if (next === prev) return prev;
+      saveRecentApps(currentUser?.id, next);
+      return next;
+    });
+  }, [activeApp?.id, currentUser?.id]);
 
   // Re-read per-user preferences when the account changes.
   useEffect(() => {
@@ -79,23 +115,16 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     setRecentIds(loadRecentApps(currentUser?.id));
   }, [currentUser?.id]);
 
-  const labelOverrides = useMemo<Partial<Record<WorkspaceAppId, string>>>(() => ({ contacts: contactsLabel }), [contactsLabel]);
-
   const handleOpenApp = (app: ResolvedWorkspaceApp) => {
     setLauncherOpen(false);
     if (app.locked) {
       openModal('upgradePlan');
       return;
     }
-    setRecentIds((prev) => {
-      const next = pushRecentApp(prev, app.id);
-      saveRecentApps(currentUser?.id, next);
-      return next;
-    });
     navigateTo(app.view, null);
   };
 
-  const handleTogglePin = (id: WorkspaceAppId) => {
+  const handleTogglePinApp = (id: WorkspaceAppId) => {
     setPinnedIds((prev) => {
       const next = prev.includes(id) ? prev.filter((existing) => existing !== id) : [...prev, id];
       savePinnedApps(currentUser?.id, next);
@@ -113,6 +142,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   const pinnedApps = pinnedIds
     .map((id) => visibleApps.find((app) => app.id === id))
     .filter((app): app is ResolvedWorkspaceApp => app != null && !app.locked);
+  const activeAppId = activeApp?.id ?? null;
 
   return (
     <div className="flex h-full w-full min-w-0">
@@ -178,12 +208,15 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
       <div className="flex min-w-0 flex-1 flex-col">
         {header}
         <WorkspaceTabBar
-          apps={visibleApps}
-          openAppIds={openAppIds}
-          activeAppId={activeAppId}
+          tabs={tabs}
+          activeKey={activeKey}
+          closedTabs={closedTabs}
           labelOverrides={labelOverrides}
-          onActivate={navigateToApp}
+          onActivate={navigateToTab}
           onClose={closeTab}
+          onTogglePin={togglePin}
+          onMove={moveTab}
+          onReopen={reopen}
         />
         <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
           {children}
@@ -196,13 +229,12 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
         apps={visibleApps}
         pinnedIds={pinnedIds}
         recentIds={recentIds}
-        onTogglePin={handleTogglePin}
+        onTogglePin={handleTogglePinApp}
         onOpen={handleOpenApp}
         labelOverrides={labelOverrides}
       />
     </div>
   );
 };
-
 
 export default ModernWorkspaceShell;

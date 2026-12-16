@@ -148,6 +148,7 @@ import { usePushNotifications } from '../hooks/usePushNotifications';
 import { ModalLayer } from '../overlays/layers/ModalLayer';
 import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
 import { resolveWorkspaceApps } from '../workspace/appRegistry';
+import type { WorkspaceAppId } from '../workspace/appRegistry';
 import { ModernWorkspaceShell } from '../workspace/ModernWorkspaceShell';
 import { useIsMobile } from '../hooks/use-mobile';
 import { usePermissions } from '../hooks/usePermissions';
@@ -310,6 +311,36 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         isHighTier: workspaceFeatures.currentPlan === 'Enterprise' || workspaceFeatures.currentPlan === 'Komplete',
         showAloaX: aloaXEnabled,
     }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseAdvancedBilling, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
+
+    // MODERN WORKSPACE Round 3: resolve record titles for the tab strip.
+    // Lookups are best-effort — an unloaded/deleted record falls back to the
+    // app label and the title refreshes when data hydrates.
+    const resolveRecordTitle = React.useCallback((appId: WorkspaceAppId, recordId: string): string | undefined => {
+        switch (appId) {
+            case 'matters': {
+                const matter = matterState.matters.find((m: any) => m.id === recordId || m._id === recordId);
+                return matter?.title;
+            }
+            case 'contacts': {
+                const contact = matterState.contacts.find((c: any) => c.id === recordId || c._id === recordId);
+                return contact?.name;
+            }
+            case 'properties': {
+                const property = coreState.properties.find((p: any) => p.id === recordId || p._id === recordId);
+                return property?.name || property?.address;
+            }
+            case 'documents': {
+                const doc = documentState.documents.find((d: any) => d.id === recordId || d._id === recordId);
+                return doc?.title;
+            }
+            case 'billing': {
+                const invoice = financeState.invoices.find((inv: any) => inv.id === recordId || inv._id === recordId);
+                return invoice?.invoiceNumber;
+            }
+            default:
+                return undefined;
+        }
+    }, [matterState.matters, matterState.contacts, coreState.properties, documentState.documents, financeState.invoices]);
 
     useBrainAutoIndex();
 
@@ -868,6 +899,8 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                 <ModernWorkspaceShell
                     apps={modernApps}
                     currentView={view}
+                    selectedId={selectedId}
+                    resolveRecordTitle={resolveRecordTitle}
                     navigateTo={navigateTo}
                     currentUser={currentUser}
                     contactsLabel={terminology.clients}

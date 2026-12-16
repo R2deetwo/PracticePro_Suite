@@ -47,20 +47,37 @@ const FULL_ACCESS = {
 
 const apps = resolveWorkspaceApps(FULL_ACCESS);
 
+const SEEDED_TABS = [
+    { key: 'dashboard:root', appId: 'dashboard', view: 'dashboard', recordId: null, title: 'Home', isPinned: false },
+    { key: 'matters:root', appId: 'matters', view: 'matters', recordId: null, title: 'Matters', isPinned: false },
+    { key: 'matters:m1', appId: 'matters', view: 'matterDetail', recordId: 'm1', title: 'Chukwu v. Ade & Ors', isPinned: false },
+    { key: 'properties:p1', appId: 'properties', view: 'propertyDetail', recordId: 'p1', title: 'Ikorodu Gardens', isPinned: true },
+];
+
 beforeEach(() => {
     window.localStorage.clear();
     window.localStorage.setItem('practicepro_workspace_pinned_user_1', JSON.stringify(['matters']));
     window.localStorage.setItem('practicepro_workspace_recent_user_1', JSON.stringify(['billing']));
+    window.localStorage.setItem('practicepro_workspace_tabs_user_1', JSON.stringify({
+        v: 1,
+        tabs: SEEDED_TABS,
+        activeKey: 'matters:m1',
+        closed: [
+            { tab: { key: 'contacts:c7', appId: 'contacts', view: 'contactDetail', recordId: 'c7', title: 'Tunde Bakare', isPinned: false }, closedAt: 1 },
+        ],
+    }));
 });
 const currentUser = { id: 'user_1', firmId: 'firm_1', email: 'a@b.c', name: 'Adaeze Okafor' };
 
 describe('ModernWorkspaceShell — chrome contract', () => {
-    it('renders the launcher rail, pinned apps, tab strip and the view content', () => {
+    it('renders the launcher rail, record tabs, pin controls and the view content', () => {
         const html = renderToStaticMarkup(
             React.createElement(ModernWorkspaceShell, {
                 children: React.createElement('div', null, 'VIEW CONTENT'),
                 apps,
-                currentView: 'matters',
+                currentView: 'matterDetail',
+                selectedId: 'm1',
+                resolveRecordTitle: (appId, recordId) => (appId === 'matters' && recordId === 'm1' ? 'Chukwu v. Ade & Ors' : undefined),
                 navigateTo: () => undefined,
                 currentUser,
                 contactsLabel: 'Clients',
@@ -74,27 +91,48 @@ describe('ModernWorkspaceShell — chrome contract', () => {
         // Rail: launcher control + firm mark.
         expect(html).toContain('Open application launcher');
         expect(html).toContain('AD');
-        // Tab strip: Home + Matters, Matters selected.
+        // Tab strip: root tab AND record tabs, the record selected.
         expect(html).toContain('role="tablist"');
         expect(html).toContain('Open Home');
         expect(html).toContain('Open Matters');
+        expect(html).toContain('Open Chukwu v. Ade &amp; Ors');
+        expect(html).toContain('Open Ikorodu Gardens');
         expect(html).toContain('aria-selected="true"');
+        // Round 3 controls: per-tab close + pin, and the reopen affordance.
+        expect(html).toContain('Close Chukwu v. Ade &amp; Ors tab');
+        expect(html).toContain('Pin Home');
+        expect(html).toContain('Unpin Ikorodu Gardens');
+        // The ui/Menu panel renders on open — static markup pins the trigger.
+        expect(html).toContain('Reopen closed tab (1 closed)');
+        expect(html).toContain('aria-haspopup="menu"');
+        // Drag-and-drop reordering is live on the strip.
+        expect(html).toContain('draggable="true"');
         // The launcher itself is closed until requested.
         expect(html).not.toContain('aria-label="Application launcher"');
     });
 
     it('labels the contacts tab with the product terminology', () => {
+        // Static markup runs no effects, so the strip is seeded with the
+        // contacts tab the way a live session would have it open.
+        window.localStorage.setItem('practicepro_workspace_tabs_user_1', JSON.stringify({
+            v: 1,
+            tabs: [{ key: 'contacts:root', appId: 'contacts', view: 'contacts', recordId: null, title: 'Residents', isPinned: false }],
+            activeKey: 'contacts:root',
+            closed: [],
+        }));
         const html = renderToStaticMarkup(
             React.createElement(ModernWorkspaceShell, {
                 children: React.createElement('div', null, 'x'),
                 apps,
                 currentView: 'contacts',
+                selectedId: null,
                 navigateTo: () => undefined,
                 currentUser,
                 contactsLabel: 'Residents',
             })
         );
-        expect(html).toContain('Residents');
+        expect(html).toContain('Open Residents');
+        expect(html).toContain('Close Residents tab');
     });
 });
 
