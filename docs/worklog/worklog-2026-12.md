@@ -156,4 +156,27 @@ NEVER getting DOB/NIN, estate-ops visibility rule, empty-estate
 escape, schedule defaults/format/on-duty math incl. Sunday-off, auth
 separation strings, sanitize + legacy hydration) · eslint 0 errors
 (new files clean; the 5 rounded-xl warnings in the wizard are
-pre-existing) · uiPrimitives ratchet green · vite build 30.6s.
+pre-existing) · vite build 30.6s.
+
+SHIP FIX (second commit, f1bcd43f → rebased ce41d832): the CI
+ui-primitives gate correctly caught +4 raw form elements the rework
+added (gate: 2146 → 2150). All NEW elements migrated to ui/ primitives
+— Button variant='bare' with verbatim class strings for the chip rows
+(category chips, Others popover items, duty-day chips, estate-ops
+toggle, inline-estate actions — zero visual change, a11y semantics
+free), Input primitives for the inline estate fields + the KYC grid,
+ToggleSwitch for the 24/7 emergencies toggle — and the baseline
+TIGHTENED to 2139 (ratchet can never grow back to the old level).
+
+Production (2026-12-16): commit ce41d832 — CI Tests PASS · Deploy
+Convex production backend PASS (schema: contacts.kycDetails /
+dutySchedule / facilityPropertyId live) · Deploy Vercel production
+frontend PASS · E2E smoke PASS · ops-live-verify 44/44 PASS ·
+static-import chunk probe of the deployed bundle: wizard chunk carries
+the property-scope state question + "Standard — selected" / "Optional
+— opt in" badges + product-aware team roles + "Entering your
+workspace…", contact chunk carries the empty-estate state, the
+auth-separation wording, the On-Duty/Closed badge, 24/7 toggle,
+Others, the landlord property-association block and the government/
+tenant KYC field labels, main chunk carries "Setting up your office…"
+/ "Your office is ready".
