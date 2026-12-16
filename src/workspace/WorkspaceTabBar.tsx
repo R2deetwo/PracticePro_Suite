@@ -14,7 +14,7 @@
  * can never disagree.
  */
 import React, { useRef, useState } from 'react';
-import { Pin, PinOff, X, History } from 'lucide-react';
+import { Pin, PinOff, X, History, PanelRight } from 'lucide-react';
 import { Menu, MenuItem, MenuSeparator } from '../components/ui';
 import type { ClosedTab, WorkspaceTab } from './tabMapping';
 import type { WorkspaceAppId } from './appRegistry';
@@ -29,10 +29,13 @@ interface WorkspaceTabBarProps {
   onTogglePin: (key: string) => void;
   onMove: (fromIndex: number, toIndex: number) => void;
   onReopen: (index: number) => void;
+  /** Round 4: the compare-pane toggle. */
+  splitOpen?: boolean;
+  onToggleSplit?: () => void;
 }
 
 export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
-  tabs, activeKey, closedTabs, labelOverrides = {}, onActivate, onClose, onTogglePin, onMove, onReopen,
+  tabs, activeKey, closedTabs, labelOverrides = {}, onActivate, onClose, onTogglePin, onMove, onReopen, splitOpen = false, onToggleSplit,
 }) => {
   const dragIndex = useRef<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
@@ -120,8 +123,24 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
         );
       })}
 
-      {closedTabs.length > 0 && (
-        <div className="ml-auto flex items-center pr-1">
+      <div className="ml-auto flex items-center pr-1">
+        {onToggleSplit && (
+          <button
+            type="button"
+            onClick={onToggleSplit}
+            aria-label={splitOpen ? 'Close split pane' : 'Open split pane'}
+            aria-pressed={splitOpen}
+            title={splitOpen ? 'Close compare pane' : 'Compare another open record side-by-side'}
+            className={`flex h-7 items-center gap-1 rounded-md px-2 text-2xs font-bold ${
+              splitOpen
+                ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-300'
+                : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300'
+            }`}
+          >
+            <PanelRight className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {closedTabs.length > 0 && (
           <button
             ref={reopenAnchorRef}
             type="button"
@@ -134,7 +153,8 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             <History className="h-3.5 w-3.5" />
             {closedTabs.length}
           </button>
-          <Menu
+        )}
+        <Menu
             anchorRef={reopenAnchorRef}
             open={isReopenOpen}
             onClose={() => setIsReopenOpen(false)}
@@ -159,8 +179,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               Most recent first · older entries clear automatically
             </p>
           </Menu>
-        </div>
-      )}
+      </div>
     </div>
   );
 };

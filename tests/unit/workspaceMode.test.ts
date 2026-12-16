@@ -12,6 +12,12 @@ import {
   canUseModernWorkspace,
   WORKSPACE_MODE_LABEL,
 } from '../../src/workspace/workspaceMode';
+import {
+  loadSplitRatio,
+  saveSplitRatio,
+  MIN_SPLIT_RATIO,
+  MAX_SPLIT_RATIO,
+} from '../../src/workspace/workspacePreferences';
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -50,6 +56,25 @@ describe('workspace mode storage', () => {
   it('labels both modes for the account menu', () => {
     expect(WORKSPACE_MODE_LABEL.classic).toBe('Classic workspace');
     expect(WORKSPACE_MODE_LABEL.modern).toBe('Modern workspace');
+  });
+});
+
+describe('split pane ratio persistence (Round 4)', () => {
+  it('defaults to 32% and clamps to the governed band', () => {
+    expect(loadSplitRatio('user_a')).toBe(32);
+    saveSplitRatio('user_a', 5);
+    expect(loadSplitRatio('user_a')).toBe(MIN_SPLIT_RATIO);
+    saveSplitRatio('user_a', 90);
+    expect(loadSplitRatio('user_a')).toBe(MAX_SPLIT_RATIO);
+    saveSplitRatio('user_a', 41.6);
+    expect(loadSplitRatio('user_a')).toBe(42);
+  });
+
+  it('ignores corrupt stored values', () => {
+    window.localStorage.setItem('practicepro_workspace_split_user_a', 'half');
+    expect(loadSplitRatio('user_a')).toBe(32);
+    saveSplitRatio('user_a', NaN);
+    expect(loadSplitRatio('user_a')).toBe(32);
   });
 });
 

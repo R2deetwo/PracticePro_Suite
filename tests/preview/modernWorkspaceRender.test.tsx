@@ -32,6 +32,7 @@ vi.mock('../../src/contexts/ProductContext', () => ({
 
 import { ModernWorkspaceShell } from '../../src/workspace/ModernWorkspaceShell';
 import { AppLauncher } from '../../src/workspace/AppLauncher';
+import { RecordSummaryPane, type RecordSummary } from '../../src/workspace/SplitViewPane';
 import { resolveWorkspaceApps } from '../../src/workspace/appRegistry';
 
 const FULL_ACCESS = {
@@ -105,8 +106,10 @@ describe('ModernWorkspaceShell — chrome contract', () => {
         // The ui/Menu panel renders on open — static markup pins the trigger.
         expect(html).toContain('Reopen closed tab (1 closed)');
         expect(html).toContain('aria-haspopup="menu"');
-        // Drag-and-drop reordering is live on the strip.
+        // Drag-and-drop reordering is live on the strip, and the Round 4
+        // compare-pane toggle is present in the tab bar.
         expect(html).toContain('draggable="true"');
+        expect(html).toContain('aria-label="Open split pane"');
         // The launcher itself is closed until requested.
         expect(html).not.toContain('aria-label="Application launcher"');
     });
@@ -133,6 +136,48 @@ describe('ModernWorkspaceShell — chrome contract', () => {
         );
         expect(html).toContain('Open Residents');
         expect(html).toContain('Close Residents tab');
+    });
+});
+
+describe('RecordSummaryPane — split compare contract', () => {
+    const summary: RecordSummary = {
+        title: 'Chukwu v. Ade & Ors',
+        appLabel: 'Matters',
+        rows: [['Reference', 'FCT/HC/23/2025'], ['Status', 'active'], ['Court', 'FCT High Court']],
+    };
+
+    it('renders the summary rows with swap and close controls', () => {
+        const html = renderToStaticMarkup(
+            React.createElement(RecordSummaryPane, {
+                summary,
+                ratio: 32,
+                onRatioChange: () => undefined,
+                onClose: () => undefined,
+                onSwap: () => undefined,
+            })
+        );
+        expect(html).toContain('Compare · Matters');
+        expect(html).toContain('Chukwu v. Ade &amp; Ors');
+        expect(html).toContain('Reference');
+        expect(html).toContain('FCT/HC/23/2025');
+        expect(html).toContain('Swap this record into the main view');
+        expect(html).toContain('Close split pane');
+        // Resize handle exposed to assistive tech.
+        expect(html).toContain('aria-label="Resize split pane"');
+    });
+
+    it('shows an honest empty state when no second record is open', () => {
+        const html = renderToStaticMarkup(
+            React.createElement(RecordSummaryPane, {
+                summary: null,
+                ratio: 32,
+                onRatioChange: () => undefined,
+                onClose: () => undefined,
+                onSwap: () => undefined,
+            })
+        );
+        expect(html).toContain('Open a second record tab to compare it here');
+        expect(html).not.toContain('Swap this record into the main view');
     });
 });
 

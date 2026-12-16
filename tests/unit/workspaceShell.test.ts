@@ -54,6 +54,27 @@ describe('Modern Workspace integration contract', () => {
     expect(read('src/components/modals/VoidInvoiceModal.tsx')).toContain('Z_CLASS.modal');
   });
 
+  it('Round 4: the split compare pane is wired to the shell and App', () => {
+    const shell = read('src/workspace/ModernWorkspaceShell.tsx');
+    // The pane previews the most recent RECORD tab that is NOT active.
+    expect(shell).toContain('candidate.recordId && candidate.key !== activeKey');
+    // It renders ONLY with the toggle on and inside the content row.
+    expect(shell).toContain('{splitOpen && (');
+    const app = read('src/components/App.tsx');
+    expect(app).toContain('describeRecord={describeRecord}');
+    // Pane data comes from EXISTING context subscriptions (no new queries).
+    expect(app).toContain('financeState.invoices.find');
+  });
+
+  it('Round 5: the command centre carries the workspace commands', () => {
+    const palette = read('src/components/CommandPalette.tsx');
+    expect(palette).toContain("sys-workspace-mode");
+    expect(palette).toContain("'Open Application Launcher'");
+    expect(palette).toContain('LAUNCHER_OPEN_EVENT');
+    const shell = read('src/workspace/ModernWorkspaceShell.tsx');
+    expect(shell).toContain('LAUNCHER_OPEN_EVENT');
+  });
+
   it('standalone dialogs share the overlay behaviour hook', () => {
     for (const p of [
       'src/components/modals/SoftGateModal.tsx',

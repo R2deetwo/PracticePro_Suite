@@ -32,6 +32,7 @@
     "types.ts": "read — the Matter interface field",
     "utils/dataPortabilityExport.ts": "read — the matters.csv portability export projects the field into a column (pure, no writes)",
     "utils/legalMessageTemplates.ts": "read — the message-template args type + the day label",
-    "components/details/TeamDiscussionTab.tsx": "read — inline NEXT ADJOURNED DATE picker & dynamic ELAPSED status in Endorsements tab"
+    "components/details/TeamDiscussionTab.tsx": "read — inline NEXT ADJOURNED DATE picker & dynamic ELAPSED status in Endorsements tab",
+    "components/App.tsx": "read — the Round 4 split compare pane renders the matter's next hearing date as a label row (never writes)"
   }
 }

@@ -149,6 +149,7 @@ import { ModalLayer } from '../overlays/layers/ModalLayer';
 import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
 import { resolveWorkspaceApps } from '../workspace/appRegistry';
 import type { WorkspaceAppId } from '../workspace/appRegistry';
+import type { RecordSummary } from '../workspace/SplitViewPane';
 import { ModernWorkspaceShell } from '../workspace/ModernWorkspaceShell';
 import { useIsMobile } from '../hooks/use-mobile';
 import { usePermissions } from '../hooks/usePermissions';
@@ -339,6 +340,92 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             }
             default:
                 return undefined;
+        }
+    }, [matterState.matters, matterState.contacts, coreState.properties, documentState.documents, financeState.invoices]);
+
+    // ROUND 4 (split compare pane): read-only record summaries built from
+    // state the app ALREADY subscribes to — the pane mounts no new view
+    // tree, so no duplicate subscriptions and no second selectedId context.
+    const describeRecord = React.useCallback((appId: WorkspaceAppId, recordId: string): RecordSummary | null => {
+        const row = (label: string, value: React.ReactNode): [string, string] | null =>
+            value == null || value === '' ? null : [label, String(value)];
+        switch (appId) {
+            case 'matters': {
+                const m: any = matterState.matters.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!m) return null;
+                const client: any = matterState.contacts.find((c: any) => c.id === m.clientId || c._id === m.clientId);
+                return {
+                    title: m.title,
+                    appLabel: 'Matters',
+                    rows: [
+                        row('Reference', m.referenceNumber),
+                        row('Status', m.status),
+                        row('Stage', m.stage),
+                        row('Court', m.court),
+                        row('Client', client?.name),
+                        row('Next hearing', m.nextAdjournedDate),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'contacts': {
+                const c: any = matterState.contacts.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!c) return null;
+                return {
+                    title: c.name,
+                    appLabel: 'Clients',
+                    rows: [
+                        row('Email', c.email),
+                        row('Phone', c.phone),
+                        row('Role', c.jobTitle),
+                        row('Company', c.companyName),
+                        row('Type', c.contactType),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'properties': {
+                const p: any = coreState.properties.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!p) return null;
+                return {
+                    title: p.name || p.address,
+                    appLabel: 'Properties',
+                    rows: [
+                        row('Address', p.address),
+                        row('Category', p.category),
+                        row('Type', p.propertyType),
+                        row('Ownership', p.ownershipType),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'documents': {
+                const d: any = documentState.documents.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!d) return null;
+                return {
+                    title: d.title,
+                    appLabel: 'Documents',
+                    rows: [
+                        row('Matter', d.matter?.title),
+                        row('Property', d.property?.title),
+                        row('Filed', d.dateFiled),
+                        row('Type', d.tag || d.processType),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'billing': {
+                const inv: any = financeState.invoices.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!inv) return null;
+                return {
+                    title: inv.invoiceNumber,
+                    appLabel: 'Financials',
+                    rows: [
+                        row('Client', inv.client?.name),
+                        row('Status', inv.status),
+                        row('Issued', inv.issueDate),
+                        row('Due', inv.dueDate),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            default:
+                return null;
         }
     }, [matterState.matters, matterState.contacts, coreState.properties, documentState.documents, financeState.invoices]);
 
@@ -901,6 +988,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     currentView={view}
                     selectedId={selectedId}
                     resolveRecordTitle={resolveRecordTitle}
+                    describeRecord={describeRecord}
                     navigateTo={navigateTo}
                     currentUser={currentUser}
                     contactsLabel={terminology.clients}

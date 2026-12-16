@@ -32,6 +32,9 @@ import {
 } from './appRegistry';
 import { AppLauncher } from './AppLauncher';
 import { APP_ICONS } from './appIcons';
+import { RecordSummaryPane, type RecordSummary } from './SplitViewPane';
+import { LAUNCHER_OPEN_EVENT } from './workspaceMode';
+import { loadSplitRatio, saveSplitRatio } from './workspacePreferences';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { useWorkspaceTabs } from './useWorkspaceTabs';
 import { buildTabDescriptor, WorkspaceTab } from './tabMapping';
@@ -54,12 +57,14 @@ interface ModernWorkspaceShellProps {
   contactsLabel: string;
   /** Resolve a record title for the tab strip (falls back to the app label). */
   resolveRecordTitle?: (appId: WorkspaceAppId, recordId: string) => string | undefined;
+  /** Read-only record summary for the Round 4 compare pane (existing subscriptions only). */
+  describeRecord?: (appId: WorkspaceAppId, recordId: string) => RecordSummary | null;
   /** The existing Header, rendered above the tab bar. */
   header?: React.ReactNode;
 }
 
 export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
-  children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, header,
+  children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, describeRecord, header,
 }) => {
   const { openModal } = useUI();
   const { coreState } = useCoreState();
@@ -67,6 +72,9 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<WorkspaceAppId[]>(() => loadPinnedApps(currentUser?.id));
   const [recentIds, setRecentIds] = useState<WorkspaceAppId[]>(() => loadRecentApps(currentUser?.id));
+  // Round 4: split compare pane (open/closed is session state; the ratio persists).
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitRatio, setSplitRatioState] = useState<number>(() => loadSplitRatio(currentUser?.id));
 
   // Hidden apps never reach the rail, the tab strip or the launcher.
   const visibleApps = useMemo(() => apps.filter((app) => !app.hidden), [apps]);
@@ -93,9 +101,43 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     navigateTo(tab.view, tab.recordId ?? null);
   }, [navigateTo]);
 
+  // Round 5: the command palette can open the launcher.
+  useEffect(() => {
+    const open = () => setLauncherOpen(true);
+    window.addEventListener(LAUNCHER_OPEN_EVENT, open);
+    return () => window.removeEventListener(LAUNCHER_OPEN_EVENT, open);
+  }, []);
+
   const {
     tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen,
   } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab });
+  // ── Split compare pane (Round 4) ───────────────────────────────────
+  // The pane previews the most recent RECORD tab that is NOT the active
+  // one — navigate a record and the pane follows to the other one, so
+  // 'Swap' is a true A/B exchange with no extra state to keep in sync.
+  const paneTarget = useMemo<WorkspaceTab | null>(() => {
+    if (!splitOpen) return null;
+    const activeKey = currentTab?.key ?? null;
+    for (let i = tabs.length - 1; i >= 0; i--) {
+      const candidate = tabs[i];
+      if (candidate.recordId && candidate.key !== activeKey) return candidate;
+    }
+    return null;
+  }, [splitOpen, tabs, currentTab?.key]);
+
+  const paneSummary = useMemo<RecordSummary | null>(() => {
+    if (!paneTarget?.recordId) return null;
+    return describeRecord?.(paneTarget.appId, paneTarget.recordId)
+      ?? { title: paneTarget.title, appLabel: paneTarget.title, rows: [] };
+  }, [paneTarget, describeRecord]);
+
+  useEffect(() => {
+    if (!splitOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSplitOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [splitOpen]);
+
 
   // Recent apps follow navigation (one source of truth for launcher + tabs).
   useEffect(() => {
@@ -217,10 +259,24 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           onTogglePin={togglePin}
           onMove={moveTab}
           onReopen={reopen}
+          splitOpen={splitOpen}
+          onToggleSplit={() => setSplitOpen((open) => !open)}
         />
-        <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
-          {children}
-        </main>
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <main id="main-content" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            {children}
+          </main>
+          {splitOpen && (
+            <RecordSummaryPane
+              summary={paneSummary}
+              ratio={splitRatio}
+              onRatioChange={(r) => { setSplitRatioState(r); saveSplitRatio(currentUser?.id, r); }}
+              onClose={() => setSplitOpen(false)}
+              onSwap={() => paneTarget && navigateToTab(paneTarget)}
+              userId={currentUser?.id}
+            />
+          )}
+        </div>
       </div>
 
       <AppLauncher

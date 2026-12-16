@@ -49,6 +49,9 @@ export const saveWorkspaceMode = (userId: string | null | undefined, mode: Works
  *  verification; until then a phone always gets Classic). */
 export const canUseModernWorkspace = (isMobile: boolean) => !isMobile;
 
+/** Cross-component event: the command palette opens the launcher (Round 5). */
+export const LAUNCHER_OPEN_EVENT = 'practicepro:open-launcher';
+
 export const WORKSPACE_MODE_LABEL: Record<WorkspaceMode, string> = {
   classic: 'Classic workspace',
   modern: 'Modern workspace',
