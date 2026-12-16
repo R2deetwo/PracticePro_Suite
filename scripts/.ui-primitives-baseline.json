@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-16T00:44:37.403Z",
+  "generatedAt": "2026-12-16T16:15:52.259Z",
   "totals": {
-    "button": 1543,
+    "button": 1547,
     "input": 398,
-    "select": 140,
-    "textarea": 58
+    "select": 141,
+    "textarea": 59
   },
-  "total": 2139,
+  "total": 2145,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -133,7 +133,7 @@
       "select": 2
     },
     "src/components/MessagesView.tsx": {
-      "button": 28,
+      "button": 29,
       "input": 4,
       "select": 2,
       "textarea": 2
@@ -283,8 +283,8 @@
       "textarea": 3
     },
     "src/components/atrium/ComposeModal.tsx": {
-      "button": 21,
-      "input": 8,
+      "button": 18,
+      "input": 7,
       "select": 1,
       "textarea": 1
     },
@@ -336,9 +336,9 @@
       "button": 3
     },
     "src/components/client/ClientDashboard.tsx": {
-      "button": 32,
-      "input": 3,
-      "select": 2,
+      "button": 34,
+      "input": 4,
+      "select": 3,
       "textarea": 3
     },
     "src/components/client/ClientDocumentsTab.tsx": {
@@ -420,8 +420,8 @@
       "button": 9
     },
     "src/components/details/TeamDiscussionTab.tsx": {
-      "button": 7,
-      "textarea": 2
+      "button": 11,
+      "textarea": 3
     },
     "src/components/details/TrustAccountTab.tsx": {
       "button": 6,

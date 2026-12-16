@@ -1100,6 +1100,34 @@ export default defineSchema({
     recordedByName: nullableString,
     // Double-submit guard (client UUID; one row per firm+key).
     idempotencyKey: nullableString,
+    // ── FEE SETTLEMENT & PORTAL PROOF (2026-12-16, owner brief §4.4/4.5) ──
+    // Additive nullable columns only — the table's shape and the existing
+    // indexes are untouched. paidOn remains the single settlement authority;
+    // these fields carry the HOW: how it was settled (paidVia) and, when the
+    // CLIENT submitted proof through the portal, the proof's lifecycle
+    // (submitted → validated | rejected). Rows without any of these are
+    // exactly the pre-existing records — nothing to backfill.
+    // How the fee was settled: 'manual' (lawyer tapped Mark as paid),
+    // 'portal_proof' (client-submitted proof validated by the firm).
+    paidVia: nullableString,
+    // Payment-proof lifecycle: 'submitted' | 'validated' | 'rejected'.
+    paymentProofStatus: nullableString,
+    // Convex storage id of the uploaded proof file (receipt / teller /
+    // transfer confirmation) — resolved with a storage.readUrl by the firm.
+    paymentProofStorageId: nullableString,
+    paymentProofFileName: nullableString,
+    // The client's own note accompanying the proof ("paid via GTBank app").
+    paymentProofNote: nullableString,
+    paymentProofSubmittedById: nullableString,
+    paymentProofSubmittedByName: nullableString,
+    paymentProofSubmittedAt: nullableString,
+    paymentProofValidatedById: nullableString,
+    paymentProofValidatedByName: nullableString,
+    paymentProofValidatedAt: nullableString,
+    // Reminder audit: when the last "Send payment reminder" fired and how
+    // many have gone out — keeps repeat nudges visible on the fee row.
+    lastReminderAt: nullableString,
+    reminderCount: nullableNumber,
     id: nullableString, // Legacy field — frontend copy of _id
     createdAt: nullableString,
     updatedAt: nullableString,

@@ -19,13 +19,18 @@ import {
   useSaveFeeTemplate,
   useSetFeeTemplateActive,
   useRecordFeeEntry,
+  useMarkFeeEntryPaid,
+  useSendFeePaymentReminder,
+  useValidateFeePaymentProof,
+  useFeeProofUrl,
   type FeeBillingTiming,
   type FeeKind,
+  type FeeEntryRow,
   type FeeTemplateRow,
 } from "../../hooks/useFees";
 import { fromKobo } from "../../utils/money";
 import { formatNaira } from "../../utils/formatting";
-import { lagosDayKeyOf, lagosToday, formatLagosDayKeyLong } from "../../utils/lagosDate";
+import { lagosToday, formatLagosDayKeyLong } from "../../utils/lagosDate";
 import type { Matter } from "../../types";
 import { useUI } from "../../contexts/UIContext";
 
@@ -60,13 +65,21 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
   const recordFeeEntry = useRecordFeeEntry();
   const saveFeeTemplate = useSaveFeeTemplate();
   const setFeeTemplateActive = useSetFeeTemplateActive();
-  const { openModal } = useUI();
+  const markFeeEntryPaid = useMarkFeeEntryPaid();
+  const sendFeePaymentReminder = useSendFeePaymentReminder();
+  const validateFeePaymentProof = useValidateFeePaymentProof();
+  const { addToast } = useUI();
 
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [starterTemplate, setStarterTemplate] = useState("");
+  // Per-row busy state for the reminder / mark-paid / proof-review actions.
+  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
+  const [expandedProofId, setExpandedProofId] = useState<string | null>(null);
+  const [proofReviewNote, setProofReviewNote] = useState("");
+  const [showSettled, setShowSettled] = useState(false);
 
   // ── the record-entry form state ───────────────────────────────────────
   const [form, setForm] = useState({
@@ -232,20 +245,106 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
     });
   };
 
-  const upcomingHearingDay = lagosDayKeyOf(matter?.nextAdjournedDate);
-  const hasUpcomingHearing = Boolean(upcomingHearingDay && upcomingHearingDay > lagosToday());
-
-  const sendPreAppearanceReminder = (entry: (typeof entries)[number]) => {
-    if (!matter || !upcomingHearingDay) return;
-    openModal("composeEmail", null, {
-      matterId,
-      subject: `Payment reminder before hearing: ${matter.title}`,
-      body:
-        `Dear Client,\n\n` +
-        `This is a reminder that ${entry.label} (${koboLabel(entry.amountKobo)}) remains unpaid ahead of the upcoming hearing on ${formatLagosDayKeyLong(upcomingHearingDay)}.\n\n` +
-        `Please contact our office to arrange payment or let us know if you have already paid.\n\nRegards`,
-    });
+  // ── Fee settlement & reminder actions (owner brief §4.2–4.5, 2026-12-16) ──
+  // The reminder is SERVER-COMPOSED: active-portal clients get the courteous
+  // reminder as an in-app portal message + push + a light "new portal
+  // message" email alert pointing at their portal; clients without an
+  // activated portal get the full courteous reminder email directly. The
+  // subject carries the full matter parties + the hearing/mention stage.
+  const handleSendReminder = async (entry: FeeEntryRow) => {
+    if (busyEntryId) return;
+    setBusyEntryId(entry._id);
+    setFormError(null);
+    try {
+      const outcome = await sendFeePaymentReminder({ entryId: entry._id });
+      if (outcome.deliveredVia === "portal+email") {
+        addToast(
+          "Reminder delivered to the client's portal inbox" +
+            (outcome.emailScheduled ? " with an email alert pointing to it." : "."),
+          { type: "success", duration: 6000 }
+        );
+      } else if (outcome.emailScheduled) {
+        addToast("Reminder email sent to the client (portal account not yet activated).", {
+          type: "success",
+          duration: 6000,
+        });
+      } else {
+        addToast("The client has no portal account and no email address on file — the reminder could not be delivered.", {
+          type: "error",
+          duration: 7000,
+        });
+      }
+    } catch (error) {
+      const message =
+        error && typeof error === "object" && "message" in error
+          ? String((error as { message?: unknown }).message)
+          : "Could not send the reminder.";
+      setFormError(message);
+    } finally {
+      setBusyEntryId(null);
+    }
   };
+
+  // "Mark as paid" — settles the fee out of the outstanding list today
+  // (Lagos). The rollups and the client's portal Paid records update
+  // reactively from the same row.
+  const handleMarkPaid = async (entry: FeeEntryRow) => {
+    if (busyEntryId) return;
+    setBusyEntryId(entry._id);
+    setFormError(null);
+    try {
+      await markFeeEntryPaid({ entryId: entry._id });
+      addToast(
+        `"${String(entry.label || "Fee")}" marked as paid — moved to Settled fees. The client's portal Paid records reflect it too.`,
+        { type: "success", duration: 6000 }
+      );
+    } catch (error) {
+      const message =
+        error && typeof error === "object" && "message" in error
+          ? String((error as { message?: unknown }).message)
+          : "Could not mark the fee as paid.";
+      setFormError(message);
+    } finally {
+      setBusyEntryId(null);
+    }
+  };
+
+  // Proof review (owner brief §4.5): the client's submitted receipt /
+  // teller / transfer confirmation. Approve settles the fee (paidOn today,
+  // paid records + balance update, client notified); Decline keeps the fee
+  // due and tells the client why.
+  const handleProofReview = async (entry: FeeEntryRow, approve: boolean) => {
+    if (busyEntryId) return;
+    setBusyEntryId(entry._id);
+    setFormError(null);
+    try {
+      await validateFeePaymentProof({
+        entryId: entry._id,
+        approve,
+        note: proofReviewNote.trim() || undefined,
+      });
+      addToast(
+        approve
+          ? `Proof validated — "${String(entry.label || "Fee")}" is now marked as paid and the client has been notified.`
+          : "Proof declined — the fee stays due and the client has been notified.",
+        { type: "success", duration: 6000 }
+      );
+      setExpandedProofId(null);
+      setProofReviewNote("");
+    } catch (error) {
+      const message =
+        error && typeof error === "object" && "message" in error
+          ? String((error as { message?: unknown }).message)
+          : "Could not review the proof.";
+      setFormError(message);
+    } finally {
+      setBusyEntryId(null);
+    }
+  };
+
+  // The signed URL for the proof currently under review (hooks stay
+  // unconditional — null id skips the query).
+  const proofReviewUrl = useFeeProofUrl(expandedProofId);
 
   return (
     <div className="rounded-lg border border-hairline bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
@@ -487,40 +586,178 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
       {entries.length === 0 ? (
         <p className="text-xs text-subtle">No fees recorded on this matter yet.</p>
       ) : (
-        <ul className="space-y-1">
-          {entries.map((entry) => (
-            <li key={String(entry._id)} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-hairline px-3 py-2 dark:border-zinc-800">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="min-w-0 max-w-full truncate text-xs font-bold text-slate-800 dark:text-zinc-100">
-                  {String(entry.label || "")}
-                </span>
-                {entry.paidOn ? (
-                  <Badge tone="success" size="sm">Paid {formatLagosDayKeyLong(String(entry.paidOn).slice(0, 10))}</Badge>
-                ) : (
-                  <Badge tone="warning" size="sm">Unpaid</Badge>
-                )}
-                <Badge tone="neutral" size="sm">{entry.feeKind === "professional_fee" ? "Professional fee" : entry.feeKind === "disbursement" ? "Disbursement" : "Type not set"}</Badge>
-                {entry.requiresPreAppearance || entry.billingTiming === "pre_appearance" ? (
-                  <Badge tone="warning" size="sm">Required before appearance</Badge>
-                ) : entry.billingTiming === "post_appearance" ? (
-                  <Badge tone="neutral" size="sm">Post-appearance</Badge>
+        (() => {
+          // ── Outstanding first, Settled collapsed (owner brief §4.4): ──
+          // unpaid fees are the working list; paid fees leave it so the
+          // outstanding list never piles up. Totals above are computed from
+          // ALL entries, so the rollups stay exact.
+          const unpaidEntries = entries.filter((e) => !e.paidOn);
+          const settledEntries = entries.filter((e) => e.paidOn);
+          const renderFeeRow = (entry: FeeEntryRow, settled: boolean) => {
+            const proofStatus = entry.paymentProofStatus || null;
+            const isBusy = busyEntryId === entry._id;
+            return (
+              <li key={String(entry._id)} className="rounded-md border border-hairline px-3 py-2 dark:border-zinc-800">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="min-w-0 max-w-full truncate text-xs font-bold text-slate-800 dark:text-zinc-100">
+                      {String(entry.label || "")}
+                    </span>
+                    {settled ? (
+                      <Badge tone="success" size="sm">Paid {formatLagosDayKeyLong(String(entry.paidOn).slice(0, 10))}</Badge>
+                    ) : (
+                      <Badge tone="warning" size="sm">Unpaid</Badge>
+                    )}
+                    {settled && entry.paidVia === "portal_proof" ? (
+                      <Badge tone="neutral" size="sm">Client proof validated</Badge>
+                    ) : null}
+                    {settled && entry.paidVia === "manual" ? (
+                      <Badge tone="neutral" size="sm">Marked paid</Badge>
+                    ) : null}
+                    {!settled && proofStatus === "submitted" ? (
+                      <Badge tone="warning" size="sm">Proof submitted — review</Badge>
+                    ) : null}
+                    {!settled && proofStatus === "rejected" ? (
+                      <Badge tone="neutral" size="sm">Proof declined</Badge>
+                    ) : null}
+                    <Badge tone="neutral" size="sm">{entry.feeKind === "professional_fee" ? "Professional fee" : entry.feeKind === "disbursement" ? "Disbursement" : "Type not set"}</Badge>
+                    {entry.requiresPreAppearance || entry.billingTiming === "pre_appearance" ? (
+                      <Badge tone="warning" size="sm">Required before appearance</Badge>
+                    ) : entry.billingTiming === "post_appearance" ? (
+                      <Badge tone="neutral" size="sm">Post-appearance</Badge>
+                    ) : null}
+                    <span className="text-2xs text-subtle">
+                      incurred {formatLagosDayKeyLong(String(entry.incurredOn || "").slice(0, 10))}
+                    </span>
+                    {!settled && entry.lastReminderAt ? (
+                      <span className="text-2xs text-subtle">
+                        reminder sent {formatLagosDayKeyLong(String(entry.lastReminderAt).slice(0, 10))}
+                        {typeof entry.reminderCount === "number" && entry.reminderCount > 1 ? ` (${entry.reminderCount})` : ""}
+                      </span>
+                    ) : null}
+                    {entry.notes ? <span className="min-w-0 max-w-full truncate text-2xs text-subtle">{String(entry.notes)}</span> : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-slate-600 dark:text-zinc-300">{koboLabel(entry.amountKobo)}</span>
+                    {!settled && proofStatus === "submitted" ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={Boolean(busyEntryId) && !isBusy}
+                        onClick={() => {
+                          setExpandedProofId((v) => (v === entry._id ? null : entry._id));
+                          setProofReviewNote("");
+                        }}
+                      >
+                        {expandedProofId === entry._id ? "Hide proof" : "Review proof"}
+                      </Button>
+                    ) : null}
+                    {!settled ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        disabled={Boolean(busyEntryId) && !isBusy}
+                        onClick={() => void handleSendReminder(entry)}
+                        title="Portal message + email alert for active-portal clients; direct email otherwise. Subject carries the full matter parties and the hearing/mention stage."
+                      >
+                        Send payment reminder
+                      </Button>
+                    ) : null}
+                    {!settled ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        type="button"
+                        disabled={Boolean(busyEntryId) && !isBusy}
+                        onClick={() => void handleMarkPaid(entry)}
+                        title="Settle this fee today — it moves to Settled fees and the client's portal Paid records update."
+                      >
+                        {isBusy ? "Saving…" : "Mark as paid"}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* ── Proof review panel (submitted proofs only) ── */}
+                {!settled && proofStatus === "submitted" && expandedProofId === entry._id ? (
+                  <div className="mt-2 space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 dark:border-amber-900/40 dark:bg-amber-900/15">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
+                      <span className="font-bold">{String(entry.paymentProofFileName || "payment proof")}</span>
+                      <span className="text-2xs">
+                        submitted by {String(entry.paymentProofSubmittedByName || "the client")}
+                        {entry.paymentProofSubmittedAt
+                          ? ` · ${new Date(String(entry.paymentProofSubmittedAt)).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`
+                          : ""}
+                      </span>
+                      {proofReviewUrl ? (
+                        <a href={proofReviewUrl} target="_blank" rel="noopener noreferrer" className="text-2xs font-bold text-amber-700 underline dark:text-amber-300">
+                          View proof file →
+                        </a>
+                      ) : null}
+                    </div>
+                    {entry.paymentProofNote ? (
+                      <p className="text-xs text-amber-800 dark:text-amber-200">Client note: {String(entry.paymentProofNote)}</p>
+                    ) : null}
+                    <Input
+                      label="Note to the client (optional)"
+                      value={proofReviewNote}
+                      onChange={(e) => setProofReviewNote(e.target.value)}
+                      placeholder="Confirmed against our bank statement / the teller is unreadable — please re-upload"
+                      inputClassName="text-sm"
+                    />
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button variant="secondary" size="sm" type="button" disabled={Boolean(busyEntryId) && !isBusy} onClick={() => void handleProofReview(entry, false)}>
+                        Decline — fee stays due
+                      </Button>
+                      <Button variant="primary" size="sm" type="button" disabled={Boolean(busyEntryId) && !isBusy} onClick={() => void handleProofReview(entry, true)}>
+                        Validate — mark as paid
+                      </Button>
+                    </div>
+                  </div>
                 ) : null}
-                <span className="text-2xs text-subtle">
-                  incurred {formatLagosDayKeyLong(String(entry.incurredOn || "").slice(0, 10))}
-                </span>
-                {entry.notes ? <span className="min-w-0 max-w-full truncate text-2xs text-subtle">{String(entry.notes)}</span> : null}
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-600 dark:text-zinc-300">{koboLabel(entry.amountKobo)}</span>
-                {!entry.paidOn && (entry.requiresPreAppearance || entry.billingTiming === "pre_appearance") && hasUpcomingHearing ? (
-                  <Button variant="secondary" size="sm" type="button" onClick={() => sendPreAppearanceReminder(entry)}>
-                    Send payment reminder
+              </li>
+            );
+          };
+
+          return (
+            <div className="space-y-2">
+              {unpaidEntries.length > 0 ? (
+                <ul className="space-y-1">
+                  {unpaidEntries.map((entry) => renderFeeRow(entry, false))}
+                </ul>
+              ) : (
+                <p className="text-xs text-subtle">Nothing outstanding — every recorded fee on this matter is settled.</p>
+              )}
+
+              {settledEntries.length > 0 ? (
+                <div className="rounded-md border border-hairline dark:border-zinc-800">
+                  <Button
+                    variant="bare"
+                    size="sm"
+                    fullWidth
+                    onClick={() => setShowSettled((v) => !v)}
+                    className="flex items-center justify-between px-3 py-2 text-left font-medium"
+                  >
+                    <span className="text-2xs font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400">
+                      Settled fees ({settledEntries.length})
+                    </span>
+                    <span className="text-2xs text-subtle">{showSettled ? "Hide" : "Show"}</span>
                   </Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
+                  <p className="px-3 pb-2 text-2xs text-subtle">
+                    Paid fees live here — and in the client&apos;s Paid records in their portal, so the outstanding list stays clean.
+                  </p>
+                  {showSettled ? (
+                    <ul className="space-y-1 px-1 pb-1">
+                      {settledEntries.map((entry) => renderFeeRow(entry, true))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })()
       )}
     </div>
   );

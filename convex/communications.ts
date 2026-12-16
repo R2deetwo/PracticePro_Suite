@@ -311,9 +311,22 @@ export const sendEmailCore = internalAction({
     }
 
     try {
-      const replyTo = args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
-        ? [{ email: String(args.replyTo).trim() }]
-        : undefined;
+      // BREVO replyTo SHAPE FIX (owner report 2026-12-16: Brevo API error
+      // (400) {"code":"invalid_parameter","message":"replyTo is not valid"}):
+      // Brevo's v3/smtp/email schema types `replyTo` as a SINGLE OBJECT
+      // { email, name } — NOT the array shape that `to`/`cc`/`bcc` use. The
+      // array here made Brevo reject EVERY send that carried a reply-to,
+      // silently killing the email channel. It is now only included when the
+      // caller's address is a well-formed email (regex-validated) and always
+      // as the object shape Brevo expects; otherwise the field is omitted
+      // entirely and Brevo defaults replies to the verified sender address.
+      const replyToObject =
+        args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
+          ? {
+              email: String(args.replyTo).trim(),
+              name: (args.senderName || "PracticePro").toString().slice(0, 90),
+            }
+          : undefined;
       const cc = args.cc && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.cc).trim())
         ? [{ email: String(args.cc).trim() }]
         : undefined;
@@ -331,7 +344,7 @@ export const sendEmailCore = internalAction({
           },
           to: [{ email: String(args.to).trim(), name: (args.toName || args.to).toString().slice(0, 90) }],
           ...(cc ? { cc } : {}),
-          ...(replyTo ? { replyTo } : {}),
+          ...(replyToObject ? { replyTo: replyToObject } : {}),
           subject: args.subject,
           htmlContent: args.htmlContent,
           ...(args.attachment

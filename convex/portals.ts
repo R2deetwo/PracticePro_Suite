@@ -78,7 +78,10 @@ function portalCallerAliases(caller: any): Set<string> {
 // messages, invoices) key on the CONTACT id, not the user id — the alias
 // set must cover both shapes so identity rebinding preserves legacy data
 // while still refusing every foreign id.
-async function portalCallerExtendedAliases(
+// EXPORTED (2026-12-16): the fee module's portal reads (getClientFeesForPortal,
+// submitFeePaymentProof) resolve the same contact↔caller binding — one
+// implementation, one behaviour.
+export async function portalCallerExtendedAliases(
   ctx: any,
   caller: any,
   firmId?: string
@@ -5113,8 +5116,12 @@ export const getClientMattersByUserId = query({
  * getOrCreateConversation — Finds or creates a portal conversation for a
  * specific portal user + firm pair. Conversations are 1:1 between a portal
  * user and the firm. If a matterId is provided, it scopes the conversation.
+ *
+ * EXPORTED (2026-12-16): the fee module reuses this one conversation
+ * resolver for fee reminders / proof threads — clients get ONE thread with
+ * the firm, and payment conversations land in the same inbox.
  */
-async function getOrCreateConversation(
+export async function getOrCreateConversation(
   ctx: any,
   args: {
     firmId: string;
@@ -5196,6 +5203,14 @@ export const sendPortalMessage = mutation({
     propertyId: v.optional(v.string()),
     unitId: v.optional(v.string()),
     matterId: v.optional(v.string()),
+    // ── ADMIN → CLIENT PORTAL FIX (2026-12-16, owner brief §1) ──────────
+    // When STAFF send to a CLIENT's portal, the conversation must key on the
+    // CLIENT's portal user id — previously an admin-origin message without a
+    // unitId keyed the thread on the ADMIN's own id, so the client never saw
+    // it. The caller passes the client contact's linked portal userId
+    // (contact.userId) here; it is validated to belong to the same firm
+    // before use. Tenant sends via unitId keep working unchanged.
+    participantId: v.optional(v.string()),
     // CRITICAL: Pass the active conversation ID to ensure messages continue in
     // the same thread. Without this, the backend might create a new conversation.
     conversationId: v.optional(v.string()),
@@ -5279,6 +5294,33 @@ export const sendPortalMessage = mutation({
       } catch (e) {
         // Best-effort — if lookup fails, fall back to senderId
         console.warn("[sendPortalMessage] Failed to resolve tenant userId from unitId:", e);
+      }
+    }
+
+    // ── ADMIN → CLIENT PORTAL (2026-12-16): staff messaging a CLIENT's ──
+    // portal inbox passes the client contact's linked portal userId
+    // (contact.userId). The id is verified to be a real user of THIS firm
+    // with a portal role before the thread keys on it — otherwise the
+    // caller-supplied value is ignored (same refuse-foreign-ids rule the
+    // rest of this module applies). It takes precedence over the unitId
+    // lookup: an explicit, validated recipient id outranks a best-effort
+    // unit-to-tenant guess.
+    if (isAdminMessage && args.participantId) {
+      try {
+        const candidate: any = await ctx.db.get(args.participantId as any);
+        const candidateFirm = String(candidate?.firmId || "");
+        const candidateRole = String(candidate?.role || "");
+        const isPortalRole = candidateRole === "Client" || candidateRole === "Tenant" || candidateRole === "Portal User";
+        if (candidate && candidateFirm === String(args.firmId) && isPortalRole) {
+          effectiveParticipantId = String(candidate._id);
+          effectiveParticipantName = candidate.name || args.senderName;
+          effectiveParticipantEmail = candidate.email || effectiveParticipantEmail;
+          effectiveParticipantRole = candidateRole;
+        } else {
+          console.warn("[sendPortalMessage] participantId is not a portal user of this firm — ignored.");
+        }
+      } catch (e) {
+        console.warn("[sendPortalMessage] Failed to resolve participantId:", e);
       }
     }
 
@@ -8001,8 +8043,12 @@ export const getFirmPortalInvitesInternal = internalQuery({
  * buildLightModeNotificationEmail — Generates a professional light-mode HTML
  * email for any notification type. NOT used for portal invitations (which
  * retain their dark theme).
+ *
+ * EXPORTED (2026-12-16): the fee module's reminder/validation emails use
+ * this same branded template — every client-facing notification email
+ * renders from ONE builder.
  */
-function buildLightModeNotificationEmail(opts: {
+export function buildLightModeNotificationEmail(opts: {
   recipientName: string;
   subject: string;
   bodyContent: string;

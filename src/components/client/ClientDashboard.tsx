@@ -15,6 +15,10 @@ import { openHtmlInNewWindow, escapeHtml } from '../../utils/safePrintWindow';
 import { surfaceUploadError, uploadBlobToConvex } from '../../utils/convexUpload';
 import { formatNaira as formatNairaShared } from '../../utils/formatting';
 import { invoiceTotalAmount as invTotal, invoiceOutstanding as invOutstanding } from '../../utils/invoiceFinancials';
+// ── FEE VISIBILITY + PAYMENT PROOF (owner brief 2026-12-16 §4.5): the
+// sanctioned fee family hook — the client's due fees + paid records and the
+// proof upload all ride the same fee wrappers every other surface uses.
+import { useClientPortalFees, useSubmitFeePaymentProof, type ClientPortalFeeRow } from '../../hooks/useFees';
 import {
     MattersIcon, PlusIcon, LockClosedIcon, DocumentIcon,
     ChatAltIcon, ClockIcon, CheckCircleIcon,
@@ -25,6 +29,8 @@ import {
 import { Receipt } from 'lucide-react';
 import { timeAgo, getInitials } from '../../utils/colorUtils';
 import { useConfirm } from '../ui/ConfirmDialog';
+// ADR-0004: the portal's new fee-proof controls ride the shared primitives.
+import { Button, Input } from '../ui';
 import { ServiceTypePicker } from '../portal/ServiceTypePicker';
 import { PortalFontSizeControl } from '../portal/PortalFontSizeControl';
 // UNIFIED PASS (2026-12-15): the Clients' Portal shell wears ONLY the
@@ -1641,6 +1647,61 @@ const ClientDashboard: React.FC = () => {
     // so the button did nothing. Now it opens a printable receipt modal.)
     const [receiptInvoice, setReceiptInvoice] = useState<any | null>(null);
     const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+
+    // ── Financials: FEE VISIBILITY + PAYMENT PROOF (owner brief §4.5) ──
+    // Fees recorded on the client's matters now surface under Financials →
+    // Fees & Charges (what is due, the matter + hearing context, and the
+    // status) — no longer only as an activity line item. The client can
+    // submit payment proof (receipt / teller / transfer confirmation)
+    // against any due fee; the legal team reviews it in the matter's Fees
+    // card, and validation settles the fee into Paid records.
+    const { fees: clientFees, isLoading: clientFeesLoading } = useClientPortalFees(clientContactId);
+    const submitFeeProof = useSubmitFeePaymentProof();
+    const [expandedFeeId, setExpandedFeeId] = useState<string | null>(null);
+    const [feeProofNote, setFeeProofNote] = useState('');
+    const [feeProofBusyId, setFeeProofBusyId] = useState<string | null>(null);
+    const feeProofFileRef = useRef<HTMLInputElement>(null);
+    const [pendingProofFeeId, setPendingProofFeeId] = useState<string | null>(null);
+
+    const openFeeProofPicker = (feeId: string) => {
+        if (feeProofBusyId) return;
+        setPendingProofFeeId(feeId);
+        setExpandedFeeId(feeId);
+        // Deferred so the click gesture completes before the picker opens.
+        requestAnimationFrame(() => feeProofFileRef.current?.click());
+    };
+
+    const handleFeeProofFile = async (file: File | undefined | null) => {
+        const feeId = pendingProofFeeId;
+        if (!file || !feeId || !effectiveFirmId) return;
+        setFeeProofBusyId(feeId);
+        try {
+            // Same portal-scoped storage pipeline as document/message uploads
+            // (generateUploadUrl → PUT → storage id). Offline cannot queue —
+            // single-use URLs.
+            if (!navigator.onLine) {
+                throw new Error("You're offline. Uploading payment proof requires internet — please reconnect and try again.");
+            }
+            const storageId = await uploadBlobToConvex(file, () =>
+                generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined })
+            );
+            await submitFeeProof({
+                entryId: feeId,
+                storageId,
+                fileName: file.name,
+                note: feeProofNote.trim() || undefined,
+            });
+            addToast('Payment proof submitted — your legal team will review and confirm it shortly.', { type: 'success', duration: 6000 });
+            setExpandedFeeId(null);
+            setFeeProofNote('');
+        } catch (err: any) {
+            surfaceUploadError(addToast, file, err, 10);
+        } finally {
+            setFeeProofBusyId(null);
+            setPendingProofFeeId(null);
+            if (feeProofFileRef.current) feeProofFileRef.current.value = '';
+        }
+    };
     // Cancel request state
     const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(null);
     const [cancelNote, setCancelNote] = useState('');
@@ -2073,6 +2134,11 @@ const ClientDashboard: React.FC = () => {
             : invoices
                 .filter(inv => String(inv.status || '').toLowerCase() === 'paid')
                 .reduce((sum, inv) => sum + invTotal(inv), 0);
+        // Fees & Charges rollups (owner brief §4.5): what is DUE across the
+        // client's matters — integer-kobo sums, never floats — and the paid
+        // history total the validated proofs settle into.
+        const dueFees = clientFees.filter((f: ClientPortalFeeRow) => !f.paidOn);
+        const feesDueTotal = dueFees.reduce((sum: number, f: ClientPortalFeeRow) => sum + (typeof f.amountKobo === 'number' ? f.amountKobo : 0), 0);
         const formatNaira = (n: number) => formatNairaShared(n, { withSymbol: true });
 
         const getStatusBadge = (status: string) => {
@@ -2096,7 +2162,7 @@ const ClientDashboard: React.FC = () => {
                 <div>
                     <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Financials</h2>
                     <p className="text-sm text-slate-500 dark:text-zinc-400">
-                        Your invoices and payment history.
+                        Fees and invoices your legal team recorded, and your payment history.
                     </p>
                 </div>
 
@@ -2114,6 +2180,180 @@ const ClientDashboard: React.FC = () => {
                             {formatNaira(totalPaid)}
                         </p>
                     </div>
+                </div>
+
+                {/* ══ Fees & Charges (owner brief §4.5) ═══════════════════════
+                    Fees recorded on your matters now appear HERE — what is
+                    due, the matter + hearing context, and the status — not
+                    just as an activity line item. Upload your payment proof
+                    (receipt / teller / transfer confirmation) against any due
+                    fee and your legal team will validate it into Paid
+                    records. */}
+                <div>
+                    <div className="flex items-center justify-between mb-3">
+                        <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Fees &amp; Charges</h3>
+                        {dueFees.length > 0 && (
+                            <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                                {formatNaira(feesDueTotal)} due
+                            </span>
+                        )}
+                    </div>
+                    {/* Hidden file input — the one picker every "Upload proof" button routes through. */}
+                    <Input
+                        ref={feeProofFileRef}
+                        type="file"
+                        accept="image/*,.pdf"
+                        aria-label="Attach payment proof"
+                        styleVariant="bare"
+                        inputClassName="hidden"
+                        containerClassName="hidden"
+                        onChange={(e) => void handleFeeProofFile(e.target.files?.[0])}
+                    />
+                    {clientFeesLoading ? (
+                        <div className="space-y-2">
+                            {[1, 2].map(i => (
+                                <div key={i} className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-4">
+                                    <div className="flex-1 space-y-2">
+                                        <Skeleton variant="text" className="h-4 w-3/4" />
+                                        <Skeleton variant="text" className="h-3 w-1/2" />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    ) : clientFees.length === 0 ? (
+                        <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-6 text-center">
+                            <p className="text-sm font-semibold text-slate-700 dark:text-zinc-300 mb-1">No fees recorded</p>
+                            <p className="text-xs text-slate-500 dark:text-zinc-400">
+                                Fees your legal team records on your matters will appear here.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="space-y-2">
+                            {clientFees.map((fee: ClientPortalFeeRow) => {
+                                const feeId = String(fee._id);
+                                const isPaid = Boolean(fee.paidOn);
+                                const proofStatus = fee.paymentProofStatus || null;
+                                const isExpanded = expandedFeeId === feeId;
+                                const fmtDay = (d: string | null) => {
+                                    if (!d) return '';
+                                    try { return new Date(d).toLocaleDateString('en-GB'); } catch { return String(d); }
+                                };
+                                return (
+                                    <div key={feeId} className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                                        <div className="p-4 flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-sm text-slate-800 dark:text-zinc-200 truncate">
+                                                    {fee.label || 'Fee'}
+                                                </p>
+                                                {fee.matter && (
+                                                    <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                                                        {fee.matter.title}
+                                                        {fee.matter.stage ? ` · ${fee.matter.stage}` : ''}
+                                                        {fee.matter.nextAdjournedDate ? ` · next hearing ${fmtDay(fee.matter.nextAdjournedDate)}` : ''}
+                                                    </p>
+                                                )}
+                                                <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5">
+                                                    recorded {fmtDay(fee.incurredOn)}
+                                                    {isPaid ? ` · paid ${fmtDay(fee.paidOn)}` : ''}
+                                                </p>
+                                            </div>
+                                            <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                                                <p className="font-bold text-sm text-slate-800 dark:text-zinc-200">
+                                                    {formatNairaShared((typeof fee.amountKobo === 'number' ? fee.amountKobo : 0) / 100, { withSymbol: true })}
+                                                </p>
+                                                {isPaid ? (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400">
+                                                        Paid{fee.paidVia === 'portal_proof' ? ' · proof validated' : ''}
+                                                    </span>
+                                                ) : proofStatus === 'submitted' ? (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                                                        Proof submitted — awaiting review
+                                                    </span>
+                                                ) : proofStatus === 'rejected' ? (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400">
+                                                        Proof needs attention
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400">
+                                                        Due
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Rejected-proof reason: keep the client oriented */}
+                                        {!isPaid && proofStatus === 'rejected' && fee.paymentProofFileName && (
+                                            <div className="px-4 pb-2 text-2xs text-rose-600 dark:text-rose-400">
+                                                Your uploaded "{fee.paymentProofFileName}" could not be confirmed{fee.paymentProofNote ? ` — "${fee.paymentProofNote}"` : ''}. Please contact your legal team or upload a clearer proof below.
+                                            </div>
+                                        )}
+
+                                        {/* Upload proof (unpaid fees only) */}
+                                        {!isPaid && (
+                                            <div className="px-4 pb-3">
+                                                {isExpanded ? (
+                                                    <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-zinc-700">
+                                                        <Input
+                                                            type="text"
+                                                            value={feeProofNote}
+                                                            onChange={(e) => setFeeProofNote(e.target.value)}
+                                                            aria-label="Optional note about this payment"
+                                                            placeholder="Optional note — e.g. paid via GTBank transfer on 16/12/2026"
+                                                            styleVariant="bare"
+                                                            inputClassName="w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-zinc-200 focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400"
+                                                        />
+                                                        <div className="flex gap-2">
+                                                            <Button
+                                                                variant="success"
+                                                                size="sm"
+                                                                fullWidth
+                                                                loading={feeProofBusyId === feeId}
+                                                                disabled={Boolean(feeProofBusyId) && feeProofBusyId !== feeId}
+                                                                onClick={() => openFeeProofPicker(feeId)}
+                                                                icon={UploadIcon}
+                                                                className="py-2.5 flex-1 font-bold"
+                                                            >
+                                                                Attach receipt / teller / transfer confirmation
+                                                            </Button>
+                                                            <Button
+                                                                variant="secondary"
+                                                                size="sm"
+                                                                onClick={() => { setExpandedFeeId(null); setFeeProofNote(''); }}
+                                                                className="py-2.5"
+                                                            >
+                                                                Cancel
+                                                            </Button>
+                                                        </div>
+                                                        <p className="text-2xs text-slate-400 dark:text-zinc-500 text-center">
+                                                            A photo or PDF of your receipt, bank teller or transfer confirmation. Your legal team reviews it and marks the fee paid.
+                                                        </p>
+                                                    </div>
+                                                ) : (
+                                                    <Button
+                                                        variant="success"
+                                                        size="sm"
+                                                        fullWidth
+                                                        icon={UploadIcon}
+                                                        onClick={() => { setExpandedFeeId(feeId); setFeeProofNote(''); }}
+                                                        className="py-2"
+                                                    >
+                                                        Upload payment proof
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {/* Paid records link-out (validated proofs) */}
+                                        {isPaid && fee.paidVia === 'portal_proof' && fee.paymentProofFileName && (
+                                            <div className="px-4 pb-3 text-2xs text-slate-400 dark:text-zinc-500">
+                                                Validated from your uploaded proof "{fee.paymentProofFileName}" — this payment now appears in your paid history below.
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
 
                 {/* Invoice List */}

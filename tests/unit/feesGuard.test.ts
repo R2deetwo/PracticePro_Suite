@@ -137,7 +137,7 @@ describe("D3: the surfaces", () => {
     expect(card).toContain('placeholder="Filing fee / Service fee / Registry search"');
   });
 
-  it("offers standard fee labels, exclusive modes, and an upcoming-hearing reminder", () => {
+  it("offers standard fee labels, exclusive modes, and the portal-first reminder", () => {
     const card = read("src/components/details/FeesCard.tsx");
     for (const label of [
       "Appearance Fee",
@@ -151,8 +151,27 @@ describe("D3: the surfaces", () => {
     }
     expect(card).toContain("setShowRecordForm(false)");
     expect(card).toContain("setShowTemplates(false)");
-    expect(card).toContain("openModal(\"composeEmail\"");
+    // 2026-12-16 (owner brief §4.2): the reminder is SERVER-COMPOSED and
+    // delivered portal-first — the old client-side composeEmail handoff is
+    // retired. The card pins the sanctioned hooks for reminder, settlement
+    // and proof review.
+    expect(card).toContain("useSendFeePaymentReminder(");
+    expect(card).toContain("useMarkFeeEntryPaid(");
+    expect(card).toContain("useValidateFeePaymentProof(");
     expect(card).toContain("Send payment reminder");
+    expect(card).toContain("Mark as paid");
+    expect(card).not.toContain('openModal("composeEmail"');
     expect(card).toContain('billingTiming: "pre_appearance"');
+  });
+
+  it("the client portal sees due fees + paid records and can submit payment proof", () => {
+    const hooks = read("src/hooks/useFees.ts");
+    expect(hooks).toContain("useClientPortalFees");
+    expect(hooks).toContain("useSubmitFeePaymentProof");
+    const dashboard = read("src/components/client/ClientDashboard.tsx");
+    expect(dashboard).toContain("useClientPortalFees(clientContactId)");
+    expect(dashboard).toContain("Upload payment proof");
+    // the portal Financials section exists with its due-fees rollup
+    expect(dashboard).toContain("Fees &amp; Charges");
   });
 });

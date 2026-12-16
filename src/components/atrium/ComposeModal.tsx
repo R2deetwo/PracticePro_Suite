@@ -11,8 +11,6 @@ import { useDataActions } from '../../contexts/DataContext';
 import { AutomationMessageType, AutomationChannel } from '../../types';
 import { useFeatures } from '../../hooks/useFeatures';
 import { translateError } from '../../utils/errorTranslator';
-import { getGeminiApiKey, AI_CONFIG } from '../../utils/aiUtils';
-import { directGemini } from '../../services/aiTransport';
 import { usePropertyGroups, UnitOption } from '../../hooks/usePropertyGroups';
 import { resolveFinancials, parseMoneyInput } from '../../utils/messageFinancials';
 import { buildMoveInBreakdown, MoveInBreakdownRow } from '../../utils/propertyPayload';
@@ -26,6 +24,13 @@ export { buildMessage } from '../../utils/messageTemplates';
 import { PenLine, Calendar, AlertTriangle, Receipt, Zap, Lock, Wallet, ClipboardList, Users, Gift, Wrench, Megaphone, FileText, ChevronDown, ChevronUp, X, Clock, Radio, Building2, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 
 import { Z_CLASS } from '../../overlays/constants';
+// ── VOX (owner brief 2026-12-16 §2): the New Message composer dictates with
+// Aloa Vox — the streaming two-stage engine (live words while speaking, then
+// the Wispr-Flow refinement pass) with the standard Reformat / Raw controls
+// mounted right in the message-content bar. Replaces the retired Gemini
+// "AI DRAFT / AI draft assistant" control.
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
 // ── Icons ─────────────────────────────────────────────────────────────────
 const SendIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
@@ -88,6 +93,11 @@ export interface ComposeModalPrefill {
   // reply handoff — the user typed a reply before hitting send) seed the
   // composer with it instead of discarding it when the modal opens.
   message?: string;
+  // ── PORTAL-DEFAULT (owner brief 2026-12-16 §1): contacts with an ACTIVE
+  // portal account carry their linked portal user id so the Portal channel
+  // can key the conversation on the CLIENT's identity (the admin's own id
+  // would leave the client unable to see the thread).
+  portalUserId?: string;
 }
 
 // ── Selectable Recipient type ────────────────────────────────────────────
@@ -111,6 +121,9 @@ interface SelectableRecipient {
   tenantName?: string;
   tenantPhone?: string;
   tenantEmail?: string;
+  /** The linked portal account's user id (contacts with an activated
+   *  portal) — the recipient key for Portal-channel sends. */
+  portalUserId?: string;
   rentAmount?: number;
   propertyAddress?: string;
   propertyId?: string;
@@ -195,10 +208,6 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
   // fields were populated from the selected resident's record, so the UI
   // can tell the user where the figures came from and that they can edit.
   const [autoFilledFrom, setAutoFilledFrom] = useState<string | null>(null);
-  // AI Drafting Assistant state
-  const [showAiDraft, setShowAiDraft] = useState(false);
-  const [aiDraftPrompt, setAiDraftPrompt] = useState('');
-  const [isAiDrafting, setIsAiDrafting] = useState(false);
   const [countryCode, setCountryCode] = useState('+234');
   const [amount, setAmount] = useState(() => prefill?.rentAmount ? String(prefill.rentAmount) : '');
   // Prefilled message body (inbox reply handoff): marked as user-edited
@@ -272,6 +281,10 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
 
   // Also include client contacts (for legal/unified firms) — allows
   // composing messages to clients, not just residents.
+  // PORTAL-DEFAULT (owner brief 2026-12-16 §1): each client carries the
+  // portal user id linked on their contact record (contact.userId — stamped
+  // when they accepted their invite) so the Portal channel can address the
+  // client's own portal inbox.
   const clientRecipients = useMemo(() =>
     (contacts || [])
       .filter((c: any) => c.email || c.phone)
@@ -282,6 +295,7 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
         tenantName: c.name,
         tenantPhone: c.phone,
         tenantEmail: c.email,
+        portalUserId: (c as any).userId || undefined,
         rentAmount: 0,
         propertyAddress: '',
         serviceCharge: 0,
@@ -389,12 +403,32 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
 
   // Get the "primary" recipient for template building (first selected, or "General")
   const primaryRecipient = selectedRecipients[0];
-  const effectiveTenantName = isMultiRecipient 
-    ? 'Resident' 
+  const effectiveTenantName = isMultiRecipient
+    ? 'Resident'
     : (primaryRecipient?.tenantName || prefill?.tenantName || '');
-  const effectiveUnitLabel = isMultiRecipient 
-    ? 'All Residents' 
+  const effectiveUnitLabel = isMultiRecipient
+    ? 'All Residents'
     : (primaryRecipient?.label || primaryRecipient?.propertyAddress || prefill?.unitName || 'General');
+
+  // ── VOX dictation (owner brief 2026-12-16 §2) — replaces the retired ──
+  // "AI DRAFT / AI draft assistant": the composer dictates with Aloa Vox,
+  // words stream live, then the standard refinement pass polishes the text
+  // in place (Reformat / Raw / Retry chips ride along via VoxTrigger).
+  // Declared here so the entityContext reads the resolved recipient.
+  const composeVox = useStreamingVox({
+    surface: 'message',
+    entityContext: [
+      { key: 'Recipient', value: effectiveTenantName || 'the recipient' },
+      { key: 'Channel', value: channel === 'portal' ? 'Client portal message' : channel === 'email' ? 'Email' : channel === 'whatsapp' ? 'WhatsApp' : 'In-app message' },
+      ...(coreState.firmDetails?.name ? [{ key: 'Firm', value: coreState.firmDetails.name }] : []),
+    ],
+    getText: () => customText,
+    onText: (text: string) => {
+      setCustomText(text);
+      setIsEdited(true);
+    },
+    onError: (message: string, opts?: { type?: 'error' | 'info' }) => onToast(message),
+  });
 
   // ── Type-driven financials ───────────────────────────────────────────
   // USER FEEDBACK (2026-09-08): "I'm talking about the service charge but
@@ -547,62 +581,6 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
       setCustomText(generated);
     }
   }, [msgType, effectiveUnitLabel, effectiveTenantName, amount, serviceCharge, legalFee, agencyFee, cautionDeposit, dueDate, isEdited, coreState.firmDetails?.automationSettings?.automationTemplates]);
-
-  // ── AI Drafting Assistant ────────────────────────────────────────────
-  const handleAiDraft = async () => {
-    if (!aiDraftPrompt.trim() || isAiDrafting) return;
-    setIsAiDrafting(true);
-    try {
-      // B2 FIX: use shared getGeminiApiKey() which reads from in-memory state
-      // (set by AuthContext from server) instead of reading localStorage directly.
-      const apiKey = getGeminiApiKey() || '';
-      if (!apiKey) {
-        // FIX (TS2304): addToast/showToast never existed in this scope —
-        // ComposeModal's toast API is the onToast prop (single string arg).
-        onToast('AI key not configured. Set your Gemini API key in Settings.');
-        setIsAiDrafting(false);
-        return;
-      }
-
-      const context = [
-        `Recipient: ${effectiveTenantName}`,
-        effectiveUnitLabel ? `Unit: ${effectiveUnitLabel}` : '',
-        amount ? `Rent: ₦${amount}` : '',
-        serviceCharge ? `Service Charge: ₦${serviceCharge}` : '',
-        dueDate ? `Due Date: ${dueDate}` : '',
-        `Message Type: ${msgType}`,
-        `Firm: ${coreState.firmDetails?.name || 'Management'}`,
-      ].filter(Boolean).join('\n');
-
-      const systemPrompt = `You are a professional property management assistant in Nigeria. Write a concise, direct, and highly professional message based on the user's instructions. No fluff, no emojis, no excessive pleasantries. Get straight to the point. Keep it under 150 words. Use Nigerian English spelling and Naira (₦) symbol where relevant.\n\nContext:\n${context}`;
-
-      const response = await directGemini(apiKey, `models/${AI_CONFIG.gemini.defaultModel}`, 'generateContent', {
-        contents: [{ parts: [{ text: aiDraftPrompt.trim() }] }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        generationConfig: { temperature: 0.7, maxOutputTokens: 300 },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const draft = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (draft) {
-          setCustomText(draft);
-          setIsEdited(true);
-          setShowAiDraft(false);
-          setAiDraftPrompt('');
-          onToast('AI draft generated. Review and edit before sending.');
-        } else {
-          onToast('AI returned empty response. Try rephrasing.');
-        }
-      } else {
-        onToast('AI request failed. Check your API key.');
-      }
-    } catch (e: any) {
-      onToast(`AI draft error: ${e?.message || 'Failed'}`);
-    } finally {
-      setIsAiDrafting(false);
-    }
-  };
 
   // ── Close dropdown on outside click ──────────────────────────────────
   useEffect(() => {
@@ -866,12 +844,25 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
               sendResult = { success: false, error: inAppErr.message };
             }
           } else if (channel === 'portal') {
-            // Send message to tenant's portal inbox.
+            // Send message to the recipient's portal inbox.
             // MESSAGING SYNC FIX: Pass propertyId alongside unitId so the
             // backend's getOrCreateConversation can correctly resolve the
             // resident's conversation thread. Previously only unitId was
             // passed, which could cause duplicate threads if the participantId
             // lookup via unit.tenantEmail failed.
+            // PORTAL-DEFAULT FIX (owner brief 2026-12-16 §1): CLIENT
+            // recipients must key the thread on the CLIENT's portal user id
+            // (contact.userId) — keying it on the sender's own id left the
+            // client unable to see the thread. Contacts without an activated
+            // portal account fail honestly instead of vanishing into a
+            // thread nobody can open.
+            const recipientPortalUserId = r.portalUserId || (r as any).portalUserId;
+            if (r.recipientType === 'client' && !recipientPortalUserId) {
+              resultRow.contact = '—';
+              resultRow.error = `${name} has not activated their portal account yet — invite them to the portal first (Contacts → Invite to Portal), or use the Email channel.`;
+              results.push(resultRow);
+              continue;
+            }
             try {
               await convex.mutation(api.portals.sendPortalMessage, {
                 firmId,
@@ -881,8 +872,17 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
                 sessionToken: bearerToken ?? undefined,
                 subject: getMsgTypeLabel(msgType),
                 content: personalizedMessage,
-                propertyId: r.propertyId || undefined,
-                unitId: r.id || undefined,
+                // unitId is a PROPERTY-UNIT key — client recipients are not
+                // units, so passing their contact id there would send the
+                // resolver chasing a property that does not exist.
+                ...(r.recipientType === 'tenant'
+                  ? { propertyId: r.propertyId || undefined, unitId: r.id || undefined }
+                  : {}),
+                // CLIENT recipients: the thread keys on the client's own
+                // portal account; tenant recipients keep resolving via unitId.
+                ...(r.recipientType === 'client' && recipientPortalUserId
+                  ? { participantId: recipientPortalUserId }
+                  : {}),
               });
               sendResult = { success: true, simulated: false };
             } catch (portalErr: any) {
@@ -1534,39 +1534,18 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-xs text-slate-500 dark:text-zinc-400 uppercase tracking-wider font-bold">Message Content</label>
                 <div className="flex items-center gap-2">
-                  {/* AI Drafting Assistant */}
-                  {showAiDraft ? (
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={aiDraftPrompt}
-                        onChange={e => setAiDraftPrompt(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter' && aiDraftPrompt.trim()) handleAiDraft(); if (e.key === 'Escape') setShowAiDraft(false); }}
-                        placeholder="What do you want your message to say?"
-                        className="text-xs px-2 py-1 bg-white dark:bg-zinc-800 border border-violet-300 dark:border-violet-700 rounded-lg text-slate-700 dark:text-zinc-200 w-48 sm:w-64 focus:ring-1 focus:ring-violet-400"
-                        autoFocus
-                      />
-                      <button
-                        onClick={handleAiDraft}
-                        disabled={!aiDraftPrompt.trim() || isAiDrafting}
-                        className="text-2xs uppercase font-bold tracking-wider px-2 py-1 bg-violet-600 text-white rounded transition-colors hover:bg-violet-500 disabled:opacity-50"
-                      >
-                        {isAiDrafting ? '...' : 'Draft'}
-                      </button>
-                      <button onClick={() => { setShowAiDraft(false); setAiDraftPrompt(''); }} className="text-slate-400 hover:text-rose-500 px-1">
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => setShowAiDraft(true)}
-                      className="text-2xs uppercase font-bold tracking-wider px-2 py-1 rounded transition-colors text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20 hover:bg-violet-100 dark:hover:bg-violet-900/40 flex items-center gap-1"
-                      title="AI Drafting Assistant"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" /></svg>
-                      AI Draft
-                    </button>
-                  )}
+                  {/* ── VOX (owner brief 2026-12-16 §2): dictate the message ──
+                      replaces the retired "AI DRAFT / AI draft assistant".
+                      Mic streams words live into the composer, then the
+                      standard refinement pass cleans the text in place for
+                      review — Reformat, Raw and Retry ride the same bar.
+                      The control renders only on legal-capable skins
+                      (Aloa Vox product boundary, same as every other mount). */}
+                  <VoxTrigger
+                    vox={composeVox}
+                    ariaLabelPrefix="New message"
+                    reformatAvailable={customText.trim().length > 0}
+                  />
                   <button
                     onClick={() => setIsEdited(false)}
                     className={`text-2xs uppercase font-bold tracking-wider px-2 py-1 rounded transition-colors ${isEdited ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20 hover:bg-primary-100 dark:hover:bg-primary-900/40' : 'text-slate-400 dark:text-zinc-600 opacity-50 cursor-not-allowed'}`}

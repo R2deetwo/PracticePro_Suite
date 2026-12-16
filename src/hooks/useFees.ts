@@ -56,7 +56,38 @@ export interface FeeEntryRow {
   requiresPreAppearance?: boolean | null;
   recordedByName?: string | null;
   createdAt?: string | null;
+  // ── Settlement + portal proof (2026-12-16, owner brief §4.4/4.5) ──
+  paidVia?: "manual" | "portal_proof" | null;
+  paymentProofStatus?: "submitted" | "validated" | "rejected" | null;
+  paymentProofFileName?: string | null;
+  paymentProofNote?: string | null;
+  paymentProofSubmittedByName?: string | null;
+  paymentProofSubmittedAt?: string | null;
+  paymentProofValidatedByName?: string | null;
+  paymentProofValidatedAt?: string | null;
+  lastReminderAt?: string | null;
+  reminderCount?: number | null;
   [key: string]: unknown;
+}
+
+// ─── The portal read (client-side family, same sanctioned consumer) ─────────
+
+export interface ClientPortalFeeRow {
+  _id: string;
+  label: string;
+  amountKobo: number;
+  incurredOn: string | null;
+  paidOn: string | null;
+  paidVia: string | null;
+  feeKind: string | null;
+  billingTiming: string | null;
+  requiresPreAppearance: boolean;
+  matter: { id: string; title: string; stage: string; status: string; nextAdjournedDate: string | null } | null;
+  paymentProofStatus: "submitted" | "validated" | "rejected" | null;
+  paymentProofFileName: string | null;
+  paymentProofNote: string | null;
+  paymentProofSubmittedAt: string | null;
+  paymentProofValidatedAt: string | null;
 }
 
 export function useFeeTemplates() {
@@ -202,5 +233,154 @@ export function useRecordFeeEntry() {
       } as any);
     },
     [recordFeeEntryMutation, currentUser, bearerToken]
+  );
+}
+
+// ─── Settlement & portal-proof hooks (2026-12-16, owner brief §4.4/4.5) ─────
+// Same sanctioned-family rule: these wrap api.fees and pass the bearer
+// session — nothing else in src touches the fee tables directly.
+
+/** The "Mark as paid" action beside "Send payment reminder" on unpaid fees. */
+export function useMarkFeeEntryPaid() {
+  const markPaidMutation = useMutation(api.fees.markFeeEntryPaid);
+  const { currentUser, bearerToken } = useAuth();
+
+  return useCallback(
+    async (args: { entryId: string; paidOn?: string; note?: string }) => {
+      if (!currentUser?.firmId) {
+        throw new Error("Sign in to manage your firm's fees.");
+      }
+      return markPaidMutation({
+        sessionToken: bearerToken ?? undefined,
+        userEmail: currentUser?.email,
+        firmId: currentUser.firmId,
+        entryId: args.entryId,
+        paidOn: args.paidOn,
+        note: args.note,
+      } as any);
+    },
+    [markPaidMutation, currentUser, bearerToken]
+  );
+}
+
+export interface FeeReminderOutcome {
+  success: boolean;
+  deliveredVia: "portal+email" | "email";
+  portalMessageSent: boolean;
+  portalConversationId?: string | null;
+  emailScheduled: boolean;
+  hasPortalAccount: boolean;
+}
+
+/**
+ * useSendFeePaymentReminder — the server-composed reminder. Active-portal
+ * clients receive an in-app portal message + push + a light email alert
+ * pointing at the portal; everyone else gets the full courteous email.
+ */
+export function useSendFeePaymentReminder() {
+  const reminderMutation = useMutation(api.fees.sendFeePaymentReminder);
+  const { currentUser, bearerToken } = useAuth();
+
+  return useCallback(
+    async (args: { entryId: string }): Promise<FeeReminderOutcome> => {
+      if (!currentUser?.firmId) {
+        throw new Error("Sign in to send payment reminders.");
+      }
+      return reminderMutation({
+        sessionToken: bearerToken ?? undefined,
+        userEmail: currentUser?.email,
+        firmId: currentUser.firmId,
+        entryId: args.entryId,
+      } as any);
+    },
+    [reminderMutation, currentUser, bearerToken]
+  );
+}
+
+/** The lawyer/admin review of a client-submitted payment proof. */
+export function useValidateFeePaymentProof() {
+  const validateMutation = useMutation(api.fees.validateFeePaymentProof);
+  const { currentUser, bearerToken } = useAuth();
+
+  return useCallback(
+    async (args: { entryId: string; approve: boolean; note?: string }) => {
+      if (!currentUser?.firmId) {
+        throw new Error("Sign in to review payment proofs.");
+      }
+      return validateMutation({
+        sessionToken: bearerToken ?? undefined,
+        userEmail: currentUser?.email,
+        firmId: currentUser.firmId,
+        entryId: args.entryId,
+        approve: args.approve,
+        note: args.note,
+      } as any);
+    },
+    [validateMutation, currentUser, bearerToken]
+  );
+}
+
+/** Signed URL for a client-submitted proof file (firm-side review). */
+export function useFeeProofUrl(entryId: string | null | undefined) {
+  const { currentUser, bearerToken } = useAuth();
+  const firmId = currentUser?.firmId || "";
+  const data = useQuery(
+    api.fees.getFeeProofUrl,
+    firmId && entryId
+      ? { firmId, entryId: String(entryId), sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email }
+      : "skip"
+  ) as { url: string | null } | undefined;
+  return data?.url ?? null;
+}
+
+/**
+ * useClientPortalFees — the portal client's fees (Due fees + Paid records)
+ * recorded on their own matters. Must be called with the client's CONTACT id
+ * (the portal queries key on it); returns [] until it resolves.
+ */
+export function useClientPortalFees(contactId: string | null | undefined) {
+  const { currentUser, bearerToken } = useAuth();
+  const firmId = currentUser?.firmId || "";
+  const queryable = Boolean(firmId && contactId);
+
+  const data = useQuery(
+    api.fees.getClientFeesForPortal,
+    queryable
+      ? { firmId, contactId: String(contactId), sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email }
+      : "skip"
+  ) as ClientPortalFeeRow[] | undefined;
+
+  return {
+    fees: data ?? [],
+    isLoading: data === undefined && queryable,
+  };
+}
+
+/**
+ * useSubmitFeePaymentProof — the CLIENT's proof upload against a due fee.
+ * The FILE upload itself rides the portal-scoped storage pipeline
+ * (generatePortalUploadUrl + uploadBlobToConvex, same as document upload);
+ * this hook lands the storage id + context on the fee row.
+ */
+export function useSubmitFeePaymentProof() {
+  const submitMutation = useMutation(api.fees.submitFeePaymentProof);
+  const { currentUser, bearerToken } = useAuth();
+
+  return useCallback(
+    async (args: { entryId: string; storageId: string; fileName: string; note?: string }) => {
+      if (!currentUser?.firmId) {
+        throw new Error("Sign in to submit payment proofs.");
+      }
+      return submitMutation({
+        sessionToken: bearerToken ?? undefined,
+        userEmail: currentUser?.email,
+        firmId: currentUser.firmId,
+        entryId: args.entryId,
+        storageId: args.storageId,
+        fileName: args.fileName,
+        note: args.note,
+      } as any);
+    },
+    [submitMutation, currentUser, bearerToken]
   );
 }

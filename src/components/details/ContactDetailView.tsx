@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { invoiceTotalAmount } from '../../utils/invoiceFinancials';
-import { useAction, useMutation } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { Contact, Matter, ModalType, AppMode, User, MatterType, Property, ContactType } from '../../types';
 import { useHighlight } from '../../hooks/useHighlight';
@@ -168,7 +168,8 @@ const ContactMessagesTab: React.FC<{
     contact: Contact;
     matters: Matter[];
     navigateTo: (view: any, id?: string | null, context?: any) => void;
-}> = ({ contact, matters, navigateTo }) => {
+    portalActive: boolean;
+}> = ({ contact, matters, navigateTo, portalActive }) => {
     const { coreState } = useCoreState();
     // FIX: clientMessages lives in MatterContext (matterState.clientMessages),
     // NOT CoreState. Reading `(coreState as any).clientMessages` always
@@ -184,8 +185,12 @@ const ContactMessagesTab: React.FC<{
         .sort((a: any, b: any) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
 
     const handleMessageContact = () => {
-        // Preferred channel resolution: WhatsApp if valid phone exists, otherwise Email
-        const channel = contact.phone ? 'whatsapp' : 'email';
+        // Preferred channel resolution (owner brief 2026-12-16 §1): a client
+        // with an ACTIVE portal account — or one who has already messaged
+        // through the portal — composes on the PORTAL channel by default
+        // (free, in-thread, lands in their portal inbox). WhatsApp/email
+        // remain the defaults for contacts without portal presence.
+        const channel = portalActive || contactMessages.length > 0 ? 'portal' : (contact.phone ? 'whatsapp' : 'email');
         navigateTo('messaging', null, {
             initialTab: 'inbox',
             contactId: contact.id,
@@ -448,6 +453,31 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
   const { hasLegalFeatures } = useProduct();
   const invitePortalType: 'client' | 'resident' = hasLegalFeatures ? 'client' : 'resident';
   const [showInviteForm, setShowInviteForm] = useState(false);
+  // ── PORTAL STATE (owner brief 2026-12-16 §1): has THIS contact already
+  // accepted/activated their portal account? Two sources agree:
+  //   • contact.userId — stamped by the invite-acceptance flow
+  //     (setupPortalPassword → linkPortalUserToContact);
+  //   • an 'accepted' portal invite matching their email (the same source
+  //     Settings → Portal Access uses for its "Active" badge).
+  // When either holds, the "Invite to Portal" button hides and an active
+  // portal status indicator takes its place.
+  const portalFirmId = (coreState.firmDetails as any)?.id || (currentUser as any)?.firmId || '';
+  const portalInvites = useQuery(
+    api.portals.getPortalInvitesByFirm,
+    portalFirmId && bearerToken
+      ? { firmId: portalFirmId, sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email || undefined }
+      : 'skip'
+  ) as any[] | undefined;
+  const contactEmailLower = String(contact?.email || '').toLowerCase().trim();
+  const hasActivePortalAccount = Boolean(
+    (contact as any)?.userId ||
+    (contactEmailLower &&
+      (portalInvites || []).some(
+        (inv: any) =>
+          String(inv.inviteeEmail || '').toLowerCase().trim() === contactEmailLower &&
+          inv.status === 'accepted'
+      ))
+  );
   const showPropertiesTab = hasPropertyFeatures || hasRealEstateMatters || allProperties.length > 0;
 
   // Reset active tab if the current tab's render condition becomes false
@@ -605,7 +635,7 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
                 </div>
             );
         case 'messages':
-            return <ContactMessagesTab contact={contact} matters={matters} navigateTo={navigateTo} />;
+            return <ContactMessagesTab contact={contact} matters={matters} navigateTo={navigateTo} portalActive={hasActivePortalAccount} />;
         case 'overview':
         default:
              return (
@@ -712,10 +742,13 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
             <button
                 onClick={() => {
                     // Navigate to Messages with this contact pre-selected.
-                    // Channel resolution: WhatsApp if valid phone exists,
+                    // Channel resolution (owner brief 2026-12-16 §1): an
+                    // ACTIVE portal account composes on the Portal channel
+                    // by default (free, in-thread, lands in their portal
+                    // inbox); otherwise WhatsApp if a valid phone exists,
                     // otherwise Email. If NEITHER exists, the Message modal
                     // will handle showing an empty-state.
-                    const channel = contact.phone ? 'whatsapp' : 'email';
+                    const channel = hasActivePortalAccount ? 'portal' : (contact.phone ? 'whatsapp' : 'email');
                     navigateTo('messaging', null, {
                         initialTab: 'inbox',
                         contactId: contact.id,
@@ -730,14 +763,28 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
                 Message
             </button>
-            <button
-                onClick={() => setShowInviteForm(v => !v)}
-                className="px-3 py-1.5 bg-white dark:bg-zinc-700 border border-primary-500/60 text-primary-600 dark:text-primary-400 rounded-lg text-xs font-bold hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-colors shadow-sm flex items-center gap-1.5"
-                title={`Invite ${contact.name} to the ${invitePortalType === 'client' ? 'client' : 'resident'} portal`}
-            >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
-                {showInviteForm ? 'Close Invite' : 'Invite to Portal'}
-            </button>
+            {/* ── PORTAL STATE (owner brief 2026-12-16 §1): once the contact
+                has ACCEPTED/activated their portal account, "Invite to
+                Portal" is replaced by a green active-portal indicator —
+                re-inviting an activated account is a dead end. */}
+            {hasActivePortalAccount ? (
+                <span
+                    className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    title={`${contact.name} has an active ${invitePortalType === 'client' ? 'client' : 'resident'} portal account — they already sign in with their own password`}
+                >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    Portal Active
+                </span>
+            ) : (
+                <button
+                    onClick={() => setShowInviteForm(v => !v)}
+                    className="px-3 py-1.5 bg-white dark:bg-zinc-700 border border-primary-500/60 text-primary-600 dark:text-primary-400 rounded-lg text-xs font-bold hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-colors shadow-sm flex items-center gap-1.5"
+                    title={`Invite ${contact.name} to the ${invitePortalType === 'client' ? 'client' : 'resident'} portal`}
+                >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                    {showInviteForm ? 'Close Invite' : 'Invite to Portal'}
+                </button>
+            )}
             <button
                 onClick={() => openModal('editContact', contact.id)}
                 className="px-3 py-1.5 bg-primary-600 border border-primary-600 text-white rounded-lg text-xs font-bold hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-1.5"

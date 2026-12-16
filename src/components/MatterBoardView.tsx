@@ -114,8 +114,13 @@ const MatterColumn: React.FC<{
     onViewDetails: (id: string) => void;
 }> = ({ stage, matters, workflow, contacts, users, onViewDetails }) => {
     return (
-        <div className="flex flex-col w-80 flex-shrink-0 bg-slate-100 dark:bg-zinc-800 rounded-lg p-2">
-            <div className="p-3 mb-2 border-b-2 border-slate-300 dark:border-slate-700">
+        // MOBILE VERTICAL-SCROLL FIX: h-full + min-h-0 bound the column to
+        // the board's height, so the flex-grow overflow-y-auto card list
+        // actually scrolls — the bottom-most card in every column is now
+        // reachable on the phone viewport (drag-and-drop still targets the
+        // scrollable droppable itself, and the header stays pinned).
+        <div className="flex flex-col h-full min-h-0 w-80 flex-shrink-0 bg-slate-100 dark:bg-zinc-800 rounded-lg p-2">
+            <div className="p-3 mb-2 border-b-2 border-slate-300 dark:border-slate-700 flex-shrink-0">
                 <h4 className="font-bold text-lg text-slate-800 dark:text-white flex justify-between items-center">
                     {stage}
                     <span className="text-sm font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-full px-2 py-0.5">{matters.length}</span>
@@ -126,7 +131,7 @@ const MatterColumn: React.FC<{
                     <div
                         ref={provided.innerRef}
                         {...provided.droppableProps}
-                        className={`flex-grow overflow-y-auto px-1 min-h-[100px] transition-colors ${snapshot.isDraggingOver ? 'bg-primary-100 dark:bg-primary-900/40' : ''}`}
+                        className={`flex-grow overflow-y-auto px-1 min-h-[100px] min-w-0 transition-colors ${snapshot.isDraggingOver ? 'bg-primary-100 dark:bg-primary-900/40' : ''}`}
                     >
                         {matters.map((matter, index) => (
                             <MatterCard key={matter.id} matter={matter} index={index} workflow={workflow} contacts={contacts} users={users} onViewDetails={onViewDetails} />
@@ -214,14 +219,23 @@ const MatterBoardView: React.FC<MatterBoardViewProps> = ({ matters, workflows, c
     const displayStages = Object.keys(mattersByStage);
 
     return (
-        <div className="flex flex-col h-full p-4 sm:p-6 lg:p-8 pb-0">
+        <div className="flex flex-col h-full min-h-0 p-4 sm:p-6 lg:p-8 pb-0">
             {/* SIMPLIFY FIX: the board's internal header (title + "New" button)
                 was removed — MatterList's sticky header directly above it already
                 provides the title, view toggle, New button, filters and search.
                 Users previously saw "Matters / New" stacked twice. */}
             <DragDropContext onDragEnd={onDragEnd}>
-                <ScrollArrows>
-                    <div className="flex gap-4 pb-4 min-h-[65vh]">
+                {/* MOBILE VERTICAL-SCROLL FIX (owner brief 2026-12-16 §3):
+                    the board is HEIGHT-BOUNDED end to end — the outer wrapper
+                    is min-h-0, the ScrollArrows scroller is flex-1 min-h-0,
+                    and each column is h-full with its own overflow-y-auto.
+                    Horizontal swipes still page between columns, but vertical
+                    panning now scrolls INSIDE a column all the way down to
+                    the last card (Intake → Drafting → Review → Execution →
+                    Closed → Mention) instead of being clipped by the parent's
+                    overflow-hidden. */}
+                <ScrollArrows className="items-stretch flex-1 min-h-0 w-full" innerClassName="min-h-0 flex-1">
+                    <div className="flex gap-4 pb-4 h-full min-h-0">
                         {displayStages.map(stage => (
                             <MatterColumn
                                 key={stage}
