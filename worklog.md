@@ -1,4 +1,75 @@
 ---
+Task ID: workspace-round-7-polish (post-Round-6 mobile & workspace polish; owner-directed production push)
+Agent: Super Z (main)
+Date: 2026-12-16
+
+Task: Owner's five-chunk polish brief (screenshots 2026-12-16, PracticePro
+APK build-1481): app tray + Home icon, Conversations composer, mobile
+document viewer, Edit Matter keyboard scroll, streamlined appeal header.
+
+Work Log:
+- HOME vs APPS: WorkspaceHomeIcon (two-tower office glyph) replaces the 2x2
+  grid on Home in the Modern shell (appIcons.tsx) — the phone app bar's Home
+  and Apps were indistinguishable; Properties keeps the single-tower icon,
+  Classic keeps DashboardIcon. AppLauncher: touch devices open the tray in
+  BROWSE state (matchMedia hover+fine-pointer gates the search auto-focus —
+  no keyboard pop on tap), desktop keeps instant search.
+- CONVERSATIONS: registry label (launcher/tabs/phone app bar), classic
+  Sidebar + BottomNav + SystemTour all now say "Conversations"; id/view/
+  route stay 'messaging' and keyword 'messages' still routes (registry
+  keywords keep both). Composer (AutoExpandingChatInput): send button is
+  circular with the icon normalized into a fixed 20px box (bare <SendIcon/>
+  callers rendered the SVG at intrinsic 300x150 and clipped inside the
+  circle — the "oversized send graphic"); Vox mic leading slot mounted in a
+  fixed 40px centered box so mic/paperclip/input/send share one baseline.
+- DOCUMENT VIEWER (Pdf + Html): row-1 ALWAYS-VISIBLE Close pill (dark
+  solid, aria-label "Close document viewer") — exit no longer requires
+  opening Tools or force-quitting; the tools-strip x is gone. Android back
+  closes the preview (DocumentPreviewModal pushes a sentinel history entry
+  {practiceProDocPreview:true}, popstate closes, X/Esc consumes it).
+  PINCH: the gesture is now a CSS transform on the rendered page
+  committed to pdf.js ONCE on release — the old handler ran a full setZoom
+  canvas re-render per touchmove (judder that read as shrink-back;
+  continuous mode re-rendered EVERY page). Pinch freezes native pan via
+  touchAction and suppresses the page-swipe that used to fire on finger-
+  lift. Page wrapper overflow-hidden clips canvas bleed. Tools strip:
+  flex-nowrap + overflow-x-auto on phones (<< < > > first in the strip,
+  clusters shrink-0), sm keeps wrap.
+- KEYBOARD: ModalShell tracks the focused element and re-centers it on
+  focusin + visualViewport resize while the keyboard is up (keyboardHeight
+  > 0 gate — desktop untouched): Edit Matter -> Case Details -> Suit Number
+  stays visible above the keyboard instead of hiding behind it.
+- MATTER HEADER: the LINKED MATTERS strip (label + stacked per-rung boxes)
+  is replaced by a compact title row — the current file's number verbatim
+  (suit number on the trial file, appeal number on the appellate file) plus
+  interactive toggle pills per ADJACENT rung: "On appeal - CA" (amber, the
+  existing tint) / "On appeal - SC" (soft rose — border-rose-200 bg-rose-50,
+  NOT saturated red), back pill shows the parent rung ("High Court") with a
+  return arrow. Flag-only matters (no appellate file yet) keep the quiet
+  amber "On appeal" status pill. New pure helper appealTierShort (CA/SC/HC;
+  exact "High Court" only — Federal High Court passes through whole).
+- TESTS UPDATED to the new contracts: round57 (Linked Matters strip ->
+  compact toggle), appealChipContainment (toggle-pill container + soft-tone
+  assertions + appealTierShort unit tests), documentPreviewFullscreen
+  (row-1 Close pill + back-button/scrollable-strip/transform-pinch
+  contract replaces the Round-43 strip-x pin). +1 test net.
+- VERIFICATION: tsc clean; vitest 5,708 passed + 1 skipped; npm run lint
+  all gates green (ratchet 2139 held; sole-writer guards green); production
+  build green; version.json restored after build.
+- PROMOTE (owner-directed push to production): pushed main 6e9b075..4e69287
+  (CI appended the build-1482 bumps bed5ee6/298810d); dispatched the
+  targeted Vercel production frontend workflow pinned to 4e69287 (convex
+  untouched — frontend-only diff); run 49816077406 SUCCESS; live-verified
+  version.json healthy @ 4e69287 (buildTimestamp 14:13:29Z) and 6/6 bundle
+  markers in the deployed chunks: "Conversations" + the office-glyph SVG
+  path (main), "On appeal - " + border-rose-200 (MatterDetailView),
+  "Close document viewer" + practiceProDocPreview + touchAction/
+  transformOrigin (DocumentPreviewModal); "Linked matters" survives ONLY in
+  MatterForm (the Edit Matter form's own chain list — deliberately kept).
+
+---
+
+---
 Task ID: workspace-round-6-mobile (mobile Modern shell — responsive cutover; owner-directed production push)
 Agent: Super Z (main)
 Date: 2026-12-16
