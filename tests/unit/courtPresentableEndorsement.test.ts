@@ -25,7 +25,7 @@ const OWNER_EXAMPLE = `Date: 03/12/2026
 
 Appearances:
 - Chigozie Ubah for the Defendant
-- Claimant absent / unrepresented
+- Claimant — representation unrecorded
 
 Endorsement:
 I need to report on what is happening with this matter. uh, the court did not sit. As I said earlier, the matter is on appeal. The matter is on appeal. I checked the appeals section and the commercial courts, and the appeal number is yet to be obtained. I need to obtain the appeal number. we will file the statement of defence once the appeal number is known.
@@ -44,7 +44,7 @@ describe('jacket parsing — the standard Nigerian file record', () => {
   it('parses Date, Appearances and Next Adjourned Date', () => {
     const p = courtPresentableEndorsement(OWNER_EXAMPLE);
     expect(p.dateLabel).toBe('03/12/2026');
-    expect(p.appearances).toEqual(['- Chigozie Ubah for the Defendant', '- Claimant absent / unrepresented']);
+    expect(p.appearances).toEqual(['- Chigozie Ubah for the Defendant', '- Claimant — representation unrecorded']);
     expect(p.nextAdjourned).toBe('04/12/2026 — For Hearing');
     expect(p.isStructured).toBe(true);
   });

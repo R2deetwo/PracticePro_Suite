@@ -166,7 +166,7 @@ describe("stand-in scenario — Alice records Bob's matter outcome", () => {
       "",
       "Appearances:",
       "- Alice for the Claimant",
-      "- Defendant absent / unrepresented",
+      "- Defendant — representation unrecorded",
       "",
       "Endorsement:",
       endorsement,

@@ -460,9 +460,15 @@ export const useMatters = (appState: any, actions: any) => {
     }, [actions, addToast]);
 
     const handleClientUploadDocument = useCallback(async (matterId: string, fileDetails: any) => {
-        await actions.addItem('documents', { matterId, file: fileDetails, uploadedBy: 'Client', dateFiled: new Date().toISOString() }, 'Document');
+        // Post-polish round (2026-12-16, §8.4): `uploadedBy` is the uploader's
+        // USER ID everywhere it is read (ClientDocumentsTab's "Uploaded by
+        // you", DocumentsTab's uploader lookup, and the portal read's
+        // alias-based visibility check). The old literal 'Client' made the
+        // client's own uploads INVISIBLE to them afterwards and mislabelled
+        // them "Shared by firm".
+        await actions.addItem('documents', { matterId, file: fileDetails, uploadedBy: currentUser?.id || '', dateFiled: new Date().toISOString() }, 'Document');
         addToast("Document uploaded by client.", { type: 'success' });
-    }, [actions, addToast]);
+    }, [actions, addToast, currentUser?.id]);
 
     const handleClientMarkDocumentAsReviewed = useCallback(async (id: string) => {
         await actions.updateItem('documents', { id, clientReviewStatus: 'reviewed' }, 'Document');

@@ -1170,12 +1170,30 @@ export const App: React.FC = () => {
     // through the same navigateTo the in-app notification bell uses, so
     // tapping "Chigozie sent you a message" opens THAT conversation.
     React.useEffect(() => {
-        const handler = (e: Event) => {
-            const detail = (e as CustomEvent).detail || {};
-            if (detail.view === 'messaging') {
-                navigateTo('messaging', detail.id, detail.context);
-            }
+        // §9.3 (post-polish round 2026-12-16): a notification tap is a DIRECT
+        // intent — the boot splash never stands between the user and the
+        // conversation they tapped. If the tap lands while the splash is
+        // still playing (cold launch), the splash fast-forwards away and the
+        // thread opens immediately; the full cinematic stays reserved for
+        // ordinary cold launches.
+        const handlePendingNavigate = (detail: any) => {
+            if (!detail || detail.view !== 'messaging') return;
+            setFlowState((prev) => (prev === 'splash' ? 'app' : prev));
+            setSplashAnimationComplete(true);
+            setHasInitialSplashFinished(true);
+            navigateTo('messaging', detail.id, detail.context);
         };
+        const handler = (e: Event) => {
+            (window as any).__ppPendingNavigate = null;
+            handlePendingNavigate((e as CustomEvent).detail || {});
+        };
+        // Drain a tap that arrived before this listener mounted (the push
+        // hook parks the payload on the window for exactly this race).
+        const parked = (window as any).__ppPendingNavigate;
+        if (parked) {
+            (window as any).__ppPendingNavigate = null;
+            handlePendingNavigate(parked);
+        }
         window.addEventListener('pp:navigate', handler);
         return () => window.removeEventListener('pp:navigate', handler);
     }, [navigateTo]);
@@ -1662,6 +1680,11 @@ export const App: React.FC = () => {
         const handleNotificationTap = (e: Event) => {
             const detail = (e as CustomEvent).detail;
             if (detail && detail.view) {
+                // §9.3: same direct-intent rule as FCM taps — skip any
+                // splash still in flight and open the target straight away.
+                setFlowState((prev) => (prev === 'splash' ? 'app' : prev));
+                setSplashAnimationComplete(true);
+                setHasInitialSplashFinished(true);
                 navigateTo(detail.view, detail.id, detail.context);
             }
         };
@@ -1992,7 +2015,25 @@ export const App: React.FC = () => {
         const landingPaths = ['/', '/vega', '/atrium', '/komplet', '/reset-password', '/setup-password', '/sentry'];
         if (currentUser && isPortalUserRole && !landingPaths.includes(location.pathname)) {
             const isOnPortalRoute = location.pathname.startsWith('/portal/');
-            if (!isOnPortalRoute) {
+            // CLIENT PORTAL MATTER DETAIL (post-polish round 2026-12-16): the
+            // Clients' Portal's own matter detail renders at /matters/<id> —
+            // ClientMatterDetailView, the client-safe surface (the isClient
+            // branch of renderView), NOT the internal MatterDetailView. The
+            // boundary guard below hard-redirected that legitimate portal
+            // route (window.location.href → full reload → splash replay →
+            // back to the portal root), which read as a "splash/re-login
+            // loop that bounces back to the portal dashboard" every time a
+            // client tapped a matter card or a notification deep link. The
+            // route is allow-listed FOR CLIENT ROLE ONLY — tenants have no
+            // matter-detail surface, and every other internal route keeps
+            // the hard boundary.
+            const isClientPortalMatterDetail =
+                currentUser.role === UserRole.Client && /^\/matters\/[^/]+$/.test(location.pathname);
+            // The portal terms-of-use document is a public page an
+            // authenticated portal user must reach directly (the consent
+            // card's View button) — never hard-redirected away.
+            const isPortalTermsRoute = location.pathname === '/portal-terms-of-use';
+            if (!isOnPortalRoute && !isClientPortalMatterDetail && !isPortalTermsRoute) {
                 // Use token-based URL if the user has a portalAccessToken
                 const token = (currentUser as any).portalAccessToken;
                 const portalPath = currentUser.role === UserRole.Client

@@ -43,6 +43,9 @@ import type { InboxSectionId } from '../messaging/sections';
 import { ListItemSkeleton } from './ui/Skeleton';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Button } from './ui/Button';
+// §9.2 (post-polish round 2026-12-16): the ticket status/assignment controls
+// moved off the bulky inline <select> row into a clean `...` action menu.
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from './ui/Menu';
 import { AutoExpandingChatInput } from './ui/AutoExpandingChatInput';
 import { useStreamingVox } from '../hooks/useStreamingVox';
 import { VoxTrigger } from './vox/VoxTrigger';
@@ -194,6 +197,100 @@ const SectionHeader: React.FC<{
         )}
     </div>
 );
+
+// ══════════════════════════════════════════════════════════════════════════
+// TicketActionsMenu — §9.2 (post-polish round 2026-12-16): ONE compact `...`
+// control owning the ticket's status transitions and assignment, replacing
+// the old bulky inline <select> row. The status reads as a small pill
+// (Received / In Progress / Addressed / Closed, plus the assignee when set);
+// the menu carries the logical transitions — forward-only by convention but
+// every state stays reachable — and the assignee list.
+// ══════════════════════════════════════════════════════════════════════════
+const TICKET_STATUS_FLOW: { value: 'open' | 'in_progress' | 'resolved' | 'closed'; label: string; dot: string }[] = [
+    { value: 'open', label: 'Received', dot: 'bg-amber-400' },
+    { value: 'in_progress', label: 'In Progress', dot: 'bg-blue-500' },
+    { value: 'resolved', label: 'Addressed', dot: 'bg-emerald-500' },
+    { value: 'closed', label: 'Closed', dot: 'bg-slate-400' },
+];
+
+const TicketActionsMenu: React.FC<{
+    status: string;
+    assignedTo?: string;
+    assignees: { id: string; name: string }[];
+    isMe: boolean;
+    onStatus: (status: 'open' | 'in_progress' | 'resolved' | 'closed') => void;
+    onAssign: (userId: string, userName: string) => void;
+}> = ({ status, assignedTo, assignees, isMe, onStatus, onAssign }) => {
+    const [open, setOpen] = useState(false);
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const current = TICKET_STATUS_FLOW.find(s => s.value === status) || TICKET_STATUS_FLOW[0];
+    const assigneeName = assignedTo
+        ? (assignees.find(a => a.id === assignedTo)?.name || 'Assigned')
+        : null;
+    return (
+        <div className="inline-flex items-center gap-1.5 min-w-0">
+            {/* Status pill — read-only; the … menu does the changing */}
+            <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-2xs font-bold whitespace-nowrap ${
+                    isMe
+                        ? 'bg-primary-500/20 text-primary-100 border border-primary-400/50'
+                        : 'bg-slate-100 dark:bg-zinc-700/70 text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-600'
+                }`}
+                title={assigneeName ? `Assigned to ${assigneeName}` : 'Not assigned yet'}
+            >
+                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${current.dot}`} aria-hidden="true" />
+                {current.label}
+                {assigneeName && <span className="opacity-60">· {assigneeName}</span>}
+            </span>
+            <button
+                type="button"
+                ref={triggerRef}
+                onClick={(e) => { e.stopPropagation(); setOpen(o => !o); }}
+                className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors ${
+                    isMe
+                        ? 'text-primary-200 hover:bg-primary-500/30'
+                        : 'text-slate-400 hover:text-slate-600 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-700'
+                } ${open ? 'bg-slate-100 dark:bg-zinc-700' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label="Ticket actions — status and assignment"
+                title="Ticket actions"
+            >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
+                </svg>
+            </button>
+            <Menu anchorRef={triggerRef} open={open} onClose={() => setOpen(false)} align={isMe ? 'end' : 'start'} minWidth={230} maxWidth={300} ariaLabel="Ticket actions">
+                <MenuLabel>Status</MenuLabel>
+                {TICKET_STATUS_FLOW.map(s => (
+                    <MenuItem
+                        key={s.value}
+                        icon={<span className={`w-2 h-2 rounded-full ${s.dot}`} aria-hidden="true" />}
+                        active={s.value === status}
+                        disabled={s.value === status}
+                        onClick={() => { setOpen(false); if (s.value !== status) onStatus(s.value); }}
+                    >
+                        {s.label}
+                    </MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuLabel>Assign to</MenuLabel>
+                {assignees.length === 0 ? (
+                    <MenuLabel>No team members available</MenuLabel>
+                ) : assignees.map(member => (
+                    <MenuItem
+                        key={member.id}
+                        active={member.id === assignedTo}
+                        disabled={member.id === assignedTo}
+                        onClick={() => { setOpen(false); onAssign(member.id, member.name); }}
+                    >
+                        {member.name}
+                    </MenuItem>
+                ))}
+            </Menu>
+        </div>
+    );
+};
 
 // ══════════════════════════════════════════════════════════════════════════
 // Unified MessagesView — Conversations / Notices / Scheduled
@@ -1051,7 +1148,8 @@ const MessagesView: React.FC = () => {
                     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined,
                 });
             }
-            addToast(`Status updated to "${newStatus.replace('_', ' ')}".`, { type: 'success' });
+            const statusLabel = TICKET_STATUS_FLOW.find(s => s.value === newStatus)?.label || newStatus.replace(/_/g, ' ');
+            addToast(`Status updated to "${statusLabel}".`, { type: 'success' });
             await refreshTicketRecord(ticketInfo);
             // Trigger visual highlight on the message card that owns this ticket
             const cardEl = document.querySelector(`[data-ticket-id="${ticketInfo.id}"]`);
@@ -2619,37 +2717,22 @@ const MessagesView: React.FC = () => {
                                                                                 </Button>
                                                                             </div>
                                                                         )}
-                                                                        {/* Ticket controls — status dropdown + assign */}
+                                                                        {/* §9.2: Ticket controls — the compact status pill +
+                                                                            the `...` action menu (status flow + assignment),
+                                                                            replacing the old bulky two-select row. */}
                                                                         {msgTicketInfo && msgTicketRecord && (
                                                                             <div className={`mt-2.5 pt-2 border-t ${m.isMe ? 'border-primary-500/40' : 'border-slate-200 dark:border-zinc-700'}`}>
                                                                                 {msgTicketRecord.status !== 'cancelled' ? (
-                                                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                                                        <select
-                                                                                            value={msgTicketRecord.status}
-                                                                                            onChange={(e) => handleAdvanceTicket(msgTicketInfo, e.target.value as any)}
-                                                                                            className={`text-2xs font-bold px-2 py-1 rounded-lg border cursor-pointer ${m.isMe ? 'bg-primary-500/30 text-primary-100 border-primary-400' : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-600'} focus:ring-1 focus:ring-primary-500/30`}
-                                                                                        >
-                                                                                            <option value="open">🟡 Received</option>
-                                                                                            <option value="in_progress">🔵 In Progress</option>
-                                                                                            <option value="resolved">🟢 Addressed</option>
-                                                                                            <option value="closed">⚪ Closed</option>
-                                                                                        </select>
-                                                                                        <select
-                                                                                            value={msgTicketRecord.assignedTo || ''}
-                                                                                            onChange={(e) => {
-                                                                                                const user = coreState.users?.find((u: any) => u.id === e.target.value);
-                                                                                                if (user) handleAssignTicket(msgTicketInfo, user.id, user.name || 'Team Member');
-                                                                                            }}
-                                                                                            className={`text-2xs font-bold px-2 py-1 rounded-lg border cursor-pointer ${m.isMe ? 'bg-primary-500/30 text-primary-100 border-primary-400' : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-600'} focus:ring-1 focus:ring-primary-500/30`}
-                                                                                        >
-                                                                                            <option value="">{msgTicketRecord.assignedTo ? '↻ Reassign' : '👤 Assign…'}</option>
-                                                                                            {coreState.users
-                                                                                                ?.filter((u: any) => ['Admin', 'Lawyer', 'Paralegal', 'ExternalCounsel'].includes(u.role))
-                                                                                                .map((u: any) => (
-                                                                                                    <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                                                                                                ))}
-                                                                                        </select>
-                                                                                    </div>
+                                                                                    <TicketActionsMenu
+                                                                                        status={msgTicketRecord.status}
+                                                                                        assignedTo={msgTicketRecord.assignedTo}
+                                                                                        assignees={(coreState.users || [])
+                                                                                            .filter((u: any) => ['Admin', 'Lawyer', 'Paralegal', 'ExternalCounsel', 'Founder'].includes(u.role))
+                                                                                            .map((u: any) => ({ id: u.id, name: u.name || u.email }))}
+                                                                                        isMe={!!m.isMe}
+                                                                                        onStatus={(next) => void handleAdvanceTicket(msgTicketInfo, next)}
+                                                                                        onAssign={(userId, userName) => void handleAssignTicket(msgTicketInfo, userId, userName)}
+                                                                                    />
                                                                                 ) : (
                                                                                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
                                                                                         ✕ Cancelled

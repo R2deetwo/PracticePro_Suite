@@ -14,6 +14,9 @@ import { VoxTrigger } from '../vox/VoxTrigger';
 // Details can trace them back to Vox — and court appearances are stamped
 // Court Mode-eligible.
 import { courtModeEligibility } from '../../utils/courtEventLabels';
+// §6 (post-polish round 2026-12-16): a dictated/typed Description derives a
+// concise, EDITABLE Event Title — never clobbering a title the user set.
+import { deriveTitleFromDescription } from '../../utils/titleAutofill';
 // ROUND 54 (owner spec 2026-12-07, unified dates): the EventForm composes
 // its instants on the LAGOS wall clock, guards against a duplicate court
 // sitting for the same matter+day, and keeps matters.nextAdjournedDate in
@@ -118,6 +121,17 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     //    has not touched; nothing saves without their review.
     const descriptionRef = useRef(description);
     useEffect(() => { descriptionRef.current = description; }, [description]);
+    // §6: smart description→title autofill. titleTouchedRef flips the first
+    // time the user types in the title field — from then on the derivation
+    // never runs again (their wording is final). An EMPTY title (cleared by
+    // hand, or never filled) may always be re-derived.
+    const titleTouchedRef = useRef(false);
+    const syncTitleFromDescription = (text: string) => {
+        if (isEditing) return; // an existing event keeps its own title
+        if (titleTouchedRef.current && title.trim()) return;
+        const derived = deriveTitleFromDescription(text);
+        if (derived) setTitle(derived);
+    };
     // Whether the user has edited the date themselves — a default-initialized
     // date is NOT user-filled, so an extracted date may still land in it.
     const dateTouchedRef = useRef(false);
@@ -131,6 +145,7 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     const matterForVox = matters.find(m => m.id === matterId);
     const applyVoxFields = (fields: Record<string, string>) => {
         if (fields.title && !title.trim()) setTitle(fields.title.slice(0, 160));
+        else if (fields.description) syncTitleFromDescription(fields.description);
         const spokenDate = (fields.date || fields.start || '').trim();
         if (spokenDate && !dateTouchedRef.current && !isEditing) {
             // Backend F.3: "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (24h).
@@ -180,7 +195,7 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             { key: 'attendees', label: 'Attendees', type: 'text', currentValue: '' },
         ],
         getText: () => descriptionRef.current,
-        onText: (text) => setDescription(text),
+        onText: (text) => { setDescription(text); syncTitleFromDescription(text); },
         onFields: applyVoxFields,
         onError: (message, opts) => addToast(message, opts),
     });
@@ -458,7 +473,7 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
 
                     <div className="space-y-2 group">
                         <label htmlFor="title" className={labelClass}>Event Title</label>
-                        <input autoComplete="off" data-lpignore="true"  type="text" id="title" value={title} onChange={e => setTitle(e.target.value)} className={commonInputClass} placeholder="e.g. Strategy Meeting with Lead Counsel" required autoFocus />
+                        <input autoComplete="off" data-lpignore="true"  type="text" id="title" value={title} onChange={e => { titleTouchedRef.current = true; setTitle(e.target.value); }} className={commonInputClass} placeholder="e.g. Strategy Meeting with Lead Counsel" required autoFocus />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
@@ -492,7 +507,7 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
                                 <VoxTrigger vox={eventVox} ariaLabelPrefix="Event details" reformatAvailable={!!description.trim()} />
                             </div>
                         </div>
-                        <textarea id="description" value={description} onChange={e => setDescription(e.target.value)} rows={3} className={`${commonInputClass} resize-none`} placeholder="Additional context or meeting agenda..." />
+                        <textarea id="description" value={description} onChange={e => { setDescription(e.target.value); syncTitleFromDescription(e.target.value); }} rows={3} className={`${commonInputClass} resize-none`} placeholder="Additional context or meeting agenda..." />
                     </div>
                 </div>
 

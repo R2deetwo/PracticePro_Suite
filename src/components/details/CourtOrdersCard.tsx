@@ -233,7 +233,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
   return (
     <div className="rounded-lg border border-hairline bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <h3 className="text-sm font-bold text-strong">Court Orders</h3>
+        <h3 className="text-sm font-bold text-strong dark:text-zinc-100">Court Orders</h3>
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {activeCount > 0 ? <Badge tone="warning" size="sm">{activeCount} active</Badge> : null}
           {overdueCount > 0 ? <Badge tone="danger" size="sm">{overdueCount} overdue</Badge> : null}
@@ -251,7 +251,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
       ) : null}
 
       {orders.length === 0 && !showRecordForm ? (
-        <p className="text-xs text-subtle">
+        <p className="text-xs text-subtle dark:text-zinc-400">
           No court orders recorded yet. Record the order the court made — its own compliance window and deadline — and the matter's lawyers get the 7 / 2 / 0-day and overdue reminders.
         </p>
       ) : null}
@@ -302,7 +302,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
             aria-label="Attach the order document"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-xs text-subtle">
+            <span className="min-w-0 truncate text-xs text-subtle dark:text-zinc-400">
               {attachedFile
                 ? `${attachedFile.name} · ${(attachedFile.size / 1024).toFixed(0)} KB — uploads with the record; ALDIA reads it`
                 : "Attach the order/ruling document (optional) — ALDIA classifies it and assesses the response timing"}
@@ -360,7 +360,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
             <p className="text-xs font-medium text-status-danger">That window is not computable — check the number and counting.</p>
           ) : null}
           {windowPreview === null && !form.manualDeadline && form.description.trim() ? (
-            <p className="text-xs text-subtle">{ORDER_WINDOWLESS_VERIFY_NOTE}</p>
+            <p className="text-xs text-subtle dark:text-zinc-400">{ORDER_WINDOWLESS_VERIFY_NOTE}</p>
           ) : null}
         </div>
       ) : null}
@@ -377,13 +377,13 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
             <li key={String(order._id)} className="rounded border border-hairline p-2.5 dark:border-zinc-700">
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <Badge tone={badge.tone} size="sm">{badge.label}</Badge>
-                <span className="text-xs font-bold text-strong">{order.orderType || "Order"}</span>
-                <span className="text-2xs text-subtle">
+                <span className="text-xs font-bold text-strong dark:text-zinc-100">{order.orderType || "Order"}</span>
+                <span className="text-2xs text-subtle dark:text-zinc-400">
                   made {formatLagosDayKeyLong(String(order.madeOn || "").slice(0, 10))}
                 </span>
-                {order.recordedByName ? <span className="text-2xs text-subtle">— {order.recordedByName}</span> : null}
+                {order.recordedByName ? <span className="text-2xs text-subtle dark:text-zinc-400">— {order.recordedByName}</span> : null}
               </div>
-              <p className={`mt-1 break-words text-xs text-body ${expanded ? "" : "line-clamp-2"}`}>
+              <p className={`mt-1 break-words text-xs text-body dark:text-zinc-300 ${expanded ? "" : "line-clamp-2"}`}>
                 {order.description}
               </p>
               {chip ? (
@@ -391,7 +391,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
                   {chip.label}
                 </p>
               ) : (
-                <p className="mt-1 text-xs text-subtle">No compliance deadline tracked</p>
+                <p className="mt-1 text-xs text-subtle dark:text-zinc-400">No compliance deadline tracked</p>
               )}
 
               {/* The attached document + ALDIA's read of it — the
@@ -407,7 +407,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
                 const keyDates = (analysis?.keyDates ?? {}) as Record<string, string | null | undefined>;
                 return (
                   <div className="mt-2 rounded-md border border-hairline bg-slate-50 p-2 dark:border-zinc-700 dark:bg-zinc-800/50">
-                    <p className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle">
+                    <p className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle dark:text-zinc-400">
                       <span className="font-bold uppercase tracking-widest">Document</span>
                       <span className="min-w-0 truncate">{linked.title}</span>
                       {analysisState === "pending" ? <span>· ALDIA reading…</span> : null}
@@ -482,7 +482,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
               {expanded ? (
                 <ol className="mt-2 space-y-1 border-t border-hairline pt-2 dark:border-zinc-700">
                   {chain.map((event) => (
-                    <li key={String(event._id)} className="text-2xs text-subtle">
+                    <li key={String(event._id)} className="text-2xs text-subtle dark:text-zinc-400">
                       <span className="font-semibold">
                         {event.fromStatus ? `${event.fromStatus} → ${event.toStatus}` : `born ${event.toStatus}`}
                       </span>

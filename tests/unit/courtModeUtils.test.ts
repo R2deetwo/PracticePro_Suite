@@ -394,7 +394,7 @@ describe("buildOutcomePlan", () => {
         "",
         "Appearances:",
         "- Alice for the Claimant",
-        "- Defendant absent / unrepresented",
+        "- Defendant — representation unrecorded",
         "",
         "Endorsement:",
         detectedText,
@@ -527,7 +527,7 @@ describe("ROUND 22 — the Nigerian file-jacket endorsement", () => {
         "",
         "Appearances:",
         "- Alice for the Claimant",
-        "- Defendant absent / unrepresented",
+        "- Defendant — representation unrecorded",
         "",
         "Endorsement:",
         bodyText,
@@ -564,12 +564,12 @@ describe("ROUND 22 — the Nigerian file-jacket endorsement", () => {
           parties: [{ id: "p-1", name: "Okoro", role: "Petitioner" }],
         }),
       }),
-    ).toContain("- Petitioner absent / unrepresented");
+    ).toContain("- Petitioner — representation unrecorded");
     expect(
       jacket({
         matter: jacketMatter({ specialtyData: { firmRepresentingRole: "Defendant" } }),
       }),
-    ).toContain("- Claimant absent / unrepresented");
+    ).toContain("- Claimant — representation unrecorded");
   });
 
   it("omits the Next Adjourned Date line when no date is on record (sine die is the lawyer's call)", () => {
@@ -718,7 +718,7 @@ describe("ROUND 23 — jacket parsing and chronological ordering", () => {
     "",
     "Appearances:",
     "- Ada Uzo for the Claimant",
-    "- Defendant absent / unrepresented",
+    "- Defendant — representation unrecorded",
     "",
     "Endorsement:",
     "Matter adjourned for hearing.",

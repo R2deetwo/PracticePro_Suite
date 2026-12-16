@@ -794,11 +794,15 @@ export function endorsementAppearances(matter: Matter, viewerName: string): stri
     parties.find((party) => otherSideRoles.includes(party.role))?.role ||
     (ourSideIsClaimant ? "Defendant" : "Claimant");
   const opposingCounsel = (matter.opposingCounsel || "").trim();
+  // Post-polish round (2026-12-16, owner spec): the old fallback ASSUMED the
+  // other side was absent (and said so) whenever no opposing counsel was
+  // recorded — an assumption the record never made. The honest jacket prints
+  // "representation unrecorded": court records never show inferred facts.
   return [
     `- ${viewerName || "Counsel"} for the ${ourRole}`,
     opposingCounsel
       ? `- ${opposingCounsel} for the ${otherRole}`
-      : `- ${otherRole} absent / unrepresented`,
+      : `- ${otherRole} — representation unrecorded`,
   ];
 }
 

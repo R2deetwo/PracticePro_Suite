@@ -380,9 +380,11 @@ export const updateMaintenanceTicketStatus = mutation({
     const { ticketId, sessionToken: _st, ...updates } = args;
     await ctx.db.patch(ticketId, { ...updates, updatedAt: Date.now() });
 
-    // If admin posted a resolution + the ticket has a linked conversation,
-    // also post a portal_message reply so the resident gets notified in-thread.
-    if (updates.resolution) {
+    // ── §9.3 (post-polish round 2026-12-16): the resident hears about EVERY
+    // status change, not only the ones that carry a resolution. Previously
+    // marking a ticket "In Progress" posted nothing — the update never
+    // reached its recipient until they happened to open the portal.
+    {
       const ticket: any = await ctx.db.get(ticketId);
       if (ticket?.conversationId) {
         const now = Date.now();
@@ -393,7 +395,7 @@ export const updateMaintenanceTicketStatus = mutation({
           senderName: "Property Manager",
           senderRole: "Admin",
           subject: `Update: ${ticket.subject}`,
-          content: `Your maintenance request status is now "${updates.status}".\n\nResolution: ${updates.resolution}`,
+          content: `Your maintenance request status is now "${String(updates.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}".${updates.resolution ? `\n\nResolution: ${updates.resolution}` : ""}`,
           attachments: [],
           attachmentNames: [],
           propertyId: ticket.propertyId,
@@ -437,8 +439,7 @@ export const updateMaintenanceTicketStatus = mutation({
                   <h2 style="color:#0f766e;margin:0 0 16px;font-size:18px;">Maintenance Request Update</h2>
                   <p style="color:#1f2937;font-size:15px;line-height:1.7;">Hello ${ticket.tenantName || 'Resident'},</p>
                   <p style="color:#1f2937;font-size:15px;line-height:1.7;">Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
-                  <p style="color:#1f2937;font-size:15px;line-height:1.7;"><strong>Status:</strong> ${updates.status}<br/>
-                  <strong>Resolution:</strong> ${updates.resolution}</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;"><strong>Status:</strong> ${String(updates.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}${updates.resolution ? `<br/><strong>Resolution:</strong> ${updates.resolution}` : ""}</p>
                   <div style="text-align:center;margin:24px 0 8px;">
                     <a href="${portalLoginUrl('tenant', ticket.tenantEmail)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Go to Portal</a>
                   </div>
@@ -1236,9 +1237,10 @@ export const updateClientServiceRequestStatus = mutation({
     delete (updates as any).userEmail;
     await ctx.db.patch(requestId, { ...updates, updatedAt: Date.now() });
 
-    // Mirror the maintenance-ticket pattern: post a reply message to the
-    // linked conversation if admin provided a resolution.
-    if (updates.resolution) {
+    // ── §9.3: the client hears about EVERY status change (an "In Progress"
+    // the client never hears about is an update that never reached its
+    // recipient). The resolution, when present, rides along as before.
+    {
       const req: any = await ctx.db.get(requestId);
       if (req?.conversationId) {
         const now = Date.now();
@@ -1249,7 +1251,7 @@ export const updateClientServiceRequestStatus = mutation({
           senderName: "Legal Team",
           senderRole: "Admin",
           subject: `Update: ${req.subject}`,
-          content: `Your service request status is now "${updates.status}".\n\nResolution: ${updates.resolution}`,
+          content: `Your service request status is now "${String(updates.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}".${updates.resolution ? `\n\nResolution: ${updates.resolution}` : ""}`,
           attachments: [],
           attachmentNames: [],
           matterId: req.matterId,
@@ -1585,11 +1587,18 @@ export const createPortalInvite = action({
       firmId: args.firmId,
       propertyId: args.portalType === "resident" ? (args as any).propertyId || (args as any).entityId : undefined,
     });
+    // Post-polish round (2026-12-16, §8.1): the name in the invite must
+    // match the portal's own context. A CLIENT invite names the FIRM (the
+    // legal team) — a Komplete firm's estate name must NEVER bleed into a
+    // legal client's invitation. Only RESIDENT invites carry the estate /
+    // property name.
     const estateOrPropertyName =
-      brandingCtx?.estateName ||
-      brandingCtx?.propertyName ||
-      brandingCtx?.firmName ||
-      "your property";
+      args.portalType === "client"
+        ? (brandingCtx?.firmName || "your legal team")
+        : (brandingCtx?.estateName ||
+           brandingCtx?.propertyName ||
+           brandingCtx?.firmName ||
+           "your property");
     const inviteeGreeting = resolvedInviteeName ? resolvedInviteeName : args.inviteeEmail;
     const personalMsg = args.message ? `\n\nPersonal message: ${args.message}` : "";
 
@@ -2054,11 +2063,15 @@ export const resendPortalInvite = action({
       firmId: existing.firmId,
       propertyId: existing.propertyId,
     });
+    // §8.1: same portal-type-aware rule as the create path — a CLIENT
+    // resend names the FIRM; only resident invites carry the estate name.
     const estateOrPropertyName =
-      brandingCtx?.estateName ||
-      brandingCtx?.propertyName ||
-      brandingCtx?.firmName ||
-      "your property";
+      existing.portalType === "client"
+        ? (brandingCtx?.firmName || "your legal team")
+        : (brandingCtx?.estateName ||
+           brandingCtx?.propertyName ||
+           brandingCtx?.firmName ||
+           "your property");
     const channel = existing.channel || "email";
 
     let emailResult: any = { success: true, simulated: true };
@@ -5028,6 +5041,23 @@ export const getClientMattersByUserId = query({
     // the same way nextAdjournedDate is. The order's own text is INTERNAL
     // (the verbatim order + the chain's reasons never enter the portal
     // projection) — the D8 discipline of docs/audit/court-orders.md.
+    // Post-polish round (2026-12-16, §8.2): resolve the assigned team's NAMES
+    // server-side (same id-matching rule getClientPortalMessages uses) so the
+    // portal matters list can show the real lawyer names instead of falling
+    // back to the firm name once per assigned user id.
+    const assignedIds = [...new Set(clientMatters.flatMap(m => (m.assignedUsers || [])).filter(Boolean))];
+    const assignedNameMap = new Map<string, string>();
+    if (assignedIds.length > 0) {
+      const firmUsers = await ctx.db
+        .query("users")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .take(200);
+      for (const uid of assignedIds) {
+        const found = firmUsers.find(u => u.id === uid || u.tokenIdentifier === uid || String(u._id) === uid);
+        if (found?.name) assignedNameMap.set(String(uid), found.name);
+      }
+    }
+
     const todayDayKey = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
     const orderCountsByMatter = new Map<string, { active: number; overdue: number }>();
     const orderRows = (await ctx.db
@@ -5060,6 +5090,10 @@ export const getClientMattersByUserId = query({
         nextAdjournedDate: m.nextAdjournedDate,
         stageLastUpdated: m.stageLastUpdated,
         assignedUsers: m.assignedUsers,
+        // §8.2: the resolved, deduplicated team names for the matters card.
+        assignedUserNames: [...new Set((m.assignedUsers || [])
+          .map((uid: string) => assignedNameMap.get(String(uid)))
+          .filter((n?: string): n is string => !!n))],
         clientId: m.clientId,
         // PORTAL MATTER DETAIL FIX: ClientMatterDetailView renders the client
         // action-items checklist — previously this field was missing from the

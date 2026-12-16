@@ -329,7 +329,7 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
             aria-label="Attach the filed application document"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-xs text-subtle">
+            <span className="min-w-0 truncate text-xs text-subtle dark:text-zinc-400">
               {attachedFile
                 ? `${attachedFile.name} · ${(attachedFile.size / 1024).toFixed(0)} KB — uploads with the record; ALDIA reads it`
                 : "Attach the application document (optional) — ALDIA classifies it and assesses the response timing"}
@@ -354,7 +354,7 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
       ) : null}
 
       {applications.length === 0 ? (
-        <p className="text-xs text-subtle">No applications recorded on this matter yet.</p>
+        <p className="text-xs text-subtle dark:text-zinc-400">No applications recorded on this matter yet.</p>
       ) : (
         <ul className="space-y-2">
           {applications.map((application) => {
@@ -379,9 +379,9 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
                     <span className="min-w-0 max-w-full truncate text-sm font-bold text-slate-800 dark:text-zinc-100">
                       {application.applicationType || "Application"}
                     </span>
-                    <span className="text-2xs text-subtle">filed {formatLagosDayKeyLong(String(application.filedOn || "").slice(0, 10))}</span>
+                    <span className="text-2xs text-subtle dark:text-zinc-400">filed {formatLagosDayKeyLong(String(application.filedOn || "").slice(0, 10))}</span>
                     {application.returnDate ? (
-                      <span className="text-2xs text-subtle">· return {formatLagosDayKeyLong(String(application.returnDate).slice(0, 10))}</span>
+                      <span className="text-2xs text-subtle dark:text-zinc-400">· return {formatLagosDayKeyLong(String(application.returnDate).slice(0, 10))}</span>
                     ) : null}
                   </div>
                   <div className="flex items-center gap-1">
@@ -407,7 +407,7 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
                 {application.status === "decided" && application.outcome ? (
                   <p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-slate-50 p-2 text-xs text-slate-600 dark:bg-zinc-800/50 dark:text-zinc-300">
                     <span className="font-bold">Ruling: </span>{application.outcome}
-                    {application.decidedOn ? <span className="text-subtle"> · {formatLagosDayKeyLong(String(application.decidedOn).slice(0, 10))}</span> : null}
+                    {application.decidedOn ? <span className="text-subtle dark:text-zinc-400"> · {formatLagosDayKeyLong(String(application.decidedOn).slice(0, 10))}</span> : null}
                   </p>
                 ) : null}
 
@@ -416,7 +416,7 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
                     document states, and the response steps it calls for. */}
                 {linked ? (
                   <div className="mt-2 rounded-md border border-hairline bg-slate-50 p-2 dark:border-zinc-800 dark:bg-zinc-800/50">
-                    <p className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle">
+                    <p className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle dark:text-zinc-400">
                       <span className="font-bold uppercase tracking-widest">Document</span>
                       <span className="min-w-0 truncate">{linked.title}</span>
                       {analysisState === "pending" ? <span>· ALDIA reading…</span> : null}
@@ -500,7 +500,7 @@ export const ApplicationsCard: React.FC<ApplicationsCardProps> = ({ matterId, ma
                 {expanded ? (
                   <ol className="mt-2 space-y-1 border-t border-hairline pt-2 dark:border-zinc-800">
                     {chain.map((event) => (
-                      <li key={String(event._id)} className="text-2xs text-subtle">
+                      <li key={String(event._id)} className="text-2xs text-subtle dark:text-zinc-400">
                         {event.fromStatus ? `${event.fromStatus} → ${event.toStatus}` : `recorded (${event.toStatus})`}
                         {" — "}{event.reason}
                         {event.decidedOn ? ` · decided ${formatLagosDayKeyLong(String(event.decidedOn).slice(0, 10))}` : ""}

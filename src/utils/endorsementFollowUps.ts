@@ -185,3 +185,70 @@ export function isAdjournedDateElapsed(
   const todayMidnight = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return targetMidnight < todayMidnight;
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Post-polish round (2026-12-16, owner spec §4): the endorsement body on the
+ * timeline must not DUPLICATE the interactive controls. A jacket that carries
+ * a "NEXT ADJOURNED DATE:" line (or a FOLLOW-UP: block, or raw "- [ ]"
+ * checklist lines) rendered both the plain text AND the interactive pill /
+ * checkboxes under it. The interactive controls are the single source of
+ * truth on the display; the raw note.content record keeps everything
+ * byte-for-byte (the edit box still edits the raw record).
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** One "FOLLOW-UP:"-style section header line. */
+const FOLLOW_UP_HEADER_RE =
+  /^(?:FOLLOW[- ]?UPS?(?:\s+(?:ACTIONS?|ITEMS?|TASKS?))?|ACTION\s+ITEMS?|NEXT\s+STEPS?)\s*:\s*(.*)$/i;
+
+/** A raw checklist line ("- [ ] …" / "* [x] …"). */
+const CHECKLIST_LINE_RE = /^[-*•]?\s*\[[ xX]\]\s+/;
+
+/** A plain NEXT ADJOURNED DATE line, any casing. */
+const NEXT_ADJOURNED_LINE_RE = /^NEXT\s+ADJOURNED\s+DATE\s*:/i;
+
+/**
+ * The DISPLAY copy of an endorsement's body: the jacket's plain-text
+ * NEXT ADJOURNED DATE line, FOLLOW-UP: section headers, their plain bullet
+ * lines and raw checklist lines are stripped — the interactive pill and the
+ * follow-up checkboxes render that information once, cleanly. Everything
+ * else (Date, Appearances, the lawyer's own words) stays verbatim.
+ */
+export function displayEndorsementBody(content: string): string {
+  const lines = String(content || '').split(/\r?\n/);
+  const out: string[] = [];
+  let inFollowUpSection = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (NEXT_ADJOURNED_LINE_RE.test(trimmed)) continue;
+
+    // Raw checklist lines are always follow-up material, wherever they sit.
+    if (CHECKLIST_LINE_RE.test(trimmed)) continue;
+
+    if (FOLLOW_UP_HEADER_RE.test(trimmed)) {
+      inFollowUpSection = true;
+      continue;
+    }
+    if (inFollowUpSection) {
+      // The section ends at the first blank line (kept — it separates the
+      // surrounding paragraphs) or a jacket-style label line ("Endorsement:",
+      // "Date:", …); other non-blank lines belong to the section and are
+      // displayed by the interactive checkboxes instead.
+      if (!trimmed) {
+        inFollowUpSection = false;
+        out.push(line);
+      } else if (/^[A-Z][A-Za-z /]*:$/.test(trimmed)) {
+        inFollowUpSection = false;
+        out.push(line);
+      } else {
+        continue;
+      }
+    } else {
+      out.push(line);
+    }
+  }
+
+  // Collapse the doubled blank lines the removals can leave behind.
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}

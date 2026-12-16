@@ -211,7 +211,7 @@ describe('ROUND 49 — manual quick-send templates (client-safe, pure)', () => {
       'Date: 04/12/2026',
       'Appearances:',
       '- Chigozie Ubah for the Claimant',
-      '- Defendant absent / unrepresented',
+      '- Defendant — representation unrecorded',
       '',
       'Endorsement:',
       'The matter came up and was adjourned. Registry search to follow.',

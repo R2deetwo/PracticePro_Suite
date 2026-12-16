@@ -974,7 +974,7 @@ export const PortalAccessSettings: React.FC = () => {
                 <div className="flex flex-wrap items-end gap-2">
                   <Input
                     type="text"
-                    label="Estate / Portal Name"
+                    label="Estate name (Residents' Portal)"
                     placeholder={coreState?.firmDetails?.name || 'e.g. Victoria Crest Estate'}
                     value={estateNameInput}
                     onChange={(e) => setEstateNameInput(e.target.value)}
@@ -991,12 +991,21 @@ export const PortalAccessSettings: React.FC = () => {
                   </Button>
                 </div>
                 <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1.5">
-                  Residents see: &ldquo;invited you to access the Residents&apos; Portal for{' '}
+                  Residents&rsquo; Portal only — residents see: &ldquo;invited you to access the Residents&apos; Portal for{' '}
                   <strong className="text-slate-700 dark:text-zinc-200">
                     {estateNameInput.trim() || coreState?.firmDetails?.name || 'your property'}
                   </strong>
-                  &rdquo; (falls back to property name/address if blank).
+                  &rdquo; (falls back to property name/address if blank). Never used for client invitations.
                 </p>
+                {showClientPortal && (
+                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-2">
+                    Client Portal invitations are signed{' '}
+                    <strong className="text-slate-700 dark:text-zinc-200">
+                      {coreState?.firmDetails?.name || 'your firm'}
+                    </strong>{' '}
+                    (your firm&rsquo;s name — legal clients never see estate names).
+                  </p>
+                )}
               </div>
             )}
             {/* Resident Messaging Toggle */}

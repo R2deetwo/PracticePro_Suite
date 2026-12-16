@@ -197,17 +197,20 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 // Map every available field; OPTIONAL fields (website,
                 // company, job title, address) are only applied when the
                 // device contact actually carries them — never forced.
-                if (contact.name?.display) setName(contact.name.display);
-                if (contact.emails?.[0]?.address) setEmail(contact.emails[0].address!);
-                if (contact.phones?.[0]?.number) setPhone(contact.phones[0].number!);
-                if (contact.urls && contact.urls.length > 0 && contact.urls[0]) setWebsite(String(contact.urls[0]));
+                // Post-polish §7: when EDITING, each field lands only when
+                // it is still EMPTY — the import pulls missing details, it
+                // never clobbers what the user already recorded.
+                if (contact.name?.display && (!isEditing || !name.trim())) setName(contact.name.display);
+                if (contact.emails?.[0]?.address && (!isEditing || !email.trim())) setEmail(contact.emails[0].address!);
+                if (contact.phones?.[0]?.number && (!isEditing || !phone.trim())) setPhone(contact.phones[0].number!);
+                if (contact.urls && contact.urls.length > 0 && contact.urls[0] && (!isEditing || !website.trim())) setWebsite(String(contact.urls[0]));
                 const addr = contact.postalAddresses?.[0];
-                if (addr) {
+                if (addr && (!isEditing || !address.trim())) {
                     setAddress([addr.street, addr.city, addr.region, addr.country].filter(Boolean).join(', '));
                 }
-                if (contact.organization?.company) setCompanyName(contact.organization.company);
-                if (contact.organization?.jobTitle) setJobTitle(contact.organization.jobTitle);
-                addToast('Contact details imported from device.', { type: 'success' });
+                if (contact.organization?.company && (!isEditing || !companyName.trim())) setCompanyName(contact.organization.company);
+                if (contact.organization?.jobTitle && (!isEditing || !jobTitle.trim())) setJobTitle(contact.organization.jobTitle);
+                addToast(isEditing ? 'Imported missing details from device (existing values kept).' : 'Contact details imported from device.', { type: 'success' });
                 return;
             }
 
@@ -220,14 +223,15 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
 
             if (contacts && contacts.length > 0) {
                 const contact = contacts[0];
-                if (contact.name && contact.name.length > 0) setName(contact.name[0]);
-                if (contact.email && contact.email.length > 0) setEmail(contact.email[0]);
-                if (contact.tel && contact.tel.length > 0) setPhone(contact.tel[0]);
-                if (contact.address && contact.address.length > 0) {
+                // Same no-clobber rule on edit as the native path.
+                if (contact.name && contact.name.length > 0 && (!isEditing || !name.trim())) setName(contact.name[0]);
+                if (contact.email && contact.email.length > 0 && (!isEditing || !email.trim())) setEmail(contact.email[0]);
+                if (contact.tel && contact.tel.length > 0 && (!isEditing || !phone.trim())) setPhone(contact.tel[0]);
+                if (contact.address && contact.address.length > 0 && (!isEditing || !address.trim())) {
                     const addr = contact.address[0];
                     setAddress([addr.addressLine, addr.city, addr.country].filter(Boolean).join(', '));
                 }
-                addToast("Contact details imported from device.", { type: 'success' });
+                addToast(isEditing ? "Imported missing details from device (existing values kept)." : "Contact details imported from device.", { type: 'success' });
             }
         } catch (error) {
             console.error('Contact picker error:', error);
@@ -601,7 +605,12 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                             <UserCircleIcon className="w-3.5 h-3.5" />
                         </div>
                         <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">General info</h3>
-                        {pickerSupport.isSupported && !isEditing && (
+                        {/* Post-polish round (2026-12-16, owner spec §7): the
+                            phone-book import is offered when ADDING *and when
+                            EDITING* a contact — on edit it only fills fields
+                            that are still empty, so nothing the user already
+                            recorded is clobbered. */}
+                        {pickerSupport.isSupported && (
                             <button
                                 type="button"
                                 onClick={handlePickContact}

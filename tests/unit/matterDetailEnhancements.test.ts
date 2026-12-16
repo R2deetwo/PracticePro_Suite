@@ -37,7 +37,11 @@ describe("matter detail workflow enhancements", () => {
 
     expect(discussion).toContain("isAdjournedDateElapsed");
     expect(discussion).toContain("ELAPSED");
-    expect(discussion).toContain("aria-checked={item.done}");
+    // Post-polish §5: the follow-up checkboxes are split into active /
+    // completed groups — the aria-checked state follows the group (active
+    // rows unchecked, completed rows checked) and unticking restores the row.
+    expect(discussion).toContain('aria-checked={false}');
+    expect(discussion).toContain('aria-checked={true}');
     expect(discussion).toContain("onToggleFollowUp");
     expect(backend).toContain('if (table === "notePages" && Array.isArray(patchData.followUpActionStates))');
     expect(backend).toContain("completedBy: String(callerUser?.name || \"\") || null");

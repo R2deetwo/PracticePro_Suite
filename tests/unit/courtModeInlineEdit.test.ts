@@ -145,7 +145,7 @@ describe('ROUND 22 — the structured endorsement inside the save path', () => {
     const utils = read('src/components/aloa/courtModeUtils.ts');
     expect(utils).toContain('firmRepresentingRole');
     expect(utils).toContain('matter.opposingCounsel');
-    expect(utils).toContain('absent / unrepresented');
+    expect(utils).toContain('representation unrecorded');
     expect(utils).toContain('Next Adjourned Date:');
   });
 });

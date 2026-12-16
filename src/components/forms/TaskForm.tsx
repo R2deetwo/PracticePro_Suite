@@ -3,6 +3,10 @@ import { Task, Matter, User, TaskStatus, ChecklistTemplate, Checklist, AppMode, 
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 import { TasksIcon, CalendarIcon, OfficeBuildingIcon, PlusIcon, XIcon, SaveIcon, UserCircleIcon, ShieldCheckIcon } from '../../constants';
 import { inputModern } from '../../utils/formStyles';
+// §6 (post-polish round 2026-12-16): a dictated/typed Description derives a
+// concise, EDITABLE Task Title — same pattern as EventForm, never clobbering
+// a title the user set.
+import { deriveTitleFromDescription } from '../../utils/titleAutofill';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 // AloaTaskCoach import removed — the ARIA Smart Assistant panel was removed
@@ -79,8 +83,19 @@ const TaskForm: React.FC<TaskFormProps> = ({
   //    Nothing submits on its own — the user reviews and saves.
   const descriptionRef = useRef(description);
   useEffect(() => { descriptionRef.current = description; }, [description]);
+  // §6: smart description→title autofill. titleTouchedRef flips the first
+  // time the user types in the title field — their wording is final after
+  // that; an empty title may always be re-derived.
+  const titleTouchedRef = useRef(false);
+  const syncTitleFromDescription = (text: string) => {
+    if (isEditing) return; // an existing task keeps its own title
+    if (titleTouchedRef.current && title.trim()) return;
+    const derived = deriveTitleFromDescription(text);
+    if (derived) setTitle(derived);
+  };
   const applyVoxFields = (fields: Record<string, string>) => {
     if (fields.title && !title.trim()) setTitle(fields.title.slice(0, 160));
+    else if (fields.description) syncTitleFromDescription(fields.description);
     if (fields.dueDate && !dueDate) setDueDate(fields.dueDate.slice(0, 10));
     const spokenAssignee = (fields.assignee || '').trim().toLowerCase();
     if (spokenAssignee) {
@@ -101,7 +116,7 @@ const TaskForm: React.FC<TaskFormProps> = ({
       { key: 'assignee', label: 'Assignee (person the dictation names)', type: 'text', currentValue: '' },
     ],
     getText: () => descriptionRef.current,
-    onText: (text) => setDescription(text),
+    onText: (text) => { setDescription(text); syncTitleFromDescription(text); },
     onFields: applyVoxFields,
     onError: (message, opts) => addToast(message, opts),
   });
@@ -275,12 +290,12 @@ const TaskForm: React.FC<TaskFormProps> = ({
 
           <div className="space-y-2 group">
             <label htmlFor="taskTitle" className={labelClass}>Task Title</label>
-            <input autoComplete="off" data-lpignore="true"  type="text" id="taskTitle" value={title} onChange={e => setTitle(e.target.value)} className={commonInputClass} placeholder={isProperty ? 'e.g. Conduct Property Inspection' : 'e.g. Finalize Case Brief for High Court'} required autoFocus />
+            <input autoComplete="off" data-lpignore="true"  type="text" id="taskTitle" value={title} onChange={e => { titleTouchedRef.current = true; setTitle(e.target.value); }} className={commonInputClass} placeholder={isProperty ? 'e.g. Conduct Property Inspection' : 'e.g. Finalize Case Brief for High Court'} required autoFocus />
           </div>
 
           <div className="space-y-2 group">
             <label htmlFor="taskDescription" className={labelClass}>Description</label>
-            <textarea id="taskDescription" value={description} onChange={e => setDescription(e.target.value)} rows={4} className={`${commonInputClass} resize-none`} placeholder="Add task details here..." />
+            <textarea id="taskDescription" value={description} onChange={e => { setDescription(e.target.value); syncTitleFromDescription(e.target.value); }} rows={4} className={`${commonInputClass} resize-none`} placeholder="Add task details here..." />
           </div>
         </div>
 

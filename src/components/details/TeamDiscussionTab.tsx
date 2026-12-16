@@ -21,8 +21,10 @@ import {
     extractNextAdjournedLine,
     updateNextAdjournedInContent,
     isAdjournedDateElapsed,
+    displayEndorsementBody,
     type ParsedFollowUpItem,
 } from '../../utils/endorsementFollowUps';
+import { nextAdjournedDayKey } from '../../utils/courtPresentableEndorsement';
 import { VoxTrigger } from '../vox/VoxTrigger';
 // ROUND 49 (owner spec 2026-12-03): legal WhatsApp parity — one-click
 // client-only post-court / adjournment update from the Endorsements composer,
@@ -78,6 +80,45 @@ const shortDateOf = (value: string): string => {
     return new Date(year, month - 1, day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
+/** "4 January 2027" (en-GB) — the FULL adjourned date, year included, that
+ * the interactive pill shows (post-polish round 2026-12-16, owner spec §4:
+ * the old pill printed "4 Dec" — no year, no purpose). */
+const fullDateOf = (value: string | null | undefined): string => {
+    if (!value) return '';
+    const iso = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    let y: number, m: number, d: number;
+    if (iso) {
+        y = Number(iso[1]); m = Number(iso[2]); d = Number(iso[3]);
+    } else {
+        const parsed = Date.parse(String(value));
+        if (Number.isNaN(parsed)) return String(value);
+        const dt = new Date(parsed);
+        y = dt.getFullYear(); m = dt.getMonth() + 1; d = dt.getDate();
+    }
+    if (!y || !m || !d) return String(value);
+    return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+/** The pill label: "4 January 2027 — Mention". The date comes from the
+ * record's own line (ISO, D/M/Y or long form) or the matter's ISO field;
+ * the purpose from the record line's "— …" tail or the matter's stage.
+ * Nothing is invented — no purpose on record shows the date alone. */
+const formatAdjournedLabel = (
+    line: string | null,
+    iso: string | null | undefined,
+    purpose?: string | null,
+): string => {
+    const source = line || iso || '';
+    const dayKey = nextAdjournedDayKey(source);
+    const full = (dayKey && fullDateOf(dayKey)) || (line ? line.replace(/\s*[—-]\s*[^—-]*$/, '').trim() : '') || fullDateOf(iso || '');
+    let pur = (purpose || '').trim();
+    if (!pur && line) {
+        const tail = /\s[—-]\s*(.+)$/.exec(line);
+        if (tail) pur = tail[1].replace(/^For\s+/i, '').trim();
+    }
+    return pur ? `${full} — ${pur}` : full;
+};
+
 /** ROUND 23 — who the record itself names as the attending counsel. Order of
  *  authority: the note's authorId (the recording counsel), then the jacket's
  *  first Appearances line, then the legacy "Endorsement by {name}" title.
@@ -123,6 +164,9 @@ const EndorsementTimelineItem: React.FC<{
     onAddFollowUpItem?: (note: NotePage, text: string) => void | Promise<void>;
     onUpdateAdjournedDate?: (note: NotePage, dateISO: string, purpose?: string) => void | Promise<void>;
     matterNextAdjournedDate?: string;
+    /** The purpose/stage recorded with the matter's next adjourned date
+     * (matter.stage) — the pill's "— Mention" tail. */
+    matterNextAdjournedPurpose?: string;
     isLast: boolean;
 }> = ({
     note,
@@ -136,11 +180,16 @@ const EndorsementTimelineItem: React.FC<{
     onAddFollowUpItem,
     onUpdateAdjournedDate,
     matterNextAdjournedDate,
+    matterNextAdjournedPurpose,
     isLast,
 }) => {
 
     const [isEditing, setIsEditing] = useState(false);
     const [editContent, setEditContent] = useState(note.content);
+    // Post-polish round (2026-12-16, owner spec §3): the note HEADING edits
+    // alongside the body — a note's title is a first-class editable field,
+    // never locked or omitted in edit mode.
+    const [editTitle, setEditTitle] = useState(note.title || '');
     const [newFollowUp, setNewFollowUp] = useState('');
     const [addingFollowUp, setAddingFollowUp] = useState(false);
     const [editingAdjourned, setEditingAdjourned] = useState(false);
@@ -154,8 +203,27 @@ const EndorsementTimelineItem: React.FC<{
         () => (note.type === 'endorsement' ? parseEndorsementFollowUps(note.content || '') : []),
         [note.content, note.type]
     );
+    // Post-polish round (§5): active vs completed follow-ups — ticking a task
+    // strikes it through and folds it into the Completed group; unticking
+    // restores it to the active list. Zero duplicate rows either way.
+    const activeFollowUps = useMemo(() => followUps.filter((f) => !f.done), [followUps]);
+    const doneFollowUps = useMemo(() => followUps.filter((f) => f.done), [followUps]);
+    const [doneFoldedOut, setDoneFoldedOut] = useState(false);
     const nextAdjournedLine = useMemo(
         () => (note.type === 'endorsement' ? extractNextAdjournedLine(note.content || '') : null),
+        [note.content, note.type]
+    );
+    // §4: "Next Adjourned: 4 January 2027 — Mention" — full date with year +
+    // the recorded purpose, from the record line or the matter's own fields.
+    const adjournedPillLabel = useMemo(
+        () => formatAdjournedLabel(nextAdjournedLine, matterNextAdjournedDate, matterNextAdjournedPurpose),
+        [nextAdjournedLine, matterNextAdjournedDate, matterNextAdjournedPurpose]
+    );
+    // §4: the DISPLAY body — the raw record's NEXT ADJOURNED DATE line and
+    // FOLLOW-UP: checklist blocks are rendered by the interactive pill and
+    // checkboxes below, so the body never duplicates them as plain text.
+    const displayContent = useMemo(
+        () => (note.type === 'endorsement' ? displayEndorsementBody(note.content || '') : (note.content || '')),
         [note.content, note.type]
     );
     const effectiveAdjournedForStatus = matterNextAdjournedDate || nextAdjournedLine;
@@ -173,12 +241,20 @@ const EndorsementTimelineItem: React.FC<{
 
     const handleSave = async () => {
         if (!editContent.trim()) return;
-        await onUpdate({ ...note, content: editContent, updatedAt: new Date().toISOString() });
+        await onUpdate({
+            ...note,
+            // §3: plain notes carry an editable heading; endorsements keep
+            // their system title (the record itself is the content).
+            title: note.type === 'endorsement' ? note.title : (editTitle.trim() || note.title),
+            content: editContent,
+            updatedAt: new Date().toISOString(),
+        });
         setIsEditing(false);
     };
 
     const handleCancel = () => {
         setEditContent(note.content);
+        setEditTitle(note.title || '');
         setIsEditing(false);
     };
 
@@ -260,6 +336,18 @@ const EndorsementTimelineItem: React.FC<{
                     {/* Body */}
                     {isEditing ? (
                         <div className="space-y-2.5">
+                            {/* Post-polish §3: the heading edits alongside the
+                                body for plain notes — never locked, never
+                                omitted in edit mode. */}
+                            {note.type !== 'endorsement' && (
+                                <Input
+                                    label="Heading"
+                                    value={editTitle}
+                                    onChange={(e) => setEditTitle(e.target.value)}
+                                    placeholder="e.g. New matter intake"
+                                    inputClassName="text-sm font-semibold"
+                                />
+                            )}
                             <textarea
                                 value={editContent}
                                 onChange={(e) => setEditContent(e.target.value)}
@@ -277,17 +365,19 @@ const EndorsementTimelineItem: React.FC<{
                                 </button>
                             </div>
                         </div>
-                    ) : looksLikeHtml(note.content) ? (
+                    ) : looksLikeHtml(displayContent) ? (
                         /* Rich notes (DraftPro/ALOA-authored) render as sanitized
                          * HTML — headings and lists read as written, never as
-                         * a wall of tags. */
+                         * a wall of tags. The DISPLAY copy: the interactive
+                         * pill/checkboxes own the adjourned + follow-up data,
+                         * so the body never duplicates them as plain text. */
                         <div
                             className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed break-words prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:mb-2 prose-headings:mt-3 prose-li:my-0.5"
-                            dangerouslySetInnerHTML={{ __html: sanitize(note.content) }}
+                            dangerouslySetInnerHTML={{ __html: sanitize(displayContent) }}
                         />
                     ) : (
                         <div className="text-sm text-slate-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
-                            {note.content}
+                            {displayContent}
                         </div>
                     )}
 
@@ -307,7 +397,7 @@ const EndorsementTimelineItem: React.FC<{
                                         title="Click to update Next Adjourned Date"
                                     >
                                         <CalendarIcon className="w-3.5 h-3.5" />
-                                        <span>Next Adjourned: {nextAdjournedLine || shortDateOf(matterNextAdjournedDate || '')}</span>
+                                        <span>Next Adjourned: {adjournedPillLabel}</span>
                                     </Button>
                                     {adjournedElapsed && (
                                         <span className="px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
@@ -354,34 +444,37 @@ const EndorsementTimelineItem: React.FC<{
                         </div>
                     )}
 
-                    {/* Interactive Follow-Up Action Checkboxes */}
+                    {/* Interactive Follow-Up Action Checkboxes — §5: the
+                        ACTIVE tasks stay listed; ticking one strikes it
+                        through with a crisp green checkmark and folds it
+                        into the Completed group (collapsed by default);
+                        unticking restores it cleanly to the active list.
+                        The literal "[x]" text never renders — the record
+                        stores it, the checkbox owns the display. */}
                     {note.type === 'endorsement' && !isEditing && (followUps.length > 0 || onAddFollowUpItem) && (
                         <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-zinc-700/60 space-y-1.5">
-                            {followUps.length > 0 && (
+                            {(activeFollowUps.length > 0 || doneFollowUps.length > 0) && (
                                 <p className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500">
                                     Follow-up tasks
                                 </p>
                             )}
-                            {followUps.map((item) => {
+                            {activeFollowUps.map((item) => {
                                 const canSplit = splitFollowUpStatements(item.text).length > 1;
                                 return (
-                                    <div key={item.id} className="flex items-start gap-2 group/fu">
+                                    <div key={item.id} className="flex items-start gap-2 group/fu animate-in fade-in slide-in-from-top-1 duration-200">
                                         <Button
                                             variant="bare"
                                             size="sm"
                                             role="checkbox"
-                                            aria-checked={item.done}
+                                            aria-checked={false}
                                             onClick={() => onToggleFollowUp?.(note, item)}
                                             aria-label={`Toggle follow-up: ${item.text}`}
                                             className={`mt-0.5 w-4 h-4 p-0 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${
-                                                item.done
-                                                    ? 'bg-primary-600 border-primary-600 text-white'
-                                                    : 'border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-900'
+                                                'border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 hover:border-emerald-400 dark:hover:border-emerald-500'
                                             }`}
                                         >
-                                            {item.done ? <CheckIcon className="w-3 h-3" /> : null}
                                         </Button>
-                                        <span className={`text-xs flex-1 leading-snug ${item.done ? 'line-through text-slate-400 dark:text-zinc-500' : 'text-slate-700 dark:text-zinc-200'}`}>
+                                        <span className="text-xs flex-1 leading-snug text-slate-700 dark:text-zinc-200">
                                             {item.text}
                                         </span>
                                         {canSplit && onSplitFollowUp && (
@@ -398,6 +491,49 @@ const EndorsementTimelineItem: React.FC<{
                                     </div>
                                 );
                             })}
+                            {/* §5: the Completed group — struck-through, green
+                                checkmarks, folded by default; unticking a row
+                                restores it to the active list above with no
+                                duplicate rows anywhere. */}
+                            {doneFollowUps.length > 0 && (
+                                <div className="rounded-md bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-700/60 px-1.5 py-1">
+                                    <button
+                                        onClick={() => setDoneFoldedOut((v) => !v)}
+                                        className="flex w-full items-center gap-1.5 text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500 hover:text-slate-600 dark:hover:text-zinc-300 transition-colors"
+                                        aria-expanded={doneFoldedOut}
+                                    >
+                                        <svg
+                                            className={`w-3 h-3 transition-transform duration-200 ${doneFoldedOut ? 'rotate-90' : ''}`}
+                                            fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
+                                        >
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                                        </svg>
+                                        Completed ({doneFollowUps.length})
+                                    </button>
+                                    {doneFoldedOut && (
+                                        <div className="mt-1 space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
+                                            {doneFollowUps.map((item) => (
+                                                <div key={item.id} className="flex items-start gap-2 group/fu">
+                                                    <Button
+                                                        variant="bare"
+                                                        size="sm"
+                                                        role="checkbox"
+                                                        aria-checked={true}
+                                                        onClick={() => onToggleFollowUp?.(note, item)}
+                                                        aria-label={`Mark follow-up active again: ${item.text}`}
+                                                        className="mt-0.5 w-4 h-4 p-0 rounded border flex items-center justify-center flex-shrink-0 transition-all bg-emerald-500 border-emerald-500 text-white"
+                                                    >
+                                                        <CheckIcon className="w-3 h-3" />
+                                                    </Button>
+                                                    <span className="text-xs flex-1 leading-snug line-through text-slate-400 dark:text-zinc-500">
+                                                        {item.text}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             {addingFollowUp ? (
                                 <div className="flex items-center gap-1.5 pt-1">
                                     <Input
@@ -772,6 +908,39 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
         (matter?.nextAdjournedDate || '').slice(0, 10) || todayKey()
     );
     const [headerAdjournedPurpose, setHeaderAdjournedPurpose] = useState('');
+    // Post-polish round (§3): the Endorsements | Notes switcher. On the
+    // matter's Endorsements tab both surfaces live here — the segmented
+    // toggle swaps between the formal record and the internal notes; each
+    // surface carries its own creation trigger on the same header row.
+    const [activeSurface, setActiveSurface] = useState<'endorsements' | 'notes'>('endorsements');
+    const surface: 'endorsements' | 'notes' = filterType === 'all' ? activeSurface : (filterType === 'user' ? 'notes' : 'endorsements');
+    // The New Note composer — heading + body, same pipeline as the
+    // endorsement composer (handleAddMatterNote), posted as type 'user'.
+    const [noteComposerOpen, setNoteComposerOpen] = useState(false);
+    const [noteTitle, setNoteTitle] = useState('');
+    const [noteContent, setNoteContent] = useState('');
+
+    const closeNoteComposer = () => {
+        setNoteComposerOpen(false);
+        setNoteTitle('');
+        setNoteContent('');
+    };
+
+    const handlePostNote = async () => {
+        if (!noteContent.trim()) return;
+        try {
+            await onAddNote(
+                matterId,
+                noteTitle.trim() || endorsementTitleFrom(noteContent) || 'Note',
+                noteContent,
+                'user',
+            );
+            closeNoteComposer();
+        } catch {
+            /* addItem already surfaced the server's rejection — the
+             * composer stays open with the text intact. */
+        }
+    };
     const headerAdjournedElapsed = useMemo(
         () => isAdjournedDateElapsed(matter?.nextAdjournedDate),
         [matter?.nextAdjournedDate]
@@ -864,21 +1033,58 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
             onAddFollowUpItem={handleAddFollowUpItem}
             onUpdateAdjournedDate={handleUpdateAdjournedDate}
             matterNextAdjournedDate={matter?.nextAdjournedDate}
+            matterNextAdjournedPurpose={(matter as any)?.stage}
             isLast={isLast}
         />
     );
 
     return (
         <div className="max-w-3xl mx-auto py-2">
-            {/* 1. Header row — the section label + NEXT ADJOURNED DATE pill + NEW ENDORSEMENT trigger */}
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-1 h-5 bg-primary-500 rounded-full" />
-                    <h3 className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400">
-                        {filterType === 'user' ? 'Notes' : 'Endorsements'}
-                    </h3>
-                    {filterType !== 'user' && matter?.nextAdjournedDate && !headerAdjournedEditing && (
-                        <div className="flex items-center gap-1.5 ml-2">
+            {/* 1. Header row — §3: the Endorsements | Notes switcher, the
+                NEXT ADJOURNED pill (full date + purpose, §4) and the
+                surface's own creation trigger, all on ONE clean row that
+                never wraps or crowds. */}
+            <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2 min-w-0 flex-nowrap">
+                    <div className="w-1 h-5 bg-primary-500 rounded-full flex-shrink-0" />
+                    {filterType === 'all' ? (
+                        <div
+                            className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 p-0.5 flex-shrink-0"
+                            role="tablist"
+                            aria-label="Endorsements / Notes"
+                        >
+                            <button
+                                role="tab"
+                                aria-selected={surface === 'endorsements'}
+                                onClick={() => setActiveSurface('endorsements')}
+                                className={`px-2.5 py-1 text-2xs font-black uppercase tracking-wider rounded-md transition-all whitespace-nowrap ${
+                                    surface === 'endorsements'
+                                        ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-sm'
+                                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'
+                                }`}
+                            >
+                                Endorsements
+                            </button>
+                            <button
+                                role="tab"
+                                aria-selected={surface === 'notes'}
+                                onClick={() => setActiveSurface('notes')}
+                                className={`px-2.5 py-1 text-2xs font-black uppercase tracking-wider rounded-md transition-all whitespace-nowrap ${
+                                    surface === 'notes'
+                                        ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-sm'
+                                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'
+                                }`}
+                            >
+                                Notes
+                            </button>
+                        </div>
+                    ) : (
+                        <h3 className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                            {filterType === 'user' ? 'Notes' : 'Endorsements'}
+                        </h3>
+                    )}
+                    {surface === 'endorsements' && matter?.nextAdjournedDate && !headerAdjournedEditing && (
+                        <div className="flex items-center gap-1.5 min-w-0">
                             <Button
                                 variant="bare"
                                 size="sm"
@@ -886,30 +1092,41 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                                     setHeaderAdjournedDate((matter.nextAdjournedDate || '').slice(0, 10) || todayKey());
                                     setHeaderAdjournedEditing(true);
                                 }}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-bold bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-100"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-bold bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 whitespace-nowrap min-w-0"
                                 title="Click to change Next Adjourned Date"
                             >
-                                <CalendarIcon className="w-3 h-3" />
-                                <span>NEXT ADJOURNED DATE: {shortDateOf(matter.nextAdjournedDate) || matter.nextAdjournedDate}</span>
+                                <CalendarIcon className="w-3 h-3 flex-shrink-0" />
+                                <span className="truncate">Next Adjourned: {formatAdjournedLabel(null, matter.nextAdjournedDate, (matter as any)?.stage)}</span>
                             </Button>
                             {headerAdjournedElapsed && (
-                                <span className="px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                <span className="px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 flex-shrink-0">
                                     ELAPSED
                                 </span>
                             )}
                         </div>
                     )}
                 </div>
-                {filterType !== 'user' ? (
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={PlusIcon}
-                        onClick={() => setComposerOpen(true)}
-                    >
-                        New Endorsement
-                    </Button>
-                ) : null}
+                <div className="flex items-center gap-1.5 flex-shrink-0 flex-nowrap">
+                    {surface === 'endorsements' ? (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={PlusIcon}
+                            onClick={() => setComposerOpen(true)}
+                        >
+                            New Endorsement
+                        </Button>
+                    ) : (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={PlusIcon}
+                            onClick={() => setNoteComposerOpen(true)}
+                        >
+                            New Note
+                        </Button>
+                    )}
+                </div>
             </div>
             {headerAdjournedEditing && (
                 <div className="mb-4 flex flex-wrap items-end gap-2 bg-slate-50 dark:bg-zinc-900/60 p-3 rounded-lg border border-slate-200 dark:border-zinc-700">
@@ -948,8 +1165,10 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                 </div>
             )}
 
-            {/* 2. The entry box — dropped down on demand only. */}
-            {composerOpen ? (
+            {/* 2. The entry box — dropped down on demand only (the
+                endorsement composer belongs to the Endorsements surface;
+                the Notes surface owns its own composer below). */}
+            {surface === 'endorsements' && composerOpen ? (
                 <div className="mb-6 bg-white dark:bg-zinc-800 rounded-2xl shadow-md border border-slate-200 dark:border-zinc-700 overflow-hidden ring-1 ring-black/5 animate-in fade-in slide-in-from-top-1 duration-200">
                     <div className="p-1">
                         <textarea
@@ -1032,10 +1251,49 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                 </div>
             ) : null}
 
+            {/* 2b. §3: the New Note composer — heading + body, the same
+             *    pipeline the endorsement composer posts through. */}
+            {surface === 'notes' && noteComposerOpen ? (
+                <div className="mb-6 bg-white dark:bg-zinc-800 rounded-2xl shadow-md border border-slate-200 dark:border-zinc-700 overflow-hidden ring-1 ring-black/5 animate-in fade-in slide-in-from-top-1 duration-200">
+                    <div className="p-4 pb-2 space-y-2">
+                        <Input
+                            label="Heading"
+                            value={noteTitle}
+                            onChange={(e) => setNoteTitle(e.target.value)}
+                            placeholder="e.g. New matter intake"
+                            inputClassName="text-sm font-semibold"
+                        />
+                        <textarea
+                            value={noteContent}
+                            onChange={(e) => setNoteContent(e.target.value)}
+                            placeholder="Write the internal note… (what the file needs to remember)"
+                            className="w-full border-none focus:ring-0 resize-none text-sm text-slate-700 dark:text-zinc-200 placeholder-slate-400 bg-transparent min-h-[100px]"
+                        />
+                    </div>
+                    <div className="bg-slate-50 dark:bg-zinc-900/50 px-3 py-2 flex items-center justify-between border-t border-slate-100 dark:border-zinc-700">
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500">
+                            Internal note — stays on the matter&apos;s Notes surface (never an Endorsement).
+                        </p>
+                        <div className="flex items-center gap-2">
+                            <Button variant="ghost" size="sm" onClick={closeNoteComposer}>
+                                Close
+                            </Button>
+                            <button
+                                onClick={() => void handlePostNote()}
+                                disabled={!noteContent.trim()}
+                                className="bg-slate-900 dark:bg-zinc-800 text-white dark:text-white px-5 py-2 rounded-lg text-sm font-bold shadow-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-all whitespace-nowrap"
+                            >
+                                Post Note
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
+
             {/* 3. The Endorsements timeline — LAST endorsement (with its date
              *    and Edit action alongside it), then PREVIOUS endorsements,
              *    tightly spaced, in clear chronological order. */}
-            {filterType !== 'user' ? (
+            {surface === 'endorsements' ? (
                 <div className="space-y-0 px-2">
                     {lastEndorsement ? (
                         <>
@@ -1070,14 +1328,28 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
                 </div>
             ) : null}
 
-            {/* 4. Plain NOTES — kept distinct from endorsements (never lumped
-             *    into an awkward "and notes" label). */}
-            {filterType !== 'endorsement' && plainNotes.length ? (
-                <div className="mt-4 px-2">
-                    <p className="text-2xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500 pb-2">
-                        Notes ({plainNotes.length})
-                    </p>
-                    {plainNotes.map((note, index) => timelineItem(note, index === plainNotes.length - 1))}
+            {/* 4. Plain NOTES — §3: cleanly separated on their own surface;
+             *    never merged into the endorsement timeline. */}
+            {surface === 'notes' ? (
+                <div className="px-2">
+                    {plainNotes.length ? (
+                        <>
+                            <p className="text-2xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500 pb-2">
+                                Notes ({plainNotes.length})
+                            </p>
+                            {plainNotes.map((note, index) => timelineItem(note, index === plainNotes.length - 1))}
+                        </>
+                    ) : noteComposerOpen ? null : (
+                        <div className="text-center py-12 opacity-60">
+                            <div className="w-14 h-14 bg-slate-100 dark:bg-zinc-800 rounded-full flex items-center justify-center mx-auto mb-3">
+                                <PlusIcon className="w-5 h-5 text-slate-400" />
+                            </div>
+                            <h3 className="text-slate-900 dark:text-white font-semibold">No Notes Yet</h3>
+                            <p className="text-sm text-slate-500 mt-1">
+                                Internal notes stay here — separate from the formal Endorsements record.
+                            </p>
+                        </div>
+                    )}
                 </div>
             ) : null}
         </div>

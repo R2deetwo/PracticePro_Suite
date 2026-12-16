@@ -9,7 +9,10 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { useProduct } from '../../contexts/ProductContext';
 import { MessageActionsMenu, type MessageActionItem } from '../messaging/MessageThread';
 import { openHtmlInNewWindow, escapeHtml } from '../../utils/safePrintWindow';
-import { surfaceUploadError } from '../../utils/convexUpload';
+// §8.4: client document upload at the dashboard level — same storage
+// pipeline the matter Documents tab uses (Convex storage + a documents row
+// keyed to the selected matter).
+import { surfaceUploadError, uploadBlobToConvex } from '../../utils/convexUpload';
 import { formatNaira as formatNairaShared } from '../../utils/formatting';
 import { invoiceTotalAmount as invTotal, invoiceOutstanding as invOutstanding } from '../../utils/invoiceFinancials';
 import {
@@ -158,7 +161,7 @@ const ClientDashboard: React.FC = () => {
     const { coreState } = useCoreState();
     const { navigateTo, openModal, addToast, theme, setTheme } = useUI();
     const { canUseClientPortal } = useFeatures();
-    const { handleSendClientMessage } = useDataActions();
+    const { handleSendClientMessage, handleClientUploadDocument } = useDataActions();
     const { isProperty } = useProduct();
 
     // ─── Portal theme isolation ──────────────────────────────────────────
@@ -361,9 +364,52 @@ const ClientDashboard: React.FC = () => {
   // failed every portal attachment upload.
   const generateUploadUrl = useMutation(api.myFunctions.generatePortalUploadUrl);
 
+
     // Use the Convex-queried matters (not matterState which is empty for portal users)
     const clientMattersLoading = clientMattersResult === undefined && !!effectiveFirmId;
     const clientMatters = (clientMattersResult || []) as any[];
+
+    // ── §8.4: CLIENT DOCUMENT UPLOAD (dashboard Documents tab) ───────────
+    // Requested/supporting files (ID documents, passport photographs,
+    // evidence copies for counsel review prior to bringing originals) —
+    // same storage pipeline as the matter Documents tab: Convex storage
+    // (portal-scoped URL — requireFirmUser rejects Client roles) + a
+    // documents row keyed to the chosen matter, so the file's status and
+    // visibility live with that matter's documents.
+    const docUploadFileRef = useRef<HTMLInputElement>(null);
+    const [docUploadMatterId, setDocUploadMatterId] = useState<string>('');
+    const [docUploadPending, setDocUploadPending] = useState(false);
+    // Default the picker to the first active matter once matters resolve.
+    useEffect(() => {
+        if (!docUploadMatterId && clientMatters.length > 0) {
+            setDocUploadMatterId(String(clientMatters[0].id));
+        }
+    }, [clientMatters, docUploadMatterId]);
+
+    const handleDocUpload = async (file: File) => {
+        if (clientMatters.length === 0) {
+            addToast('No matter is linked to your account yet — ask your firm to link one first.', { type: 'info' });
+            return;
+        }
+        const matterId = docUploadMatterId || String(clientMatters[0].id);
+        setDocUploadPending(true);
+        try {
+            const storageId = await uploadBlobToConvex(file, () =>
+                generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined })
+            );
+            await handleClientUploadDocument(matterId, {
+                name: file.name,
+                type: file.type,
+                size: file.size,
+                filePath: '',
+                storageId,
+            });
+        } catch (uploadErr: any) {
+            surfaceUploadError(addToast, file, uploadErr, 10);
+        } finally {
+            setDocUploadPending(false);
+        }
+    };
 
     // ── Access Control (after all hooks) ─────────────────────────────────
     if (!currentUser || currentUser.role !== 'Client') {
@@ -482,16 +528,43 @@ const ClientDashboard: React.FC = () => {
         return user?.name || coreState.firmDetails?.name || (isProperty ? 'Your Property Team' : 'Your Legal Team');
     };
 
+    // Post-polish round (2026-12-16, §8.2): the duplicate firm names on the
+    // matter card. Portal users have NO users table locally, so every
+    // assigned-user lookup fell back to the FIRM name — one per assigned id
+    // ("Giovani et. Vargas · Giovani et. Vargas · Giovani et. Vargas"). The
+    // portal query now resolves the real names server-side; we render THOSE,
+    // deduplicated, and never repeat a firm-name fallback.
     const getLawyerNames = (matter: any): string[] => {
+        const resolved: string[] = (matter.assignedUserNames || []) as string[];
+        if (resolved.length > 0) return [...new Set(resolved)];
         if (!matter.assignedUsers || matter.assignedUsers.length === 0) return [];
-        return matter.assignedUsers.map((uid: string) => getUserName(uid)).filter((n: string) => n !== (isProperty ? 'Your Property Team' : 'Your Legal Team'));
+        const teamFallback = isProperty ? 'Your Property Team' : 'Your Legal Team';
+        const firmFallback = coreState.firmDetails?.name;
+        const names: string[] = (matter.assignedUsers || []).map((uid: string) => getUserName(uid));
+        const unique: string[] = [...new Set(names)];
+        // If every name resolved to a fallback label, show it ONCE — never
+        // the same firm name three times.
+        const nonFallback = unique.filter(n => n !== teamFallback && n !== firmFallback);
+        if (nonFallback.length > 0) return [...new Set(nonFallback)];
+        return unique.length > 0 ? [teamFallback] : [];
+    };
+
+    // §8.2: Nigerian date convention (DD/MM/YYYY) — the client portal never
+    // shows a raw ISO YYYY-MM-DD adjournment date.
+    const formatDDMMYYYY = (value?: string | null): string => {
+        if (!value) return '';
+        const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+        const d = new Date(String(value));
+        if (isNaN(d.getTime())) return String(value);
+        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
     };
 
     const getUpcomingDeadlines = (matterId: string): string[] => {
         const matter = clientMatters.find(m => m.id === matterId);
         const deadlines: string[] = [];
         if (matter?.nextAdjournedDate) {
-            deadlines.push(`Adjourned: ${matter.nextAdjournedDate}`);
+            deadlines.push(`Adjourned: ${formatDDMMYYYY(matter.nextAdjournedDate)}`);
         }
         return deadlines;
     };
@@ -501,6 +574,39 @@ const ClientDashboard: React.FC = () => {
         if (docFilter === 'all') return clientDocs;
         return clientDocs.filter((d: any) => String(d.matterId) === docFilter);
     }, [clientDocs, docFilter]);
+
+    // Post-polish round (2026-12-16, §8.3): the Recent Activity feed —
+    //   • DEDUPLICATED: identical (user, action, target) rows collapse to the
+    //     latest one (the repeated "Matter team updated" spam is gone);
+    //   • GROUPED BY MATTER: entries nest under their matter so the client
+    //     can follow updates per matter;
+    //   • DATED DD/MM/YYYY: consistent Nigerian date convention (with the
+    //     relative time for recent entries).
+    const dedupedActivity = useMemo(() => {
+        const seen = new Map<string, any>();
+        // clientActivity arrives newest-first; the FIRST occurrence of each
+        // key is the latest one.
+        for (const a of (clientActivity || [])) {
+            const key = `${String(a.userName || '').trim().toLowerCase()}|${String(a.action || '').trim().toLowerCase()}|${String(a.targetName || '').trim().toLowerCase()}`;
+            if (!seen.has(key)) seen.set(key, a);
+        }
+        return [...seen.values()];
+    }, [clientActivity]);
+
+    const activityGroups = useMemo(() => {
+        const groups: { matterId: string; matterTitle: string; entries: any[] }[] = [];
+        for (const a of dedupedActivity) {
+            const mid = String(a.matterId || '');
+            let group = groups.find(g => g.matterId === mid);
+            if (!group) {
+                const matter = clientMatters.find(m => String(m.id) === mid);
+                group = { matterId: mid, matterTitle: matter?.title || (a.targetName ? String(a.targetName) : 'Other updates'), entries: [] };
+                groups.push(group);
+            }
+            group.entries.push(a);
+        }
+        return groups;
+    }, [dedupedActivity, clientMatters]);
 
     const unreadMessagesCount = useMemo(() => {
         if (!clientMessages) return 0;
@@ -738,40 +844,52 @@ const ClientDashboard: React.FC = () => {
                         <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium">No recent activity</p>
                     </div>
                 ) : (
-                    <div className="space-y-1">
-                        {clientActivity.slice(0, 4).map((activity: any) => {
-                            const actionText: string = (activity.action || '').toLowerCase();
-                            const targetType: string = (activity.targetType || '').toLowerCase();
-                            let dotColor = 'bg-slate-400';
-                            if (actionText.includes('upload') || actionText.includes('share') || targetType === 'document') dotColor = 'bg-blue-500';
-                            else if (actionText.includes('message') || actionText.includes('reply')) dotColor = 'bg-emerald-500';
-                            else if (actionText.includes('create') || actionText.includes('open') || targetType === 'matter') dotColor = 'bg-violet-500';
-                            else if (actionText.includes('invoice') || actionText.includes('payment')) dotColor = 'bg-amber-500';
-                            return (
-                                <div key={String(activity._id)} className="flex items-start gap-3 py-1.5">
-                                    <div className="relative flex-shrink-0 mt-0.5">
-                                        <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-zinc-700 flex items-center justify-center">
-                                            <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300">
-                                                {getInitials(activity.userName)}
-                                            </span>
-                                        </div>
-                                        <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${dotColor} border-2 border-white dark:border-zinc-800`} />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-sm text-slate-700 dark:text-zinc-300 leading-snug">
-                                            <span className="font-semibold">{activity.userName}</span>{' '}
-                                            {activity.action}
-                                            {activity.targetName && (
-                                                <span className="text-slate-500 dark:text-zinc-400"> · {activity.targetName}</span>
-                                            )}
-                                        </p>
-                                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 font-medium">
-                                            {activity.timestamp ? timeAgo(activity.timestamp) : ''}
-                                        </p>
-                                    </div>
+                    /* §8.3: deduplicated entries, grouped by matter, dated
+                     * DD/MM/YYYY with the relative time for recent ones. */
+                    <div className="space-y-3">
+                        {activityGroups.slice(0, 3).map(group => (
+                            <div key={group.matterId || 'other'}>
+                                <p className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1 truncate">
+                                    {group.matterTitle}
+                                </p>
+                                <div className="space-y-1">
+                                    {group.entries.slice(0, 2).map((activity: any) => {
+                                        const actionText: string = (activity.action || '').toLowerCase();
+                                        const targetType: string = (activity.targetType || '').toLowerCase();
+                                        let dotColor = 'bg-slate-400';
+                                        if (actionText.includes('upload') || actionText.includes('share') || targetType === 'document') dotColor = 'bg-blue-500';
+                                        else if (actionText.includes('message') || actionText.includes('reply')) dotColor = 'bg-emerald-500';
+                                        else if (actionText.includes('create') || actionText.includes('open') || targetType === 'matter') dotColor = 'bg-violet-500';
+                                        else if (actionText.includes('invoice') || actionText.includes('payment')) dotColor = 'bg-amber-500';
+                                        const dateLabel = formatDDMMYYYY(activity.timestamp);
+                                        return (
+                                            <div key={String(activity._id)} className="flex items-start gap-3 py-1.5">
+                                                <div className="relative flex-shrink-0 mt-0.5">
+                                                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-zinc-700 flex items-center justify-center">
+                                                        <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300">
+                                                            {getInitials(activity.userName)}
+                                                        </span>
+                                                    </div>
+                                                    <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${dotColor} border-2 border-white dark:border-zinc-800`} />
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-sm text-slate-700 dark:text-zinc-300 leading-snug">
+                                                        <span className="font-semibold">{activity.userName}</span>{' '}
+                                                        {activity.action}
+                                                        {activity.targetName && (
+                                                            <span className="text-slate-500 dark:text-zinc-400"> · {activity.targetName}</span>
+                                                        )}
+                                                    </p>
+                                                    <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 font-medium">
+                                                        {dateLabel ? `${dateLabel} · ${timeAgo(activity.timestamp)}` : (activity.timestamp ? timeAgo(activity.timestamp) : '')}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
-                            );
-                        })}
+                            </div>
+                        ))}
                     </div>
                 )}
             </div>
@@ -999,7 +1117,43 @@ const ClientDashboard: React.FC = () => {
                             {docs.length} document{docs.length !== 1 ? 's' : ''}
                         </span>
                     </div>
-                    {/* Upload Document button removed — not yet available for portal users. */}
+                    {/* §8.4: Client Document Upload — pick the matter, tap
+                        upload; the file lands in that matter's documents for
+                        counsel review (the firm sees it instantly). */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <input
+                            type="file"
+                            ref={docUploadFileRef}
+                            onChange={(e) => {
+                                if (e.target.files && e.target.files[0]) {
+                                    void handleDocUpload(e.target.files[0]);
+                                }
+                                if (docUploadFileRef.current) docUploadFileRef.current.value = '';
+                            }}
+                            className="hidden"
+                        />
+                        {clientMatters.length > 1 && (
+                            <select
+                                value={docUploadMatterId}
+                                onChange={(e) => setDocUploadMatterId(e.target.value)}
+                                aria-label="Upload to matter"
+                                className="text-sm border border-slate-200 dark:border-zinc-600 rounded-lg px-3 py-1.5 bg-white dark:bg-zinc-700 text-slate-700 dark:text-zinc-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                            >
+                                {clientMatters.map(m => (
+                                    <option key={m.id} value={m.id}>{m.title}</option>
+                                ))}
+                            </select>
+                        )}
+                        <button
+                            onClick={() => docUploadFileRef.current?.click()}
+                            disabled={docUploadPending || clientMatters.length === 0}
+                            title="Upload ID documents, passport photographs, or evidence copies for your legal team to review"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        >
+                            <UploadIcon className="w-4 h-4" />
+                            {docUploadPending ? 'Uploading…' : 'Upload Document'}
+                        </button>
+                    </div>
                 </div>
 
                 {/* ─── Terms & Consents Section ───────────────────────────── */}
@@ -1044,20 +1198,32 @@ const ClientDashboard: React.FC = () => {
                                                 <p className="font-semibold text-sm text-slate-800 dark:text-zinc-200">
                                                     {consent.portalType === 'client' ? 'Client Portal Terms & Conditions' : "Residents' Portal Terms & Conditions"}
                                                 </p>
-                                                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                                                {/* §8.4: ONE acceptance statement — the date line — with the
+                                                    tick built in. The separate "Accepted" chip repeated the
+                                                    same word twice back-to-back. */}
+                                                <p className="text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-1.5">
+                                                    <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
                                                     Accepted on {consent.termsAcceptedAt
                                                         ? new Date(consent.termsAcceptedAt).toLocaleDateString('en-NG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })
                                                         : 'N/A'}
                                                 </p>
-                                                <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400">
-                                                    <CheckCircleIcon className="w-3 h-3" /> Accepted
-                                                </span>
                                             </div>
                                         </div>
                                         <div className="flex gap-2 flex-shrink-0 pl-12 sm:pl-0">
+                                            {/* §8.4: VIEW opens the actual terms document in-app — no
+                                                print detour needed to read what was accepted. */}
+                                            <button
+                                                onClick={() => navigateTo('portalTermsOfUse' as any)}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 rounded-lg text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/30 transition-colors"
+                                            >
+                                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+                                                </svg>
+                                                View
+                                            </button>
                                             <button
                                                 onClick={() => handlePrintConsent(consent)}
-                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 dark:bg-violet-900/20 text-violet-700 dark:text-violet-400 rounded-lg text-xs font-bold hover:bg-violet-100 dark:hover:bg-violet-900/30 transition-colors"
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 dark:bg-violet-900/20 text-violet-700 dark:text-violet-400 rounded-lg text-xs font-bold hover:bg-violet-100 dark:hover:violet-900/30 transition-colors"
                                             >
                                                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                                                     <polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" />
