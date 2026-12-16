@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-15T16:15:03.238Z",
+  "generatedAt": "2026-12-16T00:44:37.403Z",
   "totals": {
     "button": 1543,
-    "input": 405,
+    "input": 398,
     "select": 140,
     "textarea": 58
   },
-  "total": 2146,
+  "total": 2139,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -478,7 +478,7 @@
     },
     "src/components/forms/ContactForm.tsx": {
       "button": 11,
-      "input": 12,
+      "input": 5,
       "select": 1,
       "textarea": 1
     },

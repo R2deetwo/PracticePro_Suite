@@ -6,7 +6,7 @@ import { Building as BuildingIcon, ShieldCheck as ShieldCheckIcon, Building2 as 
 import { inputModern } from '../../utils/formStyles';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/CollapsibleAccordion';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
-import { Input, Select } from '../ui';
+import { Button, Input, Select } from '../ui';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useDataActions } from '../../contexts/DataContext';
@@ -683,39 +683,39 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                 <div className="space-y-1.5">
                                     <div className="flex flex-wrap gap-1.5">
                                         {categoryPicker.primaries.map(rc => (
-                                            <button
-                                                type="button"
+                                            <Button
                                                 key={rc.key}
+                                                variant="bare"
                                                 onClick={() => { setCategory(rc.value); setShowOthersMenu(false); }}
                                                 className={`px-3 py-1.5 text-2xs font-bold rounded-full border-2 transition-all ${activeCategory?.key === rc.key ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-500'}`}
                                             >
                                                 {rc.label}
-                                            </button>
+                                            </Button>
                                         ))}
                                         <div className="relative">
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="bare"
                                                 onClick={() => setShowOthersMenu(v => !v)}
                                                 aria-expanded={showOthersMenu}
                                                 className={`px-3 py-1.5 text-2xs font-bold rounded-full border-2 transition-all inline-flex items-center gap-1 ${isOtherActive ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-500'}`}
                                             >
                                                 {isOtherActive && activeCategory ? activeCategory.label : 'Others'}
                                                 <ChevronDownIcon className={`w-3 h-3 transition-transform ${showOthersMenu ? 'rotate-180' : ''}`} />
-                                            </button>
+                                            </Button>
                                             {showOthersMenu && (
                                                 <div className="absolute left-0 top-full mt-1 w-72 max-h-60 overflow-y-auto custom-scrollbar rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 shadow-xl z-20 p-1.5">
                                                     {categoryPicker.others.length === 0 && (
                                                         <p className="text-2xs text-slate-400 px-2.5 py-2">No additional categories — use + Add New.</p>
                                                     )}
                                                     {categoryPicker.others.map(rc => (
-                                                        <button
-                                                            type="button"
+                                                        <Button
                                                             key={`${rc.key}-${rc.value}`}
+                                                            variant="bare"
                                                             onClick={() => { setCategory(rc.value); setShowOthersMenu(false); }}
-                                                            className={`w-full text-left px-2.5 py-2 text-2xs font-semibold rounded-lg transition-colors ${activeCategory?.value === rc.value ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800'}`}
+                                                            className={`w-full text-left justify-start px-2.5 py-2 text-2xs font-semibold rounded-lg transition-colors ${activeCategory?.value === rc.value ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800'}`}
                                                         >
                                                             {rc.label}
-                                                        </button>
+                                                        </Button>
                                                     ))}
                                                 </div>
                                             )}
@@ -808,13 +808,12 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                         {kycFields.map(f => (
                                             <div key={f.id} className={`space-y-2 group ${f.wide ? 'md:col-span-2' : ''}`}>
                                                 <label className={labelClass}>{f.label}</label>
-                                                <input
-                                                    autoComplete="off"
-                                                    data-lpignore="true"
+                                                <Input
+                                                    styleVariant="modern"
+                                                    inputClassName="group-hover:ring-primary-300 dark:group-hover:ring-primary-800"
                                                     type={f.type === 'date' ? 'date' : f.type === 'tel' ? 'tel' : 'text'}
                                                     value={kycFieldValue(f.id)}
                                                     onChange={e => kycFieldSetter(f.id, e.target.value)}
-                                                    className={commonInputClass}
                                                     placeholder={f.placeholder}
                                                 />
                                             </div>
@@ -964,39 +963,40 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                                 You haven't created a property or estate in this workspace yet. Save this contact
                                                 with the role unassigned and link the estate once it's created — or create one right here.
                                             </p>
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="bare"
                                                 onClick={() => setInlineEstateOpen(v => !v)}
                                                 className="inline-flex items-center gap-1 text-2xs font-black text-primary-600 dark:text-primary-300 uppercase tracking-widest hover:underline"
                                             >
                                                 <PlusIcon className="w-3 h-3" /> {inlineEstateOpen ? 'Hide estate form' : 'Create Estate'}
-                                            </button>
+                                            </Button>
                                             {inlineEstateOpen && (
                                                 <div className="space-y-2 pt-1">
-                                                    <input
-                                                        autoComplete="off" data-lpignore="true"
+                                                    <Input
+                                                        styleVariant="modern"
+                                                        label="Estate name"
                                                         type="text"
                                                         value={inlineEstateName}
                                                         onChange={(e) => setInlineEstateName(e.target.value)}
-                                                        placeholder="Estate name — e.g. Victoria Garden Court"
-                                                        className={commonInputClass}
+                                                        placeholder="e.g. Victoria Garden Court"
                                                     />
-                                                    <input
-                                                        autoComplete="off" data-lpignore="true"
+                                                    <Input
+                                                        styleVariant="modern"
+                                                        label="Address (optional)"
                                                         type="text"
                                                         value={inlineEstateAddress}
                                                         onChange={(e) => setInlineEstateAddress(e.target.value)}
-                                                        placeholder="Address (optional)"
-                                                        className={commonInputClass}
+                                                        placeholder="Street / area / city"
                                                     />
-                                                    <button
-                                                        type="button"
+                                                    <Button
+                                                        variant="primary"
+                                                        loading={isCreatingEstate}
+                                                        disabled={!inlineEstateName.trim()}
                                                         onClick={handleInlineCreateEstate}
-                                                        disabled={isCreatingEstate || !inlineEstateName.trim()}
-                                                        className="px-3 py-2 bg-primary-600 text-white text-2xs font-black uppercase tracking-widest rounded-md hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                                                        className="px-3 py-2 text-2xs font-black uppercase tracking-widest"
                                                     >
-                                                        {isCreatingEstate ? 'Creating…' : 'Create Estate'}
-                                                    </button>
+                                                        Create Estate
+                                                    </Button>
                                                 </div>
                                             )}
                                         </div>
@@ -1029,9 +1029,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                                             {DUTY_DAY_OPTIONS.map(d => {
                                                                 const active = dutySchedule.days.includes(d.value);
                                                                 return (
-                                                                    <button
+                                                                    <Button
                                                                         key={d.value}
-                                                                        type="button"
+                                                                        variant="bare"
                                                                         onClick={() => setDutySchedule(s => ({
                                                                             ...s,
                                                                             days: active ? s.days.filter(x => x !== d.value) : [...s.days, d.value],
@@ -1039,7 +1039,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                                                         className={`px-2.5 py-1 text-2xs font-bold rounded-full border-2 transition-all ${active ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300' : 'border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-slate-300'}`}
                                                                     >
                                                                         {d.label}
-                                                                    </button>
+                                                                    </Button>
                                                                 );
                                                             })}
                                                         </div>
@@ -1061,15 +1061,14 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                                                         </div>
                                                     </>
                                                 )}
-                                                <label className="flex items-center gap-2.5 cursor-pointer">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={dutySchedule.alwaysOn}
-                                                        onChange={(e) => setDutySchedule(s => ({ ...s, alwaysOn: e.target.checked }))}
-                                                        className="w-4 h-4 text-primary-600 border-slate-300 rounded focus:ring-primary-500"
-                                                    />
+                                                <div className="flex items-center justify-between gap-3">
                                                     <span className="text-xs font-semibold text-slate-600 dark:text-zinc-300">24/7 emergencies — reachable around the clock</span>
-                                                </label>
+                                                    <ToggleSwitch
+                                                        checked={dutySchedule.alwaysOn}
+                                                        onChange={(v) => setDutySchedule(s => ({ ...s, alwaysOn: v }))}
+                                                        label="24/7 emergencies — reachable around the clock"
+                                                    />
+                                                </div>
                                                 <p className="text-2xs text-slate-400 dark:text-zinc-500 leading-snug">
                                                     {dutySummary || 'Pick duty days and hours — this availability shows to residents.'} · Lagos time
                                                 </p>
@@ -1170,13 +1169,13 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                             itself stays out of the way for Landlord / ordinary contacts. */}
                         {hasPropertyFeatures && !showEstateOps && !showLandlordAssociation && (
                             <div className="px-1 py-1">
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="bare"
                                     onClick={() => setShowEstateOpsToggle(true)}
                                     className="text-2xs font-black text-slate-400 hover:text-primary-600 dark:hover:text-primary-300 uppercase tracking-widest transition-colors inline-flex items-center gap-1"
                                 >
                                     <PlusIcon className="w-3 h-3" /> Mark as estate operations staff
-                                </button>
+                                </Button>
                             </div>
                         )}
                     </Accordion>
