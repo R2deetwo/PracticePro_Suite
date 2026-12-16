@@ -28,6 +28,8 @@ import { formatNaira } from '../../utils/formatting';
 import { buildCsv, downloadCsv } from '../../utils/csvExport';
 import { buildReconciliationDataset } from '../../sheets/adapters';
 import { sheetsColumnKeys } from '../../sheets/contract';
+import { useGuidedMode, ModeToggle } from '../guided/useGuidedMode';
+import { GuidedReconciliation } from '../guided/GuidedReconciliation';
 import {
     Scale, Inbox, Wallet, History, Undo2, Link2, ShieldCheck, RefreshCw,
 } from 'lucide-react';
@@ -44,6 +46,10 @@ const day = (ms: any) => {
 
 export const ReconciliationConsole: React.FC<ReconciliationConsoleProps> = ({ firmId }) => {
     const { currentUser, bearerToken } = useAuth() as { currentUser: any; bearerToken: string | null };
+    // 2026-12-17 (owner direction — dual-mode UX): "Guide me" walks the
+    // reconciliation step by step in plain language; "Quick tools" is the
+    // full console at once. The choice persists per user.
+    const [reconMode, setReconMode] = useGuidedMode('reconciliation', currentUser?.id);
     const sessionArgs = firmId
         ? { firmId, userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined }
         : 'skip';
@@ -137,6 +143,23 @@ export const ReconciliationConsole: React.FC<ReconciliationConsoleProps> = ({ fi
 
     return (
         <div className="space-y-6">
+            {/* ── Dual-mode switch: guided walkthrough vs quick tools ── */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-base font-bold text-slate-900 dark:text-white">Reconciliation</p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                        {reconMode === 'guided'
+                            ? 'Walk through checking the books, matching payments and clearing credit — one step at a time.'
+                            : 'Everything at once: the integrity checker, the unallocated queue, credit waiting, and the match ledger.'}
+                    </p>
+                </div>
+                <ModeToggle mode={reconMode} onChange={setReconMode} guidedLabel="Guide me" expressLabel="Quick tools" />
+            </div>
+
+            {reconMode === 'guided' ? (
+                <GuidedReconciliation firmId={firmId} onExit={() => setReconMode('express')} />
+            ) : (
+            <>
             {/* ── The checker: latest verdict + run now (founder-only) ── */}
             <div className="rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 p-4">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -404,6 +427,8 @@ export const ReconciliationConsole: React.FC<ReconciliationConsoleProps> = ({ fi
                     </div>
                 )}
             </div>
+            </>
+            )}
         </div>
     );
 };

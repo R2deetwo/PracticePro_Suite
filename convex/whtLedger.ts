@@ -27,7 +27,7 @@ function isIsoPeriod(value: string): boolean {
 export const recordCreditNote = mutation({
   args: {
     firmId: v.string(),
-    sessionToken: v.string(),
+    sessionToken: v.optional(v.string()),
     invoiceId: v.string(),
     clientId: v.string(),
     clientName: v.string(),
@@ -91,7 +91,7 @@ export const recordCreditNote = mutation({
 export const reconcileCreditNote = mutation({
   args: {
     firmId: v.string(),
-    sessionToken: v.string(),
+    sessionToken: v.optional(v.string()),
     creditNoteId: v.string(),
     note: v.optional(v.string()),
   },
@@ -122,7 +122,7 @@ export const reconcileCreditNote = mutation({
 export const disputeCreditNote = mutation({
   args: {
     firmId: v.string(),
-    sessionToken: v.string(),
+    sessionToken: v.optional(v.string()),
     creditNoteId: v.string(),
     reason: v.string(),
   },
@@ -151,7 +151,7 @@ export const disputeCreditNote = mutation({
 export const listCreditNotes = query({
   args: {
     firmId: v.string(),
-    sessionToken: v.string(),
+    sessionToken: v.optional(v.string()),
     product: v.optional(v.union(v.literal('legal'), v.literal('property'))),
     status: v.optional(v.string()),
   },
@@ -195,7 +195,7 @@ export const listCreditNotes = query({
 export const reconciliationSummary = query({
   args: {
     firmId: v.string(),
-    sessionToken: v.string(),
+    sessionToken: v.optional(v.string()),
     period: v.optional(v.string()),
   },
   handler: async (ctx, args) => {

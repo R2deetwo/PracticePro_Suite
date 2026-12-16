@@ -7,6 +7,8 @@ import { Badge, Button, Card, Input, Select, Textarea, ToggleSwitch } from './ui
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/Table';
 import { buildCsv, downloadCsv } from '../utils/csvExport';
 import { downloadTaxPackXlsx } from '../utils/taxPackExport';
+import { useGuidedMode, ModeToggle } from './guided/useGuidedMode';
+import { GuidedTaxReview } from './guided/GuidedTaxReview';
 import {
   TAX_OBLIGATION_TEMPLATES,
   TAX_TEMPLATE_DISCLAIMER,
@@ -167,6 +169,10 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const initializedProfile = useRef(false);
+  // 2026-12-17 (owner direction — dual-mode UX): every workflow surface
+  // offers "Guide me" (step-by-step walkthrough) vs "Quick tools"
+  // (everything visible at once). The choice persists per user.
+  const [taxMode, setTaxMode] = useGuidedMode('tax', currentUser?.id);
   const workspace = useQuery(
     api.taxCompliance.getTaxWorkspace,
     firmId ? { firmId, userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined } : 'skip',
@@ -683,18 +689,36 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
             Deterministic calculations use only your explicitly configured, reviewed rules. Missing evidence, mixed treatment and statutory boundary cases stay flagged; no statutory defaults are supplied.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => downloadCsv(
-            'practicepro-tax-ledger.csv',
-            buildCsv(exportRows.map((row) => Object.fromEntries(
-              Object.entries(row).map(([key, value]) => [key, protectCsvFormula(value)]),
-            )), exportHeaders),
-          )}>Export CSV</Button>
-          <Button variant="secondary" size="sm" onClick={() => void exportPack()}>Export XLSX pack</Button>
-          <Button variant="secondary" size="sm" onClick={() => window.print()}>Print tax summary</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ModeToggle
+            mode={taxMode}
+            onChange={setTaxMode}
+            guidedLabel="Guide me"
+            expressLabel="Quick tools"
+          />
+          {taxMode === 'express' && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => downloadCsv(
+                'practicepro-tax-ledger.csv',
+                buildCsv(exportRows.map((row) => Object.fromEntries(
+                  Object.entries(row).map(([key, value]) => [key, protectCsvFormula(value)]),
+                )), exportHeaders),
+              )}>Export CSV</Button>
+              <Button variant="secondary" size="sm" onClick={() => void exportPack()}>Export XLSX pack</Button>
+              <Button variant="secondary" size="sm" onClick={() => window.print()}>Print tax summary</Button>
+            </>
+          )}
         </div>
       </div>
 
+      {taxMode === 'guided' ? (
+        <GuidedTaxReview
+          firmId={firmId}
+          productScope={productScope}
+          onExit={() => setTaxMode('express')}
+        />
+      ) : (
+        <>
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Entries in scope</p><p className="mt-1 text-2xl font-bold">{scopedEntries.length}</p></Card>
         <Card className="p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Needs verification</p><p className="mt-1 text-2xl font-bold text-amber-700">{reviewCount}</p></Card>
@@ -1134,6 +1158,8 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
           {(workspace.disposals ?? []).map((item: TaxRecord) => <TableRow key={item._id}><TableCell>{item.description}</TableCell><TableCell>{item.sourceRecordId}</TableCell><TableCell>{item.proceedsKobo}</TableCell><TableCell>{item.acquisitionCostKobo}</TableCell><TableCell>{item.improvementCostsKobo}</TableCell><TableCell>{item.disposalCostsKobo}</TableCell><TableCell>{item.gainKobo}</TableCell><TableCell>Needs review</TableCell></TableRow>)}
         </TableBody></Table>
       </div>
+        </>
+      )}
     </div>
   );
 };
