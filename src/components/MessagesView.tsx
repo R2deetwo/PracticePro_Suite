@@ -1489,7 +1489,7 @@ const MessagesView: React.FC = () => {
             {/* ── Page Header (matches Documents/Contacts pattern) ── */}
             <div className="flex-shrink-0 sticky top-0 z-30 glass py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-100 dark:border-zinc-800">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Messages</h2>
+                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Conversations</h2>
                     <div className="flex items-center gap-2">
                         <button
                             onClick={() => setShowCompose(true)}
@@ -1503,10 +1503,13 @@ const MessagesView: React.FC = () => {
             {/* ── Top Tab Bar ── */}
             <div className="flex-shrink-0 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 sm:px-4 pt-2">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap">
-                    {/* Conversations Tab (was "Inbox") — live 2-way chat threads
-                        with clients/residents via the portal. Renamed to avoid
-                        conceptual overlap with "WhatsApp & Email" (which handles
-                        external-channel communications). */}
+                    {/* Messages Tab (was "Conversations" / "Inbox") — live 2-way
+                        chat threads with clients/residents via the portal.
+                        2026-12-17 (owner spec, ChatGPT brief): the PAGE is
+                        "Conversations" (matching the nav item); this first
+                        sub-tab is "Messages", so the tab bar reads
+                        Messages | Notices | Scheduled | Sent. Internal keys
+                        ('inbox') and routes are untouched. */}
                     <button
                         onClick={() => setActiveTab('inbox')}
                         className={`flex-shrink-0 flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition-colors ${
@@ -1519,7 +1522,7 @@ const MessagesView: React.FC = () => {
                             <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
                             <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
                         </svg>
-                        <span className="hidden sm:inline">Conversations</span>
+                        <span className="hidden sm:inline">Messages</span>
                         {totalInboxUnread > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-red-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {totalInboxUnread > 9 ? '9+' : totalInboxUnread}

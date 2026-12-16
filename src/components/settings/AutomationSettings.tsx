@@ -380,9 +380,9 @@ const AutomationSettings: React.FC<AutomationSettingsProps> = ({ rules, workflow
                         <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => navigateTo('billing', null, { billingTab: 'automations' })}
+                            onClick={() => navigateTo('messaging', null, { initialTab: 'scheduled' })}
                         >
-                            Financials → Reminder Rules
+                            Conversations → Scheduled
                         </Button>.
                     </p>
                 </div>

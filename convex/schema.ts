@@ -4718,6 +4718,46 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_firm_record", ["firmId", "recordId"]),
 
+  // ─── Tax Compliance Obligations (2026-12-17, owner brief §6) ──────────────
+  // The GUIDED layer of Tax & Compliance: one row per obligation the firm is
+  // actively working (VAT on legal fees, WHT on rent, PAYE, Land Use
+  // Charge…), each created from a PracticePro starter TEMPLATE the firm
+  // opts into. Templates deliberately carry NO statutory rates, thresholds
+  // or deadlines — the obligation starts as 'template_unverified' and only
+  // a firm Admin's explicit confirmation flips it to 'firm_confirmed'.
+  // Status transitions and checklist ticks land in tax_audit_log, so the
+  // workflow keeps the same immutable-audit philosophy as the evidence
+  // ledger it sits beside.
+  tax_obligations: defineTable({
+    firmId: v.string(),
+    product: v.union(v.literal("legal"), v.literal("property")),
+    templateKey: v.optional(v.string()),
+    title: v.string(),
+    category: v.string(),           // 'vat' | 'wht' | 'paye' | 'cit' | 'land_use_charge' | 'levy' | 'remittance' | 'filing' | 'custom'
+    description: v.optional(v.string()),
+    periodLabel: v.optional(v.string()),   // e.g. "FY 2026" / "Q1 2026" / "January 2026"
+    periodStart: v.optional(v.string()),
+    periodEnd: v.optional(v.string()),
+    dueDate: v.optional(v.string()),       // ISO yyyy-mm-dd — always firm-entered, never seeded
+    responsiblePerson: v.optional(v.string()),
+    status: v.string(),                    // not_started | in_progress | awaiting_information | ready_for_review | completed
+    verificationBasis: v.string(),         // 'template_unverified' | 'firm_confirmed'
+    checklist: v.optional(v.array(v.object({
+      id: v.string(),
+      label: v.string(),
+      done: v.boolean(),
+      doneAt: v.optional(v.number()),
+      doneBy: v.optional(v.string()),
+    }))),
+    notes: v.optional(v.string()),
+    completedAt: v.optional(v.number()),
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_product", ["firmId", "product"]),
+
   reminderLogs: defineTable({
     firmId: v.string(),
     dedupKey: v.string(),

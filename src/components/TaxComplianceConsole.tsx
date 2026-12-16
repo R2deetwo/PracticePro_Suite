@@ -3,10 +3,16 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
-import { Badge, Button, Card, Input, Select } from './ui';
+import { Badge, Button, Card, Input, Select, Textarea, ToggleSwitch } from './ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/Table';
 import { buildCsv, downloadCsv } from '../utils/csvExport';
 import { downloadTaxPackXlsx } from '../utils/taxPackExport';
+import {
+  TAX_OBLIGATION_TEMPLATES,
+  TAX_TEMPLATE_DISCLAIMER,
+  templatesForProduct,
+  type TaxObligationProduct,
+} from '../utils/taxObligationTemplates';
 
 type ProductScope = 'legal' | 'property' | 'combined';
 type TaxRecord = Record<string, any>;
@@ -77,6 +83,58 @@ function protectCsvFormula(value: unknown): unknown {
   return typeof value === 'string' && /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
 }
 
+// ─── Plain-language labels (owner brief §5.2: replace internal jargon) ─────
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  invoice: 'Client invoices',
+  expense: 'Expenses',
+  payment: 'Payment proofs (uploads)',
+  ledger_entry: 'Property ledger — rent, deposits & fees',
+  trust_transaction: 'Trust account transactions',
+};
+const SOURCE_STATUS_LABELS: Record<string, string> = {
+  unknown: 'Status not recorded',
+  recorded: 'Recorded',
+  pending: 'Pending',
+  cleared: 'Cleared',
+  defaulted: 'Defaulted',
+};
+
+// ─── Guided-workflow statuses (owner brief §6.3) ─────────────────────────
+const OBLIGATION_STATUSES = [
+  { value: 'not_started', label: 'Not started' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'awaiting_information', label: 'Awaiting information' },
+  { value: 'ready_for_review', label: 'Ready for review' },
+  { value: 'completed', label: 'Completed' },
+] as const;
+const OBLIGATION_STATUS_TONE: Record<string, 'neutral' | 'info' | 'warning' | 'success' | 'danger'> = {
+  not_started: 'neutral',
+  in_progress: 'info',
+  awaiting_information: 'warning',
+  ready_for_review: 'info',
+  completed: 'success',
+};
+const OBLIGATION_STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  OBLIGATION_STATUSES.map((s) => [s.value, s.label]),
+);
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Derived display state for one obligation — Overdue is computed from the
+ * firm-entered due date only (never a seeded statutory deadline). */
+function obligationDisplay(ob: TaxRecord) {
+  const done = (ob.checklist ?? []).filter((s: TaxRecord) => s.done).length;
+  const total = (ob.checklist ?? []).length;
+  const isOverdue = ob.status !== 'completed' && typeof ob.dueDate === 'string' && ob.dueDate < todayIso();
+  return {
+    done,
+    total,
+    isOverdue,
+    label: isOverdue ? 'Overdue' : OBLIGATION_STATUS_LABEL[ob.status] ?? ob.status,
+    tone: isOverdue ? 'danger' : OBLIGATION_STATUS_TONE[ob.status] ?? 'neutral',
+  } as const;
+}
+
 function flattenEntry(entry: TaxRecord): Record<string, unknown> {
   const assessment = entry.assessment ?? {};
   return {
@@ -117,6 +175,25 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
   const saveRule = useMutation(api.taxCompliance.saveTaxRule);
   const recordEntry = useMutation(api.taxCompliance.recordTaxEntry);
   const recordDisposal = useMutation(api.taxCompliance.recordPropertyDisposalWorksheet);
+  // 2026-12-17 (owner brief §6): guided compliance-workflow mutations.
+  const activateObligation = useMutation(api.taxCompliance.activateTaxObligationTemplate);
+  const updateObligation = useMutation(api.taxCompliance.updateTaxObligation);
+
+  // ── Guided-workflow UI state ──
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [expandedObligation, setExpandedObligation] = useState<string | null>(null);
+  const [newObligation, setNewObligation] = useState({
+    templateKey: '',
+    product: productScope === 'property' ? 'property' : 'legal',
+    title: '',
+    category: 'vat',
+    periodLabel: '',
+    dueDate: '',
+    responsiblePerson: '',
+  });
+  // ── Grouped source records UI state (owner brief §5.2) ──
+  const [sourceSearch, setSourceSearch] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
   const [profile, setProfile] = useState({
     tin: '',
@@ -193,6 +270,103 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
     const candidates = (workspace?.sourceCandidates ?? []) as TaxRecord[];
     return productScope === 'combined' ? candidates : candidates.filter((source) => source.product === productScope);
   }, [workspace?.sourceCandidates, productScope]);
+
+  // ── Grouped source records (owner brief §5.2): property → charge type →
+  // rows for property-ledger entries; plain groups per source type for the
+  // rest. Replaces the flat 500-row scroll ("Initial Caution Deposit — Unit
+  // 1…", "…Unit 2", …) with collapsible, searchable, summarised groups.
+  const groupedCandidates = useMemo(() => {
+    const q = sourceSearch.trim().toLowerCase();
+    const matches = (s: TaxRecord) =>
+      !q ||
+      String(s.description ?? '').toLowerCase().includes(q) ||
+      String(s.sourceRecordId ?? '').toLowerCase().includes(q) ||
+      String(s.externalReference ?? '').toLowerCase().includes(q) ||
+      String(s.propertyName ?? '').toLowerCase().includes(q) ||
+      String(s.unitId ?? '').toLowerCase().includes(q) ||
+      String(s.chargeType ?? '').toLowerCase().includes(q);
+
+    interface Group {
+      key: string;
+      label: string;
+      sublabel?: string;
+      rows: TaxRecord[];
+      totalKobo: number | null;
+    }
+    const sumKobo = (rows: TaxRecord[]): number | null =>
+      rows.reduce<number | null>((sum, r) => {
+        if (sum === null || typeof r.amountKobo !== 'number') return null;
+        return sum + r.amountKobo;
+      }, 0);
+
+    const groups: Group[] = [];
+
+    // Property ledger entries → group by property, sub-group by charge type.
+    const ledgerRows = scopedCandidates.filter((s) => s.sourceType === 'ledger_entry' && matches(s));
+    const byProperty = new Map<string, TaxRecord[]>();
+    for (const row of ledgerRows) {
+      const key = row.propertyId ? String(row.propertyId) : '_unassigned';
+      const list = byProperty.get(key) ?? [];
+      list.push(row);
+      byProperty.set(key, list);
+    }
+    for (const [propKey, rows] of byProperty) {
+      const label = propKey === '_unassigned'
+        ? 'Property not specified on the record'
+        : (rows[0]?.propertyName ?? 'Property');
+      const byCharge = new Map<string, TaxRecord[]>();
+      for (const row of rows) {
+        const ck = String(row.chargeType ?? 'other');
+        const list = byCharge.get(ck) ?? [];
+        list.push(row);
+        byCharge.set(ck, list);
+      }
+      const chargeGroups: Group[] = Array.from(byCharge.entries()).map(([ck, cRows]) => ({
+        key: `ledger:${propKey}:${ck}`,
+        label: ck === 'other' ? 'Other charges' : `${ck.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} charges`,
+        sublabel: `${cRows.length} record${cRows.length === 1 ? '' : 's'} · ${koboText(sumKobo(cRows))}`,
+        rows: cRows,
+        totalKobo: sumKobo(cRows),
+      }));
+      groups.push({
+        key: `ledger:${propKey}`,
+        label,
+        sublabel: `${rows.length} ledger record${rows.length === 1 ? '' : 's'} · ${koboText(sumKobo(rows))}`,
+        rows,
+        totalKobo: sumKobo(rows),
+      });
+      // nested charge groups ride along under the property group
+      (groups[groups.length - 1] as any).children = chargeGroups;
+    }
+
+    // Every other source type → one group per type.
+    const otherRows = scopedCandidates.filter((s) => s.sourceType !== 'ledger_entry' && matches(s));
+    const byType = new Map<string, TaxRecord[]>();
+    for (const row of otherRows) {
+      const list = byType.get(String(row.sourceType)) ?? [];
+      list.push(row);
+      byType.set(String(row.sourceType), list);
+    }
+    for (const [t, rows] of byType) {
+      groups.push({
+        key: `type:${t}`,
+        label: SOURCE_TYPE_LABELS[t] ?? `${t.replace(/_/g, ' ')} records`,
+        sublabel: `${rows.length} record${rows.length === 1 ? '' : 's'} · ${koboText(sumKobo(rows))}`,
+        rows,
+        totalKobo: sumKobo(rows),
+      });
+    }
+    return groups;
+  }, [scopedCandidates, sourceSearch]);
+
+  const scopedObligations = useMemo(() => {
+    const obligations = (workspace?.obligations ?? []) as TaxRecord[];
+    return productScope === 'combined' ? obligations : obligations.filter((o) => o.product === productScope);
+  }, [workspace?.obligations, productScope]);
+  const obligationAudit = useMemo(() => {
+    const audit = (workspace?.audit ?? []) as TaxRecord[];
+    return (recordId: string) => audit.filter((a) => a.recordType === 'tax_obligation' && String(a.recordId) === String(recordId));
+  }, [workspace?.audit]);
   const linkedSourceIds = new Set(scopedEntries.map((entry) => `${entry.sourceType}:${entry.sourceRecordId}`));
   const reviewCount = scopedEntries.filter((entry) => entry.assessment?.status === 'needs_verification').length;
   const recordedTaxKobo = scopedEntries.reduce<number | null>((sum, entry) => {
@@ -318,6 +492,72 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
       ruleId: '',
     }));
     setError('');
+  };
+
+  // ── Guided compliance-workflow handlers (owner brief §6) ────────────────
+  const applyTemplate = (templateKey: string) => {
+    const tpl = TAX_OBLIGATION_TEMPLATES.find((t) => t.key === templateKey);
+    if (!tpl) return;
+    setNewObligation({
+      templateKey: tpl.key,
+      product: tpl.product,
+      title: tpl.title,
+      category: tpl.category,
+      periodLabel: '',
+      dueDate: '',
+      responsiblePerson: '',
+    });
+  };
+
+  const activateWorkflow = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const tpl = TAX_OBLIGATION_TEMPLATES.find((t) => t.key === newObligation.templateKey);
+    const checklist = tpl?.checklist ?? ['Review the obligation and gather supporting records'];
+    await runMutation(() => activateObligation({
+      firmId,
+      sessionToken: bearerToken ?? undefined,
+      userEmail: currentUser?.email,
+      product: newObligation.product as 'legal' | 'property',
+      templateKey: newObligation.templateKey || undefined,
+      title: newObligation.title,
+      category: newObligation.category,
+      periodLabel: newObligation.periodLabel || undefined,
+      dueDate: newObligation.dueDate || undefined,
+      responsiblePerson: newObligation.responsiblePerson || undefined,
+      checklistLabels: checklist,
+    }), 'Compliance workflow added. It starts unverified — confirm applicability before relying on it.');
+    setNewObligation((cur) => ({ ...cur, title: '', periodLabel: '', dueDate: '', responsiblePerson: '' }));
+  };
+
+  type ObligationChanges = Partial<Omit<Parameters<typeof updateObligation>[0], 'firmId' | 'obligationId' | 'sessionToken' | 'userEmail'>>;
+  const patchObligation = async (obligationId: string, changes: ObligationChanges, successMessage?: string) => {
+    await runMutation(
+      () => updateObligation({ ...changes, firmId, sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email, obligationId }),
+      successMessage ?? 'Workflow updated.',
+    );
+  };
+
+  // ── Source-record row (owner brief §5.2): plain financial language —
+  // "Cleared · ₦1,200,000 · Unit 3" instead of "ledger_entry · cleared ·
+  // ID j57…". Rendered inside the grouped view.
+  const renderSourceRow = (source: TaxRecord) => {
+    const linked = linkedSourceIds.has(`${source.sourceType}:${source.sourceRecordId}`);
+    return (
+      <div key={`${source.sourceType}-${source.sourceRecordId}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="min-w-[220px] flex-1">
+          <p className="text-sm font-semibold">{source.description}</p>
+          <p className="text-xs text-slate-500">
+            {SOURCE_TYPE_LABELS[String(source.sourceType)] ?? String(source.sourceType)} · {source.product === 'legal' ? 'Vega' : 'Atrium'} · {SOURCE_STATUS_LABELS[String(source.status)] ?? String(source.status)}
+            {source.unitId ? ` · unit ${String(source.unitId).slice(-8)}` : ''}
+          </p>
+          <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">{source.evidenceStatus}{source.productNeedsReview ? ' Product attribution is missing; confirm before recording.' : ''}</p>
+          <p className="text-xs text-slate-600 dark:text-zinc-300">Amount {koboText(source.amountKobo)}{source.recordedVatKobo !== undefined ? ` · recorded VAT ${koboText(source.recordedVatKobo)}` : ''}{source.recordedWhtKobo !== undefined ? ` · recorded WHT ${koboText(source.recordedWhtKobo)}` : ''}</p>
+          {source.amountKobo === undefined && <p className="text-xs text-rose-700">Amount unavailable or has more than two decimal places; correct the source before recording.</p>}
+          {linked && <p className="text-xs text-emerald-700">A tax entry already links this source; another category may still be recorded if appropriate.</p>}
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => selectSourceCandidate(source)} disabled={source.amountKobo === undefined}>Review / populate</Button>
+      </div>
+    );
   };
 
   const saveDisposalForm = async (event: React.FormEvent) => {
@@ -467,6 +707,191 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
 
       {error && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
 
+      {/* ── Guided compliance workflows (owner brief §6, 2026-12-17) ──
+          Step-by-step obligation tracking: activate a starter checklist,
+          work it through statuses, tick evidence steps, set due dates and
+          the responsible person. Every transition is audited; templates
+          never seed rates or statutory deadlines. */}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h4 className="text-base font-bold">Guided compliance workflows</h4>
+            <p className="mt-1 max-w-2xl text-xs text-slate-500">
+              Work each obligation step by step: gather the records, note what you are waiting for, mark it ready for review, then complete it. Overdue is derived from the due date your firm enters — never from an assumed statutory deadline.
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => setShowTemplatePicker((v) => !v)}>
+            {showTemplatePicker ? 'Close starter checklist picker' : 'Add a compliance workflow'}
+          </Button>
+        </div>
+
+        {showTemplatePicker && (
+          <div className="mt-4 space-y-4">
+            <p className="text-xs text-slate-500">{TAX_TEMPLATE_DISCLAIMER}</p>
+            {(productScope === 'combined'
+              ? (['legal', 'property'] as TaxObligationProduct[])
+              : [productScope as TaxObligationProduct]
+            ).map((product) => (
+              <div key={product}>
+                <p className="mb-2 text-2xs font-bold uppercase tracking-wider text-slate-400">
+                  {product === 'legal' ? 'Legal practice (Vega)' : 'Property (Atrium)'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {templatesForProduct(product).map((tpl) => (
+                    <Button
+                      key={tpl.key}
+                      variant={newObligation.templateKey === tpl.key ? 'secondary' : 'ghost'}
+                      size="sm"
+                      onClick={() => applyTemplate(tpl.key)}
+                      title={tpl.description}
+                    >
+                      {tpl.title}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <form onSubmit={activateWorkflow} className="grid gap-3 rounded-lg border border-slate-200 p-3 dark:border-zinc-700 sm:grid-cols-2">
+              <Input label="Workflow title" value={newObligation.title} onChange={(e) => setNewObligation({ ...newObligation, title: e.target.value })} required placeholder="e.g. VAT on legal fees — FY 2026" />
+              <Input label="Period (e.g. FY 2026, Q1 2026)" value={newObligation.periodLabel} onChange={(e) => setNewObligation({ ...newObligation, periodLabel: e.target.value })} placeholder="Your chosen period" />
+              <Input label="Due date (your firm's own deadline)" type="date" value={newObligation.dueDate} onChange={(e) => setNewObligation({ ...newObligation, dueDate: e.target.value })} />
+              <Input label="Responsible person" value={newObligation.responsiblePerson} onChange={(e) => setNewObligation({ ...newObligation, responsiblePerson: e.target.value })} placeholder="Who owns this workflow" />
+              <div className="sm:col-span-2 flex items-center justify-between gap-3">
+                <p className="text-2xs text-slate-500">
+                  {newObligation.templateKey
+                    ? `Starter checklist loaded (${TAX_OBLIGATION_TEMPLATES.find((t) => t.key === newObligation.templateKey)?.checklist.length ?? 0} steps) — you can add more steps later.`
+                    : 'Pick a starter checklist above, or add the workflow with a single review step.'}
+                </p>
+                <Button type="submit" disabled={saving || !newObligation.title.trim()}>Add workflow</Button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        <div className="mt-4 space-y-2">
+          {scopedObligations.length === 0 && (
+            <p className="rounded-lg border border-dashed p-4 text-sm text-slate-500">
+              No compliance workflows yet. Add one above — VAT, withholding tax, PAYE, filing readiness, Land Use Charge and more.
+            </p>
+          )}
+          {scopedObligations.map((ob) => {
+            const disp = obligationDisplay(ob);
+            const expanded = expandedObligation === String(ob.id ?? ob._id);
+            const audit = obligationAudit(String(ob.id ?? ob._id));
+            return (
+              <div key={String(ob.id ?? ob._id)} className="rounded-lg border border-slate-200 dark:border-zinc-700">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+                  <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start text-left" onClick={() => setExpandedObligation(expanded ? null : String(ob.id ?? ob._id))}>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">
+                        {ob.title}
+                        {ob.periodLabel ? <span className="ml-2 text-xs font-normal text-slate-500">{ob.periodLabel}</span> : null}
+                      </span>
+                      <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                        {ob.product === 'legal' ? 'Vega' : 'Atrium'} · {disp.done}/{disp.total} steps done
+                        {ob.dueDate ? ` · due ${ob.dueDate}` : ''}
+                        {ob.responsiblePerson ? ` · ${ob.responsiblePerson}` : ''}
+                      </span>
+                    </span>
+                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={disp.tone}>{disp.label}</Badge>
+                    {ob.verificationBasis !== 'firm_confirmed' && <Badge tone="warning">Unverified template</Badge>}
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="space-y-4 border-t border-slate-200 p-3 dark:border-zinc-700">
+                    {/* Step checklist */}
+                    <div className="space-y-2">
+                      {(ob.checklist ?? []).map((step: TaxRecord) => (
+                        <div key={String(step.id)} className="flex items-center justify-between gap-3">
+                          <span className={`text-sm ${step.done ? 'text-slate-400 line-through dark:text-zinc-500' : 'text-slate-700 dark:text-zinc-200'}`}>
+                            {step.label}
+                            {step.done && step.doneAt ? <span className="ml-2 text-2xs text-slate-400">{new Date(step.doneAt).toLocaleDateString()} by {step.doneBy ? 'staff' : ''}</span> : null}
+                          </span>
+                          <ToggleSwitch
+                            label={`Mark "${step.label}" ${step.done ? 'not done' : 'done'}`}
+                            checked={!!step.done}
+                            disabled={saving}
+                            onChange={(next) => void patchObligation(String(ob.id ?? ob._id), { checklistToggle: { stepId: String(step.id), done: next } }, next ? 'Step marked done.' : 'Step reopened.')}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    {/* Status + fields */}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Select
+                        label="Status"
+                        value={String(ob.status ?? 'not_started')}
+                        disabled={saving}
+                        onChange={(e) => void patchObligation(String(ob.id ?? ob._id), { status: e.target.value }, 'Status updated.')}
+                        options={OBLIGATION_STATUSES.map((s) => ({ value: s.value, label: s.label }))}
+                      />
+                      <Input
+                        label="Due date"
+                        type="date"
+                        defaultValue={typeof ob.dueDate === 'string' ? ob.dueDate : ''}
+                        disabled={saving}
+                        onBlur={(e) => { const v = e.target.value; if (v !== (ob.dueDate ?? '')) void patchObligation(String(ob.id ?? ob._id), { dueDate: v }, 'Due date updated.'); }}
+                      />
+                      <Input
+                        label="Responsible person"
+                        defaultValue={String(ob.responsiblePerson ?? '')}
+                        disabled={saving}
+                        onBlur={(e) => { const v = e.target.value; if (v !== (ob.responsiblePerson ?? '')) void patchObligation(String(ob.id ?? ob._id), { responsiblePerson: v }, 'Responsible person updated.'); }}
+                      />
+                      <Input
+                        label="Period"
+                        defaultValue={String(ob.periodLabel ?? '')}
+                        disabled={saving}
+                        onBlur={(e) => { const v = e.target.value; if (v !== (ob.periodLabel ?? '')) void patchObligation(String(ob.id ?? ob._id), { periodLabel: v }, 'Period updated.'); }}
+                      />
+                    </div>
+                    <Textarea
+                      label="Notes and internal comments"
+                      defaultValue={String(ob.notes ?? '')}
+                      disabled={saving}
+                      onBlur={(e) => { const v = e.target.value; if (v !== (ob.notes ?? '')) void patchObligation(String(ob.id ?? ob._id), { notes: v }, 'Notes saved.'); }}
+                      placeholder="What is outstanding, who you are waiting on, adviser questions…"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {ob.verificationBasis === 'firm_confirmed' ? (
+                        <p className="text-2xs text-emerald-700 dark:text-emerald-400">Applicability confirmed by the firm.</p>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={saving}
+                          onClick={() => void patchObligation(String(ob.id ?? ob._id), { confirmApplicability: true }, 'Applicability confirmed — recorded in the audit log.')}
+                        >
+                          We have confirmed this obligation applies to the firm
+                        </Button>
+                      )}
+                      {typeof ob.completedAt === 'number' && (
+                        <p className="text-2xs text-slate-500">Completed {new Date(ob.completedAt).toLocaleDateString()}</p>
+                      )}
+                    </div>
+                    {/* Audit history */}
+                    {audit.length > 0 && (
+                      <div>
+                        <p className="mb-1 text-2xs font-bold uppercase tracking-wider text-slate-400">Audit history</p>
+                        <ul className="space-y-1">
+                          {audit.slice(0, 8).map((a) => (
+                            <li key={String(a._id)} className="text-2xs text-slate-500">
+                              {new Date(a.createdAt).toLocaleString()} — {a.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
       <section className="grid gap-4 xl:grid-cols-2">
         <Card className="p-4">
           <h4 className="mb-1 text-base font-bold">Tax Profile</h4>
@@ -488,28 +913,89 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h4 className="text-base font-bold">Existing Financial Source Records</h4>
-              <p className="mt-1 text-xs text-slate-500">Existing records are shown for manual classification only. Amounts are converted to kobo when exact to two decimals; no tax treatment or liability is inferred. Linked tax entries are identified for review.</p>
+              <p className="mt-1 text-xs text-slate-500">Your invoices, expenses, payment proofs, property ledger and trust transactions — grouped by property and record type so nothing is a wall of repeated rows. Amounts are converted to kobo when exact to two decimals; no tax treatment or liability is inferred.</p>
             </div>
             <span className="text-xs text-slate-500">Latest 500 records per source type</span>
           </div>
+
+          {/* 2026-12-17 (owner brief §5.2): search + collapsible groups with
+              per-group counts and totals replace the flat per-record scroll.
+              Property ledger entries nest property → charge type → records;
+              every other source type is one labelled group. */}
+          <div className="mt-3">
+            <Input
+              label="Search source records"
+              value={sourceSearch}
+              onChange={(e) => setSourceSearch(e.target.value)}
+              placeholder="Search by description, property, unit, charge type or reference…"
+            />
+          </div>
+
           <div className="mt-3 space-y-2">
-            {scopedCandidates.map((source: TaxRecord) => {
-              const linked = linkedSourceIds.has(`${source.sourceType}:${source.sourceRecordId}`);
+            {groupedCandidates.length === 0 && (
+              <p className="py-4 text-sm text-slate-500">
+                {scopedCandidates.length === 0 ? 'No recent source records in this scope.' : 'No records match that search.'}
+              </p>
+            )}
+            {groupedCandidates.map((group) => {
+              const collapsed = collapsedGroups.has(group.key);
+              const toggleGroup = () => setCollapsedGroups((prev) => {
+                const next = new Set(prev);
+                if (next.has(group.key)) next.delete(group.key);
+                else next.add(group.key);
+                return next;
+              });
+              const children = (group as any).children as typeof groupedCandidates | undefined;
               return (
-                <div key={`${source.sourceType}-${source.sourceRecordId}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 dark:border-zinc-700">
-                  <div className="min-w-[220px] flex-1">
-                    <p className="text-sm font-semibold">{source.description}</p>
-                    <p className="text-xs text-slate-500">{source.sourceType} · {source.product === 'legal' ? 'Vega' : 'Atrium'} · {source.status} · ID {source.sourceRecordId}</p>
-                    <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">{source.evidenceStatus}{source.productNeedsReview ? ' Product attribution is missing; confirm before recording.' : ''}</p>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300">Amount {koboText(source.amountKobo)}{source.recordedVatKobo !== undefined ? ` · recorded VAT ${koboText(source.recordedVatKobo)}` : ''}{source.recordedWhtKobo !== undefined ? ` · recorded WHT ${koboText(source.recordedWhtKobo)}` : ''}</p>
-                    {source.amountKobo === undefined && <p className="text-xs text-rose-700">Amount unavailable or has more than two decimal places; correct the source before recording.</p>}
-                    {linked && <p className="text-xs text-emerald-700">A tax entry already links this source; another category may still be recorded if appropriate.</p>}
+                <div key={group.key} className="rounded-lg border border-slate-200 dark:border-zinc-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+                    <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start text-left" onClick={toggleGroup}>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold">{group.label}</span>
+                        <span className="block text-xs font-normal text-slate-500">{group.sublabel}</span>
+                      </span>
+                    </Button>
+                    <span className="text-xs text-slate-400">{collapsed ? 'Expand' : 'Collapse'}</span>
                   </div>
-                  <Button variant="secondary" size="sm" onClick={() => selectSourceCandidate(source)} disabled={source.amountKobo === undefined}>Review / populate</Button>
+                  {!collapsed && (
+                    <div className="space-y-2 border-t border-slate-200 p-3 dark:border-zinc-700">
+                      {children && children.length > 0 && (
+                        <div className="space-y-2">
+                          {children.map((child) => {
+                            const childCollapsed = collapsedGroups.has(child.key);
+                            const toggleChild = () => setCollapsedGroups((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(child.key)) next.delete(child.key);
+                              else next.add(child.key);
+                              return next;
+                            });
+                            return (
+                              <div key={child.key} className="rounded-md bg-slate-50 p-2 dark:bg-zinc-900/60">
+                                <div className="flex items-center justify-between gap-2">
+                                  <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start text-left" onClick={toggleChild}>
+                                    <span className="min-w-0">
+                                      <span className="block truncate text-sm font-semibold">{child.label}</span>
+                                      <span className="block text-xs font-normal text-slate-500">{child.sublabel}</span>
+                                    </span>
+                                  </Button>
+                                  <span className="text-2xs text-slate-400">{childCollapsed ? '+' : '−'}</span>
+                                </div>
+                                {!childCollapsed && (
+                                  <div className="mt-2 space-y-2">
+                                    {child.rows.map((source) => renderSourceRow(source))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {(!children || children.length === 0) && group.rows.map((source) => renderSourceRow(source))}
+                    </div>
+                  )}
                 </div>
               );
             })}
-            {scopedCandidates.length === 0 && <p className="py-4 text-sm text-slate-500">No recent source records in this scope.</p>}
           </div>
         </Card>
 

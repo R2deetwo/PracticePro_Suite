@@ -8,7 +8,7 @@ import { useCoreState } from '../contexts/CoreContext';
 import { useProduct } from '../contexts/ProductContext';
 import { useFeatures } from '../hooks/useFeatures';
 import { usePermissions } from '../hooks/usePermissions';
-import { SearchIcon, DashboardIcon, MattersIcon, ContactsIcon, TasksIcon, CalendarIcon, CogIcon, PlusIcon, MoonIcon, SunIcon, ArchiveIcon, DocumentsIcon, ResearchIcon, OfficeBuildingIcon } from '../constants';
+import { SearchIcon, DashboardIcon, MattersIcon, ContactsIcon, TasksIcon, CalendarIcon, CogIcon, PlusIcon, MoonIcon, SunIcon, ArchiveIcon, DocumentsIcon, ResearchIcon, OfficeBuildingIcon, MessagingIcon } from '../constants';
 import Fuse from 'fuse.js';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { resolveContactById } from '../utils/resolveContact';
@@ -107,6 +107,10 @@ const CommandPalette: React.FC = () => {
         { id: 'nav-contacts', title: 'Go to Contacts', type: 'Navigation', icon: <ContactsIcon />, action: () => navigateTo('contacts') },
         { id: 'nav-tasks', title: 'Go to Tasks', type: 'Navigation', icon: <TasksIcon />, action: () => navigateTo('tasks') },
         { id: 'nav-calendar', title: 'Go to Calendar', type: 'Navigation', icon: <CalendarIcon />, action: () => navigateTo('calendar') },
+        // 2026-12-17 (owner spec): the messaging surface is labelled
+        // "Conversations" in navigation. The palette title carries BOTH
+        // names so searching "messages" or "conversations" lands here.
+        { id: 'nav-messaging', title: 'Go to Conversations (Messages)', type: 'Navigation', icon: <MessagingIcon />, action: () => navigateTo('messaging') },
         ...(isLegalFirm ? ([{ id: 'nav-research', title: researchLocked ? 'Research Studio (Upgrade)' : 'Go to Research Studio', type: 'Navigation', icon: <ResearchIcon />, action: () => researchLocked ? openModal('upgradePlan') : navigateTo('research') }] as SearchResult[]) : []),
         // REACHABILITY FIXES: Timeline and Billing Monitor are fully built
         // views that previously had NO navigation entry anywhere — only

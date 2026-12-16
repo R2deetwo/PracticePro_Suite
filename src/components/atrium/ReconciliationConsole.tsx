@@ -25,6 +25,9 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Badge, Button, EmptyState, Input, Select } from '../ui';
 import { formatNaira } from '../../utils/formatting';
+import { buildCsv, downloadCsv } from '../../utils/csvExport';
+import { buildReconciliationDataset } from '../../sheets/adapters';
+import { sheetsColumnKeys } from '../../sheets/contract';
 import {
     Scale, Inbox, Wallet, History, Undo2, Link2, ShieldCheck, RefreshCw,
 } from 'lucide-react';
@@ -190,10 +193,29 @@ export const ReconciliationConsole: React.FC<ReconciliationConsoleProps> = ({ fi
 
             {/* ── Queue section 1: settled payments with no obligation attached ── */}
             <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white mb-2 flex items-center gap-1.5">
-                    <Inbox className="w-4 h-4" /> Unmatched payments
-                    <Badge tone={unmatched.length > 0 ? 'warning' : 'success'}>{unmatched.length}</Badge>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Inbox className="w-4 h-4" /> Unmatched payments
+                        <Badge tone={unmatched.length > 0 ? 'warning' : 'success'}>{unmatched.length}</Badge>
+                    </p>
+                    {/* 2026-12-17 (PP Sheets boundary, owner brief §7): the
+                        queue exports through the SheetsDataset adapter — the
+                        same provenance-carrying snapshot the future PP Sheets
+                        app opens. */}
+                    {(unmatched.length > 0 || credits.length > 0) && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                                const dataset = buildReconciliationDataset(queue);
+                                downloadCsv('reconciliation-queue', buildCsv(dataset.rows, sheetsColumnKeys(dataset)));
+                            }}
+                            title="Export the unallocated queue as CSV"
+                        >
+                            Export CSV
+                        </Button>
+                    )}
+                </div>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mb-2">
                     Settled proofs whose money booked to the ledger (Round B guarantees that part) but was never tied to an
                     obligation. Matching settles the charge and is audited + reversible.

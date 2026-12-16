@@ -13,7 +13,10 @@ import { chargeTypeLabel, chargeTypeOptions, ChargeTypeOption } from '../../util
 import { useUnitDropdownOptions, usePropertyGroups } from '../../hooks/usePropertyGroups';
 import { buildReceiptDocumentHtml } from '../../services/receiptDocument';
 import { Skeleton } from '../ui/Skeleton';
-import { Menu, MenuItem, MenuSeparator } from '../ui';
+import { Menu, MenuItem, MenuSeparator, Button as UiButton } from '../ui';
+import { buildCsv, downloadCsv } from '../../utils/csvExport';
+import { buildLedgerDataset } from '../../sheets/adapters';
+import { sheetsColumnKeys } from '../../sheets/contract';
 // ── Icons ─────────────────────────────────────────────────────────────────
 const HashIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
@@ -599,6 +602,20 @@ const LedgerManager: React.FC = () => {
           >
             <ShieldCheck className="w-4 h-4 text-emerald-400" /> Audit Trail
           </button>
+          {/* 2026-12-17 (PP Sheets boundary, owner brief §7): one-click CSV
+              export flows through the SheetsDataset adapter — the same
+              provenance-carrying snapshot the future PP Sheets app opens. */}
+          <UiButton
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              const dataset = buildLedgerDataset(filtered);
+              downloadCsv('financial-ledger', buildCsv(dataset.rows, sheetsColumnKeys(dataset)));
+            }}
+            title="Export the filtered ledger view as CSV"
+          >
+            Export CSV
+          </UiButton>
           <button onClick={() => setShowAddModal(true)} className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold rounded-lg transition-colors shadow-lg shadow-emerald-500/20 sm:w-auto w-full">
             <PlusIcon /> Record Entry
           </button>

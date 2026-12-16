@@ -74,7 +74,7 @@ export const getTaxWorkspace = query({
   handler: async (ctx, args) => {
     const caller = await requireAdmin(ctx, args.firmId, args.sessionToken, args.userEmail);
     const firmId = caller.firmId as string;
-    const [profiles, rules, entries, disposals, invoices, expenses, paymentProofs, propertyLedger, trustTransactions] = await Promise.all([
+    const [profiles, rules, entries, disposals, invoices, expenses, paymentProofs, propertyLedger, trustTransactions, obligations, properties] = await Promise.all([
       ctx.db.query('tax_profiles').withIndex('by_firm', (q) => q.eq('firmId', firmId)).take(2),
       ctx.db.query('tax_rules').withIndex('by_firm', (q) => q.eq('firmId', firmId)).order('desc').take(500),
       ctx.db.query('tax_entries').withIndex('by_firm', (q) => q.eq('firmId', firmId)).order('desc').take(2000),
@@ -84,7 +84,32 @@ export const getTaxWorkspace = query({
       ctx.db.query('payment_proofs').withIndex('by_firm', (q) => q.eq('firmId', firmId)).order('desc').take(500),
       ctx.db.query('ledger_entries').withIndex('by_firm', (q) => q.eq('firmId', firmId)).order('desc').take(500),
       ctx.db.query('trust_transactions').withIndex('by_firm', (q) => q.eq('firmId', firmId)).order('desc').take(500),
+      // 2026-12-17 (owner brief §6): the guided compliance-workflow records.
+      ctx.db.query('tax_obligations').withIndex('by_firm', (q) => q.eq('firmId', firmId)).order('desc').take(500),
+      // 2026-12-17 (owner brief §5.2): property names so the source-record
+      // list can GROUP ledger entries by property instead of a flat
+      // unit-by-unit scroll.
+      ctx.db.query('properties').withIndex('by_firm', (q) => q.eq('firmId', firmId)).take(2000),
     ]);
+    const propertyById = new Map<string, { name: string; address?: string }>();
+    for (const p of properties as any[]) {
+      propertyById.set(String(p._id), {
+        name: String(p.name || p.address || 'Property'),
+        address: p.address ? String(p.address) : undefined,
+      });
+      if (p.id && String(p.id) !== String(p._id)) {
+        propertyById.set(String(p.id), {
+          name: String(p.name || p.address || 'Property'),
+          address: p.address ? String(p.address) : undefined,
+        });
+      }
+    }
+    const propertyName = (id: string | undefined): string | undefined => {
+      if (!id) return undefined;
+      const hit = propertyById.get(String(id));
+      if (!hit) return undefined;
+      return hit.address ? `${hit.name} · ${hit.address.split(',')[0]}` : hit.name;
+    };
     const profile = (profiles[0] ?? null) as TaxProfile | null;
     const currentRules = rules.map((rule) => ({
       id: String(rule._id),
@@ -174,6 +199,12 @@ export const getTaxWorkspace = query({
         recordedWhtKobo: undefined,
         status: row.status ?? 'unknown',
         evidenceStatus: 'Property ledger entry — owner/manager role and rent/service-charge classification need review.',
+        // 2026-12-17 (owner brief §5.2): grouping keys so the console can
+        // render these nested by property → unit instead of one flat list.
+        propertyId: row.propertyId ? String(row.propertyId) : undefined,
+        propertyName: propertyName(row.propertyId ? String(row.propertyId) : undefined),
+        unitId: row.unitId ? String(row.unitId) : undefined,
+        chargeType: row.type ? String(row.type) : undefined,
       })),
       ...trustTransactions.map((row) => ({
         sourceType: 'trust_transaction',
@@ -200,6 +231,7 @@ export const getTaxWorkspace = query({
       entries: assessedEntries,
       disposals,
       sourceCandidates,
+      obligations: (obligations as any[]).map((row) => ({ ...row, id: String(row._id) })),
       audit: await ctx.db.query('tax_audit_log')
         .withIndex('by_firm', (q) => q.eq('firmId', firmId))
         .order('desc')
@@ -635,3 +667,173 @@ export const recordTaxEntry = mutation({
         return { success: true, recordId, gainKobo: result.gainKobo, reviewRequired: result.reviewRequired };
       },
     });
+
+// ─── Guided compliance workflows (2026-12-17, owner brief §6) ────────────────
+// Obligations are workflow items, not statutory determinations. A firm Admin
+// activates a starter TEMPLATE (title + checklist steps; NO rates, thresholds
+// or statutory deadlines are ever seeded server-side), then works it through
+// statuses with every transition landed in tax_audit_log. Overdue is derived
+// client-side from the firm-entered due date — never computed here, so no
+// statutory filing deadline is ever implied by the backend.
+
+const TAX_OBLIGATION_STATUSES = [
+  'not_started',
+  'in_progress',
+  'awaiting_information',
+  'ready_for_review',
+  'completed',
+] as const;
+
+export const activateTaxObligationTemplate = mutation({
+  args: {
+    firmId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    product: v.union(v.literal('legal'), v.literal('property')),
+    templateKey: v.optional(v.string()),
+    title: v.string(),
+    category: v.string(),
+    description: v.optional(v.string()),
+    periodLabel: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
+    responsiblePerson: v.optional(v.string()),
+    checklistLabels: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireAdmin(ctx, args.firmId, args.sessionToken, args.userEmail);
+    const firmId = caller.firmId as string;
+    const title = args.title.trim();
+    if (title.length < 3) throw new Error('Give the obligation a title (3+ characters).');
+    if (args.dueDate !== undefined && !isIsoDate(args.dueDate)) {
+      throw new Error('The due date must be a valid calendar date (yyyy-mm-dd).');
+    }
+    if (args.checklistLabels.length === 0) {
+      throw new Error('A compliance workflow needs at least one checklist step.');
+    }
+    const now = Date.now();
+    const actorId = String(caller._id);
+    const checklist = args.checklistLabels.map((label, index) => ({
+      id: `step-${index + 1}`,
+      label,
+      done: false,
+    }));
+    const values = {
+      firmId,
+      product: args.product,
+      templateKey: args.templateKey?.trim() || undefined,
+      title,
+      category: args.category,
+      description: args.description?.trim() || undefined,
+      periodLabel: args.periodLabel?.trim() || undefined,
+      dueDate: args.dueDate || undefined,
+      responsiblePerson: args.responsiblePerson?.trim() || undefined,
+      status: 'not_started',
+      verificationBasis: 'template_unverified',
+      checklist,
+      notes: undefined,
+      createdBy: actorId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const recordId = String(await ctx.db.insert('tax_obligations', values));
+    await ctx.db.insert('tax_audit_log', {
+      firmId,
+      action: 'obligation_created',
+      recordType: 'tax_obligation',
+      recordId,
+      actorId,
+      actorEmail: caller.email ?? undefined,
+      reason: `Compliance workflow "${title}" activated from a starter template. Applicability is NOT confirmed — verify with the firm's tax adviser before relying on it.`,
+      afterState: values,
+      createdAt: now,
+    });
+    return { success: true, recordId };
+  },
+});
+
+export const updateTaxObligation = mutation({
+  args: {
+    firmId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    obligationId: v.string(),
+    status: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
+    responsiblePerson: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    periodLabel: v.optional(v.string()),
+    checklistToggle: v.optional(v.object({ stepId: v.string(), done: v.boolean() })),
+    confirmApplicability: v.optional(v.boolean()),
+    addChecklistStep: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireAdmin(ctx, args.firmId, args.sessionToken, args.userEmail);
+    const firmId = caller.firmId as string;
+    if (args.status !== undefined && !(TAX_OBLIGATION_STATUSES as readonly string[]).includes(args.status)) {
+      throw new Error('Unknown obligation status.');
+    }
+    if (args.dueDate !== undefined && args.dueDate !== '' && !isIsoDate(args.dueDate)) {
+      throw new Error('The due date must be a valid calendar date (yyyy-mm-dd).');
+    }
+    const obligations = await ctx.db.query('tax_obligations')
+      .withIndex('by_firm', (q) => q.eq('firmId', firmId))
+      .collect();
+    const obligation = (obligations as any[]).find((row) => String(row._id) === args.obligationId);
+    if (!obligation) throw new Error('The compliance workflow was not found in this firm.');
+    const now = Date.now();
+    const actorId = String(caller._id);
+    const beforeState = { ...obligation };
+    const changes: Record<string, unknown> = { updatedAt: now };
+
+    if (args.status !== undefined && args.status !== obligation.status) {
+      changes.status = args.status;
+      if (args.status === 'completed') changes.completedAt = now;
+      else changes.completedAt = undefined;
+    }
+    if (args.dueDate !== undefined) changes.dueDate = args.dueDate || undefined;
+    if (args.responsiblePerson !== undefined) changes.responsiblePerson = args.responsiblePerson.trim() || undefined;
+    if (args.notes !== undefined) changes.notes = args.notes.trim() || undefined;
+    if (args.periodLabel !== undefined) changes.periodLabel = args.periodLabel.trim() || undefined;
+    if (args.confirmApplicability === true && obligation.verificationBasis !== 'firm_confirmed') {
+      changes.verificationBasis = 'firm_confirmed';
+    }
+    if (args.checklistToggle) {
+      const checklist = (obligation.checklist ?? []).map((step: any) =>
+        step.id === args.checklistToggle!.stepId
+          ? { ...step, done: args.checklistToggle!.done, doneAt: args.checklistToggle!.done ? now : undefined, doneBy: args.checklistToggle!.done ? actorId : undefined }
+          : step,
+      );
+      changes.checklist = checklist;
+    }
+    if (args.addChecklistStep && args.addChecklistStep.trim()) {
+      const label = args.addChecklistStep.trim();
+      const checklist = [
+        ...(obligation.checklist ?? []),
+        { id: `step-${(obligation.checklist?.length ?? 0) + 1}-${now}`, label, done: false },
+      ];
+      changes.checklist = checklist;
+    }
+
+    await ctx.db.patch(obligation._id, changes);
+    const summaryBits: string[] = [];
+    if (typeof changes.status === 'string') summaryBits.push(`status → ${changes.status}`);
+    if (args.checklistToggle) summaryBits.push(`checklist step ${args.checklistToggle.stepId} ${args.checklistToggle.done ? 'done' : 'reopened'}`);
+    if (args.confirmApplicability === true) summaryBits.push('applicability confirmed by the firm');
+    if (args.dueDate !== undefined) summaryBits.push(`due date ${args.dueDate || 'cleared'}`);
+    await ctx.db.insert('tax_audit_log', {
+      firmId,
+      action: 'obligation_updated',
+      recordType: 'tax_obligation',
+      recordId: String(obligation._id),
+      actorId,
+      actorEmail: caller.email ?? undefined,
+      reason: summaryBits.length > 0
+        ? `"${obligation.title}" — ${summaryBits.join('; ')}.`
+        : `"${obligation.title}" updated.`,
+      beforeState,
+      afterState: { ...beforeState, ...changes },
+      createdAt: now,
+    });
+    return { success: true };
+  },
+});
