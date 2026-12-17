@@ -1742,10 +1742,18 @@ export default defineSchema({
     // deleted threads if needed for compliance).
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.string()),  // userId or 'admin' for admin-initiated deletion
+    // ─── AGENT & KNOWLEDGE SYSTEM — feedback capture (Phase 5) ─────────
+    // Agent-related feedback reuses this table instead of a duplicate
+    // "agentFeedback" table. Optional + additive: existing rows unaffected.
+    agentId: v.optional(v.string()),        // agentDirectory.agentKey
+    executionId: v.optional(v.id("agentExecutions")),
+    evaluationId: v.optional(v.id("agentEvaluations")),
+    category: v.optional(v.string()),       // 'draft_quality' | 'knowledge' | 'retrieval' | 'behaviour' | 'other'
   }).index("by_firm", ["firmId"])
     .index("by_status", ["status"])
     .index("by_timestamp", ["timestamp"])
-    .index("by_user_id", ["userId"]),
+    .index("by_user_id", ["userId"])
+    .index("by_firm_agent", ["firmId", "agentId"]),
 
   // ─── ORGANIZATION PAYOUT DETAILS ───────────────────────────────────
   // Single source of truth for PracticePro Systems Limited's corporate
@@ -4617,6 +4625,196 @@ export default defineSchema({
   })
     .index("by_firm", ["firmId"])
     .index("by_firm_citation", ["firmId", "citation"]),
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // AGENT & KNOWLEDGE SYSTEM — 5-layer model
+  //   Layer 1  Agent Directory        → agentDirectory + agentFolderAssignments
+  //   Layer 2  Knowledge & Folders    → knowledgeFolders + knowledgeItems
+  //   Layer 3  Execution Engine       → agentExecutions
+  //   Layer 4  Quality & Verification → agentEvaluations
+  //   Layer 5  Continuous Improvement → improvementProposals (+ user_feedback above)
+  //
+  // TENANT ISOLATION (non-negotiable): every row carries firmId. Rows with
+  // firmId === "system" are global seed rows (default taxonomy, agent
+  // registry) — readable by all firms, writable only by founder/admin.
+  // Every query/mutation derives firmId from the verified session and NEVER
+  // from caller-supplied args.
+  //
+  // Pure logic (authority ranking, folder inheritance, QC profiles, pipeline)
+  // lives in src/agent-system/*.ts so it is unit-testable without Convex.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // ─── Layer 1: Agent Directory ──────────────────────────────────────────
+  // One row per agent that ACTUALLY exists in the codebase (audited, not
+  // speculative). Seeded from src/agent-system/registry.ts by
+  // agentDirectory.seedAgentDirectory. instructionSource points at the real
+  // file so the directory cannot drift from the implementation silently.
+  agentDirectory: defineTable({
+    firmId: v.string(),                       // "system" for registry rows
+    agentKey: v.string(),                     // stable slug, e.g. "aloa"
+    name: v.string(),
+    product: v.string(),                      // "vega" | "atrium" | "komplete" | "all"
+    purpose: v.string(),
+    instructionSource: v.string(),            // repo path of the system instruction
+    executionMode: v.string(),                // "client_sdk" | "convex_action"
+    model: v.string(),                        // model in use at audit time
+    tools: v.optional(v.array(v.string())),
+    outputType: v.optional(v.string()),
+    status: v.string(),                       // "active" | "disabled"
+    auditWeaknesses: v.optional(v.array(v.string())),
+    recommendation: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_agentKey", ["agentKey"])
+    .index("by_firm", ["firmId"]),
+
+  // Agent ↔ Folder assignment. An agent only sees knowledge from folders it
+  // is assigned to (least-privilege context), filtered further by the
+  // folder's product/jurisdiction/authority-floor metadata.
+  agentFolderAssignments: defineTable({
+    firmId: v.string(),
+    agentKey: v.string(),
+    folderId: v.id("knowledgeFolders"),
+    role: v.optional(v.string()),             // "instructions" | "knowledge" | "templates" | "procedures" | "approved" | "evaluation"
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_agent", ["firmId", "agentKey"])
+    .index("by_folder", ["folderId"]),
+
+  // ─── Layer 2: Knowledge & Folder System ─────────────────────────────────
+  // Folder class A–F per the redevelopment brief. Folders carry metadata
+  // (product, jurisdiction, authorityFloor, inheritanceMode); children
+  // inherit parent metadata unless they override it. In "strict" mode a
+  // child may only TIGHTEN the authority floor (raise the minimum rank),
+  // never loosen it. Resolution logic: src/agent-system/folders.ts
+  knowledgeFolders: defineTable({
+    firmId: v.string(),
+    key: v.string(),                          // stable slug within the firm
+    name: v.string(),
+    folderClass: v.string(),                  // "A_agent_instructions" | "B_knowledge_reference" | "C_templates_examples" | "D_procedures_workflows" | "E_approved_institutional" | "F_evaluation_testing"
+    parentId: v.optional(v.id("knowledgeFolders")),
+    product: v.string(),                      // "vega" | "atrium" | "komplete" | "all"
+    jurisdiction: v.string(),                 // "NG" (federal) | state code e.g. "NG-LA" | "all"
+    authorityFloor: v.optional(v.number()),   // minimum acceptable authority rank (1 strongest … 8 unverified)
+    inheritanceMode: v.optional(v.string()),  // "strict" | "open" (default strict)
+    description: v.optional(v.string()),
+    sortOrder: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_key", ["firmId", "key"])
+    .index("by_firm_class", ["firmId", "folderClass"]),
+
+  // Knowledge items are REFERENCE DATA. Their content is never treated as
+  // instructions (see src/agent-system/knowledgeContext.ts, which wraps and
+  // sanitises item text before it reaches a model). Versioning: approving a
+  // change creates a NEW row with version+1 and supersedesItemId pointing at
+  // the previous row; the previous row is kept (status "archived") so
+  // rollback is a pointer flip, never data loss.
+  knowledgeItems: defineTable({
+    firmId: v.string(),
+    folderId: v.optional(v.id("knowledgeFolders")),
+    title: v.string(),
+    topicKey: v.optional(v.string()),         // normalised subject key used for conflict detection
+    summary: v.optional(v.string()),
+    content: v.string(),
+    authorityRank: v.number(),                // 1 primary legislation … 8 unverified
+    authorityLabel: v.string(),
+    citation: v.optional(v.string()),
+    sourceUrl: v.optional(v.string()),
+    jurisdiction: v.string(),                 // "NG" | state code | "all"
+    product: v.string(),
+    status: v.string(),                       // "draft" | "approved" | "archived"
+    version: v.number(),
+    supersedesItemId: v.optional(v.id("knowledgeItems")),
+    verifiedAt: v.optional(v.number()),
+    verifiedBy: v.optional(v.string()),
+    conflictWithItemId: v.optional(v.id("knowledgeItems")),
+    conflictNote: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    sourceType: v.optional(v.string()),       // "upload" | "manual" | "statute" | "precedent" | "template"
+    storageId: v.optional(v.id("_storage")),
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_folder", ["folderId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_topic", ["firmId", "topicKey"]),
+
+  // ─── Layer 3: Execution Engine ──────────────────────────────────────────
+  // One row per pipeline run (drafting pipeline, analysis, chat task). Each
+  // stage records status + timing so failures are attributable.
+  agentExecutions: defineTable({
+    firmId: v.string(),
+    agentKey: v.string(),
+    userId: v.optional(v.string()),
+    executionType: v.string(),                // "drafting_pipeline" | "analysis" | "chat_task"
+    status: v.string(),                       // "running" | "completed" | "failed"
+    documentCategory: v.optional(v.string()),
+    model: v.optional(v.string()),
+    input: v.optional(v.any()),
+    stages: v.optional(v.array(v.any())),     // [{ stage, status, startedAt, finishedAt, detail }]
+    output: v.optional(v.any()),
+    knowledgeItemIds: v.optional(v.array(v.id("knowledgeItems"))),
+    evaluationId: v.optional(v.id("agentEvaluations")),
+    errorMessage: v.optional(v.string()),
+    matterId: v.optional(v.id("matters")),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_agent", ["firmId", "agentKey"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  // ─── Layer 4: Quality & Verification ────────────────────────────────────
+  // One row per quality review of an output against a QC profile.
+  agentEvaluations: defineTable({
+    firmId: v.string(),
+    executionId: v.optional(v.id("agentExecutions")),
+    agentKey: v.string(),
+    documentCategory: v.string(),
+    profileVersion: v.string(),
+    score: v.number(),                        // 0..100
+    passed: v.boolean(),
+    findings: v.array(v.any()),               // [{ checkId, label, severity, status, message }]
+    reviewer: v.string(),                     // "deterministic" | "llm" | userId
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_execution", ["executionId"])
+    .index("by_firm_agent", ["firmId", "agentKey"]),
+
+  // ─── Layer 5: Continuous Improvement ────────────────────────────────────
+  // Approval workflow: proposed → under_review → approved | rejected;
+  // approved → superseded (when a newer proposal replaces it). Approval of a
+  // knowledge-targeted proposal creates a new knowledge item version and
+  // records a regression result (re-evaluation of linked executions).
+  improvementProposals: defineTable({
+    firmId: v.string(),
+    agentKey: v.optional(v.string()),
+    title: v.string(),
+    problem: v.string(),
+    proposal: v.string(),
+    evidence: v.optional(v.any()),            // { feedbackIds, evaluationIds, executionIds }
+    status: v.string(),                       // "proposed" | "under_review" | "approved" | "rejected" | "superseded"
+    targetItemId: v.optional(v.id("knowledgeItems")),
+    appliedItemVersion: v.optional(v.number()),
+    supersedesProposalId: v.optional(v.id("improvementProposals")),
+    createdBy: v.string(),
+    reviewedBy: v.optional(v.string()),
+    reviewedAt: v.optional(v.number()),
+    reviewNote: v.optional(v.string()),
+    regressionResult: v.optional(v.any()),    // { ran: boolean, before, after, regressions: [] }
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_status", ["firmId", "status"]),
 
 // PHASE 0 REVERT: schemaValidation must stay false until all inserts are
 // audited. Enabling it broke signup because many existing mutations insert

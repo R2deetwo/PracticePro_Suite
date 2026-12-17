@@ -58,6 +58,7 @@ import AutomationSettings from './AutomationSettings';
 import SubscriptionSettings from './SubscriptionSettings';
 import SecuritySettings from './SecuritySettings';
 import AgentSettings from './AgentSettings';
+import { AgentSystemPanel } from './AgentSystemPanel';
 import SettingsModeToggle from './SettingsModeToggle';
 import DataManagementSettings from './DataManagementSettings';
 import ChangelogSettings from './ChangelogSettings';
@@ -263,6 +264,11 @@ const SidebarContents: React.FC<{
             key: 'agents', label: 'AI Settings', description: isProperty ? 'ARIA configuration' : 'ALOA configuration',
             icon: <ZapIcon />, section: 'practice', tier: 'advanced',
             children: [{ id: 'agents', label: 'AI Settings', visible: canUseAI, tier: 'advanced', keywords: ['ai', 'aloa', 'aria', 'assistant', 'model', 'provider', 'api', 'vox', 'voice', 'brain'] }],
+        },
+        {
+            key: 'agentSystem', label: 'Agents & Knowledge', description: 'Agent directory, knowledge & quality',
+            icon: <ShieldCheckIcon />, section: 'practice', tier: 'advanced',
+            children: [{ id: 'agentSystem', label: 'Agents & Knowledge', visible: currentUser?.role === UserRole.Admin, tier: 'advanced', keywords: ['agent', 'knowledge', 'folder', 'quality', 'qc', 'pipeline', 'proposal'] }],
         },
         {
             key: 'firm', label: isProperty ? 'Portfolio Details' : 'Firm Details', description: 'Identity, branding & comms',
@@ -817,6 +823,7 @@ const SettingsViewInner: React.FC = () => {
                 return isDemo
                     ? demoGate(isProperty ? "ARIA Brain" : "ALOA™ AI Architecture", isProperty ? "Configure your property AI agents, document parsers, and custom model parameters in your own workspace." : "Configure personalized AI personalities, agency settings, and model parameters in your own workspace.")
                     : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} advanced={isAdvanced} />;
+            case 'agentSystem': return <AgentSystemPanel currentUser={props.currentUser} />;
             case 'data': return <DataManagementSettings onEnableDevMode={props.onEnableDevMode} />;
             case 'templates':
                 if (isDemo && (activeSubTab === 'automations' || activeSubTab === 'workflows')) {

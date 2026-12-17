@@ -40,6 +40,9 @@
     "cap:open:admin": "node scripts/sync-admin-config.cjs --open",
     "apk:admin:debug": "npm run cap:sync:admin && cd android && ./gradlew assembleDebug",
     "apk:admin:release": "npm run cap:sync:admin && cd android && ./gradlew assembleRelease",
+    "test:agent-system": "node --experimental-strip-types --test tests/agent-system/*.test.ts",
+    "check:agent-system": "node --experimental-strip-types scripts/agent-system-check.ts",
+    "eval:agent-system": "node --experimental-strip-types scripts/agent-system-eval.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
