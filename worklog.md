@@ -26556,3 +26556,16 @@ Files touched: package.json (-3 entries), package-lock.json (regenerated), bun.l
 
 Stage Summary:
 - One lockfile, no dead type packages, no phantom router twin — the supply-chain surface shrank and `npm ci` semantics stayed byte-identical for everything that remains.
+
+### Task session-verification — final gate battery
+Task ID: queued-work-session-final
+Agent: Main agent (Super Z) — queued-work session
+Task: The session's final verification pass — the COMPLETE gate battery over all ten commits.
+
+Work Log:
+- Final state: 10 commits ahead of origin/main (1e26db1 → 53db1b2): docs backfill ×1, Estate Ops Command Centre Phase 2 ×1, ALOA Phases A/C/V ×3, NICN profile + fix-forward ×1, Phase X brief ×1, deps cleanup ×1, scripts archive ×1.
+- COMPLETE battery (the lesson from the Phase V round applied): vitest 6,164 passed + 1 skipped (baseline 6,106 → +58 net new pins); root tsc 0; convex tsc 0; eslint clean; design-token gate exit 0 (gray=0, pulse 88/88, z-index 0); ui-primitives ratchet 2131=2131; audit-identity.py PASSED; vite production build clean.
+- Deployment note: nothing has been pushed or deployed from this session — the commits live on local main awaiting the owner's push + the promote convention (convex-production-deploy.yml + vercel-production-deploy.yml with FULL 40-char shas; backend schema additions — by_property_status, by_firm_date, slaDueAt, estate_amenities.propertyId — should ride the same promote so the app's new query surface and the schema land together, per the RUNBOOK promote convention).
+
+Stage Summary:
+- Every queued work item the session committed passed the repo's full CI-equivalent gate battery; the three deliberately deferred items (DraftPro split, Phase X extraction, the streaming slicer) each carry their own documented reason and next-step plan in this worklog and the Phase X brief.
