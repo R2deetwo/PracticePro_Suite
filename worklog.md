@@ -26384,6 +26384,28 @@ Stage Summary:
 - The owner's three headline concerns are all confirmed with file:line evidence: (1) the missing-response/indefinite-loading defect has five independent, now-precisely-located failure windows sharing one structural root cause (no persisted message lifecycle); (2) ALOA Ask's grounding still rests on regex-gated memory RAG — the structured knowledge system is fetched and discarded, and no firm has knowledge items; (3) Court Mode is a genuinely specialised deterministic scribe whose advertised litigation intelligence (five legal engines) is dead code, while its most valuable data (CPR response clocks) lives on another screen.
 - Recommended next step: review the report, then draft separate implementation briefs starting with Phase R (conversation reliability) — every Phase R item is additive and reversible.
 
+### Task aloa-experience-overhaul-phase-r
+Task ID: aloa-experience-overhaul-phase-r
+Agent: Main agent (Super Z)
+Task: ALOA Experience Overhaul PHASE R (conversation reliability) — implement the Phase 0 audit's recommended recovery design for the missing-response/indefinite-loading defect, closing failure windows F1–F6 at their structural root. Additive and reversible only.
+
+Work Log:
+- [BACKFILL NOTE: this round shipped as commit 541ef66 on 2026-12-17 without a same-day worklog entry; recorded here for continuity by the 2026-12-17 queued-work session, facts taken from the commit body and the shipped tests.]
+- aloaMessages gained status / statusUpdatedAt / turnId (additive, optional; pre-Phase-R rows read as completed — no backfill migration needed).
+- Two new Convex mutations: updateAloaMessage (whitelisted lifecycle patch; bearer-caller auth with O(1) conversation firm check) and truncateAloaMessages (durable truncation for Regenerate/Edit-resend so the dropped turn can no longer resurrect on reload).
+- AloaChat's one-shot history fetch was replaced by a reactive useQuery merged into the optimistic layer through the new pure module src/utils/aloaMessageMerge.ts — the stale-overwrite race that dropped in-flight responses is structurally impossible now. Optimistic entries are scoped per conversation (__convId filter); conversation switches render an honest "Loading conversation…" state instead of a greeting flash.
+- Persist-on-transition: assistant rows insert early (status streaming) and patch at every transition — completed with trust fields, or failed with partial text/error card. Error cards and empty-response cards are persisted (F3); the stream-failure fallback no longer wipes partial text (F2); the user save is awaited before generation and retried once at finalize (F1).
+- Read-time stuck-turn sweep: server rows stuck streaming/queued past the queue deadline resolve into honest failed cards with retryPrompt resolved from the preceding question (the audit's sweep design, without a cron).
+- Retries reuse the turn: the failed card's Retry patches the SAME row back to streaming — no duplicate user question is ever saved.
+- Truthful timeout copy templated from the queue's real 120 s deadline (was hardcoded "15 seconds"); pendingQueueCount renders as a queued chip; fresh orphans render an honest "generating" pending state.
+- Gates at ship: tsc 0 errors; vitest 6106 passed / 1 skipped (new aloaPhaseRReliability suite pins the merge + lifecycle contracts; the Task 63 send-integrity contracts updated to the structural fixes); production build green; skeleton pulse ratchet +1 with dated comment.
+
+Files touched: convex/schema.ts (additive fields), convex/myFunctions.ts (updateAloaMessage, truncateAloaMessages), src/components/aloa/AloaChat.tsx, src/utils/aloaMessageMerge.ts (NEW), src/utils/aiRequestQueue.ts (timeout copy), tests/unit/aloaPhaseRReliability.test.ts (NEW), tests/unit/aloaSendIntegrity.test.ts + tests/unit/skeletonFamily.test.ts (contract updates).
+
+Stage Summary:
+- All five failure windows behind "messages never appear" are closed at the root: a turn now has an honest persisted lifecycle end-to-end, history is reactive, partial work survives failures, and retries are idempotent on the same row.
+- Residuals queued to Phase A: pagination alongside the reactive useQuery (the §12 render-loop mitigation for large histories) and the knowledge-intelligence work this reliability layer was sequenced to carry.
+
 ## 2026-12-17 — Estate Operations Command Centre: Phase 1 audit (read-only)
 
 - Feature inventory + gap analysis for the Operational Command Centre redesign
