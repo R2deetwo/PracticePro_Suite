@@ -246,6 +246,18 @@ export const tools: FunctionDeclaration[] = [
         }
     },
     {
+        name: "get_workflow_history",
+        description: "Reads a matter's LIVE orchestration history from the firm's workflow event ledger — every recorded lifecycle transition in order: matter created, stage moves (with the exact stages), task completions, documents uploaded, lead conversion, closure/reopening/archiving, invoices issued. Use this when the user asks 'what has happened on this matter?', 'when did we last act on it?', 'what is the story so far?', 'has this matter gone quiet?', or 'walk me through the timeline'. Requires the matter's ID (resolve it first with query_firm_data category='matters'). Every entry you cite MUST come from this tool's results — never invent dates or stages. This is also the right tool BEFORE recommending next steps on a matter: the recent transitions show what has actually been done, not just what the dashboard snapshot shows.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                matterId: { type: Type.STRING, description: "The matter's ID (from query_firm_data). Never guess it." },
+                limit: { type: Type.NUMBER, description: "Optional max entries (default 30, max 100)." }
+            },
+            required: ["matterId"]
+        }
+    },
+    {
         name: "query_financials",
         description: "Reads the firm's REAL financial books — live, server-computed figures for the whole portfolio (property management firms). Use this whenever the user asks about money: income or revenue ('how much have we collected?'), rent owed or arrears ('who owes rent?', 'who is behind on service charge?', 'how old are the debts?'), the rent roll ('what's the rent on each unit?'), collections by category, revenue by type, payment history, month-vs-month comparison ('are we doing better than last month?'), or a specific resident's bill statement ('what does Adaeze owe?', 'show me the bill for unit B2'). Report names: 'overview' (headline cash-flow + collections + service-charge outstanding + queues), 'arrears_aging' (who owes, bucketed 0-30/31-60/61-90/90+ days), 'rent_roll' (every unit with rent/lease state), 'collections' (service-charge collections by category), 'revenue_by_type', 'payment_history', 'period_comparison' (this month vs previous), 'resident_bill' (one resident's full statement — requires unitId; find it first with query_firm_data category='properties'). EVERY figure you quote MUST come from this tool's results — never compute, estimate or recall amounts yourself.",
         parameters: {
@@ -409,6 +421,12 @@ export const sendMessage = async (
         // TASK 64 — account/tier/onboarding context: product, plan, trial
         // state and remaining Getting Started steps (built in AloaChat).
         accountContext?: string | null;
+        // Workflow Intelligence (2026-12-17): the firm's APPROVED agent
+        // knowledge (convex/knowledgeSystem.getAgentKnowledge →
+        // renderKnowledgeContext), fetched in AloaChat and injected into the
+        // system instruction. Until now only the server drafting pipeline
+        // read the knowledge system — chat ignored it entirely.
+        knowledgeContext?: string | null;
     },
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
     signal?: AbortSignal
@@ -473,7 +491,15 @@ export const sendMessage = async (
         context.proactiveInsights,
         legalKnowledgeContext,
         context.accountContext ?? undefined
-    ) + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`;
+    ); 
+
+    // Workflow Intelligence: approved firm knowledge (authority-ranked,
+    // sanitised server-side) rides AFTER the persona/protocol blocks so it
+    // cannot displace the identity guardrail.
+    const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
+    const systemInstructionWithKnowledge = context.knowledgeContext
+        ? `${systemInstructionBase}\n\n${context.knowledgeContext}`
+        : systemInstructionBase;
 
     // Inject research-mode protocol if applicable
     const researchSuffix = modelPreference === 'research'
@@ -791,6 +817,12 @@ export const streamMessage = async (
         // TASK 64 — account/tier/onboarding context: product, plan, trial
         // state and remaining Getting Started steps (built in AloaChat).
         accountContext?: string | null;
+        // Workflow Intelligence (2026-12-17): the firm's APPROVED agent
+        // knowledge (convex/knowledgeSystem.getAgentKnowledge →
+        // renderKnowledgeContext), fetched in AloaChat and injected into the
+        // system instruction. Until now only the server drafting pipeline
+        // read the knowledge system — chat ignored it entirely.
+        knowledgeContext?: string | null;
     },
     onChunk: (text: string) => void,
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
@@ -843,7 +875,15 @@ export const streamMessage = async (
         context.proactiveInsights,
         legalKnowledgeContext,
         context.accountContext ?? undefined
-    ) + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`;
+    ); 
+
+    // Workflow Intelligence: approved firm knowledge (authority-ranked,
+    // sanitised server-side) rides AFTER the persona/protocol blocks so it
+    // cannot displace the identity guardrail.
+    const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
+    const systemInstructionWithKnowledge = context.knowledgeContext
+        ? `${systemInstructionBase}\n\n${context.knowledgeContext}`
+        : systemInstructionBase;
 
     // Inject research-mode protocol (same as sendMessage)
     const researchSuffix = modelPreference === 'research'

@@ -22,6 +22,7 @@ export const useMatters = (appState: any, actions: any) => {
     const assignUsersToMattersMutation = useMutation(api.matterLifecycle.assignUsersToMatters);
     const setMatterContactsMutation = useMutation(api.matterLifecycle.setMatterAssociatedContacts);
     const mergeContactsMutation = useMutation(api.contactIntegrity.mergeContacts);
+    const convertLeadMutation = useMutation(api.leadConversion.convertLeadToMatter);
     const authArgs = useCallback(() => ({
         userEmail: currentUser?.email,
         sessionToken: (bearerToken ?? undefined),
@@ -415,27 +416,39 @@ export const useMatters = (appState: any, actions: any) => {
 
     /**
      * Activate a lead (convert to matter/contact).
+     *
+     * WORKFLOW INTELLIGENCE (2026-12-17): conversion is now ONE atomic
+     * server mutation (convex/leadConversion.ts) instead of three
+     * sequential client writes followed by DELETING the lead. The server
+     * reuses the existing contact with the same email (no duplicates),
+     * creates the matter through the shared fences, marks the lead
+     * `Converted` and stamps `leads.convertedMatterId` — the intake →
+     * matter audit chain finally exists — and emits the lead_converted +
+     * matter_created workflow events so rules and blueprint kickoff
+     * orchestration fire exactly as for a hand-created matter.
      */
     const handleActivateLead = useCallback(async (lead: any, matterData: any, billingData: any) => {
-        const contact = await handleAddContact({
-            name: lead.name,
-            email: lead.email,
-            phone: lead.phone,
-            category: 'Client',
-            contactType: 'Individual',
-            firmId: lead.firmId
-        }, true);
-        
-        if (contact) {
-            await onAddMatter({
-                ...matterData,
-                clientId: contact.id,
-                firmId: lead.firmId
+        try {
+            const res: any = await convertLeadMutation({
+                ...authArgs(),
+                leadId: String(lead.id || lead._id),
+                matterData: {
+                    ...matterData,
+                    ...(billingData ? { billing: billingData } : {}),
+                },
             });
-            await actions.deleteItem('leads', lead.id, 'Converted Lead');
-            addToast(`${lead.name} has been activated as a client.`, { type: 'success' });
+            addToast(
+                res?.contactCreated === false
+                    ? `${lead.name} activated — existing client profile reused.`
+                    : `${lead.name} has been activated as a client.`,
+                { type: 'success' }
+            );
+            return res;
+        } catch (e: any) {
+            addToast(e?.message || 'Lead conversion failed.', { type: 'error' });
+            return null;
         }
-    }, [handleAddContact, onAddMatter, actions, addToast]);
+    }, [convertLeadMutation, authArgs, addToast]);
 
     /**
      * Determine jurisdiction for a matter (Mock).

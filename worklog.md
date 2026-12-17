@@ -1,4 +1,77 @@
 ---
+Task ID: workflow-intelligence (audit → architecture → 4-round single-pass implementation)
+Agent: Super Z (main)
+Date: 2026-12-17
+
+Task: "PracticePro Workflow Intelligence & Orchestration" — evolve VEGA /
+Atrium / Komplete from interconnected modules into a coordinated operating
+system. Owner directive: audit + design + implement in ONE continuous pass,
+no approval pauses; produce the consolidated report with passing gates.
+
+Work Log:
+- AUDIT (5 deep passes, all grounded in file/function/table refs):
+  A workflow & lifecycle (4 disjoint workflow systems found; the firm-authored
+    `workflows` table was UI-ONLY — no server consumer ever read it);
+  B automation infra (automationEngine 06:30 + automationRules 06:45 both
+    operational; generate_document honestly skipped_unsupported; sms honest
+    stub; two court-reminder architectures; rule failures console-only);
+  C cross-module (strong FK backbone: documents/invoices/fees/trust with
+    fences; the weak seams ALL triggers: lead conversion DELETED the lead +
+    convertedMatterId had zero writers; task completion fired nothing;
+    tenancy transitions fired nothing; proceedings bypassed event_created);
+  D proactive (8 operational crons; THREE stalled-matter definitions 30/14/21d;
+    TWO lease ladders; task-overdue double-bell; briefing chat copy orphaned
+    under userId "proactive_engine"; fake snooze);
+  E agents (12 registered, 4-layer system; per-firm disable was ADVISORY;
+    chat never read the knowledge system; no workflow-context tool).
+- ROUND 1 (68683d81): workflow event backbone — convex/workflowEvents.ts
+  (15-event catalog, workflow_events ledger with day-keyed dedup, fan-out),
+  convex/matterOrchestration.ts (the workflows table finally executes:
+  kickoff starter tasks + stage-entry checklists, ledger-gated once per
+  matter per step), convex/leadConversion.ts (atomic conversion: email
+  identity reuse, shared fences, lead CONVERTED never deleted), emissions
+  wired on matterLifecycle close/reopen/archive/restore, task completion on
+  all 3 paths (shared emit helper + automation-creator self-loop guard),
+  proceedings event_created fix, tenancy allocate/renew/end, portals routed
+  through the backbone.
+- ROUND 2 (56d4569c): +7 rule triggers (matter_closed/reopened,
+  task_completed, lead_converted, invoice_issued, tenancy_*); generate_document
+  REAL via convex/automationDocuments.ts — the SAME DraftPro blueprint engine
+  as the drafting pipeline, review-gated DRAFT + team notification; rule
+  failures → error_events (watchdog-visible); drift fixes (tasks
+  isSharedWithPortal, subCategories Record writer, scanDeadlines real
+  assignees + cap 500).
+- ROUND 3 (16212b27): ONE stalled definition (STALLED_MATTER_DAYS=30),
+  ONE lease ladder (LEASE_EXPIRY_WINDOW_DAYS), ONE overdue notification
+  (shared taskOverdueNotificationLink), briefing orphan removed, REAL
+  2-hour snooze (snoozedUntil), property insights navigate, WorkflowTimeline
+  in Automation Studio (workflow_events ledger surfaced),
+  stageDurationStats pure helper.
+- ROUND 4 (f7977e40): get_workflow_history READ-ONLY tool for ALOA/ARIA
+  (answers cite recorded transitions), approved agent knowledge finally
+  reaches CHAT (getAgentKnowledge → knowledgeContext through
+  sendMessage/streamMessage), per-firm agent switch ENFORCED in
+  loadPipelineInputs, the AI approval boundary: matter status/archive now
+  confirm-first (legal-file decision) + archive runs the audited
+  archiveMatter mutation.
+- GATES after EVERY round (tsc, targeted vitest, eslint) + FINAL battery:
+  tsc 0 errors; vitest 6,080 passed + 1 skipped (baseline 5,996 → +84 tests,
+  6 new suites); npm run lint exit 0 (ui-primitives ratchet 2145→2145 — one
+  new select built on ui/Select; design tokens green; partiesWriters 16
+  files registered); npm run build green.
+- REPORT: docs/proposals/workflow-intelligence-orchestration.md (gap matrix
+  34 rows, not-rebuilt inventory, integration map, capability matrix,
+  safeguards, rounds, verification).
+
+Lessons:
+- The repo's own patterns (same-transaction plain helpers + the shared
+  dispatch ledger + ctx.scheduler) carried the whole orchestration layer —
+  zero new abstractions needed.
+- The most valuable fixes were SEAMS, not engines: every engine already
+  existed and worked; what was missing was the wiring and the one truthful
+  definition of "stalled".
+
+---
 Task ID: draftpro-rebuild-deploy (production promotion of the DraftPro rebuild)
 Agent: Super Z (main)
 Date: 2026-12-17
