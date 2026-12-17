@@ -7,6 +7,13 @@ import { evaluateDraft } from "../src/agent-system/qualityReview.ts";
 import { DRAFT_QUALITY_BAR, getAloaProtocol } from "../src/constants/aloaPrompts";
 import { buildJurisdictionContextBlock } from "../src/utils/jurisdictionConfig";
 import { normaliseJurisdiction } from "../src/agent-system/authority.ts";
+import { DOCUMENT_TYPE_CATEGORIES, resolveDocumentTypeByAlias, type DocumentType } from "../src/legal/drafting/documentTypes";
+import { minimalBlueprint } from "../src/legal/drafting/blueprint";
+import { hydrate } from "../src/legal/drafting/hydrate";
+import { assembleBundle, buildProseFillPrompt, collectProseSlotSpecs, validateProseFill } from "../src/legal/drafting/assemble";
+import { bundleToHtml } from "../src/legal/drafting/astToHtml";
+import type { AuthorityEntry } from "../src/legal/drafting/authorityLibrary";
+import { QUALITY_MODEL } from "./aiModels";
 
 /**
  * Layer 3 — Execution Engine.
@@ -20,7 +27,16 @@ import { normaliseJurisdiction } from "../src/agent-system/authority.ts";
  * own runs so every execution lands in the same ledger.
  */
 
-const PIPELINE_MODEL = "gemini-2.5-flash";
+/** Drafting uses the central backend model registry (convex/aiModels.ts). */
+const PIPELINE_MODEL = QUALITY_MODEL;
+
+/** Authority library for citation verification, built from the firm's approved knowledge citations. */
+function authorityLibraryFromKnowledge(citations: readonly (string | null | undefined)[]): AuthorityEntry[] {
+  return citations
+    .filter((c): c is string => !!c && c.trim().length > 0)
+    .slice(0, 500)
+    .map((citation) => ({ citation: citation.trim(), court: "", year: "", proposition: "", verified: true }));
+}
 
 async function buildProtocolForTask(ctx: any, firmId: string, task: DraftTask): Promise<string> {
   let firm: any = null;
@@ -56,8 +72,9 @@ export const runDraftingPipeline = action({
     const agentKey = args.agentKey ?? "drafting";
 
     // Matter facts are reference data; only this firm's matter may be read.
+    let matter: any = null;
     if (args.matterId) {
-      const matter = await ctx.db.get(args.matterId);
+      matter = await ctx.db.get(args.matterId);
       if (!matter || matter.firmId !== firmId) throw new Error("Matter not found in this firm.");
       const facts = [
         `Title: ${matter.title || ""}`,
@@ -116,6 +133,80 @@ export const runDraftingPipeline = action({
           .trim();
         if (!text) throw new Error(response?.error?.message || "The model returned an empty draft.");
         return { html: text, model: PIPELINE_MODEL };
+      },
+      // DraftPro AST engine path: blueprint → hydrate → prose-slot fill → validate → assemble → HTML.
+      resolveDocumentType: (instructions) => resolveDocumentTypeByAlias(instructions),
+      listBlueprintSlots: (documentType) =>
+        collectProseSlotSpecs({
+          ...minimalBlueprint(""),
+          documents: [{ documentCategory: DOCUMENT_TYPE_CATEGORIES[documentType as DocumentType], documentType: documentType as DocumentType, order: 1 }],
+        }).map((s) => s.spec.key),
+      generateViaBlueprint: async ({ plan, systemInstruction, userPrompt }) => {
+        const documentType = plan.upstreamDocumentType as DocumentType;
+        const blueprint = {
+          ...minimalBlueprint(task.instructions),
+          documents: [{ documentCategory: DOCUMENT_TYPE_CATEGORIES[documentType], documentType, order: 1 }],
+          missingCriticalFields: [],
+        };
+        let firmDoc: any = null;
+        try {
+          firmDoc = await ctx.db.get(firmId);
+        } catch (_e) {
+          firmDoc = null;
+        }
+        const hydratedAst = hydrate({
+          blueprint,
+          matter: matter
+            ? {
+                id: matter._id,
+                title: matter.title,
+                suitNumber: matter.suitNumber,
+                court: matter.court,
+                judicialDivision: matter.judicialDivision,
+                parties: Array.isArray(matter.parties) ? matter.parties : null,
+                attorneyNotes: Array.isArray(matter.attorneyNotes) ? matter.attorneyNotes : null,
+              }
+            : null,
+          firm: { name: firmDoc?.name ?? null, address: firmDoc?.address ?? null, email: firmDoc?.email ?? null, phone: firmDoc?.phone ?? null },
+          user: task.signer?.name ? { name: task.signer.name, barNumber: null } : null,
+          caseNotes: task.matterContext ? [task.matterContext] : [],
+        });
+        const specs = collectProseSlotSpecs(blueprint);
+        const prompt = buildProseFillPrompt({
+          documentType,
+          specs: specs.map((s) => s.spec),
+          dictated: blueprint.dictated,
+          matterNotes: hydratedAst.matter?.caseNotes ?? [],
+        });
+        const response: any = await ctx.runAction(api.ai.generateContent, {
+          contents: [{ role: "user", parts: [{ text: `${prompt.user}\n\n${userPrompt}` }] }],
+          systemInstruction: { parts: [{ text: `${prompt.system}\n\n${systemInstruction}` }] },
+          modelName: PIPELINE_MODEL,
+          generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+        });
+        const raw = (response?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("").trim();
+        if (!raw) throw new Error(response?.error?.message || "The model returned no prose fills.");
+        let parsed: Record<string, string> = {};
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_e) {
+          throw new Error("Prose fill response was not valid JSON.");
+        }
+        const library = authorityLibraryFromKnowledge(candidates.map((c) => c.citation));
+        const fills: Record<string, string> = {};
+        const rejected: string[] = [];
+        for (const { spec } of specs) {
+          const fill = parsed[spec.key];
+          if (!fill) continue;
+          const validation = validateProseFill(spec, fill, library);
+          if (validation.ok) fills[spec.key] = validation.text;
+          else rejected.push(`${spec.key}: ${validation.reason}`);
+        }
+        if (rejected.length && Object.keys(fills).length === 0) {
+          throw new Error(`Prose fills failed validation: ${rejected.join("; ")}`);
+        }
+        const bundle = assembleBundle({ blueprint, ctx: hydratedAst, fills: { 0: fills } });
+        return { html: bundleToHtml(bundle), model: PIPELINE_MODEL };
       },
       onStage: (record) => {
         stages.push(record);

@@ -96,6 +96,12 @@ export interface DraftPlan {
   skeletonHint: string;
   standardPlaceholders: string[];
   jurisdiction: string | null;
+  /** Document type in the DraftPro AST engine (src/legal/drafting/documentTypes.ts) when it recognises the request; else null. */
+  upstreamDocumentType: string | null;
+  /** Prose slots the AST engine's templates expose for that document type (filled by generateViaBlueprint). */
+  upstreamSlotKeys: string[];
+  /** Which generation path ran: "blueprint" (AST engine) or "prose" (free-text HTML). */
+  generationPath: 'blueprint' | 'prose';
 }
 
 export interface HydratedDraftContext {
@@ -127,6 +133,12 @@ export interface PipelineDeps {
   authorityFloor?: number | null;
   /** The existing generation path. Receives the fully hydrated context; returns the draft. */
   generate: (hydrated: HydratedDraftContext, systemInstruction: string, userPrompt: string) => Promise<{ html: string; model: string }>;
+  /** Resolve the instruction to a DraftPro AST document type (inject resolveDocumentTypeByAlias). */
+  resolveDocumentType?: (instructions: string, classification: ClassificationResult) => string | null;
+  /** List the AST engine's prose slots for a document type (inject collectProseSlotSpecs). */
+  listBlueprintSlots?: (documentType: string) => string[];
+  /** Generate through the DraftPro AST engine (blueprint → hydrate → prose fill → assemble). When provided and the document type resolves, this path is used. */
+  generateViaBlueprint?: (context: { plan: DraftPlan; hydrated: HydratedDraftContext; systemInstruction: string; userPrompt: string }) => Promise<{ html: string; model: string }>;
   /** Optional custom review; defaults to the deterministic evaluator. */
   review?: (html: string, classification: ClassificationResult) => DraftEvaluation;
   /** Stage observer (used by the Convex execution recorder and tests). */
@@ -256,7 +268,7 @@ const STANDARD_PLACEHOLDERS: Record<DocumentCategory, string[]> = {
   court_process: ['[DATE]', '[COURT NAME]', '[SUIT NO: …]', '[CLIENT NAME]', '[RECIPIENT NAME AND ADDRESS]'],
 };
 
-export function planDocument(category: DocumentCategory, subType?: CourtProcessSubType, jurisdiction?: string | null): DraftPlan {
+export function planDocument(category: DocumentCategory, subType?: CourtProcessSubType, jurisdiction?: string | null, upstream?: { documentType: string | null; slotKeys?: string[] }): DraftPlan {
   const profile = getQcProfile(category);
   const requiredSections = profile.checks
     .filter((c) => (c.severity === 'critical' || c.severity === 'major') && (c.kind === 'present' || c.kind === 'min_count'))
@@ -270,6 +282,9 @@ export function planDocument(category: DocumentCategory, subType?: CourtProcessS
     skeletonHint: SKELETON_HINTS[category],
     standardPlaceholders: STANDARD_PLACEHOLDERS[category],
     jurisdiction: jurisdiction || null,
+    upstreamDocumentType: upstream?.documentType ?? null,
+    upstreamSlotKeys: upstream?.slotKeys ?? [],
+    generationPath: upstream?.documentType && upstream.slotKeys?.length ? 'blueprint' : 'prose',
   };
 }
 
@@ -399,19 +414,23 @@ export async function runDraftingPipeline(task: DraftTask, deps: PipelineDeps): 
     }
     const knowledgeBlock = knowledge ? renderKnowledgeContext(knowledge) : null;
 
-    // 4 ─ planning
+    // 4 ─ planning (uses the DraftPro AST engine's document type when it recognises the request)
     t = now();
-    const plan = planDocument(classification.category, classification.subType, understanding.detectedJurisdiction);
-    record('planning', 'completed', t, `${plan.requiredSections.length} required sections`);
+    const upstreamDocumentType = deps.resolveDocumentType ? deps.resolveDocumentType(task.instructions, classification) : null;
+    const upstreamSlotKeys = upstreamDocumentType && deps.listBlueprintSlots ? deps.listBlueprintSlots(upstreamDocumentType) : [];
+    const plan = planDocument(classification.category, classification.subType, understanding.detectedJurisdiction, { documentType: upstreamDocumentType, slotKeys: upstreamSlotKeys });
+    record('planning', 'completed', t, `${plan.requiredSections.length} required sections; ${plan.upstreamDocumentType ? `AST type ${plan.upstreamDocumentType} (${plan.upstreamSlotKeys.length} slots)` : 'no AST type — prose generation'}`);
 
-    // 5 ─ draft generation (existing path, injected)
+    // 5 ─ draft generation — AST engine (blueprint → prose slots → assemble) when the document type resolved, else free prose
     t = now();
     const protocol = deps.buildProtocol({ product: task.product, signer: task.signer });
     hydrated = { task, understanding, classification, plan, knowledge, knowledgeBlock, protocol };
     const systemInstruction = buildSystemInstruction(protocol);
     const userPrompt = buildUserPrompt(hydrated);
-    const generated = await deps.generate(hydrated, systemInstruction, userPrompt);
-    record('draft_generation', 'completed', t, `model=${generated.model} chars=${generated.html.length}`);
+    const generated = plan.generationPath === 'blueprint' && deps.generateViaBlueprint
+      ? await deps.generateViaBlueprint({ plan, hydrated, systemInstruction, userPrompt })
+      : await deps.generate(hydrated, systemInstruction, userPrompt);
+    record('draft_generation', 'completed', t, `${plan.generationPath} path; model=${generated.model} chars=${generated.html.length}`);
 
     // 6 ─ quality review
     t = now();

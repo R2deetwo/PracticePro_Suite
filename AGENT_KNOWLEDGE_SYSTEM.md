@@ -1,7 +1,9 @@
 # PracticePro Suite — Agent & Knowledge System: Audit and Redevelopment (Phases 0–6)
 
-Status: Phases 0–6 implemented on `main`; Phase 7 (production deployment) **not** executed — it requires explicit authorisation per the brief.
+Status: Phases 0–6 implemented on top of current `origin/main` (commit series in `download/`); Phase 7 (production deployment) **not** executed — it requires explicit authorisation per the brief.
 Date: 2026-12-17 · Repo: `R2deetwo/PracticePro_Suite`
+
+> **Audit correction (important).** The first audit pass ran against a local checkout that was 1,849 commits behind `origin/main`. Re-auditing against the current tree changed three facts, and the implementation was adjusted before delivery: (1) the DraftPro AST engine (`src/legal/drafting/blueprint.ts`, `hydrate.ts`, `types.ts` with `DraftBlueprint` / `HydratedDraftContext` / `DocumentAST`, `assemble.ts`, `astToHtml.ts`, `authorityLibrary.ts`) **does exist** — the pipeline now uses it; (2) five dead agents were retired upstream (`DraftingAgent.ts`, `NigerianTaxComplianceAgent.ts`, …) and tax compliance is now a server-side engine (`convex/taxComplianceEngine.ts`); (3) models are centralised (`convex/aiModels.ts`: `QUALITY_MODEL = gemini-2.5-flash`, `BACKGROUND_MODEL = gemini-3.5-flash-lite`; 1.5/2.0-flash are retired).
 
 ---
 
@@ -16,7 +18,7 @@ Date: 2026-12-17 · Repo: `R2deetwo/PracticePro_Suite`
 | Execution Engine | Client-side prompt assembly (`AgencyHub.getSystemInstruction`) calling Gemini directly from the browser with the firm/user key. `convex/ai.ts` has a secure Gemini proxy (`generateContent`). `convex/drafting.ts` holds one hard-coded template (rent demand). No pipeline, no classification, no planning stage. | **Missing** |
 | Quality & Verification | Prompt-only quality bar (`DRAFT_QUALITY_BAR`), litigation skeletons (`litigationSkeletons.ts`), RPC summary review (`RpcGuidanceAgent.ts`), inline RPC guardian inside ALDIA. No post-generation checks, no evaluations, no scores. | **Missing** |
 | Continuous Improvement | `user_feedback` (firm feedback inbox with replies/status) and `aloaMessages` (chat trace with model/tool calls). No link between feedback, quality and changes; no proposals, versioning or regression testing. | **Partial (reused)** |
-| DraftPro integration assumed by brief | `DraftBlueprint`, `HydratedDraftContext`, `DocumentAST` **do not exist** in the repo. DraftPro is the TipTap editor (`DraftProEditor.tsx`) + generation overlay; generation goes through `streamDraft` (`src/services/aiService.ts` → `geminiService.ts`). | **Not present — not invented** |
+| DraftPro integration assumed by brief | **Exists upstream:** `src/legal/drafting/` — `blueprint.ts` (document selection), `hydrate.ts` (matter/firm facts with provenance), `types.ts` (`DraftBlueprint`, `HydratedDraftContext`, `DocumentAST`, `DraftBundle`), `documentTypes.ts` (47 document types), `assemble.ts` (templates → AST, bounded prose slots, fill validation), `astToHtml.ts`, `authorityLibrary.ts` (citation scrubbing). Generation: `streamDraft` free-prose path plus the slot-fill path. | **Present — reused** |
 
 ### 1.2 Agent inventory (12 agents, all pointing at real files)
 
@@ -24,16 +26,16 @@ Date: 2026-12-17 · Repo: `R2deetwo/PracticePro_Suite`
 |---|---|---|---|---|---|---|---|---|---|
 | `aloa` | Vega | Legal practice assistant / orchestrator | none → A, B, D, E | `src/agents/AgencyHub.ts` + `ai/prompts/01`, `03a` | firm RAG snippets (unlabelled), ALOA-X library, app state | app state, RAG, `start_drafting` | chat + actions | monolithic prompt concatenation (injection surface); snippets carry no authority/jurisdiction/conflict; `05-precision-protocol.md` and `03-identity-guardrail.md` orphaned (live text duplicated in TS) | route knowledge through folders; inject one hydrated context |
 | `aria` | Atrium | Property management assistant | none → A, B, C, D | `src/agents/PropertyManagementAgent.ts` + `ai/prompts/02`, `03b` | same as ALOA | app state, RAG, forms | chat + actions | same injection surface; raw JSON property context; no state tenancy-law awareness | assign Atrium folders; sanitised knowledge only |
-| `drafting` | Komplete | DraftPro document generation and rewriting | none → C, D, E | `src/agents/DraftingAgent.ts` + `ALOA_*_PROTOCOL`, `DRAFT_QUALITY_BAR`, skeletons | none | Gemini (1.5-flash for rewrite, 2.0-flash for streamDraft) | HTML document | no classification, no retrieval, no QC; three hand-maintained protocol variants; server `convex/drafting.ts` is a separate one-template path | run the 7-stage pipeline with QC before the editor |
+| `drafting` | Komplete | DraftPro AST engine: blueprint → hydrate → templates → bounded prose slots → validated fills → assembled HTML; plus free-prose `streamDraft` | none → C, D, E | `src/legal/drafting/blueprint.ts` (+ `hydrate.ts`, `assemble.ts`, `types.ts`) | caller-supplied authority library only | Gemini (AI_CONFIG default) | HTML document | no folder knowledge before slot fills; slot-level validation only, no per-category QC; free-prose path bypasses the AST; client-side, no ledger | feed slot fills with folder knowledge; QC the assembled HTML; record executions |
+| `tax_compliance` | Vega | Server-side tax workspace/preflight/rules/obligations (rule-based) | none → B, D | `convex/taxComplianceEngine.ts` | rules in code | none (rule-based) | tax workspace | not grounded in an approvable tax knowledge folder; no execution ledger | back with a tax knowledge folder; record outputs |
 | `research` | Vega | Notebook source analysis with citations | none → B | `src/agents/ResearchAgent.ts` | notebook sources only | Gemini text/PDF | analysis + citations | sources not authority-ranked or jurisdiction-tagged; citation support unverified | tag sources; surface conflicts |
 | `rpc_guidance` | Vega | RPC ethics review of AI summaries | none → B, F | `src/agents/RpcGuidanceAgent.ts` | none | Gemini 2.5-flash JSON | status + commentary | summaries only; duplicated inline in ALDIA; reviews not persisted | make it a quality-layer stage that persists |
-| `jurisdiction` | Vega | FHC vs State High Court recommendation | none → B | `src/agents/NigerianLegalJurisdictionAgent.ts` | prompt text only (s. 251 cited from memory) | Gemini 1.5-flash JSON | analysis | binary outcome; no knowledge grounding | ground in a jurisdiction folder |
+| `jurisdiction` | Vega | FHC vs State High Court recommendation | none → B | `src/agents/NigerianLegalJurisdictionAgent.ts` | prompt text only (s. 251 cited from memory) | AI_CONFIG default (gemini-2.5-flash) JSON | analysis | binary outcome; no knowledge grounding | ground in a jurisdiction folder |
 | `scale_of_charges` | Vega | Remuneration Order 2023 applicability | none → B | `src/agents/ScaleOfChargesAgent.ts` | prompt text only | Gemini 2.5-flash JSON | analysis | scale bands not retrieved; results not persisted | store the Order as legislation |
-| `tax_compliance` | Vega | Expense deductibility (WENR) | none → B | `src/agents/NigerianTaxComplianceAgent.ts` | prompt text only | Gemini 2.5-flash JSON | analysis | CITA/PITA not retrieved; no matter-level workflow | tax knowledge folder |
 | `data_protection` | All | NDPA PII scan + redaction | none → B | `src/agents/DataProtectionAgent.ts` | none | Gemini 2.5-flash JSON | PII analysis | PII logic duplicated (aiUtils, ALDIA); not persisted for accountability | persist as evaluations; one detector |
-| `ingestion` | Vega | Matter metadata from uploaded files | none → B | `src/agents/IngestionAgent.ts` | uploaded text | Gemini 2.0-flash JSON | matter metadata | untrusted text sent without instruction/data separation; no confidence flag | sanitise extracted text |
-| `aldia` | Komplete | Document intelligence (analyst + risk + privacy + RPC) | none → B, F | `src/agents/AdvancedLegalDocumentIntelligenceAgent.ts` | document content | Gemini 2.0-flash JSON | report | no reference-data directive; second inline RPC copy; risk scores without persisted rubric | sanitise, reuse RPC agent, persist |
-| `proactive_engine` | All | Deadline scanner, anomaly detector, briefing | none → D | `convex/proactive.ts` | firm data | rules + Gemini 2.0-flash (briefing) | insights | not registered; not linked to executions | register as executions |
+| `ingestion` | Vega | Matter metadata from uploaded files | none → B | `src/agents/IngestionAgent.ts` | uploaded text | AI_CONFIG default (gemini-2.5-flash) JSON | matter metadata | untrusted text sent without instruction/data separation; no confidence flag | sanitise extracted text |
+| `aldia` | Komplete | Document intelligence (analyst + risk + privacy + RPC) | none → B, F | `src/agents/AdvancedLegalDocumentIntelligenceAgent.ts` | document content | AI_CONFIG default (gemini-2.5-flash) JSON | report | no reference-data directive; second inline RPC copy; risk scores without persisted rubric | sanitise, reuse RPC agent, persist |
+| `proactive_engine` | All | Deadline scanner, anomaly detector, briefing | none → D | `convex/proactive.ts` | firm data | rules + BACKGROUND_MODEL (gemini-3.5-flash-lite) briefing | insights | not registered; not linked to executions | register as executions |
 
 ### 1.3 Architecture as found
 
@@ -55,7 +57,7 @@ Findings that drove the design:
 3. **Reference data and instructions share one channel.** Document JSON, research sources and uploaded text enter the prompt without an instruction/data boundary.
 4. **No quality gate after generation.** The quality bar is a prompt; nothing verifies output.
 5. **Duplication:** RPC review (RpcGuidanceAgent vs inline in ALDIA); PII stripping (DataProtectionAgent, `aiUtils.stripPII`, ALDIA); precision protocol (`05-precision-protocol.md` vs `aloaPrompts.ts`); identity guardrail (`03-identity-guardrail.md` vs `03a/03b`); `streamDraft` exists in both `aiService.ts` and `geminiService.ts`.
-6. **Model selection is scattered** across gemini-1.5-flash, 2.0-flash and 2.5-flash with no per-agent configuration.
+6. **Models are centralised upstream** (`convex/aiModels.ts` + `AI_CONFIG`): quality tier gemini-2.5-flash, background tier gemini-3.5-flash-lite; 1.5/2.0-flash retired. The agent registry records the tier each agent uses.
 
 ### 1.4 Entity mapping (brief → existing schema)
 
@@ -120,11 +122,11 @@ Findings that drove the design:
 4. **Files:** `src/agent-system/draftingPipeline.ts`, `src/agent-system/client.ts`, `convex/agentExecution.ts`, tests `draftingPipeline.test.ts`, `client.test.ts`.
 5. **Data model:** `agentExecutions` (agent, type, status, category, model, input, `stages[]` with timing, output, `knowledgeItemIds`, `evaluationId`, error, matter link).
 6. **Functions (7):** `runDraftingPipeline` (action), `startExecution`, `completeExecution`, `failExecution`, `listExecutions`, `getExecution`, `evaluateExecutionOutput` (re-run QC on a stored output).
-7. **Pipeline (brief order, enforced by test):** task understanding (jurisdiction from matter → single-state firm → flagged missing) → classification (6 categories; court-process sub-types notice/motion/pleading/originating) → knowledge retrieval → planning (required sections + skeleton + placeholders) → draft generation (injected; server uses the existing `convex/ai.generateContent` proxy and the existing protocol constants `getAloaProtocol` + `DRAFT_QUALITY_BAR` + `buildJurisdictionContextBlock`) → quality review → finalisation (fences/filler removed, bare text wrapped). A failed QC yields `requiresRevision` with findings — never a silent pass; a failed generation is attributed to its stage.
+7. **Pipeline (brief order, enforced by test):** task understanding (jurisdiction from matter → single-state firm → flagged missing) → classification (6 categories; court-process sub-types notice/motion/pleading/originating) → knowledge retrieval → planning (required sections + skeleton + placeholders + the DraftPro AST document type when recognised) → draft generation (injected; the server runs the AST engine path — blueprint → hydrate → prose-slot fill → `validateProseFill` → `assembleBundle` — when the type resolves, else free prose via the existing `convex/ai.generateContent` proxy with `getAloaProtocol` + `DRAFT_QUALITY_BAR` + `buildJurisdictionContextBlock`) → quality review → finalisation (fences/filler removed, bare text wrapped). A failed QC yields `requiresRevision` with findings — never a silent pass; a failed generation is attributed to its stage.
 8. **Security:** instruction/data separation — the lawyer's instruction sits in `<draft_request>`; matter facts in `<matter_facts reference_data="true">` after sanitisation; knowledge in the sanitised `<reference_knowledge>` block; the protocol is the only authoritative instruction set. Matter access is firm-checked.
-9. **Gates:** `draftingPipeline.test.ts` (11 tests incl. stage order, failure attribution, prompt separation), `client.test.ts` (3).
-10. **Deviations from the brief:** `DraftBlueprint` / `HydratedDraftContext` / `DocumentAST` do not exist in the repo, so the pipeline defines only the minimal contracts it needs (`DraftPlan` ≈ blueprint, `HydratedDraftContext`, HTML string output). No AST was introduced. DraftPro's generation overlay has **not** been rewired to the action yet (UI change needs a build/test cycle); the panel's test runner exercises the real pipeline today.
-11. **Risks:** server-side generation is non-streaming; `gemini-2.5-flash` is fixed server-side (recorded on each execution).
+9. **Gates:** `draftingPipeline.test.ts` (13 tests incl. stage order, failure attribution, prompt separation, AST/blueprint path and prose fallback), `client.test.ts` (3).
+10. **Deviations from the brief:** none on the integration — the pipeline reuses the existing `DraftBlueprint` / `HydratedDraftContext` / `DocumentAST` engine via injected adapters (`resolveDocumentType` → `resolveDocumentTypeByAlias`, `listBlueprintSlots` → `collectProseSlotSpecs`, `generateViaBlueprint` → `buildProseFillPrompt` → model → `validateProseFill` → `assembleBundle` → `bundleToHtml`). The pure pipeline module itself imports nothing from `src/` so it stays unit-testable. The DraftPro generation overlay has **not** been rewired to the action yet (UI change needs a build/test cycle); the panel's test runner exercises both generation paths today.
+11. **Risks:** server-side generation is non-streaming; the model comes from the central registry (`QUALITY_MODEL`) and is recorded on each execution.
 12. **Rollback:** delete `agentExecution.ts`; the pure pipeline has no side effects.
 13. **Acceptance criteria:** 7-stage pipeline ✔; shared engine (generation injected, no duplicate client) ✔; DraftPro output contract respected (raw HTML) ✔.
 14. **Operations:** `npm run test:agent-system`; pipeline runs from the dashboard or `api.agentExecution.runDraftingPipeline`.
@@ -181,7 +183,7 @@ Findings that drove the design:
 5. **Data:** `getDashboard` returns agents (total/disabled), knowledge (total/approved/draft/conflicts/weak sources), executions (30 days by status), quality (avg score, pass rate), proposals by status, feedback by category.
 6. **Panel:** KPI cards; agent directory with per-firm enable/disable; knowledge summary with approve actions; pipeline test runner (product, optional category, instruction → stages, QC score, failed checks, draft as text); proposals with review/approve/reject and a create form.
 7. **Security:** panel calls pass only `userEmail`; draft output is rendered as text, never as HTML (XSS-safe).
-8. **Gates:** `npm run test:agent-system` (62 tests), `npm run check:agent-system` (58 checks), `npm run eval:agent-system`.
+8. **Gates:** `npm run test:agent-system` (64 tests), `npm run check:agent-system` (58 checks), `npm run eval:agent-system`.
 9. **Deviations:** no separate test environment deployment; the test environment is the dependency-free runner suite (no `node_modules` required), which CI can execute with Node ≥ 22.6.
 10. **Risks:** the panel is untested in a browser in this sandbox (no `node_modules`); TypeScript/JSX reviewed manually.
 11. **Rollback:** remove the panel and the two SettingsView lines.
@@ -194,7 +196,7 @@ Findings that drove the design:
 
 ## 8. Phase 7 — Deployment (gated)
 
-Not executed. Per the brief, deployment requires explicit authorisation. Procedure when authorised: push `main` → dispatch `convex-production-deploy.yml` (schema + functions; `npx convex deploy` regenerates `api.d.ts`) → dispatch `production-deploy.yml` → an Admin runs *Initialise agent directory* → smoke-test the pipeline runner → run `npm run eval:agent-system` against the deployed profiles.
+Not executed. Per the brief, deployment requires explicit authorisation. Procedure when authorised: apply the patch series (`git am download/0001-*.patch`) or pull the branch → `npx convex deploy` (schema + functions; regenerates `api.d.ts`) → deploy the app → an Admin runs *Initialise agent directory* → smoke-test the pipeline runner (both the AST path with "notice to quit" and the prose path) → run `npm run eval:agent-system`.
 
 ---
 

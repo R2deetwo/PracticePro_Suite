@@ -167,3 +167,29 @@ test('prompt helpers and finalisation enforce the DraftPro output contract', () 
   const wrapped = finaliseDraft('First paragraph.\n\nSecond paragraph.');
   assert.equal(wrapped, '<p>First paragraph.</p>\n<p>Second paragraph.</p>');
 });
+
+test('when the DraftPro AST engine recognises the document type, generation runs through the blueprint path', async () => {
+  const { deps } = makeDeps({
+    resolveDocumentType: (instructions) => (instructions.includes('notice to quit') ? 'notice_to_quit' : null),
+    listBlueprintSlots: (documentType) => (documentType === 'notice_to_quit' ? ['noticeToQuit.grounds'] : []),
+    generateViaBlueprint: async ({ plan }) => {
+      assert.equal(plan.upstreamDocumentType, 'notice_to_quit');
+      return { html: GOOD_AFFIDAVIT, model: 'ast-engine' };
+    },
+  });
+  const result = await runDraftingPipeline({ instructions: 'Draft a notice to quit for a yearly tenant', product: 'atrium', firmJurisdictions: ['NG-LA'] }, deps);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.plan?.generationPath, 'blueprint');
+  assert.deepEqual(result.plan?.upstreamSlotKeys, ['noticeToQuit.grounds']);
+  assert.equal(result.model, 'ast-engine');
+  assert.ok(result.stages.find((s) => s.stage === 'draft_generation')?.detail?.includes('blueprint path'));
+  assert.ok(result.stages.find((s) => s.stage === 'planning')?.detail?.includes('AST type notice_to_quit'));
+});
+
+test('an instruction the AST engine does not recognise falls back to prose generation', async () => {
+  const { deps } = makeDeps({ resolveDocumentType: () => null, listBlueprintSlots: () => [] });
+  const result = await runDraftingPipeline({ instructions: 'Prepare a board memorandum on governance', product: 'vega' }, deps);
+  assert.equal(result.plan?.generationPath, 'prose');
+  assert.equal(result.plan?.upstreamDocumentType, null);
+  assert.equal(result.model, 'test-model');
+});
