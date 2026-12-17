@@ -221,6 +221,23 @@ export async function assertVmsEntitlementReadOnly(ctx: any, firmId: string): Pr
   await assertVmsEntitlementCore(ctx, firmId, false);
 }
 
+/**
+ * COMMAND CENTRE PHASE 2 (estate-ops audit §7.3, 2026-12-17): a NON-THROWING
+ * soft check over the SAME three-layer gate (product → capability → add-on).
+ * The Operational Overview must not die for firms without the VMS add-on —
+ * it simply reports no visitor counters. Report MUTATIONS (getSentryOnSite
+ * etc.) stay unpollable from the overview (audit §8.3); this check exists so
+ * the overview's direct table reads are only performed for entitled firms.
+ */
+export async function firmHasVmsEntitlementSoft(ctx: any, firmId: string): Promise<boolean> {
+  try {
+    await assertVmsEntitlementCore(ctx, firmId, false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Property-scoped variant for the gatehouse endpoints: resolves the
  *  property row → its firm, then runs the SAME entitlement core. */
 async function assertVmsEntitlementForProperty(

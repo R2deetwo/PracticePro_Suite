@@ -41,22 +41,16 @@ import {
     type CadenceTemplate,
     type CadenceDispatch,
 } from '../../utils/operationsCadence';
+import { distinctEstates } from '../atrium/estateOps/useEstates';
 
 const SECTION_TITLE = 'text-sm font-bold text-slate-900 dark:text-white tracking-tight';
 
 const CYCLE_ABBR: Record<string, string> = { weekly: 'Wk', monthly: 'Mo', quarterly: 'Qtr', annual: 'Yr' };
 
-/** Distinct estates (same address-keyed grouping the Operations workspace
- *  uses — one representative per estate, not per unit/property row). */
-function distinctEstates(properties: any[]): any[] {
-    const byKey = new Map<string, any>();
-    for (const p of properties || []) {
-        if (!p?._id && !p?.id) continue;
-        const key = String(p.address || p.name || p._id || p.id).toLowerCase().trim();
-        if (!byKey.has(key)) byKey.set(key, p);
-    }
-    return [...byKey.values()];
-}
+// COMMAND CENTRE PHASE 2 (estate-ops audit §7.1, 2026-12-17): the local
+// copy of the address-keyed estate grouping was the SECOND duplicate of the
+// memo — it now imports the ONE shared derivation from estateOps/useEstates
+// (the Operations workspace picker is the other consumer).
 
 export interface EstateOpsStats {
     open: number;

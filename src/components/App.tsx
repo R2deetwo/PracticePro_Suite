@@ -102,7 +102,7 @@ const NotesView = lazyWithReload(() => import('./NotesView').then(m => ({ defaul
 const HelpView = lazyWithReload(() => import('./HelpView'));
 const ArchiveView = lazyWithReload(() => import('./ArchiveView'));
 const SecurityAccessView = lazyWithReload(() => import('./SecurityAccessView'));
-const OperationsCadenceView = lazyWithReload(() => import('./atrium/OperationsCadenceView'));
+const OperationalCommandCentre = lazyWithReload(() => import('./atrium/estateOps/OperationalCommandCentre'));
 const PropertyManagerView = lazyWithReload(() => import('./PropertyManagerView'));
 const PropertyDetailView = lazyWithReload(() => import('./details/PropertyDetailView'));
 const MatterDetailView = lazyWithReload(() => import('./details/MatterDetailView').then(m => ({ default: m.MatterDetailView })));
@@ -836,11 +836,16 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             // separate PM/FM pages. Deep property tooling (Atrium + Komplete's
             // property bridge); standalone Vega is blocked by the guard.
             case 'operations':
+                // COMMAND CENTRE PHASE 2 (estate-ops audit §7.2, 2026-12-17):
+                // the route now hosts the Operational Command Centre shell —
+                // the cadence workspace lives on as its Inspections pane,
+                // preserved verbatim. Same FeatureGuard: standalone Vega
+                // never mounts this surface.
                 return (
                     <ViewWrapper>
                         <FeatureGuard requiredProduct="property">
                             <React.Suspense fallback={<GenericSkeleton />}>
-                                <OperationsCadenceView />
+                                <OperationalCommandCentre />
                             </React.Suspense>
                         </FeatureGuard>
                     </ViewWrapper>

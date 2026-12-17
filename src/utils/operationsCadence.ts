@@ -24,7 +24,7 @@
  *   Shared — cross-domain duties both PM and FM own together.
  */
 
-export type Lens = 'all' | 'pm' | 'fm' | 'shared';
+export type Lens = 'all' | 'pm' | 'fm' | 'cso' | 'shared';
 export type Domain = 'pm' | 'fm' | 'shared' | 'cso';
 export type CadenceKey = 'weekly' | 'monthly' | 'quarterly' | 'annual';
 
@@ -223,10 +223,13 @@ export function allCadenceItems(): FlatCadenceItem[] {
 
 /** Does an item show under a lens? Shared and CSO items are cross-domain
  *  handoffs, so they appear under PM, FM and All; the Shared lens shows
- *  ONLY them, for inspecting cross-domain obligations. */
+ *  ONLY them, for inspecting cross-domain obligations. The Security lens
+ *  (Command Centre Phase 2, estate-ops audit §7.4) mirrors it from the CSO's
+ *  side: security duties plus the shared handoffs, nothing else. */
 export function itemVisible(item: CadenceItem, lens: Lens): boolean {
     if (lens === 'all') return true;
     if (lens === 'shared') return item.domain === 'shared' || item.domain === 'cso';
+    if (lens === 'cso') return item.domain === 'cso' || item.domain === 'shared';
     if (lens === 'pm') return item.domain === 'pm' || item.domain === 'shared' || item.domain === 'cso';
     if (lens === 'fm') return item.domain === 'fm' || item.domain === 'shared' || item.domain === 'cso';
     return true;
@@ -243,6 +246,7 @@ export function lensCounts(lens: Lens): Record<Lens, number> {
         all: items.length,
         pm: items.filter(i => itemVisible(i, 'pm')).length,
         fm: items.filter(i => itemVisible(i, 'fm')).length,
+        cso: items.filter(i => itemVisible(i, 'cso')).length,
         shared: items.filter(i => itemVisible(i, 'shared')).length,
     };
 }

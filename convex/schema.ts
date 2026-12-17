@@ -167,10 +167,12 @@ export default defineSchema({
     whatsappOptInAt: nullableString,
     lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
-    // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief): the signed-in
-    // user's default role lens in the Operations workspace — 'pm' | 'fm' |
+    // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief; extended 2026-12-17
+    // by the estate-ops audit §7.4): the signed-in user's default role lens
+    // in the Operations workspace — 'pm' | 'fm' | 'cso' | 'estate_admin' |
     // absent (admins / merged leads / anyone else see All). Self-service
-    // only, via estateOperations.setOperationalRole.
+    // only, via estateOperations.setOperationalRole; the workspace maps
+    // 'estate_admin' onto the All lens and 'cso' onto the Security lens.
     operationalRole: v.optional(v.string()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
@@ -2571,6 +2573,11 @@ export default defineSchema({
     cancelledAt: v.optional(v.number()),
     conversationId: v.optional(v.string()), // links to portal_conversations (NEW)
     images: v.optional(v.array(v.string())), // storageIds for attached images
+    // ── COMMAND CENTRE PHASE 2 (estate-ops audit §7.4, 2026-12-17): additive
+    // optional SLA due date (epoch ms) — machine-computable per-estate SLA
+    // targets. Absent on all rows today; readers treat absent as "no SLA
+    // clock" exactly like the legacy behaviour.
+    slaDueAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
 })
@@ -2579,7 +2586,12 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"])
     .index("by_status", ["status"])
     .index("by_firm_status", ["firmId", "status"])
-    .index("by_conversation", ["conversationId"]),
+    .index("by_conversation", ["conversationId"])
+    // COMMAND CENTRE PHASE 2 (audit §8.2): status slicing WITHIN an estate
+    // (the overview's per-estate live-ticket seeks) previously fell to a
+    // post-filter over every estate ticket; this compound makes the
+    // status-bucket seek exact.
+    .index("by_property_status", ["propertyId", "status"]),
 
   portal_invites: defineTable({
     firmId: v.string(),
@@ -4146,6 +4158,13 @@ export default defineSchema({
   // 1. Amenities — admin-defined bookable resources
   estate_amenities: defineTable({
     firmId: v.string(),
+    // ── COMMAND CENTRE PHASE 2 (estate-ops audit §7.4, 2026-12-17): additive
+    // optional estate binding — amenities have been firm-scoped since 2026-08;
+    // this optional field lets a firm scope an amenity to ONE estate. Absent
+    // = firm-wide (legacy semantics, unchanged). Bookings already carry their
+    // own propertyId (the resident's), so amenity-level scoping is purely a
+    // management/display concern for now.
+    propertyId: v.optional(v.string()),
     name: v.string(),
     description: v.optional(v.string()),
     location: v.optional(v.string()),            // e.g. "Clubhouse, 2nd floor"
@@ -4189,7 +4208,11 @@ export default defineSchema({
     .index("by_amenity", ["amenityId"])
     .index("by_resident", ["residentUserId"])
     .index("by_date", ["bookingDate"])
-    .index("by_firm_status", ["firmId", "status"]),
+    .index("by_firm_status", ["firmId", "status"])
+    // COMMAND CENTRE PHASE 2 (audit §8.2): "today's bookings across the
+    // firm" was impossible without a filter scan (by_date is firm-less);
+    // this compound powers the overview's today/upcoming booking seeks.
+    .index("by_firm_date", ["firmId", "bookingDate"]),
 
   // 3. Estate Bulletin — community announcements (NOT operational notices)
   // Distinct from portal_notices which are firm→tenant operational (rent, SC).

@@ -147,5 +147,12 @@
         "minimatch": "11.0.10"
       }
     }
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true,
+    "core-js@3.49.0": true,
+    "protobufjs@7.6.6": true,
+    "@firebase/util@1.15.2": true,
+    "@google/genai@2.8.0": true
   }
 }

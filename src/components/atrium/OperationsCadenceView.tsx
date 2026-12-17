@@ -61,6 +61,7 @@ import { FilterChipBar } from '../ui/FilterChipBar';
 import { CARD_ELEVATED, BORDER_STANDARD } from '../../utils/designTokens';
 import { normaliseNgPhone, isValidNgPhone, formatNgPhoneE164 } from '../../utils/ngPhone';
 import { whatsappShareUrl } from '../../utils/whatsappShare';
+import { useEstates } from './estateOps/useEstates';
 import {
     CADENCE,
     CYCLE_ORDER,
@@ -78,6 +79,7 @@ import {
     cycleProgress,
     currentPeriodStarts,
     isDoneInCycle,
+    itemVisible,
     lensCounts,
     periodWindow,
 } from '../../utils/operationsCadence';
@@ -139,7 +141,16 @@ function telLink(phone: string | null | undefined): string | null {
 }
 
 // ─── Component ───────────────────────────────────────────────────────────
-const OperationsCadenceView: React.FC = () => {
+// COMMAND CENTRE PHASE 2 (estate-ops audit §7.2 B, 2026-12-17): the view is
+// lifted wholesale into the Command Centre's Inspections & Facilities pane —
+// the cadence content itself is preserved verbatim. The shell may CONTROL
+// the estate selection via `controlledEstateId` (an estate _id); when
+// provided, this view uses it and hides its own picker. Uncontrolled mount
+// (the direct route) behaves exactly as before.
+const OperationsCadenceView: React.FC<{
+    controlledEstateId?: string;
+    hidePicker?: boolean;
+}> = ({ controlledEstateId, hidePicker }) => {
     const { currentUser, bearerToken } = useAuth();
     const { coreState } = useCoreState();
     const { openModal, addToast, navigateTo } = useUI();
@@ -148,25 +159,13 @@ const OperationsCadenceView: React.FC = () => {
     const sessionToken = bearerToken ?? undefined;
     const userEmail = currentUser?.email;
 
-    // ── Estate picker: the firm's distinct estates (same address-keyed
-    //    grouping the property list uses — one representative per estate).
-    const estates = useMemo(() => {
-        const props: any[] = (coreState.properties || []);
-        const byKey = new Map<string, any>();
-        for (const p of props) {
-            if (!p?._id && !p?.id) continue;
-            const key = String(p.address || p.name || p._id || p.id).toLowerCase().trim();
-            if (!byKey.has(key)) byKey.set(key, p);
-        }
-        return [...byKey.values()];
-    }, [coreState.properties]);
-
-    const [estateId, setEstateId] = useState<string>('');
-    // The first estate stands in until the user picks one, so the header
-    // never flashes "your estate" on the way to the real name.
-    const firstEstateId = estates.length > 0 ? String(estates[0]._id ?? estates[0].id) : '';
-    const activeEstateId = estateId || firstEstateId;
-    const selectedEstate = estates.find(e => String(e._id ?? e.id) === activeEstateId) || null;
+    // ── Estate picker: the ONE shared address-keyed derivation (lifted into
+    //    estateOps/useEstates per audit §7.1 — the memo was duplicated in
+    //    two files). Controlled by the Command Centre when mounted as a pane.
+    const { estates, estateId, setEstateId } = useEstates();
+    const firstEstateId = estates.length > 0 ? estates[0].id : '';
+    const activeEstateId = controlledEstateId || estateId || firstEstateId;
+    const selectedEstate = estates.find(e => e.id === activeEstateId) || null;
 
     // ── Per-estate operations settings (model, retention, checklist ticks).
     const opsSettings = useQuery(
@@ -270,14 +269,20 @@ const OperationsCadenceView: React.FC = () => {
 
     // ── Lens: defaults to the signed-in user's primary operational role.
     const storedRole = (currentUser as any)?.operationalRole;
+    // COMMAND CENTRE PHASE 2 (audit §7.4): 'cso' lands the Security lens;
+    // 'estate_admin' (and everything else) reads as All — one map, four role
+    // defaults.
     const [lens, setLens] = useState<Lens>(
-        storedRole === 'pm' ? 'pm' : storedRole === 'fm' ? 'fm' : 'all',
+        storedRole === 'pm' ? 'pm'
+            : storedRole === 'fm' ? 'fm'
+            : storedRole === 'cso' ? 'cso'
+            : 'all',
     );
     const handleLensChange = (next: Lens) => {
         setLens(next);
         // Persist as the user's default lens (self-service, own record only).
         if (!firmId) return;
-        const role = next === 'pm' ? 'pm' : next === 'fm' ? 'fm' : null;
+        const role = next === 'pm' ? 'pm' : next === 'fm' ? 'fm' : next === 'cso' ? 'cso' : null;
         saveRole({ role: role ?? undefined, userEmail, sessionToken })
             .then(() => {
                 if (role) addToast(`Default view saved — you'll land on ${next.toUpperCase()}.`, { type: 'success', duration: 4000 });
@@ -295,13 +300,10 @@ const OperationsCadenceView: React.FC = () => {
             .filter(t => t.cycle === cycle)
             .map(t => ({ title: t.title, detail: t.detail, domain: t.domain, templateId: t.id }));
         return [...cycleItems(cycle, lens), ...own.filter(i => {
-            const probe: CadenceItem = { title: i.title, detail: i.detail, domain: i.domain };
-            // Same visibility rule as the built-ins, applied to custom items.
-            if (lens === 'all') return true;
-            if (lens === 'shared') return i.domain === 'shared' || i.domain === 'cso';
-            if (lens === 'pm') return i.domain === 'pm' || i.domain === 'shared' || i.domain === 'cso';
-            if (lens === 'fm') return i.domain === 'fm' || i.domain === 'shared' || i.domain === 'cso';
-            return true;
+            // Same visibility rule as the built-ins, applied to custom items —
+            // through the ONE itemVisible() so a lens change (including the
+            // Phase 2 Security lens) can never diverge between the two sets.
+            return itemVisible(i, lens);
         })].map(i => i as CadenceItem);
     }, [templates, lens]);
 
@@ -412,14 +414,19 @@ const OperationsCadenceView: React.FC = () => {
         }
     };
 
-    const estateLabel = selectedEstate
-        ? String(selectedEstate.name || selectedEstate.address || selectedEstate.title || 'this estate')
-        : 'your estate';
+    const estateLabel = selectedEstate ? selectedEstate.label : 'your estate';
+
+    // COMMAND CENTRE PHASE 2: as a controlled pane the shell owns the title
+    // and the picker — the view's own header is not rendered. Uncontrolled
+    // (direct route) keeps the original header.
+    const showHeader = !(hidePicker && controlledEstateId);
 
     return (
-        <div className="flex-grow flex flex-col overflow-hidden bg-slate-50 dark:bg-zinc-900">
+        <div className={hidePicker && controlledEstateId
+            ? 'bg-transparent'
+            : 'flex-grow flex flex-col overflow-hidden bg-slate-50 dark:bg-zinc-900'}>
             {/* ── Header ── */}
-            <header className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700">
+            <header className={`sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 ${showHeader ? '' : 'hidden'}`}>
                 <div className="flex flex-wrap items-center gap-3 justify-between">
                     <div className="min-w-0">
                         <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight leading-tight">
@@ -430,14 +437,17 @@ const OperationsCadenceView: React.FC = () => {
                             turn anything into a task for the person doing it.
                         </p>
                     </div>
-                    {estates.length > 1 && (
+                    {/* COMMAND CENTRE PHASE 2: the picker hides when the shell
+                        controls the estate; the option shape is the shared
+                        EstateOption (id + label). */}
+                    {!hidePicker && !controlledEstateId && estates.length > 1 && (
                         <Select
                             aria-label="Estate"
                             value={activeEstateId}
                             onChange={e => setEstateId(e.target.value)}
                             options={estates.map(e => ({
-                                value: String(e._id ?? e.id),
-                                label: String(e.name || e.address || e.title || 'Estate'),
+                                value: e.id,
+                                label: e.label,
                             }))}
                             styleVariant="bare"
                             containerClassName="!w-auto min-w-[180px] max-w-[260px]"
@@ -460,6 +470,7 @@ const OperationsCadenceView: React.FC = () => {
                                 { key: 'all', label: 'Everyone', count: counts.all },
                                 { key: 'pm', label: 'PM', count: counts.pm },
                                 { key: 'fm', label: 'FM', count: counts.fm },
+                                { key: 'cso', label: 'Security', count: counts.cso },
                                 { key: 'shared', label: 'Shared', count: counts.shared },
                             ]}
                         />

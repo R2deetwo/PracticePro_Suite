@@ -274,7 +274,13 @@ describe("Lens — one workspace, four views of the same duties", () => {
   it("the lens defaults to the signed-in user's primary operational role", () => {
     const view = read("src/components/atrium/OperationsCadenceView.tsx");
     expect(view).toContain("const storedRole = (currentUser as any)?.operationalRole;");
-    expect(view).toContain("storedRole === 'pm' ? 'pm' : storedRole === 'fm' ? 'fm' : 'all'");
+    // COMMAND CENTRE PHASE 2 (2026-12-17, audit §7.4): the lens map now
+    // covers all FOUR role defaults — cso lands the Security lens;
+    // estate_admin and everything else read as All.
+    expect(view).toContain("storedRole === 'pm' ? 'pm'");
+    expect(view).toContain(": storedRole === 'fm' ? 'fm'");
+    expect(view).toContain(": storedRole === 'cso' ? 'cso'");
+    expect(view).toContain(": 'all',");
     // Choosing a lens persists it as the user's default (self-service).
     expect(view).toContain("saveRole({ role: role ?? undefined, userEmail, sessionToken })");
   });
@@ -410,8 +416,8 @@ describe("Chunk 2 backend — estateOperations module (guarded + audited)", () =
     expect(uses).toBeGreaterThanOrEqual(4); // settings read, model save, role set, checklist tick
   });
 
-  it("setOperationalRole is SELF-SERVICE only (own record, pm|fm|clear)", () => {
-    expect(mod).toContain('const role = args.role === "pm" || args.role === "fm" ? args.role : null;');
+  it("setOperationalRole is SELF-SERVICE only (own record, pm|fm|cso|estate_admin|clear)", () => {
+    expect(mod).toContain('const OPERATIONAL_ROLE_LENS_VALUES = ["pm", "fm", "cso", "estate_admin"] as const;');
     expect(mod).toContain("await ctx.db.patch(user._id, { operationalRole: role ?? undefined });");
   });
 
