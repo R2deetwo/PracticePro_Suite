@@ -61,7 +61,6 @@ interface AccordionSectionProps {
     onFocusSection?: (id: string) => void;
 }
 const AccordionSectionInner: React.FC<AccordionSectionProps> = ({ id, title, subtitle, icon, iconBg, children, isOpen, onToggle, onFocusSection }) => {
-    const headerRef = useRef<HTMLButtonElement>(null);
     return (
         <div
             className={`rounded-lg border shadow-sm overflow-hidden ${isOpen ? 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700' : 'bg-slate-50/50 dark:bg-zinc-800/30 border-slate-100 dark:border-zinc-700/50'}`}
@@ -76,16 +75,17 @@ const AccordionSectionInner: React.FC<AccordionSectionProps> = ({ id, title, sub
             onFocusCapture={onFocusSection ? () => onFocusSection(id) : undefined}
         >
             <button
-                ref={headerRef}
                 type="button"
                 tabIndex={0}
+                // MOBILE SCROLL FIX (atrium brief §4): no programmatic scroll
+                // on expand. The header is by definition visible when the user
+                // just clicked it, and on iOS a programmatic smooth scroll
+                // CLAIMS the scroll container while in flight — cancelling the
+                // user's own touch gesture on the freshly expanded content and
+                // reading as a frozen form. Content is conditionally rendered
+                // with no max-height clamp, so it grows naturally below.
                 onClick={() => {
                     onToggle(id);
-                    if (!isOpen) {
-                        setTimeout(() => {
-                            headerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                        }, 50);
-                    }
                 }}
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -1282,6 +1282,12 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
     // We use requestAnimationFrame nested twice to ensure the DOM has fully
     // painted the expanded accordion content before scrolling.
     const rentalSectionRef = useRef<HTMLDivElement>(null);
+    // MOBILE SCROLL FIX (atrium brief §4): set by passive interaction handlers
+    // on the form — any touch/wheel interaction means the user owns the
+    // scroll position and programmatic smooth scrolling must stand down
+    // (a late smooth scrollIntoView cancels an in-flight touch gesture on
+    // iOS). See the rental reveal guard below.
+    const userInteractedRef = useRef(false);
 
     // OnboardUnitLedgerModal state — opens when user clicks "Settle Historical Ledger"
     const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
@@ -1298,13 +1304,20 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
         // Triple rAF + setTimeout for reliable scroll — the accordion content
         // needs to be fully rendered AND the modal's transition animation
         // needs to complete before scrollIntoView works correctly.
+        //
+        // MOBILE SCROLL FIX (atrium brief §4): the reveal only runs on the
+        // UNTOUCHED path (fresh open / programmatic unit-tab switch). If the
+        // user has already touched or scrolled, they own the scroll position.
+        if (userInteractedRef.current) return;
         const raf1 = requestAnimationFrame(() => {
             const raf2 = requestAnimationFrame(() => {
                 const raf3 = requestAnimationFrame(() => {
+                    if (userInteractedRef.current) return;
                     rentalSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 });
                 // Also try after a short delay in case the rAF fires too early
                 setTimeout(() => {
+                    if (userInteractedRef.current) return;
                     rentalSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }, 300);
             });
@@ -1316,6 +1329,8 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
         <form
             onSubmit={handleSubmit}
             onChange={() => { formTouched.current = true; }}
+            onTouchStart={() => { userInteractedRef.current = true; }}
+            onWheel={() => { userInteractedRef.current = true; }}
             onKeyDown={(e) => {
                 // TASK-58 ENTER GUARD: this form is far too long for implicit
                 // submission — an accidental Enter mid-typing used to fire
@@ -2563,7 +2578,11 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                 </AccordionSection>
             </div>
 
-            <div className="sticky -bottom-4 sm:-bottom-5 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-4 pb-4 sm:pb-5 bg-white dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap-reverse sm:justify-end gap-2 sm:gap-3 z-50 mt-4 rounded-b-2xl">
+            {/* MOBILE SCROLL FIX (atrium brief §4): -mx-3/px-3 now match the
+                ModalShell body's mobile padding (px-3 py-3) — the old -mx-4
+                created an 8px horizontal overflow inside the scroll
+                container, giving iOS odd elastic scroll bounds. */}
+            <div className="sticky -bottom-4 sm:-bottom-5 -mx-3 sm:-mx-6 px-3 sm:px-6 pt-4 pb-4 sm:pb-5 bg-white dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap-reverse sm:justify-end gap-2 sm:gap-3 z-50 mt-4 rounded-b-2xl">
                 <button type="button" onClick={async () => {
                     if (formTouched.current) {
                         const ok = await confirm({

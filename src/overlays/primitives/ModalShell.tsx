@@ -149,6 +149,29 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     };
   }, [isOpen]);
 
+  // MOBILE SCROLL FIX (atrium brief §4): the cap above clears only when
+  // visualViewport fires resize/scroll — and some WebViews skip the final
+  // event on keyboard-close (the same class of bug the comment above cites),
+  // leaving the sheet permanently capped so expanded accordion content
+  // cannot fit or scroll. Safety net: when focus leaves a field, re-run the
+  // SAME computation shortly after — a pure recompute that is idempotent
+  // when the viewport data is fresh and self-corrects when a late event
+  // lands. The cap's semantics themselves are untouched.
+  useEffect(() => {
+    if (!isOpen) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const potentialKeyboard = window.innerHeight - vv.height;
+      setKeyboardHeight(potentialKeyboard > 150 ? potentialKeyboard : 0);
+    };
+    const handleFocusOut = () => {
+      window.setTimeout(update, 350);
+    };
+    window.addEventListener('focusout', handleFocusOut);
+    return () => window.removeEventListener('focusout', handleFocusOut);
+  }, [isOpen]);
+
   // ─── Keyboard-aware field scrolling (owner polish round 2026-12-16) ───
   // With the soft keyboard open, Android/iOS frequently FAIL to scroll a
   // fixed-position overflow container to the focused field — the classic
