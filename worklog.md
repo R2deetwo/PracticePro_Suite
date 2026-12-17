@@ -26524,3 +26524,18 @@ Files touched: src/legal/drafting/jurisdictionProfiles.ts (NICN + nicn acronym),
 Stage Summary:
 - Every court in the drafting registry now resolves to a populated profile — only the generic default remains a stub, by design.
 - The orphan sweep now survives the queue's own upload-cleanup semantics; the never-lose-a-recording guarantee holds for the clean-upload case, which was the bug the audit actually described.
+
+### Task aloa-phase-x-brief — the audit's prescribed pre-coding step
+Task ID: aloa-phase-x-brief
+Agent: Main agent (Super Z) — queued-work session
+Task: ALOA Phase X (cross-mode consistency) per the audit's own process: §12 prescribes "draft implementation briefs against §10 before coding" and ranks X "the riskiest refactor — do it last, per-mode". Deliverable this round: the implementation brief (docs/proposals/aloa-phase-x-brief.md); the extraction itself is deliberately NOT coded at the tail of this session — a per-mode refactor over three persistence systems needs authenticated runtime passes, and rushing it would violate the exact sequencing the audit prescribes.
+
+Work Log:
+- The brief maps the target src/assistant/core package (persistence adapter with Convex + IndexedDB backends, ONE phase vocabulary with per-mode display mapping at the edge, ONE error taxonomy, ONE audit hook into aiAudit, the openDraftSession helper replacing seven duplicated DRAFTPRO-NEW-TAB blocks, the shared sendOnEnter policy), the six per-mode steps (X-0 inert prep with gates first → X-A → X-R → X-V → X-C → X-T cleanup), the audit's two prescribed tests (audit-coverage + grep duplication gate), per-step rollback, and the three owner questions (voice-PII stance, the 30-day draft-TTL stopgap vs full Convex migration, the Court layer staying phase-free).
+- Docs-only round: no code, no schema, no behaviour. Gates: unchanged tree outside docs/; vitest/typing unaffected.
+
+Files touched: docs/proposals/aloa-phase-x-brief.md (NEW), worklog.md.
+
+Stage Summary:
+- Phase X now has an owner-reviewable plan that a future session can execute step-by-step with the gates built in from X-0; the three persistence systems stay untouched until the owner approves the sequencing.
+- ALOA overhaul state: R shipped → A core shipped → C shipped → V core shipped → X briefed. Remaining A/V medium items and the deferred Phase V slicer stay queued with the audit as the map.
