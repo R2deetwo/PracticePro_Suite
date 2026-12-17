@@ -194,9 +194,16 @@ Findings that drove the design:
 
 ---
 
-## 8. Phase 7 — Deployment (gated)
+## 8. Phase 7 — Deployment (executed with authorisation)
 
-Not executed. Per the brief, deployment requires explicit authorisation. Procedure when authorised: apply the patch series (`git am download/0001-*.patch`) or pull the branch → `npx convex deploy` (schema + functions; regenerates `api.d.ts`) → deploy the app → an Admin runs *Initialise agent directory* → smoke-test the pipeline runner (both the AST path with "notice to quit" and the prose path) → run `npm run eval:agent-system`.
+Executed 2026-12-17 after explicit authorisation:
+- `main` advanced through the commit series ending at `9a61f9b3` (audit + Phases 1–6 + CI-gate alignment).
+- **CI quality gates passed in production CI**: `tsc -p convex` 0 errors · root `tsc` 0 errors · identity audit (R16) green · UI-primitives ratchet held at 2,145 · parties-writers guard green (register 14) · vitest **5,872 passed**.
+- **Convex production backend deployed** and live-probe verified (`{"status":"success","value":{"ok":true}}` at https://gregarious-malamute-537.convex.cloud).
+- **Frontend promoted to production** — https://practice-pro-vega.vercel.app serves commit `9a61f9b3` (`version.json` reports `status: healthy`).
+- The first dispatch attempt failed the CI typecheck (a JSX splice error CI caught that the last local run missed); it was fixed and re-dispatched — the gate did its job.
+
+**Remaining operational step (requires a verified admin session):** open Settings → Agents & Knowledge → *Initialise agent directory* (idempotent; registers the 12 audited agents, the A–F default taxonomy and default assignments), then smoke-test the pipeline runner (AST path, e.g. "Draft a notice to quit…" and prose path) and run `npm run eval:agent-system`.
 
 ---
 
