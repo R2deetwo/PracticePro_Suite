@@ -243,9 +243,11 @@ describe('automation rules: engine wiring contracts', () => {
         for (const t of ['matter_created', 'lead_created', 'event_created', 'document_uploaded']) {
             expect(src).toContain(`triggerType: "${t}"`);
         }
-        expect(src).toContain('dispatchRulesForEvent');
-        // The hook is inside a try/catch so an engine failure never fails the save
-        expect(src).toMatch(/automation-rule dispatch failed \(non-blocking\)/);
+        // Workflow Intelligence 2026-12-17: hooks route through the backbone
+        // (dispatchWorkflowEvent — ledger + rules + orchestration fan-out).
+        expect(src).toContain('dispatchWorkflowEvent');
+        // The hook is inside a try/catch so a backbone failure never fails the save
+        expect(src).toMatch(/workflow event dispatch failed \(non-blocking\)/);
     });
 
     it('updateItem dispatches matter_stage_change only on REAL stage changes', () => {
@@ -264,7 +266,9 @@ describe('automation rules: engine wiring contracts', () => {
         expect(src).toMatch(/triggerType: "document_uploaded"/);
         expect(src).toMatch(/value: "client_portal"/);
         // Non-blocking, and the admin-side attachment path does NOT fire it
-        expect(src).toMatch(/\[sendPortalMessage\] automation-rule dispatch failed \(non-blocking\)/);
+        // (Workflow Intelligence 2026-12-17: routed through the backbone —
+        // dispatchWorkflowEvent — so the upload is also ledger-recorded.)
+        expect(src).toMatch(/\[sendPortalMessage\] workflow event dispatch failed \(non-blocking\)/);
     });
 
     it('ruleEngineSweep cron is registered daily at 6:45 UTC, after the Atrium engine', () => {

@@ -39,6 +39,7 @@
  * never edit history rows.
  */
 import { mutation, query } from "./_generated/server";
+import { dispatchWorkflowEvent } from "./workflowEvents";
 // ROUND 2 — D6: the restore gate normalizes the snapshot's parties leniently.
 import { normalizeLitigationPartiesLenient } from "./litigationPartyContract";
 import { v } from "convex/values";
@@ -295,6 +296,41 @@ export const closeMatter = mutation({
       metadata: { priorStatus: matter.status || null, withClosingNote: !!note },
     });
 
+    // Workflow Intelligence (2026-12-17): closing a matter is now a
+    // RECORDED lifecycle event (execution-history ledger + Automation
+    // Studio rules once the matter_closed trigger ships). Previously the
+    // close/reopen/archive/restore transitions fired NOTHING — no rule,
+    // no orchestration, no history beyond firmActivity. Non-blocking:
+    // a backbone failure can never fail the close itself.
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_closed",
+        entityType: "matter",
+        entityId: String(matter.id || matter._id),
+        title: matter.title || null,
+        detail: note ? "Closed with closing summary" : "Closed",
+        meta: { priorStatus: matter.status || null, hadClosingNote: !!note },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+        ruleEvent: {
+          triggerType: "matter_closed",
+          value: "any",
+          entityId: String(matter.id || matter._id),
+          matter: {
+            id: String(matter.id || matter._id),
+            title: matter.title || null,
+            type: matter.type || null,
+            stage: matter.stage || null,
+            clientId: matter.clientId || null,
+            assignedUsers: Array.isArray(matter.assignedUsers) ? matter.assignedUsers : [],
+          },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] close event dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { success: true };
   },
 });
@@ -336,6 +372,36 @@ export const reopenMatter = mutation({
       matterId: String(matter.id || matter._id),
       metadata: { priorStatus: matter.status || null },
     });
+
+    // Workflow Intelligence: recorded lifecycle event (see closeMatter).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_reopened",
+        entityType: "matter",
+        entityId: String(matter.id || matter._id),
+        title: matter.title || null,
+        detail: "Reopened",
+        meta: { priorStatus: matter.status || null },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+        ruleEvent: {
+          triggerType: "matter_reopened",
+          value: "any",
+          entityId: String(matter.id || matter._id),
+          matter: {
+            id: String(matter.id || matter._id),
+            title: matter.title || null,
+            type: matter.type || null,
+            stage: matter.stage || null,
+            clientId: matter.clientId || null,
+            assignedUsers: Array.isArray(matter.assignedUsers) ? matter.assignedUsers : [],
+          },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] reopen event dispatch failed (non-blocking):", evtErr?.message);
+    }
 
     return { success: true };
   },
@@ -427,6 +493,23 @@ export const archiveMatter = mutation({
       matterId: canonicalId,
       metadata: { priorStatus: matter.status || "Active", softArchive: true },
     });
+
+    // Workflow Intelligence: recorded lifecycle event (see closeMatter).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_archived",
+        entityType: "matter",
+        entityId: canonicalId,
+        title: matter.title || null,
+        detail: "Archived",
+        meta: { priorStatus: matter.status || "Active", softArchive: true },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] archive event dispatch failed (non-blocking):", evtErr?.message);
+    }
 
     return { success: true };
   },
@@ -537,6 +620,23 @@ export const restoreMatter = mutation({
       matterId: String(row.itemId || ""),
       metadata: { restoredStatus: priorStatus },
     });
+
+    // Workflow Intelligence: recorded lifecycle event (see closeMatter).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_restored",
+        entityType: "matter",
+        entityId: String(row.itemId || ""),
+        title: row.itemName || null,
+        detail: "Restored from archive",
+        meta: { restoredStatus: priorStatus },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] restore event dispatch failed (non-blocking):", evtErr?.message);
+    }
 
     return { success: true };
   },

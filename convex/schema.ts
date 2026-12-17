@@ -3077,6 +3077,11 @@ export default defineSchema({
     dedupKey: v.string(),                // deterministic key for dedup per day
     dismissed: v.boolean(),
     dismissedAt: v.optional(v.number()),
+    // Workflow Intelligence (2026-12-17): "Remind me later" is a REAL
+    // snooze now — while set (and in the future) the insight is hidden
+    // from getInsights and resurfaces automatically when the window
+    // passes. Optional/additive; legacy rows simply leave it unset.
+    snoozedUntil: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_firm", ["firmId"])
@@ -4267,6 +4272,37 @@ export default defineSchema({
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId", "changedAt"]),
+
+  // ─── WORKFLOW INTELLIGENCE: LIFECYCLE EVENT LEDGER (2026-12-17) ────────
+  // The single execution history for the orchestration layer. Every
+  // lifecycle event (matter created/stage change/closed/reopened/archived/
+  // restored, task completed, lead converted, tenancy allocated/ended/
+  // renewed, invoice issued) is APPENDED here once, in the same transaction
+  // as the mutation that caused it, and fans out from
+  // convex/workflowEvents.ts dispatchWorkflowEvent to the existing
+  // consumers (Automation Studio rules, stage-entry orchestration). This
+  // table is the orchestration AUDIT trail — it never drives state on its
+  // own (the source tables remain the only sources of truth) and it is
+  // deduplicated by `dedupKey` so a retried mutation cannot double-record.
+  workflow_events: defineTable({
+    firmId: v.string(),
+    type: v.string(),                    // WORKFLOW_EVENT_TYPES member
+    entityType: v.string(),              // 'matter' | 'task' | 'lead' | 'event' | 'invoice' | 'tenancy' | 'document'
+    entityId: v.string(),                // canonical custom id (or Convex _id fallback)
+    title: v.optional(v.string()),       // human-readable subject (matter title, task title, …)
+    detail: v.optional(v.string()),      // e.g. "Intake → Trial", "moved to Done"
+    // Compact machine context for downstream consumers (rule merge vars,
+    // ALOA workflow-history tool). Never a full document copy.
+    meta: v.optional(v.any()),
+    actorId: v.optional(v.string()),
+    actorName: v.optional(v.string()),
+    dedupKey: v.string(),                // firm|type|entityId|detail-day (see buildWorkflowEventDedupKey)
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_created", ["firmId", "createdAt"])
+    .index("by_firm_entity", ["firmId", "entityType", "entityId"])
+    .index("by_firm_dedup", ["firmId", "dedupKey"]),
 
   // ─── V3: CONFLICT-OF-INTEREST SCREENING (V-MATTER-6, 2026-11-11) ───────
   // Every conflict screen run before matter creation is recorded with its

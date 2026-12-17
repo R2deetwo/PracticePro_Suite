@@ -54,6 +54,7 @@ import { query, mutation } from "./_generated/server";
 import { requireFirmUser } from "./authHelpers";
 import { resolveMatterAnyId, insertFirmActivity } from "./matterLifecycle";
 import { loadVisibility, filterByMatter } from "./matterVisibility";
+import { dispatchWorkflowEvent } from "./workflowEvents";
 
 // ─── Deterministic date helpers (Lagos wall clock — mirrors lagosDate) ──────
 
@@ -382,6 +383,33 @@ export const recordProceeding = mutation({
             courtModeEligible: true,
           });
           eventCreated = true;
+          // Workflow Intelligence: this calendar event was previously a
+          // SILENT insert — it bypassed createItem's event_created hook, so
+          // Automation Studio "Court Hearing Prep"-style rules never fired
+          // for hearing dates recorded through the proceedings flow. Emit
+          // the same event through the backbone (ledger + rules). Non-blocking.
+          try {
+            await dispatchWorkflowEvent(ctx, {
+              firmId: String(args.firmId),
+              type: "event_created",
+              entityType: "event",
+              entityId: String(eventId),
+              title: args.eventTitle || `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
+              detail: String(args.eventType || "Court Hearing"),
+              ruleEvent: {
+                triggerType: "event_created",
+                value: args.eventType || "Court Hearing",
+                entityId: String(eventId),
+                event: {
+                  title: args.eventTitle || `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
+                  type: args.eventType || "Court Hearing",
+                  matterId: String(args.matterId),
+                },
+              },
+            });
+          } catch (evtErr: any) {
+            console.warn("[recordProceeding] event_created dispatch failed (non-blocking):", evtErr?.message);
+          }
         }
       }
     } else if (!nextDate && updateField) {

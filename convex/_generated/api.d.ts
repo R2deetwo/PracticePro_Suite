@@ -83,6 +83,8 @@ import type * as legalRepo from "../legalRepo.js";
 import type * as litigationParties from "../litigationParties.js";
 import type * as litigationPartyContract from "../litigationPartyContract.js";
 import type * as matterLifecycle from "../matterLifecycle.js";
+import type * as leadConversion from "../leadConversion.js";
+import type * as workflowEvents from "../workflowEvents.js";
 import type * as matterVisibility from "../matterVisibility.js";
 import type * as migrations from "../migrations.js";
 import type * as moneyUtils from "../moneyUtils.js";
@@ -230,7 +232,9 @@ declare const fullApi: ApiFromModules<{
   legalRepo: typeof legalRepo;
   litigationParties: typeof litigationParties;
   litigationPartyContract: typeof litigationPartyContract;
+  leadConversion: typeof leadConversion;
   matterLifecycle: typeof matterLifecycle;
+  workflowEvents: typeof workflowEvents;
   matterVisibility: typeof matterVisibility;
   migrations: typeof migrations;
   moneyUtils: typeof moneyUtils;

@@ -37,7 +37,7 @@ import { resolveUserBySessionToken, hashSessionToken } from "./sessions";
 // Task 48: Automation Studio rule-execution engine (event-driven triggers
 // are dispatched from createItem/updateItem below; time-based triggers
 // run in the ruleEngineSweep cron — convex/automationRules.ts).
-import { dispatchRulesForEvent } from "./automationRules";
+import { dispatchWorkflowEvent, emitTaskCompletedIfClosed } from "./workflowEvents";
 import { notifyFounders } from "./founderNotifications";
 import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
@@ -5130,19 +5130,25 @@ export const createItem = mutation({
       }
     }
 
-    // ─── AUTOMATION RULE ENGINE HOOKS (Task 48, 2026-09-16) ────────────
-    // Event-driven triggers for Automation Studio rules (Settings → Firm
-    // Configuration → Automations). Runs in the SAME transaction but every
-    // failure is caught: an engine error can NEVER fail the user's save.
-    // Idempotency is the engine's contract — a ledger row per rule+entity
-    // means re-creating/re-saving never double-fires a rule.
+    // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE (2026-12-17) ────────────
+    // Lifecycle events for Automation Studio rules + execution-history
+    // ledger (workflow_events) + blueprint task generation. Runs in the
+    // SAME transaction but every leg is caught inside dispatchWorkflowEvent
+    // AND here: an orchestration error can NEVER fail the user's save.
+    // Idempotency: rules dedup per rule+entity in automation_dispatch_log;
+    // the ledger dedups per event+entity+day in workflow_events.
     if (table === "matters" || table === "leads" || table === "events" || table === "documents") {
       try {
         const entityId = String((dataWithTimestamp as any).id || id);
         if (table === "matters") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "matter_created",
+            entityType: "matter",
+            entityId,
+            title: (dataWithTimestamp as any).title || null,
+            detail: "Matter created",
+            ruleEvent: {
               triggerType: "matter_created",
               value: "any",
               entityId,
@@ -5159,9 +5165,14 @@ export const createItem = mutation({
             },
           });
         } else if (table === "leads") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "lead_created",
+            entityType: "lead",
+            entityId,
+            title: (dataWithTimestamp as any).name || null,
+            detail: "Lead created",
+            ruleEvent: {
               triggerType: "lead_created",
               value: "any",
               entityId,
@@ -5172,9 +5183,14 @@ export const createItem = mutation({
             },
           });
         } else if (table === "events") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "event_created",
+            entityType: "event",
+            entityId,
+            title: (dataWithTimestamp as any).title || null,
+            detail: String((dataWithTimestamp as any).type || "Event created"),
+            ruleEvent: {
               triggerType: "event_created",
               value: (dataWithTimestamp as any).type || "any",
               entityId,
@@ -5186,9 +5202,14 @@ export const createItem = mutation({
             },
           });
         } else if (table === "documents") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "document_uploaded",
+            entityType: "document",
+            entityId,
+            title: (dataWithTimestamp as any).title || null,
+            detail: String((dataWithTimestamp as any).source || "internal"),
+            ruleEvent: {
               triggerType: "document_uploaded",
               value: (dataWithTimestamp as any).source || "internal",
               entityId,
@@ -5202,7 +5223,7 @@ export const createItem = mutation({
           });
         }
       } catch (ruleErr: any) {
-        console.warn("[createItem] automation-rule dispatch failed (non-blocking):", ruleErr?.message);
+        console.warn("[createItem] workflow event dispatch failed (non-blocking):", ruleErr?.message);
       }
     }
     return id;
@@ -6400,6 +6421,18 @@ export const updateItem = mutation({
     let priorMatterStage: string | null | undefined = undefined;
     let priorMatterStatus: string | null | undefined = undefined;
     let priorAssignedUsers: string[] | null = null;
+    // Workflow Intelligence: prior task status for the task_completed event
+    // on the generic updateItem('tasks') path (capture BEFORE the patch).
+    let priorTaskStatus: string | null | undefined = undefined;
+    if (table === "tasks" && typeof (data as any).status === "string") {
+      let existingTask: any = null;
+      try {
+        existingTask = await ctx.db.get(docId);
+      } catch {
+        existingTask = null;
+      }
+      priorTaskStatus = existingTask?.status ?? null;
+    }
     if (
       table === "matters" &&
       ((data as any).status !== undefined ||
@@ -6417,8 +6450,6 @@ export const updateItem = mutation({
       priorAssignedUsers = Array.isArray(existingDoc?.assignedUsers)
         ? existingDoc.assignedUsers
         : [];
-
-      // Status: canonicalise + enforce the transition graph.
       if ((data as any).status !== undefined && (data as any).status !== null) {
         const normalized = normalizeMatterStatus((data as any).status);
         if (!normalized) {
@@ -6710,12 +6741,13 @@ export const updateItem = mutation({
       }
     }
 
-    // ─── AUTOMATION RULE ENGINE HOOK (Task 48): matter_stage_change ─────
-    // Fires when a matter's stage actually CHANGED in this write. Wrapped
-    // in try/catch — a rule failure can never fail the stage save itself.
-    // The engine's ledger guarantees one dispatch per rule per matter per
-    // stage event (re-saving the same stage is a no-op here, and even a
-    // back-and-forth flip only fires the rule once per matter, forever).
+    // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE: matter_stage_change ─────
+    // Fires when a matter's stage actually CHANGED in this write — now
+    // THROUGH the backbone: execution-history ledger (workflow_events),
+    // firm-authored rules (same once-per-rule-per-entity ledger as
+    // before), AND blueprint stage-entry task generation (the firm's own
+    // per-stage checklist/tasks finally execute server-side). Wrapped in
+    // try/catch — a backbone failure can never fail the stage save itself.
     if (
       table === "matters" &&
       priorMatterStage !== undefined &&
@@ -6727,9 +6759,15 @@ export const updateItem = mutation({
         try {
           const matterDoc: any = await ctx.db.get(docId);
           const entityId = String(matterDoc?.id || docId);
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId,
-            event: {
+            type: "matter_stage_change",
+            entityType: "matter",
+            entityId,
+            title: matterDoc?.title || null,
+            detail: `${oldStage} → ${newStage}`,
+            meta: { fromStage: oldStage, toStage: newStage },
+            ruleEvent: {
               triggerType: "matter_stage_change",
               value: newStage,
               entityId,
@@ -6746,8 +6784,29 @@ export const updateItem = mutation({
             },
           });
         } catch (ruleErr: any) {
-          console.warn("[updateItem] automation-rule dispatch failed (non-blocking):", ruleErr?.message);
+          console.warn("[updateItem] workflow event dispatch failed (non-blocking):", ruleErr?.message);
         }
+      }
+    }
+
+    // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE: task_completed ─────────
+    // Completion through the generic updateItem('tasks') path (checklist
+    // cards, board drops, quick actions) is recorded exactly like the
+    // dedicated task mutations — one shared emit helper, same ledger,
+    // same self-loop guard. Non-blocking.
+    if (table === "tasks" && typeof (patchData as any).status === "string") {
+      try {
+        // Re-read AFTER the patch: the doc carries the real title/priority/
+        // matterId/creatorId the event snapshot and self-loop guard need.
+        const taskDoc: any = await ctx.db.get(docId);
+        await emitTaskCompletedIfClosed(ctx, {
+          firmId,
+          task: taskDoc,
+          priorStatus: priorTaskStatus,
+          newStatus: String((patchData as any).status),
+        });
+      } catch (evtErr: any) {
+        console.warn("[updateItem] task_completed dispatch failed (non-blocking):", evtErr?.message);
       }
     }
   },
@@ -7036,6 +7095,19 @@ export const updateTaskStatus = mutation({
       updatedAt: new Date().toISOString(),
     });
 
+    // Workflow Intelligence: a REAL open→closed transition is a recorded
+    // lifecycle event (execution-history ledger + rules). Non-blocking.
+    try {
+      await emitTaskCompletedIfClosed(ctx, {
+        firmId,
+        task,
+        priorStatus: task.status,
+        newStatus: args.status,
+      });
+    } catch (evtErr: any) {
+      console.warn("[updateTaskStatus] task_completed dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { success: true, taskId: task._id, status: args.status };
   },
 });
@@ -7116,6 +7188,19 @@ export const updateTask = mutation({
       ...patchData,
       updatedAt: new Date().toISOString(),
     });
+
+    // Workflow Intelligence: task completion through the dedicated patch
+    // path is recorded exactly like updateTaskStatus (non-blocking).
+    try {
+      await emitTaskCompletedIfClosed(ctx, {
+        firmId,
+        task,
+        priorStatus: task.status,
+        newStatus: typeof (patchData as any).status === "string" ? String((patchData as any).status) : null,
+      });
+    } catch (evtErr: any) {
+      console.warn("[updateTask] task_completed dispatch failed (non-blocking):", evtErr?.message);
+    }
 
     return { success: true, taskId: task._id };
   },
