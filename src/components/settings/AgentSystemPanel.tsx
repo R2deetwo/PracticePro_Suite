@@ -255,7 +255,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             </div>
             <ol className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
               {pipeline.stages.map((s) => (
-                <li key={s.stage} className="flex items-center justify-between gap-2 rounded-xl bg-background px-3 py-1.5">
+                <li key={s.stage} className="flex items-center justify-between gap-2 rounded-lg bg-background px-3 py-1.5">
                   <span>{s.stage.replace(/_/g, ' ')}</span>
                   <span className={s.status === 'completed' ? 'text-emerald-700' : s.status === 'skipped' ? 'text-muted-foreground' : 'text-destructive'}>{s.status}</span>
                 </li>
@@ -268,7 +268,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             {pipeline.draft ? (
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-foreground">Draft output (shown as text — not rendered)</summary>
-                <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-xl bg-background p-3 text-xs text-foreground">{pipeline.draft}</pre>
+                <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 text-xs text-foreground">{pipeline.draft}</pre>
               </details>
             ) : null}
           </div>

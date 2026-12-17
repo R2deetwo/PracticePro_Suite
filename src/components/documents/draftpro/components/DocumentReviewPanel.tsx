@@ -500,7 +500,7 @@ export const DocumentReviewPanel: React.FC<ReviewPanelProps> = (props) => {
                     <Button key={t.id} variant="bare" onClick={() => onViewChange(t.id)} title={t.label}
                         className={`flex-1 flex flex-col items-center py-1 text-3xs font-semibold border-b-2 ${view === t.id ? 'border-primary-600 text-primary-600 dark:text-primary-400' : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200'}`}>
                         <t.icon className="w-3.5 h-3.5" />
-                        <span className="relative">{t.label}{counts[t.id] > 0 && <span className="absolute -top-1 -right-2 min-w-[12px] h-3 px-0.5 rounded-full bg-rose-500 text-white text-[8px] leading-3 text-center">{counts[t.id]}</span>}</span>
+                        <span className="relative">{t.label}{counts[t.id] > 0 && <span className="absolute -top-1 -right-2 min-w-[12px] h-3 px-0.5 rounded-full bg-rose-500 text-white text-3xs leading-3 text-center">{counts[t.id]}</span>}</span>
                     </Button>
                 ))}
                 <Button variant="bare" onClick={onClose} title="Close panel" className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"><X className="w-3.5 h-3.5" /></Button>
