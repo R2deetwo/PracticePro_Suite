@@ -251,8 +251,13 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
         </div>
     );
 
+    // CALENDAR SURFACE FIX (atrium brief §3): card-premium is the same
+    // var-backed surface convention as the neighbouring dashboard cards
+    // (Firm Tasks, Recent Matters, Recent Properties) — subtle hairline
+    // border in every theme instead of the previous blur-surface's
+    // white-tinted border that read as a stark outline in OLED/Army Green.
     return (
-        <div className="glass-premium p-4 flex flex-col h-full halo-hover rounded-2xl overflow-hidden">
+        <div className="card-premium p-4 flex flex-col h-full halo-hover rounded-2xl overflow-hidden">
             {/* Header */}
             <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100 dark:border-zinc-700/50 flex-shrink-0">
                 <div className="flex items-center gap-3">

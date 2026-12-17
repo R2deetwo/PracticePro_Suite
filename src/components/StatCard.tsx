@@ -81,6 +81,13 @@ const StatCard: React.FC<StatCardProps> = ({
     ) : valueBlock;
 
     return (
+        // SURFACE UNIFICATION (atrium brief §2): card-premium is the
+        // var-backed premium surface the Outstanding Invoices card already
+        // uses — the white / zinc / slate variables are CSS-variable-mapped
+        // (tailwind.config.ts) and every html.theme-* block remaps them, so
+        // all four KPI cards now follow Army Green / OLED / Midnight / etc.
+        // identically. The previous rgba-literal glass surface ignored theme
+        // vars (only .dark flipped it) — the 'flatter/greyer' symptom.
         <motion.div
             onClick={onClick}
             title={isRevealed ? (needsMarquee ? tooltipText : undefined) : 'Click eye icon to reveal'}
@@ -89,7 +96,7 @@ const StatCard: React.FC<StatCardProps> = ({
             transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
             whileTap={onClick ? { scale: 0.98 } : undefined}
             className={`
-                relative glass-card p-4 rounded-lg h-28
+                relative card-premium p-4 h-28
                 ${onClick ? 'cursor-pointer' : ''}
                 flex flex-col justify-between group
             `}
