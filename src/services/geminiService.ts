@@ -11,6 +11,9 @@ const Type = {
     NUMBER: 'NUMBER' as GeminiType.NUMBER,
     OBJECT: 'OBJECT' as GeminiType.OBJECT,
     ARRAY: 'ARRAY' as GeminiType.ARRAY,
+    // PHASE C: the engines' tools carry boolean flags (death-sentence
+    // exception, immovable-sale, stamp/seal/NIN records).
+    BOOLEAN: 'BOOLEAN' as GeminiType.BOOLEAN,
 };
 import { AppState, User, HistoryEntry, AloaMessage, Matter, TaskStatus, MatterStatus, FirmDetails, SubscriptionPlan, FirmActivity, FileDetails, Lead, Contact, WorkflowDefinition, ArchivedItem, InvoiceLineItem, BankAccount, InvoiceStatus, AttorneyNote, Email, Property, IntakeFormTemplate, AutomationRule, TaskPriority, ExternalCounselInvite, ResearchNotebook, StudioAnalysisResult, AriaChatContext, AiSettings } from '../types';
 import { SignerContext } from '../contexts/ProductContext';
@@ -400,6 +403,133 @@ export const tools: FunctionDeclaration[] = [
     }
 ];
 
+// ─── PHASE C (ALOA audit §6/§174) — THE FIVE LEGAL ENGINES AS TOOLS ──────
+// Deterministic, citation-carrying, pure — the model CALLS them and quotes
+// their output, exactly like run_legal_compliance_check. Until now these
+// tested library surfaces had zero production consumers (dead code per the
+// audit); the tool layer + the ASSISTANT_ENGINE_ACCESS gate below make
+// them live for ALOA surfaces only (ARIA's map entry forbids every one of
+// these engine paths — property surfaces never see them).
+export const legalEngineToolDeclarations: FunctionDeclaration[] = [
+    {
+        name: "check_sc_filing_window",
+        description: "Supreme Court Order 4 Rule 15 filing-window ladder (2024 Rules): computes WHERE a process sits in the prescribed window plus the three automatic extension windows, and whether the time is spent (foreclosed) — with the exact rule text. Call this when a Supreme Court process is late or near its deadline; NEVER guess the window math yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                prescribedPeriodDays: { type: Type.NUMBER, description: "The rule-prescribed filing window for this process, in whole days." },
+                originalDueDate: { type: Type.STRING, description: "ISO date (YYYY-MM-DD) of the ORIGINAL last day of the prescribed window." },
+                extensionsUsed: { type: Type.NUMBER, description: "How many of the three automatic windows are already spent: 0, 1, 2 or 3." },
+                appealAgainstDeathSentence: { type: Type.BOOLEAN, description: "True when the appeal is against a death sentence (the sole statutory exception)." },
+            },
+            required: ["prescribedPeriodDays", "originalDueDate", "extensionsUsed"],
+        },
+    },
+    {
+        name: "compute_frep_timeline",
+        description: "Fundamental Rights (Enforcement Procedure) Rules 2009 urgent-track calendar: every step from the filing (and service) date with due dates, the service window and the limitation exemption — citations included. Call this whenever a FREP/ fundamental-rights matter is filed or time-sensitive; never compute the urgent-track deadlines yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                filingDate: { type: Type.STRING, description: "ISO date (YYYY-MM-DD) the fundamental-rights action was filed." },
+                servedOn: { type: Type.STRING, description: "ISO date (YYYY-MM-DD) the process was served, if different from filing." },
+            },
+            required: ["filingDate"],
+        },
+    },
+    {
+        name: "plan_enforcement",
+        description: "Sheriffs and Civil Process Act enforcement chains — step-by-step plans with forms, due dates and the statutory gates: garnishee (Form 25/26, 14-day service gate before the order-absolute hearing), writ of FiFa (attachment → 14-day sale notice → 21-day absolute-sale window for immovables), committal (Form 48 → Form 49 with the strict TWO-CLEAR-DAYS gate). Call this before advising any execution step; never estimate the chain yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                kind: { type: Type.STRING, enum: ["garnishee", "fifa", "committal"], description: "The enforcement route." },
+                nisiServedOn: { type: Type.STRING, description: "Garnishee: ISO date the order nisi was served on the garnishee." },
+                attachedOn: { type: Type.STRING, description: "FiFa: ISO date the sheriff attached (levied on) the goods." },
+                immovable: { type: Type.BOOLEAN, description: "FiFa: true when the sale is against immovable property (21-day absolute-sale window applies)." },
+                form48ServedOn: { type: Type.STRING, description: "Committal: ISO date Form 48 (order with penal notice) was served." },
+                form49ServedOn: { type: Type.STRING, description: "Committal: ISO date Form 49 (notice of the committal application) was served, if it has been." },
+            },
+            required: ["kind"],
+        },
+    },
+    {
+        name: "compute_post_judgment_interest",
+        description: "Post-judgment interest at the statutory 10% per annum (FCT HC Order 39 Rule 4), pro-rated by days and computed in exact kobo integers. Call this instead of doing any interest arithmetic yourself — money is never estimated.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                judgmentDebtNaira: { type: Type.NUMBER, description: "The judgment debt in naira (whole naira; converted to exact kobo internally)." },
+                days: { type: Type.NUMBER, description: "Whole days from the judgment date to the payment/valuation date." },
+            },
+            required: ["judgmentDebtNaira", "days"],
+        },
+    },
+    {
+        name: "strip_argumentative_content",
+        description: "Evidence Act affidavit gate: scans draft affidavit text and strips argumentative/subjective content the Evidence Act forbids, returning the cleaned text plus what was removed and why (s.115 hearsay discipline, s.119(5) alteration jurat awareness). Call this BEFORE presenting any affidavit draft; never edit the deponent's facts yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                text: { type: Type.STRING, description: "The draft affidavit body text to scan." },
+            },
+            required: ["text"],
+        },
+    },
+    {
+        name: "check_lawyer_filing_readiness",
+        description: "Filing-readiness gate for one lawyer: NBA stamp & seal, NIN and CPD checks with rule citations — readyToFiling is true only when every hard blocker passes. Call this before telling counsel a process is ready to file.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                lawyerName: { type: Type.STRING, description: "The lawyer's full name." },
+                hasStampAndSeal: { type: Type.BOOLEAN, description: "Does the firm hold the lawyer's NBA stamp & seal on record?" },
+                hasNinOnFile: { type: Type.BOOLEAN, description: "Is the lawyer's NIN on file?" },
+                cpdHoursThisYear: { type: Type.NUMBER, description: "CPD hours logged in the current professional year (advisory below the 5-hour minimum)." },
+            },
+            required: ["lawyerName", "hasStampAndSeal", "hasNinOnFile", "cpdHoursThisYear"],
+        },
+    },
+];
+
+/** The engine path each legal-engine tool reads — the key into
+ *  ASSISTANT_ENGINE_ACCESS so the map is the ONE live contract. */
+export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
+    check_sc_filing_window: 'src/legal/courtRules.ts',
+    compute_frep_timeline: 'src/legal/frep.ts',
+    plan_enforcement: 'src/legal/enforcement.ts',
+    compute_post_judgment_interest: 'src/legal/enforcement.ts',
+    strip_argumentative_content: 'src/legal/affidavits.ts',
+    check_lawyer_filing_readiness: 'src/legal/ethics.ts',
+};
+
+/**
+ * PHASE C: the payload's tool list, gated by ASSISTANT_ENGINE_ACCESS.
+ * ALOA (legal surfaces) receives the five engines' tools; ARIA (property
+ * surfaces) never does — her map entry forbids every one of these engine
+ * paths. Every gate decision reads the map, never a hand-maintained list.
+ */
+export function buildToolDeclarations(assistantKey: 'aloa' | 'aria'): FunctionDeclaration[] {
+    const access = ASSISTANT_ENGINE_ACCESS[assistantKey];
+    const engines = new Set(access.engines as readonly string[]);
+    const forbidden = new Set(access.forbidden as readonly string[]);
+    const allowed = legalEngineToolDeclarations.filter(tool => {
+        const engine = LEGAL_ENGINE_TOOL_ENGINES[tool.name as string];
+        return engine && engines.has(engine) && !forbidden.has(engine);
+    });
+    return assistantKey === 'aloa'
+        ? [...tools, ...allowed]
+        : tools;
+}
+
+// PHASE C (ALOA audit §6/§174, 2026-12-17): ASSISTANT_ENGINE_ACCESS is
+// now a LIVE contract — the legal-engine tool declarations below are gated
+// by the map (engine path must be in the assistant's engines list and not
+// in its forbidden list), so the five Blueprint engines the audit found
+// dead in production finally have a production consumer, and the map can
+// never silently drift from the payload again (pinned by tests).
+import { ASSISTANT_ENGINE_ACCESS } from '../constants/loadPrompts';
+
 // getSystemInstruction is now imported from AgencyHub;
 
 export const sendMessage = async (
@@ -550,6 +680,14 @@ IMPORTANT:
         AI_CONFIG.gemini.defaultModel;
 
     const contents: Content[] = [];
+    // PHASE C: the assistant key drives the tool list through the
+    // ASSISTANT_ENGINE_ACCESS gate — property surfaces never receive the
+    // legal-engine tools (the audit's live-contract fix).
+    const isPropertyViewForTools = ['properties', 'propertyDetail'].includes((context.currentHistoryEntry?.view as string) || '');
+    const isPropertyProductForTools = (context.appState as any)?.firmDetails?.product === 'property'
+        || (context.appState as any)?.firmDetails?.product === 'atrium';
+    const assistantKeyForTools: 'aloa' | 'aria' = (isPropertyViewForTools || isPropertyProductForTools) ? 'aria' : 'aloa';
+    const activeTools = buildToolDeclarations(assistantKeyForTools);
     for (const msg of history) {
         if (msg.role === 'tool' && msg.toolResult) {
             contents.push({
@@ -663,7 +801,7 @@ IMPORTANT:
                 const directResponse = await providerGenerateContent(providerCfg, modelName, {
                         contents,
                         systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
-                        tools: [{ functionDeclarations: tools }],
+                        tools: [{ functionDeclarations: activeTools }],
                         generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
                         safetySettings: [
                             { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
@@ -731,7 +869,7 @@ IMPORTANT:
                 modelName,
                 contents,
                 systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
-                tools: [{ functionDeclarations: tools }],
+                tools: [{ functionDeclarations: activeTools }],
                 generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
                 // 2026-11-20: safety parity with the direct path — the action
                 // forwards these to Google. Without them, default filters
@@ -905,6 +1043,14 @@ You are operating in RESEARCH MODE. Apply these rules:
         AI_CONFIG.gemini.defaultModel;
 
     const contents: Content[] = [];
+    // PHASE C: the assistant key drives the tool list through the
+    // ASSISTANT_ENGINE_ACCESS gate — property surfaces never receive the
+    // legal-engine tools (the audit's live-contract fix).
+    const isPropertyViewForTools = ['properties', 'propertyDetail'].includes((context.currentHistoryEntry?.view as string) || '');
+    const isPropertyProductForTools = (context.appState as any)?.firmDetails?.product === 'property'
+        || (context.appState as any)?.firmDetails?.product === 'atrium';
+    const assistantKeyForTools: 'aloa' | 'aria' = (isPropertyViewForTools || isPropertyProductForTools) ? 'aria' : 'aloa';
+    const activeTools = buildToolDeclarations(assistantKeyForTools);
     for (const msg of history) {
         // ── Tool-message support (ported from sendMessage) ─────────────
         // Required now that the stream path also carries tool loops:
@@ -997,7 +1143,7 @@ You are operating in RESEARCH MODE. Apply these rules:
         systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
         // Same tool declarations as sendMessage — the stream is now the
         // primary path for ALL messages, tool-capable or not.
-        tools: [{ functionDeclarations: tools }],
+        tools: [{ functionDeclarations: activeTools }],
         generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
         safetySettings: [
             { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },

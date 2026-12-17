@@ -205,7 +205,12 @@ describe('ALOA Court Mode — guards, privacy and hygiene', () => {
   it('each view file stays under its cap (ROUND 49: OutcomeComposer rises to 350 — ROUND 57: MatterBriefing rises to 380 — the appeal-chain row (Appeal No, on-appeal marker, one-tap tier chips) landed on it — it gained the intent segmented control (Endorsement | Case Note, classifier-suggested) + the Open-in-Vox bridge; MatterBriefing 300; MiniCalendar 350 (ROUND 48 CHECK DATES wiring); ROUND 54: DiaryView rises to 320, MatterBriefing to 330 — the courtroom capture bar, the strict-privacy CHECK DATES filter and the lead-counsel moniker badge landed on it — it gained the real-names attribution, the Move-to-My-diary action on rows and cards, pull-to-refresh and the recent-updates badge reservation; ROUND 1 — C4: MatterBriefing rises to 420 — the matter ACTIVE orders chips (deadline/days/overdue, the same pure helper the scan uses) landed on the briefing card; OutcomeComposer rises to 440 — the structured sitting-order capture (order type, the verbatim text, the window + counting with the engine live computed-deadline preview, the manual-deadline fallback) rides the save, linked by proceedingId; ROUND 2 — D2: OutcomeComposer rises to 540 — the structured sitting-application capture (application type, the verbatim text, the court\'s own return date recorded as given, never computed) rides the save, linked by proceedingId)', () => {
     for (const rel of COURT_FILES.filter((f) => !f.includes('/AloaCourtMode.tsx'))) {
       const lines = read(rel).split('\n').length - 1;
-      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 420 : rel.includes('/OutcomeComposer.tsx') ? 540 : rel.includes('/DiaryView.tsx') ? 320 : 250;
+      // PHASE C (ALOA audit §10, 2026-12-17): MatterBriefing rises to 500 —
+      // the CPR response-clock chips landed on the briefing card (the same
+      // computeServiceDeadlines engine the document view uses); OutcomeComposer
+      // rises to 580 — the sitting-date field (backdating the jacket's Date
+      // line) rides the save beside the order/application captures.
+      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 500 : rel.includes('/OutcomeComposer.tsx') ? 580 : rel.includes('/DiaryView.tsx') ? 320 : 250;
       expect(lines, `${rel} has ${lines} lines`).toBeLessThan(cap);
     }
   });

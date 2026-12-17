@@ -51,6 +51,15 @@ import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../.
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
 import { buildJurisdictionalReasoning } from '../../utils/jurisdictionConfig';
 import { runComplianceGate } from '../../legal/complianceGate';
+// PHASE C (ALOA audit §6/§174): the five Blueprint engines — dead code at
+// audit time, now the executors behind the engines-as-tools declarations
+// (gated by ASSISTANT_ENGINE_ACCESS in geminiService; ARIA never receives
+// the declarations and this executor double-checks the product).
+import { computeScFilingPosition } from '../../legal/courtRules';
+import { computeFrepTimeline } from '../../legal/frep';
+import { computeGarnisheePlan, computeFifaPlan, computeCommittalPlan, computePostJudgmentInterest } from '../../legal/enforcement';
+import { stripArgumentativeContent } from '../../legal/affidavits';
+import { checkLawyerFilingCompliance } from '../../legal/ethics';
 import { verifyCitation } from '../../legal/citations/verificationHarness';
 import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioContext';
 import { JurisdictionCard } from './JurisdictionCard';
@@ -1298,6 +1307,104 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             belief.status === 'VERIFIED'
                                 ? 'Citation verified against the corpus.'
                                 : 'Citation could NOT be verified — I will say so plainly rather than rely on it.';
+                    }
+                } else if (name === 'check_sc_filing_window') {
+                    // PHASE C — the SC filing ladder, deterministic + cited.
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            toolOutput = { position: computeScFilingPosition({
+                                prescribedPeriodDays: Number(args.prescribedPeriodDays),
+                                originalDueDate: String(args.originalDueDate || ''),
+                                extensionsUsed: ([0, 1, 2, 3].includes(Number(args.extensionsUsed)) ? Number(args.extensionsUsed) : 0) as 0 | 1 | 2 | 3,
+                                appealAgainstDeathSentence: args.appealAgainstDeathSentence === true,
+                            }) };
+                            feedbackMessage = 'Supreme Court filing-window position computed — quoting the rule ladder with citations.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The filing-window computation failed.' };
+                            feedbackMessage = 'I could not compute the filing window from those inputs — say so and ask for the correct dates.';
+                        }
+                    }
+                } else if (name === 'compute_frep_timeline') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            toolOutput = { timeline: computeFrepTimeline({
+                                filingDate: String(args.filingDate || ''),
+                                servedOn: args.servedOn ? String(args.servedOn) : undefined,
+                            }) };
+                            feedbackMessage = 'FREP urgent-track calendar computed — every step carries its due date and citation.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The FREP timeline computation failed.' };
+                            feedbackMessage = 'I could not compute the FREP timeline from those dates — say so and ask for the filing date.';
+                        }
+                    }
+                } else if (name === 'plan_enforcement') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            const kind = String(args.kind || '');
+                            if (kind === 'garnishee') {
+                                if (!args.nisiServedOn) throw new Error('The garnishee chain needs the date the order nisi was served (nisiServedOn).');
+                                toolOutput = { plan: computeGarnisheePlan({ nisiServedOn: String(args.nisiServedOn) }) };
+                            } else if (kind === 'fifa') {
+                                if (!args.attachedOn) throw new Error('The FiFa chain needs the attachment date (attachedOn).');
+                                toolOutput = { plan: computeFifaPlan({ attachedOn: String(args.attachedOn), immovable: args.immovable === true }) };
+                            } else if (kind === 'committal') {
+                                if (!args.form48ServedOn) throw new Error('The committal chain needs the Form 48 service date (form48ServedOn).');
+                                toolOutput = { plan: computeCommittalPlan({ form48ServedOn: String(args.form48ServedOn), form49ServedOn: args.form49ServedOn ? String(args.form49ServedOn) : undefined }) };
+                            } else {
+                                throw new Error("Pick an enforcement route: 'garnishee', 'fifa' or 'committal'.");
+                            }
+                            feedbackMessage = 'Enforcement chain computed — every step, form and statutory gate, with citations.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The enforcement plan failed.' };
+                            feedbackMessage = `I could not plan that enforcement route: ${err?.message || 'the inputs were incomplete.'} Ask for the missing date.`;
+                        }
+                    }
+                } else if (name === 'compute_post_judgment_interest') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            const naira = Number(args.judgmentDebtNaira);
+                            const days = Number(args.days);
+                            if (!Number.isFinite(naira) || naira < 0) throw new Error('The judgment debt must be a non-negative number of naira.');
+                            if (!Number.isInteger(days) || days < 0) throw new Error('Days must be a non-negative whole number.');
+                            toolOutput = { interest: computePostJudgmentInterest({ judgmentDebtKobo: Math.round(naira * 100), days }) };
+                            feedbackMessage = 'Post-judgment interest computed in exact kobo at the statutory 10% — never estimated.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The interest computation failed.' };
+                            feedbackMessage = `I could not compute the interest: ${err?.message || 'the inputs were not valid numbers.'}`;
+                        }
+                    }
+                } else if (name === 'strip_argumentative_content') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            const text = typeof args.text === 'string' ? args.text : '';
+                            if (!text.trim()) throw new Error('No affidavit text provided to scan.');
+                            toolOutput = { stripped: stripArgumentativeContent(text) };
+                            feedbackMessage = 'Affidavit text scanned against the Evidence Act — argumentative content stripped, never silently.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The affidavit scan failed.' };
+                            feedbackMessage = 'I could not scan the affidavit text — say so rather than editing the deponent\'s facts yourself.';
+                        }
+                    }
+                } else if (name === 'check_lawyer_filing_readiness') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            toolOutput = { verdict: checkLawyerFilingCompliance({
+                                lawyerName: String(args.lawyerName || ''),
+                                hasStampAndSeal: args.hasStampAndSeal === true,
+                                hasNinOnFile: args.hasNinOnFile === true,
+                                cpdHoursThisYear: Number(args.cpdHoursThisYear) || 0,
+                            }) };
+                            feedbackMessage = 'Filing-readiness gate run — stamp, seal, NIN and CPD, each with its rule citation.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The filing-readiness check failed.' };
+                            feedbackMessage = 'I could not run the filing-readiness gate — say so and ask for the lawyer\'s records.';
+                        }
                     }
                 } else {
                     const mappedAction = mapToolToModal(name, args);

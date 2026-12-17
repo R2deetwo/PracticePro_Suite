@@ -1,9 +1,14 @@
 /**
  * ALOA Court Mode — Round 19. Container only (routing + shared state); views
  * in ./court/ (dictation in useCourtDictation — the Vox capture hook is
- * UNCHANGED; drafts in useCourtDrafts; data in useCourtModeData). No LLM
- * anywhere; the single write is the visible Save press. Backdrop click does
- * not close Court Mode (AloaPanel). Terminology: DIARY.
+ * UNCHANGED; drafts in useCourtDrafts; data in useCourtModeData).
+ * PHASE C (audit §178, doc-drift fix): the old no-LLM claim was false
+ * since ROUND 25 — one LLM cleanup pass runs on DICTATED drafts only
+ * (optional, on-demand, raw transcript always preserved beside it), and
+ * the deterministic layer still never consults one. The boundary is now
+ * also VISIBLE (the verified-layer ribbon below). The single write is the
+ * visible Save press. Backdrop click does not close Court Mode
+ * (AloaPanel). Terminology: DIARY.
  *
  * ROUND 25 (ALOA Vox intelligence overhaul 2026-11-28): the container owns
  * the diary calendar's FOCUS day (the auto-jump for confirmed dictated
@@ -344,6 +349,22 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
           <span className="hidden truncate sm:inline">Back</span>
         </Button>
         <h1 className="min-w-0 flex-1 truncate text-center text-sm font-extrabold sm:text-base">{headerTitle}</h1>
+        {/* PHASE C (audit §182) — the verified-layer ribbon: the boundary
+            between the DETERMINISTIC record and any AI-cleaned text is now
+            visible on the face of every inner view, not only in tooltips.
+            Diary/briefing read: verified data. Compose: the honest label for
+            the dictation cleanup pass when one ran; the plain deterministic
+            label when nothing AI-touched the draft. */}
+        <span
+          className="hidden md:inline-flex flex-shrink-0 items-center rounded-full border border-hairline px-2 py-0.5 text-2xs font-semibold"
+          title="Court Mode's dates, endorsements and deadlines are computed deterministically from the record — never AI-generated. Dictation text passes through ONE optional AI cleanup pass you can review against the raw transcript before saving."
+        >
+          {view === "compose"
+            ? dictation.cleanupPhase === "done"
+              ? "AI cleanup pass — review vs raw transcript"
+              : "Deterministic record — no AI"
+            : "Verified data — computed, not AI"}
+        </span>
         {/* ROUND 24 (§1.4): Close lives in the panel's top row (busy-guarded);
             the Court header keeps no X of its own. Spacer keeps the title
             centered. */}
@@ -437,6 +458,7 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
               writeDraft(selectedMatter.id, { text });
             }}
             onNextDateChange={(nextDate) => writeDraft(selectedMatter.id, { nextDate })}
+            onSittingDateChange={(iso) => writeDraft(selectedMatter.id, { sittingDateISO: iso || undefined })}
             dictation={{
               phase: dictation.capture.phase,
               elapsedMs: dictation.capture.elapsedMs,

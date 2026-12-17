@@ -65,6 +65,8 @@ export interface UseOutcomeSaveArgs {
   nextDate: OutcomeDraft["nextDate"];
   addToDiary: boolean;
   setAsMatterNextDate: boolean;
+  /** PHASE C: the sitting date ("" = today, the save moment). */
+  sittingDateISO?: string;
   /** ROUND 49: extracted action items — bullet lines in the case-note jacket. */
   actionItems?: string[];
   /** ROUND 1 — C4: the order made at this sitting (recorded after the
@@ -90,6 +92,8 @@ const serverMessage = (error: unknown): string | null => {
 
 export function useOutcomeSave(args: UseOutcomeSaveArgs) {
   const { matter, events, viewerId, viewerName, eventTypeNames, nextDate, addToDiary, setAsMatterNextDate, actionItems } = args;
+  // PHASE C: read via args (kept out of the destructure so the diff stays
+  // minimal — buildPlan reads args.sittingDateISO directly).
   const { addToast } = useUI();
   const notifyEndorsement = useEndorsementNotify();
   const recordProceeding = useRecordProceeding();
@@ -98,7 +102,7 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
   const [isSaving, setIsSaving] = useState(false);
 
   const buildPlan = (draft: OutcomeDraft): SavedNotePlan =>
-    buildOutcomePlan(draft, { matter, events, viewerId, viewerName, eventTypeNames, nowISO: new Date().toISOString(), actionItems });
+    buildOutcomePlan(draft, { matter, events, viewerId, viewerName, eventTypeNames, nowISO: new Date().toISOString(), sittingDateISO: args.sittingDateISO || undefined, actionItems });
 
   const save = async (noteType: "endorsement" | "user", text: string, captureBusy: boolean) => {
     if (!text.trim() || captureBusy || isSaving) return;

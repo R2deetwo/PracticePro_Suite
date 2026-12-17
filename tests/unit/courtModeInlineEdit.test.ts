@@ -122,7 +122,10 @@ describe('ROUND 22 — the structured endorsement inside the save path', () => {
   it('the composer saves the jacket for endorsements, raw words for plain notes', () => {
     const utils = read('src/components/aloa/courtModeUtils.ts');
     expect(utils).toContain('draft.noteType === "endorsement"');
-    expect(utils).toContain('formatEndorsementJacket({ matter, viewerName: ctx.viewerName, bodyText: text, nowISO: ctx.nowISO, nextDate })');
+    // PHASE C (2026-12-17): the jacket's Date line honours the sitting date
+    // when counsel backdates the record (ctx.sittingDateISO || ctx.nowISO) —
+    // the composer still saves the structured jacket, never raw text.
+    expect(utils).toContain('formatEndorsementJacket({ matter, viewerName: ctx.viewerName, bodyText: text, nowISO: ctx.sittingDateISO || ctx.nowISO, nextDate })');
   });
 
   it('the save is ONE server transaction — a failure keeps the whole draft (no partial state exists)', () => {

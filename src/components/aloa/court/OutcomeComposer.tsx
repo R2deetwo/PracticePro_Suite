@@ -58,6 +58,9 @@ interface OutcomeComposerProps {
   nextHearingDayLabel: string | null;
   onTextChange: (text: string) => void;
   onNextDateChange: (nextDate: StoredCourtDraft["nextDate"]) => void;
+  /** PHASE C (ALOA audit §10) — the sitting-date field: persists the date
+   *  the court actually sat when counsel records after the fact. */
+  onSittingDateChange: (iso: string) => void;
   dictation: DictationBarState;
   canUseVox: boolean;
   captureError: string | null;
@@ -80,7 +83,7 @@ interface OutcomeComposerProps {
 
 export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
   matter, events, matters, viewerId, viewerName, eventTypeNames, userNames,
-  draft, nextHearingDayLabel, onTextChange, onNextDateChange,
+  draft, nextHearingDayLabel, onTextChange, onNextDateChange, onSittingDateChange,
   dictation, canUseVox, captureError,
   onStartDictation, onStopDictation, onDiscardAndLeave, onUnlockVox,
   cleanupPhase, onRunCleanup, onNextDateFocused, onOpenInVox, onSaved, headingRef,
@@ -88,6 +91,9 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const [addToDiary, setAddToDiary] = useState(true);
   const [setAsMatterNextDate, setSetAsMatterNextDate] = useState(true);
+  // PHASE C: the sitting date — initialised from the stored draft, else
+  // empty = today (the save moment, unchanged behaviour).
+  const [sittingDate, setSittingDate] = useState(draft?.sittingDateISO || "");
   const [extraction, setExtraction] = useState<ReturnType<typeof extractCourtroomActions> | null>(null);
   const { createdActions, createAction } = useCourtroomActions({ matter, viewerId });
 
@@ -187,6 +193,7 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
     nextDate,
     addToDiary,
     setAsMatterNextDate,
+    sittingDateISO: sittingDate,
     actionItems: actionItemTexts,
     // ROUND 1 — C4: the sitting's order rides the save — linked by
     // proceedingId once the proceeding transaction lands.
@@ -344,6 +351,28 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
             partial-failure banner ("Note saved. Diary not updated." with a
             Retry button) is retired — a save either lands whole or fails
             whole, and a failure keeps the draft for the retry press. */}
+
+        {/* PHASE C (ALOA audit §10) — the SITTING DATE field: defaults to
+            today; counsel recording yesterday's sitting backdates the
+            jacket's Date line so the file reads the true sitting, and the
+            endorsement list keeps its chronological order (it sorts by the
+            jacket Date line, never the save moment). */}
+        <div className="flex items-end gap-2">
+          <Input
+            type="date"
+            label="Sitting date"
+            hint={sittingDate ? "The jacket's Date line will read this date." : "Empty = today (the save moment)."}
+            value={sittingDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(event) => {
+              const iso = event.target.value || "";
+              setSittingDate(iso);
+              onSittingDateChange(iso);
+            }}
+            aria-label="Sitting date"
+            containerClassName="flex-1"
+          />
+        </div>
 
         {/* ROUND 25 — the NEXT DATE container: the one-tap detected-date
             banner (Set as next date / Dismiss), risk chips, toggles. */}
