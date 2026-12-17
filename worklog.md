@@ -1,4 +1,48 @@
 ---
+Task ID: draftpro-rebuild-deploy (production promotion of the DraftPro rebuild)
+Agent: Super Z (main)
+Date: 2026-12-17
+
+Task: Owner-authorized production deployment ("deploy to production") of
+feat/draftpro-rebuild — the complete DraftPro rebuild (phases 0–7).
+
+Work Log:
+- SANDBOX RECYCLE RECOVERY: the local clone was wiped between sessions;
+  re-cloned from origin — nothing was lost, the branch had been pushed.
+- INTEGRATION: origin/main had moved (agent-system phases 1–6 + CI version
+  bumps). Merged main into feat/draftpro-rebuild (clean, no conflicts) and
+  re-ran ALL gates on the merged tree in a fresh clone: convex tsc 0,
+  root tsc 0, vitest 6,009 passed + 1 skipped, eslint 0 errors/80
+  pre-existing warnings, ui-primitives ratchet held 2145, identity audit
+  passed, build green.
+- MERGE → MAIN: fast-forward push; d71534e7 (merge) + 8862ce5 (helper
+  script cleanup).
+- FIRST CI RUN CAUGHT A REAL RATCHET FAILURE the local gates missed: the
+  design-token gate (a Tests-workflow step, not part of `npm run lint`)
+  failed — rounded-xl 74→76 (two sites in AgentSystemPanel.tsx, introduced
+  by the agent-system session; main's last green Tests run predated it) and
+  text-[8px] 72→73 (review-panel tab badge). Fixed to rounded-lg / text-3xs
+  (7f01221c). Re-run: Tests / E2E smoke / Deploy-to-Staging / CodeQL / APK
+  ALL GREEN.
+- PROMOTE 1: production-deploy.yml dispatched for 7f01221c — quality gates
+  re-run inside the workflow, staging health gate passed, deploy + live
+  verify: run 50011827440, SUCCESS.
+- PROMOTE 2: two CI version-bump commits (1.0.1066 / build-1500) landed
+  after the code; a second promote (blank sha = latest main) aligned
+  production metadata exactly: run 50012788468, SUCCESS.
+- VERIFIED LIVE (probed directly, not trusting the deploy step):
+  https://practice-pro-vega.vercel.app serves version.json with
+  sha=88f0b1be, branch=main, status=healthy, apk 1.0.1066 healthy;
+  frontend HTTP 200 (~0.5 s).
+- FINAL STATE: production == main head 88f0b1be. The DraftPro rebuild —
+  single layout contract, measured pagination, DOCX revisions/footnotes/
+  images, tabbed ribbon workspace, tracked changes, comments, redline,
+  pre-finalisation review, find & replace, ALOA controlled application —
+  is in production. Next: owner smoke test on VEGA/Atrium/Komplete and the
+  Appendix C exports in Word.
+
+---
+---
 Task ID: draftpro-rebuild-phase-5-7 (DraftPro complete rebuild, phases 5–7 + open audit items)
 Agent: Super Z (main)
 Date: 2026-12-17
