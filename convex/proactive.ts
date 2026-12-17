@@ -167,10 +167,12 @@ export const scanDeadlines = internalMutation({
       const firmId = firm._id as string;
 
       // ── TASKS ──────────────────────────────────────────────────────
+      // Workflow Intelligence (2026-12-17): raised 100 → 500 — the old cap
+      // silently stopped scanning a firm's deadlines once it had 100 tasks.
       const tasks = await ctx.db
         .query("tasks")
         .withIndex("by_firm", (q) => q.eq("firmId", firmId))
-        .take(100);
+        .take(500);
 
       const pendingTasks = tasks.filter(
         (t) => t.status !== "Done" && t.status !== "done" && t.dueDate
@@ -223,16 +225,28 @@ export const scanDeadlines = internalMutation({
               createdAt: now,
             });
 
-            // Also create an in-app notification
-            await ctx.db.insert("notifications", {
-              firmId,
-              userId: (task as any).assignedTo ?? firm.created_by ?? firm.createdBy ?? "",
-              title,
-              message: body,
-              type: "deadline_reminder",
-              isRead: false,
-              createdAt: Date.now(),
-            });
+            // Workflow Intelligence (2026-12-17): notify the task's REAL
+            // assignees. `assignedTo` (singular) was a ghost field with no
+            // writers — deadline notifications landed on an empty userId.
+            // Now: assignedUsers array → creator → firm owner, deduped.
+            const deadlineRecipients = Array.from(new Set([
+              ...((Array.isArray((task as any).assignedUsers) ? (task as any).assignedUsers : []) as string[]),
+              ...(((task as any).assignedTo ? [(task as any).assignedTo] : []) as string[]),
+              ...(((task as any).creatorId ? [(task as any).creatorId] : []) as string[]),
+              ...(firm.created_by ? [String(firm.created_by)] : []),
+            ].filter(Boolean).map(String)));
+            if (deadlineRecipients.length === 0) deadlineRecipients.push("");
+            for (const recipientId of deadlineRecipients) {
+              await ctx.db.insert("notifications", {
+                firmId,
+                userId: recipientId,
+                title,
+                message: body,
+                type: "deadline_reminder",
+                isRead: false,
+                createdAt: Date.now(),
+              } as any);
+            }
 
             created++;
           }

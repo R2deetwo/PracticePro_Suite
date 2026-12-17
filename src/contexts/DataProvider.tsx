@@ -545,7 +545,10 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         const promises = items.map(item => baseActions.addItem('tasks', {
             title: item.text, status: 'todo', matterId, stage,
             createdAt: new Date().toISOString(),
-            isSharedWithClient: shareWithClient
+            // SCHEMA FIX (Workflow Intelligence 2026-12-17): the tasks table
+            // declares `isSharedWithPortal` — `isSharedWithClient` was a
+            // silent no-op that made the "Share with Client" checkbox lie.
+            isSharedWithPortal: shareWithClient
         }, 'Task'));
         await Promise.all(promises);
         if (saveAsTemplate) {
@@ -643,8 +646,19 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 addToast('Workflow not found.', { type: 'error' });
                 return;
             }
-            const existing = Array.isArray(wf.subCategories) ? wf.subCategories : [];
-            void baseActions.updateItem('workflows', { id: wf.id, subCategories: [...existing, subCategory] }, 'Workflow');
+            // SHAPE FIX (Workflow Intelligence 2026-12-17): workflows
+            // .subCategories is a Record keyed by sub-category name (that is
+            // the shape WorkflowForm and WorkflowBuilderView both read). The
+            // old handler appended to an ARRAY — a dead-but-armed writer that
+            // would have corrupted the shape had it ever been wired.
+            const existing: Record<string, any> = (!wf.subCategories || Array.isArray(wf.subCategories) || typeof wf.subCategories !== 'object')
+                ? {} : { ...wf.subCategories };
+            const key = String(subCategory?.name || subCategory?.key || '').trim();
+            if (!key) {
+                addToast('Sub-category needs a name.', { type: 'error' });
+                return;
+            }
+            void baseActions.updateItem('workflows', { id: wf.id, subCategories: { ...existing, [key]: subCategory } }, 'Workflow');
         },
         // ─── V4 (V-DOC-3): the remaining cast-hidden members ────────────
         // Real implementations where a safe, honest one exists; honest

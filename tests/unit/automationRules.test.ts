@@ -21,8 +21,8 @@
  *   - dispatch writes an automation_dispatch_log ledger row keyed
  *     rule:<id> with periodKey "once" (the once-per-rule-per-entity
  *     idempotency contract)
- *   - generate_document is honestly non-executing (outcome
- *     skipped_unsupported — never a silent no-op)
+ *   - generate_document schedules the blueprint draft action (outcome
+ *     scheduled_document — the review-gated DraftPro engine, never silent)
  *   - the property_* triggers are NOT executed here (owned by the Atrium
  *     engine — the single-orchestration-point directive)
  *   - getRuleActivity is staff-guarded (identity audit)
@@ -60,6 +60,7 @@ import {
     RULE_TRIGGER_TYPES,
     type RuleEventContext,
 } from '../../convex/automationRules';
+import { EVENT_RULE_TRIGGER } from '../../convex/workflowEvents';
 import {
     buildLegalPlan,
     buildAtriumPlan,
@@ -301,9 +302,12 @@ describe('automation rules: engine wiring contracts', () => {
         expect(src).toContain('idempotencyKey: ruleDedupKey(');
     });
 
-    it('generate_document is honestly non-executing (skipped_unsupported, never silent)', () => {
+    it('generate_document schedules the blueprint draft action (review-gated, never silent)', () => {
         const src = engine();
-        expect(src).toContain('skipped_unsupported');
+        expect(src).toContain('internal.automationDocuments.generateDocumentFromRule');
+        expect(src).toContain('outcomes.push("scheduled_document")');
+        // The review gate lives in the executor, not the dispatcher.
+        expect(read('convex/automationDocuments.ts')).toContain('requiresReview: true');
         expect(src).not.toMatch(/generate_document[^]*generateAndSaveDocument/); // no fake generation
     });
 
@@ -427,5 +431,55 @@ describe('practice blueprint: additive + idempotent merge engine', () => {
         // counts are recomputed post-merge, never a naive sum
         expect(merged.counts.contactTypes)
             .toBe(merged.items.filter((i: any) => i.table === 'contactCategories' && !i.duplicate).length);
+    });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Workflow Intelligence (2026-12-17): the seven lifecycle triggers
+// ─────────────────────────────────────────────────────────────────────────────
+describe('lifecycle triggers (Workflow Intelligence)', () => {
+    it('all seven new triggers are executable and matchable', () => {
+        for (const t of ['matter_closed', 'matter_reopened', 'task_completed', 'lead_converted', 'invoice_issued', 'tenancy_allocated', 'tenancy_renewed', 'tenancy_ended']) {
+            expect(isExecutableTrigger(t), t).toBe(true);
+            expect(ruleTriggerMatches({ triggerType: t, triggerValue: 'any' }, { triggerType: t, value: 'whatever' })).toBe(true);
+        }
+    });
+
+    it('task_completed matches by exact priority, like task_overdue', () => {
+        expect(ruleTriggerMatches({ triggerType: 'task_completed', triggerValue: 'High' }, { triggerType: 'task_completed', value: 'High' })).toBe(true);
+        expect(ruleTriggerMatches({ triggerType: 'task_completed', triggerValue: 'High' }, { triggerType: 'task_completed', value: 'Low' })).toBe(false);
+    });
+
+    it('tenancy_ended matches the end reason by forgiving substring', () => {
+        expect(ruleTriggerMatches({ triggerType: 'tenancy_ended', triggerValue: 'move_out' }, { triggerType: 'tenancy_ended', value: 'move_out' })).toBe(true);
+        expect(ruleTriggerMatches({ triggerType: 'tenancy_ended', triggerValue: 'terminated' }, { triggerType: 'tenancy_ended', value: 'terminated_by_landlord' })).toBe(true);
+        expect(ruleTriggerMatches({ triggerType: 'tenancy_ended', triggerValue: 'renewed' }, { triggerType: 'tenancy_ended', value: 'move_out' })).toBe(false);
+    });
+
+    it('closed/reopened/converted/issued ignore the value discriminator', () => {
+        expect(ruleTriggerMatches({ triggerType: 'matter_closed', triggerValue: 'x' }, { triggerType: 'matter_closed', value: 'any' })).toBe(true);
+        expect(ruleTriggerMatches({ triggerType: 'lead_converted', triggerValue: 'x' }, { triggerType: 'lead_converted', value: '' })).toBe(true);
+        expect(ruleTriggerMatches({ triggerType: 'invoice_issued', triggerValue: 'x' }, { triggerType: 'invoice_issued', value: 'any' })).toBe(true);
+    });
+
+    it('tenancy merge fields render (client_name falls back to the tenant)', () => {
+        const vars = ruleMergeVars('Test Firm', {
+            triggerType: 'tenancy_ended',
+            value: 'move_out',
+            entityId: 't1',
+            tenancy: { tenantName: 'Ada Obi', unitLabel: 'Unit 3B', propertyName: 'Marina Court', endReason: 'move_out' },
+        }, null);
+        expect(vars.tenant_name).toBe('Ada Obi');
+        expect(vars.unit_label).toBe('Unit 3B');
+        expect(vars.property_name).toBe('Marina Court');
+        expect(vars.end_reason).toBe('move_out');
+        expect(vars.client_name).toBe('Ada Obi'); // tenancy fallback
+    });
+
+    it('the event catalog and the trigger registry stay in sync', () => {
+        // Every backbone event mapped to a trigger must be executable here.
+        for (const trigger of Object.values(EVENT_RULE_TRIGGER)) {
+            if (trigger !== null) expect(isExecutableTrigger(trigger), String(trigger)).toBe(true);
+        }
     });
 });

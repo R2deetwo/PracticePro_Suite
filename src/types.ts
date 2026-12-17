@@ -630,7 +630,18 @@ export interface DocumentTemplate {
 export interface Lead { id: string; firmId: string; name: string; email: string; status: LeadStatus; createdAt: string; intakeSentAt?: string; intakeSubmittedAt?: string; intakeRecordings?: { dataUrl: string; mimeType: string; }[]; intakeTranscription?: string; isAnalyzing?: boolean; intakeAnalysis?: any; convertedMatterId?: string; }
 export interface Email { id: string; firmId: string; matterId?: string; from: string; to: string[]; subject: string; body: string; timestamp: string; isRead: boolean; attachments?: FileDetails[]; }
 export interface AutomationAction { type: 'create_task' | 'send_email' | 'send_whatsapp' | 'generate_document' | 'notify_slack'; taskTitle?: string; dueInDays?: number; priority?: TaskPriority; emailSubject?: string; emailBody?: string; whatsappMessage?: string; templateId?: string; slackChannel?: string; description?: string; }
-export type AutomationTriggerType = 'matter_stage_change' | 'matter_created' | 'invoice_overdue' | 'lead_created' | 'event_created' | 'task_overdue' | 'document_uploaded' | 'client_onboarding_incomplete' | 'property_rent_due' | 'property_lease_expiring' | 'property_maintenance_reported' | 'property_rent_overdue';
+export type AutomationTriggerType =
+    // Executable Studio triggers (convex/automationRules.ts RULE_TRIGGER_TYPES)
+    | 'matter_stage_change' | 'matter_created' | 'matter_closed' | 'matter_reopened'
+    | 'invoice_overdue' | 'invoice_issued'
+    | 'lead_created' | 'lead_converted'
+    | 'event_created' | 'task_overdue' | 'task_completed'
+    | 'document_uploaded' | 'client_onboarding_incomplete'
+    // Tenancy lifecycle triggers (Atrium parity — executable, surfaced per product)
+    | 'tenancy_allocated' | 'tenancy_renewed' | 'tenancy_ended'
+    // LEGACY (dead — owned by the Atrium automation engine, never executed
+    // here; kept in the union only so historic rows still typecheck)
+    | 'property_rent_due' | 'property_lease_expiring' | 'property_maintenance_reported' | 'property_rent_overdue';
 export interface AutomationRule { id: string; firmId: string; name: string; triggerType: AutomationTriggerType; triggerValue: string; actions: AutomationAction[]; isEnabled: boolean; }
 export interface IntakeFormTemplate { id: string; firmId: string; name: string; description?: string; fields: FormField[]; publicLink: string; responsesCount: number; isEnabled: boolean; }
 export interface FormField { id: string; label: string; type: 'text' | 'email' | 'phone' | 'textarea' | 'date' | 'select' | 'checkbox'; required: boolean; options?: string[]; }

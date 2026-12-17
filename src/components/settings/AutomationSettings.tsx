@@ -151,7 +151,7 @@ const RuleBuilder: React.FC<{
             firmId: coreState.firmDetails.id,
             name,
             triggerType,
-            triggerValue: ['matter_created', 'invoice_overdue', 'lead_created', 'task_overdue', 'document_uploaded', 'client_onboarding_incomplete'].includes(triggerType) ? 'any' : triggerValue,
+            triggerValue: ['matter_created', 'invoice_overdue', 'lead_created', 'task_overdue', 'task_completed', 'document_uploaded', 'client_onboarding_incomplete', 'matter_closed', 'matter_reopened', 'invoice_issued', 'lead_converted'].includes(triggerType) ? 'any' : triggerValue,
             actions: [{
                 type: actionType,
                 taskTitle,
@@ -192,9 +192,14 @@ const RuleBuilder: React.FC<{
                         <select value={triggerType} onChange={e => setTriggerType(e.target.value as any)} className={inputClass}>
                             <option value="matter_stage_change">Matter moves to stage...</option>
                             <option value="matter_created">New Matter is created</option>
+                            <option value="matter_closed">Matter is closed</option>
+                            <option value="matter_reopened">Matter is reopened</option>
                             <option value="invoice_overdue">Invoice becomes overdue</option>
+                            <option value="invoice_issued">Invoice is issued</option>
                             <option value="lead_created">New Lead is created</option>
+                            <option value="lead_converted">Lead is converted to a matter</option>
                             <option value="task_overdue">Task becomes overdue</option>
+                            <option value="task_completed">Task is completed</option>
                             <option value="document_uploaded">Document is uploaded</option>
                             <option value="client_onboarding_incomplete">Client onboarding incomplete (24h)</option>
                             <option value="event_created">Calendar Event Created</option>
@@ -220,6 +225,17 @@ const RuleBuilder: React.FC<{
                             </select>
                         </div>
                     )}
+                    {triggerType === 'task_completed' && (
+                        <div>
+                            <label className="block text-xs mb-1">Task Priority</label>
+                            <select value={triggerValue} onChange={e => setTriggerValue(e.target.value)} className={inputClass}>
+                                <option value="any">Any Priority</option>
+                                <option value="High">High Priority</option>
+                                <option value="Medium">Medium Priority</option>
+                                <option value="Low">Low Priority</option>
+                            </select>
+                        </div>
+                    )}
                 </div>
 
                 <div className="space-y-4">
@@ -231,7 +247,7 @@ const RuleBuilder: React.FC<{
                             <option value="send_email">Send Email (Template)</option>
                             <option value="send_whatsapp">Send WhatsApp Message</option>
 
-                            <option value="generate_document">Generate Document from Template</option>
+                            <option value="generate_document">Draft a document for review (DraftPro engine)</option>
                         </select>
                     </div>
 
@@ -269,9 +285,9 @@ const RuleBuilder: React.FC<{
                         <>
                             <select value={templateId} onChange={e => setTemplateId(e.target.value)} className={inputClass}>
                                 <option value="">-- Select Template --</option>
-                                <option value="temp_retainer">Retainer Agreement</option>
-                                <option value="temp_nda">Non-Disclosure Agreement</option>
-                                <option value="temp_letter">Standard Letter</option>
+                                <option value="temp_retainer">Retainer / Engagement Letter</option>
+                                <option value="temp_letter">Standard Official Letter</option>
+                                <option value="temp_nda">Non-Disclosure Agreement (registry type pending)</option>
                             </select>
                         </>
                     )}

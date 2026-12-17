@@ -5137,10 +5137,37 @@ export const createItem = mutation({
     // AND here: an orchestration error can NEVER fail the user's save.
     // Idempotency: rules dedup per rule+entity in automation_dispatch_log;
     // the ledger dedups per event+entity+day in workflow_events.
-    if (table === "matters" || table === "leads" || table === "events" || table === "documents") {
+    if (table === "matters" || table === "leads" || table === "events" || table === "documents" || table === "invoices") {
       try {
         const entityId = String((dataWithTimestamp as any).id || id);
-        if (table === "matters") {
+        if (table === "invoices") {
+          // Workflow Intelligence: an issued invoice is a recorded lifecycle
+          // event (billing-milestone rules can now react — e.g. thank-you or
+          // receipt-follow-up). The money math itself is untouched: totals
+          // remain the invoiceFinancials contract's alone.
+          const invClient: any = (dataWithTimestamp as any).client && typeof (dataWithTimestamp as any).client === "object" ? (dataWithTimestamp as any).client : {};
+          await dispatchWorkflowEvent(ctx, {
+            firmId: effectiveFirmId,
+            type: "invoice_issued",
+            entityType: "invoice",
+            entityId,
+            title: (dataWithTimestamp as any).invoiceNumber || null,
+            detail: "Invoice issued",
+            ruleEvent: {
+              triggerType: "invoice_issued",
+              value: "any",
+              entityId,
+              invoice: {
+                invoiceNumber: (dataWithTimestamp as any).invoiceNumber || null,
+                total: Number((dataWithTimestamp as any).total_amount ?? (dataWithTimestamp as any).subTotal ?? 0) || null,
+                dueDate: (dataWithTimestamp as any).dueDate || null,
+                matterId: (dataWithTimestamp as any).matterId || (dataWithTimestamp as any).matter?.id || null,
+                clientName: invClient.name || null,
+                clientEmail: invClient.email || null,
+              },
+            },
+          });
+        } else if (table === "matters") {
           await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
             type: "matter_created",
