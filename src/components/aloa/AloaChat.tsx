@@ -328,6 +328,18 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         }
     };
 
+    // Workflow Intelligence (2026-12-17): "Remind me later" is a REAL snooze
+    // now — the insight hides for the window (server-side snoozedUntil) and
+    // resurfaces on its own, instead of a fake dismiss-and-forget.
+    const handleSnoozeInsight = async (insightId: string) => {
+        try {
+            await dismissInsightMutation({ insightId: insightId as any, snoozeMinutes: 120, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined });
+            addToast('Snoozed for 2 hours — it will come back on its own.', { type: 'info' });
+        } catch (e) {
+            console.warn('[Snooze Insight] failed:', e);
+        }
+    };
+
     // ─── Web Fetch Results (for UI display) ──────────────────────────────
     // When ALOA fetches web content (either from URLs in the user's message
     // or from auto-searching in research mode), the results are stored here
@@ -4675,6 +4687,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                             : insight.entityType === 'task' ? 'tasks'
                                             : insight.entityType === 'event' ? 'calendar'
                                             : insight.entityType === 'service_charge' ? 'billing'
+                                            : insight.entityType === 'property' ? 'propertyDetail'
                                             : insight.entityType === 'firm' ? 'dashboard'
                                             : null;
 
@@ -4735,11 +4748,10 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                                                 </svg>
                                                                 Dismiss
                                                             </button>
-                                                            {/* Remind me later — snoozes by dismissing + toast */}
+                                                            {/* Remind me later — a REAL 2-hour snooze that re-arms */}
                                                             <button
                                                                 onClick={() => {
-                                                                    handleDismissInsight(insight._id || insight.id);
-                                                                    addToast('Got it — I\'ll remind you about this later.', { type: 'info' });
+                                                                    handleSnoozeInsight(insight._id || insight.id);
                                                                 }}
                                                                 className="flex items-center justify-center gap-1 px-2 py-1.5 bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 rounded-md text-2xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors border border-amber-200 dark:border-amber-800/50"
                                                                 title="Snooze this insight"

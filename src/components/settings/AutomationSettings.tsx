@@ -6,7 +6,7 @@ import { AutomationRule, TaskPriority, WorkflowDefinition, MatterType, Automatio
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { PlusIcon, TrashIcon, ZapIcon, LockClosedIcon, MailIcon, CalendarIcon, CheckCircleIcon, ChevronRightIcon, EditIcon, ArchiveIcon, DocumentIcon, ChatAltIcon } from '../../constants';
+import { PlusIcon, TrashIcon, ZapIcon, LockClosedIcon, MailIcon, CalendarIcon, CheckCircleIcon, ChevronRightIcon, EditIcon, ArchiveIcon, DocumentIcon, ChatAltIcon, ClockIcon } from '../../constants';
 import { useFeatures } from '../../hooks/useFeatures';
 import { useUI } from '../../contexts/UIContext';
 import { useProduct } from '../../contexts/ProductContext';
@@ -466,6 +466,9 @@ const AutomationSettings: React.FC<AutomationSettingsProps> = ({ rules, workflow
                                 />
                             </SectionErrorBoundary>
                         )}
+                        <SectionErrorBoundary sectionName="Workflow activity">
+                            <WorkflowTimeline firmId={firmId} auth={auth} />
+                        </SectionErrorBoundary>
                         {blueprintIdeas.length > 0 && (
                             <div className="mt-6 p-4 bg-indigo-50/60 dark:bg-indigo-900/10 rounded-lg border border-indigo-100 dark:border-indigo-900/40">
                                 <div className="flex items-center gap-2 mb-2">
@@ -516,6 +519,80 @@ const OUTCOME_LABELS: Record<string, string> = {
     skipped_unsupported: 'action not yet automated',
     no_action: 'no action',
     error: 'error (see console)',
+    // Workflow Intelligence (2026-12-17)
+    scheduled_document: 'document draft scheduled',
+    generated_document: 'document drafted (review pending)',
+    failed_document: 'document generation failed',
+    skipped_unsupported_template: 'template not available yet',
+    skipped_no_matter: 'no matter to attach to',
+    skipped_empty: 'nothing configured for this step',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// WorkflowTimeline — the orchestration execution history (Workflow
+// Intelligence, 2026-12-17). Reads the workflow_events ledger: every matter
+// creation / stage move / close / reopen / archive / restore, task
+// completion, lead conversion, invoice issue and tenancy transition, newest
+// first. Same isolation pattern as RulesListWithActivity — this one query
+// can degrade this one card, never the Settings page.
+// ─────────────────────────────────────────────────────────────────────────────
+const EVENT_TYPE_LABELS: Record<string, string> = {
+    matter_created: 'Matter created',
+    matter_stage_change: 'Stage moved',
+    matter_closed: 'Matter closed',
+    matter_reopened: 'Matter reopened',
+    matter_archived: 'Matter archived',
+    matter_restored: 'Matter restored',
+    task_completed: 'Task completed',
+    lead_created: 'Lead created',
+    lead_converted: 'Lead converted',
+    event_created: 'Event created',
+    document_uploaded: 'Document uploaded',
+    invoice_issued: 'Invoice issued',
+    tenancy_allocated: 'Tenancy allocated',
+    tenancy_renewed: 'Lease renewed',
+    tenancy_ended: 'Tenancy ended',
+};
+
+const WorkflowTimeline: React.FC<{
+    firmId: string;
+    auth: { userEmail?: string; sessionToken?: string };
+}> = ({ firmId, auth }) => {
+    const events = useQuery(
+        api.workflowEvents.getWorkflowEvents,
+        firmId && auth.userEmail ? { firmId, limit: 25, ...auth } : 'skip'
+    ) as any[] | undefined;
+
+    return (
+        <div className="mt-6 pt-4 border-t border-slate-200 dark:border-zinc-700">
+            <div className="flex items-center gap-2 mb-3">
+                <ClockIcon className="w-3.5 h-3.5 text-slate-400" />
+                <p className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">Workflow Activity</p>
+            </div>
+            <p className="text-2xs text-slate-500 dark:text-zinc-400 mb-3">
+                The live orchestration history — every lifecycle transition the firm's rules and workflows can react to.
+            </p>
+            {!events ? (
+                <p className="text-2xs text-slate-300 dark:text-zinc-600">loading activity…</p>
+            ) : events.length === 0 ? (
+                <p className="text-2xs text-slate-400 dark:text-zinc-500">No lifecycle events recorded yet.</p>
+            ) : (
+                <ul className="space-y-1.5">
+                    {events.map((e) => (
+                        <li key={e._id || e.dedupKey} className="flex items-start gap-2 text-2xs">
+                            <span className="flex-shrink-0 w-1.5 h-1.5 mt-1.5 rounded-full bg-primary-400" />
+                            <span className="text-slate-600 dark:text-zinc-300">
+                                <span className="font-bold text-slate-700 dark:text-zinc-200">{EVENT_TYPE_LABELS[e.type] || e.type}</span>
+                                {e.title ? <span> — {String(e.title).slice(0, 80)}</span> : null}
+                                {e.detail ? <span className="text-slate-400 dark:text-zinc-500"> · {String(e.detail).slice(0, 80)}</span> : null}
+                                <span className="text-slate-300 dark:text-zinc-600"> · {new Date(Number(e.createdAt || Date.now())).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
 };
 
 const RulesListWithActivity: React.FC<{

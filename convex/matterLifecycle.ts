@@ -642,6 +642,51 @@ export const restoreMatter = mutation({
   },
 });
 
+
+// ─── WORKFLOW INTELLIGENCE: stage-duration analytics (pure, 2026-12-17) ──────
+/**
+ * stageDurationStats — turn a matter's stageHistory rows (matterStageHistory,
+ * by_matter newest-last) into per-visit durations in days. The pure core of
+ * "how long does THIS firm's 'Trial' stage actually take" — the signal the
+ * stalled-matter detector historically lacked (wall-clock only). Pure and
+ * unit-tested; consumers (reports, ALOA context) read it via
+ * getMatterStageHistory. A stage with no exit yet reports `days: null` and
+ * `current: true`.
+ */
+export interface StageVisit {
+  stage: string;
+  enteredAt: string | null;
+  exitedAt: string | null;
+  days: number | null;
+  current: boolean;
+}
+
+export function stageDurationStats(
+  rows: Array<{ fromStage?: string | null; toStage?: string | null; changedAt?: string | null }>,
+  nowMs: number = Date.now(),
+): StageVisit[] {
+  const visits: StageVisit[] = [];
+  const ts = (v: string | null | undefined): number | null => {
+    if (!v) return null;
+    const t = new Date(v).getTime();
+    return Number.isNaN(t) ? null : t;
+  };
+  for (let i = 0; i < rows.length; i++) {
+    const to = String(rows[i]?.toStage || "").trim();
+    if (!to) continue;
+    const enteredAt = ts(rows[i]?.changedAt);
+    const exit = ts(rows[i + 1]?.changedAt);
+    if (exit !== null && enteredAt !== null) {
+      visits.push({ stage: to, enteredAt: rows[i]?.changedAt ?? null, exitedAt: rows[i + 1]?.changedAt ?? null, days: Math.max(0, (exit - enteredAt) / 86400000), current: false });
+    } else if (enteredAt !== null) {
+      visits.push({ stage: to, enteredAt: rows[i]?.changedAt ?? null, exitedAt: null, days: null, current: true });
+    } else {
+      visits.push({ stage: to, enteredAt: null, exitedAt: null, days: null, current: i === rows.length - 1 });
+    }
+  }
+  return visits;
+}
+
 // ─── Assignment (V-MATTER-9, V-MATTER-15, V-MATTER-17) ──────────────────────
 
 /**

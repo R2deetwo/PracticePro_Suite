@@ -38,6 +38,7 @@ import { resolveUserBySessionToken, hashSessionToken } from "./sessions";
 // are dispatched from createItem/updateItem below; time-based triggers
 // run in the ruleEngineSweep cron — convex/automationRules.ts).
 import { dispatchWorkflowEvent, emitTaskCompletedIfClosed } from "./workflowEvents";
+import { taskOverdueNotificationLink, LEASE_EXPIRY_WINDOW_DAYS } from "./proactive";
 import { notifyFounders } from "./founderNotifications";
 import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
@@ -9432,6 +9433,12 @@ export const scanTaskHalfwayReminders = internalMutation({
     }
 
     // Also check for overdue tasks (due date passed, not done)
+    // Workflow Intelligence (2026-12-17): this pass and the 6-hourly
+    // scanDeadlines used to ring the bell TWICE for the same overdue task
+    // (independent dedup). Both now attach the SHARED
+    // taskOverdueNotificationLink and check for it first — one notification
+    // per recipient per day no matter which scanner gets there first.
+    const overdueDayKey = new Date(now).toISOString().split("T")[0];
     for (const taskRaw of allTasks) {
       const task = taskRaw as any;
       if (task.dueDate && task.status !== 'done' && task.status !== 'pending_verification' && !task.overdueNotificationSent) {
@@ -9439,20 +9446,28 @@ export const scanTaskHalfwayReminders = internalMutation({
         if (now > dueDate) {
           // Notify the task creator that the task is overdue
           if (task.creatorId) {
-            const notificationId = crypto.randomUUID();
-            await ctx.db.insert("notifications", {
-              id: notificationId,
-              firmId: task.firmId,
-              userId: task.creatorId,
-              title: "Task Overdue",
-              message: `"${task.title}" is past its due date and hasn't been completed.`,
-              type: "task_overdue",
-              isRead: false,
-              link: { view: "tasks", id: task.id || task._id.toString(), context: { taskId: task.id } },
-              timestamp: Date.now(),
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            });
+            const overdueLink = taskOverdueNotificationLink(String(task.id || task._id), overdueDayKey);
+            const alreadyNotified = await ctx.db
+              .query("notifications")
+              .withIndex("by_user", (q: any) => q.eq("userId", String(task.creatorId)))
+              .filter((q: any) => q.eq(q.field("link"), overdueLink as any))
+              .first();
+            if (!alreadyNotified) {
+              const notificationId = crypto.randomUUID();
+              await ctx.db.insert("notifications", {
+                id: notificationId,
+                firmId: task.firmId,
+                userId: task.creatorId,
+                title: "Task Overdue",
+                message: `"${task.title}" is past its due date and hasn't been completed.`,
+                type: "task_overdue",
+                isRead: false,
+                link: overdueLink,
+                timestamp: Date.now(),
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+              });
+            }
           }
           await ctx.db.patch(task._id, { overdueNotificationSent: true } as any);
         }
@@ -9885,7 +9900,11 @@ export const scanLeaseExpiries = internalMutation({
   handler: async (ctx) => {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
-    const thresholds = [30, 60, 90]; // days
+    // Workflow Intelligence (2026-12-17): the alert ladder is derived from
+    // the ONE lease-expiry definition (proactive.LEASE_EXPIRY_WINDOW_DAYS)
+    // instead of a private [30,60,90] — same behavior, single source of
+    // truth (ascending, so the "closest threshold only" break stays exact).
+    const thresholds = [...Object.values(LEASE_EXPIRY_WINDOW_DAYS)].sort((a, b) => a - b) as number[];
 
     const allProperties = await ctx.db.query("properties").take(2000);
 
