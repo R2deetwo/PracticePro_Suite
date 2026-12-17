@@ -1,4 +1,58 @@
 ---
+Task ID: workflow-intelligence-deploy (production promotion of Workflow Intelligence & Orchestration)
+Agent: Super Z (main)
+Date: 2026-12-17
+
+Task: Production promotion of feat/workflow-intelligence (the four-round
+Workflow Intelligence & Orchestration implementation) to production, after
+the DraftPro rebuild had already been promoted earlier the same day.
+
+Work Log:
+- SANDBOX RECYCLE RECOVERY: the local clone was wiped between sessions;
+  re-cloned from origin — nothing was lost, the branch had been pushed
+  (c7dc0887 = 4 rounds + consolidated report).
+- INTEGRATION: origin/main had moved (documents workspace UX overhaul
+  8dca8bf4 + CI version bumps). Merged main into feat/workflow-intelligence
+  (clean, file sets disjoint) and re-ran ALL gates on the merged tree in a
+  fresh clone: tsc 0, vitest 6,086 passed + 1 skipped (324 files), eslint +
+  all writer guards green, ui-primitives ratchet IMPROVED 2145 -> 2131 (the
+  overhaul paid down 14 raw-element debts; tighter baseline committed),
+  production build green.
+- MERGE -> MAIN: 02be9600 (promote merge).
+- PROMOTE DISPATCH LESSON: the production-deploy workflow's checkout step
+  cannot resolve a SHORT sha ("A branch or tag with the name '02be9600'
+  could not be found") — the workflow_dispatch input must be the full
+  40-char sha (or blank for latest main). First dispatch failed at checkout
+  (run 50038601450); re-dispatched with the full sha (run 50038763992) —
+  SUCCESS: Vercel + Convex deployed and live-verified serving 02be9600.
+- PRE-EXISTING MAIN RED CAUGHT: the Tests CI on the promoted sha failed at
+  the design-token gate (a Tests-workflow step, NOT part of `npm run lint`):
+  8dca8bf4 (documents UX overhaul, landed on main WITHOUT its Tests gate)
+  grew arbitrary text-[Npx] 72 -> 88. Fixed by migrating all 16 new sites in
+  DocumentDetailView / DocumentPreviewModal / fileManagerParts /
+  viewerControls / PdfViewer onto the compiled scale (text-[10px] ->
+  text-2xs exact; text-[11px]/[13px] -> text-xs) — ratchet held 72/72
+  (121427eb). Raced two more concurrent main pushes mid-fix (the expanded
+  reader image/DOCX surfaces b59c67e6 + CI bump bots); merged both, kept
+  the scale-migrated badge, re-verified: Tests run 50041070631 GREEN on
+  b0ce3082.
+- RE-PROMOTE: dispatched for b0ce3082 (run 50041596417) — SUCCESS. The
+  workflow's own verification watched production flip from the concurrent
+  b59c67e6 promote to b0ce3082 and probed healthy; Convex production
+  backend answered a live query. Independent probe: version.json serves
+  sha b0ce3082…, status healthy, apk 1.0.1070.
+- CLOUDFLARE MIRROR SKIPPED (pre-existing, NOT caused by this deploy): the
+  CLOUDFLARE_API_TOKEN secret is expired/invalid ("Invalid API Token" /
+  "Invalid access token", error 9109) so the workers.dev mirror still
+  serves the 2026-09-18 sha (04d798b3, v1.0.635). OWNER ACTION: rotate
+  CLOUDFLARE_API_TOKEN (Edit Cloudflare Workers template, account-scoped)
+  and re-run the promote; restore steps are printed in the run summary.
+
+Result: production serves Workflow Intelligence & Orchestration + DraftPro
+rebuild + documents workspace overhaul on the same verified tree.
+
+---
+---
 Task ID: workflow-intelligence (audit → architecture → 4-round single-pass implementation)
 Agent: Super Z (main)
 Date: 2026-12-17
