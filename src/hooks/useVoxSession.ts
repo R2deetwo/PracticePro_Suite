@@ -213,19 +213,45 @@ export function useVoxSession() {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setState((s) => ({ ...s, phase: "queued", energy: 0 }));
     } else {
+      // PHASE V (ALOA audit §6, 2026-11-17): the session-readiness poll gains
+      // the quick-capture discipline — a MISS cap (3 consecutive failures
+      // stop the ticking; permanent finalize failures can no longer run
+      // forever) and an explicit 'failed' handling (the old poll only
+      // recognised 'ready', so a server-side finalize failure kept the UI
+      // in processing forever).
+      let pollMisses = 0;
       pollRef.current = window.setInterval(() => {
         const cid = activeIdRef.current;
         if (!cid) return;
         getVoxSession(cid)
           .then((session) => {
+            pollMisses = 0;
             if (session?.status === "ready") {
               if (pollRef.current) window.clearInterval(pollRef.current);
               pollRef.current = null;
               activeIdRef.current = null;
               setState((s) => ({ ...s, phase: "ready", session }));
+            } else if (session?.status === "failed") {
+              if (pollRef.current) window.clearInterval(pollRef.current);
+              pollRef.current = null;
+              activeIdRef.current = null;
+              setState((s) => ({
+                ...s,
+                phase: "error",
+                error: session.error || session.synthesisError || "Processing this session failed — the recording is safe on the server.",
+              }));
             }
           })
-          .catch(() => undefined);
+          .catch(() => {
+            pollMisses += 1;
+            if (pollMisses >= 3 && pollRef.current) {
+              window.clearInterval(pollRef.current);
+              pollRef.current = null;
+              // Honest park: the session row is on the server; reopening the
+              // conversation re-reads it instead of ticking forever.
+              setState((s) => (s.phase === "processing" ? { ...s, phase: "queued" } : s));
+            }
+          });
       }, 4000);
     }
   }, []);

@@ -83,6 +83,17 @@ import {
   isMultiSpeakerSet,
   type SpeakerTurnSet,
 } from "../../services/voice/draftUtils";
+// Vox provenance round (owner spec 2026-12-03): matter-anchored adjourned
+// titles, the "Matter adjourned to …" line, canonical COURT HEARING type and
+// event provenance fields — all deterministic, shared with Event Details.
+import {
+  canonicalEventTypeName,
+  courtModeEligibility,
+  isCourtTypeName,
+  matterAdjournedLine,
+  matterAnchoredCourtTitle,
+  stripAttributionClauses,
+} from "../../utils/courtEventLabels";
 // VOICE → DRAFTPRO PIPELINE (owner spec 2026-11-19): the Drafting Blueprint
 // card — deterministic taxonomy + assembly replace the old free-text brief.
 import { DOCUMENT_TYPE_LABELS, DOCUMENT_TYPES } from "../../legal/drafting/documentTypes";
@@ -91,6 +102,11 @@ import { hydrate } from "../../legal/drafting/hydrate";
 import { computeMissingFields } from "../../legal/drafting/assemble";
 import { generateDraftBundle } from "../../services/draftProBlueprintService";
 import { saveDraft } from "../../utils/draftSession";
+// ROUND 54 (owner spec 2026-12-07, unified dates): Lagos-anchored composition
+// + the duplicate-sitting guard for dictated diary entries.
+import { composeLagosEventDate, lagosDayKeyOf } from "../../utils/lagosDate";
+import { findActiveCourtEventOnDay, isCourtTypeLike } from "../../utils/courtDateSync";
+import { useRecordProceeding } from "../../hooks/useRecordProceeding";
 import { openDraftProNewTab, isMobileOrNative } from "../../utils/tabNavigation";
 import {
   addDictionaryTerms,
@@ -101,6 +117,18 @@ import {
   type TriageEventDraft,
 } from "../../services/voice/voiceCaptureService";
 import { QuickAskActions } from "./QuickAskActions";
+import { getEventTypeColorClass } from "../../utils/colorUtils";
+
+// ─── ROUND 57 (owner spec 2026-12-09, contrast chunk) ──────────────────────
+// High-contrast overrides for outline buttons riding on the light/tan tinted
+// proposal cards: a stronger border and dark text instead of the shared
+// BTN_OUTLINE's slate-300/slate-700, which sat low-contrast on *-50/60
+// surfaces. `!` utilities win over the variant token (plain class join).
+// (The plain dark:text-zinc-100 twin keeps the dark-mode uniformity gate
+// satisfied; the ! twin actually wins the specificity contest with the
+// BTN_OUTLINE token. slate-200 hover — not slate-100 — for the same reason.)
+const CONTRAST_OUTLINE =
+  "!border-slate-400 !text-slate-900 hover:!bg-slate-200 dark:text-zinc-100 dark:!text-zinc-100 dark:!border-zinc-500 dark:hover:!bg-zinc-800";
 
 interface TriageCardProps {
   capture: CaptureProjection;
@@ -134,17 +162,57 @@ interface TriageCardProps {
    *  speaking. The parent records the instruction clip and splices the
    *  rewritten passage back into [start, end). */
   onEditSelection?: (start: number, end: number) => void;
+  /** ROUND 37 (owner spec 2026-11-30): the firm calendar's colour-coded
+   *  dots for a date (dateISO → distinct event-type colours + item count) —
+   *  the same indicator grammar as the Dashboard calendar, rendered under
+   *  the date fields so the lawyer sees what that day already carries. */
+  dateDots?: (dateISO: string) => { colors: string[]; count: number } | null;
 }
 
-/** Coerce an LLM-extracted event type to a type the firm actually has. */
+/** The colour-coded dots under a date field (Dashboard calendar grammar). */
+const DateDots: React.FC<{
+  dateISO?: string;
+  dateDots?: (dateISO: string) => { colors: string[]; count: number } | null;
+}> = ({ dateISO, dateDots }) => {
+  if (!dateISO || !dateDots) return null;
+  const dots = dateDots(dateISO);
+  if (!dots || dots.count === 0) return null;
+  return (
+    <p
+      className="flex items-center gap-1 text-3xs text-slate-400 dark:text-zinc-500"
+      title={`${dots.count} item${dots.count === 1 ? "" : "s"} already on this date`}
+    >
+      <span className="flex items-center gap-0.5" aria-hidden="true">
+        {dots.colors.slice(0, 4).map((color, i) => (
+          <span key={i} className={`w-1.5 h-1.5 rounded-full ${getEventTypeColorClass(color)}`} />
+        ))}
+      </span>
+      {dots.count} item{dots.count === 1 ? "" : "s"} on this date
+    </p>
+  );
+};
+
+/** Coerce an LLM-extracted event type to a type the firm actually has.
+ * Court appearances additionally canonicalize to the firm's "Court
+ * Hearing" type (owner spec 2026-12-03) — a court event is never saved as a
+ * bare "Court" type when "Court Hearing" exists, so badges can't mix. */
 function coerceEventType(type: string | undefined, eventTypeNames: string[]): string {
   if (!type) return eventTypeNames[0] || "Meeting";
   const exact = eventTypeNames.find((t) => t.toLowerCase() === type.toLowerCase());
-  if (exact) return exact;
+  if (exact) {
+    // A firm type that IS a court alias still prefers the canonical label.
+    return canonicalEventTypeName(exact, eventTypeNames.map((name) => ({ name })));
+  }
+  if (isCourtTypeName(type)) {
+    // Court alias that isn't an exact firm type → the canonical court type.
+    const canonical = canonicalEventTypeName(type, eventTypeNames.map((name) => ({ name })));
+    if (canonical !== type) return canonical;
+  }
   const partial = eventTypeNames.find(
     (t) => t.toLowerCase().includes(type.toLowerCase()) || type.toLowerCase().includes(t.toLowerCase())
   );
-  return partial || eventTypeNames[0] || "Meeting";
+  if (partial) return canonicalEventTypeName(partial, eventTypeNames.map((name) => ({ name })));
+  return eventTypeNames[0] || "Meeting";
 }
 
 /** Tomorrow's date (local) as YYYY-MM-DD — the quick-schedule default. */
@@ -171,12 +239,14 @@ export const TriageCard: React.FC<TriageCardProps> = ({
   onToggleSource,
   addMoreDisabled,
   onEditSelection,
+  dateDots,
 }) => {
   const { addToast, navigateTo } = useUI();
   const actions = useDataActions();
   const { coreState } = useCoreState();
   const { currentUser } = useAuth();
   const { appState } = useDataState();
+  const recordProceeding = useRecordProceeding();
 
   const triage = capture.triageMeta || {};
 
@@ -342,6 +412,19 @@ export const TriageCard: React.FC<TriageCardProps> = ({
   const [savedNote, setSavedNote] = useState(false);
   const [savedNotePageId, setSavedNotePageId] = useState<string | null>(null);
   const [savedEvents, setSavedEvents] = useState<string[]>([]);
+  // ── ROUND 55 (owner report: reopening a saved note re-prompted every
+  //    candidate): the ALREADY-SAVED event ids by draft key (title+day) —
+  //    read back from the capture's persisted links + the events store, so
+  //    a reopened card shows "Saved" rows with an Update action instead of
+  //    re-offering them, and only NEW candidates surface Add buttons.
+  const [savedEventIds, setSavedEventIds] = useState<Record<string, string>>({});
+  // ── ROUND 55 (owner spec §3a): guard against accidental re-filing — a
+  // matter change on a note that ALREADY belongs to a matter (or already
+  // has saved items) asks for a brief confirmation first: associated items
+  // MOVE with the newly selected matter.
+  const [matterMoveConfirm, setMatterMoveConfirm] = useState<{ from: string; to: string } | null>(null);
+  const [matterMoving, setMatterMoving] = useState(false);
+  const linkedItemsExist = Boolean(capture.matterId) || Boolean(capture.notePageId) || Boolean(capture.eventId) || savedNote || savedEvents.length > 0;
   const [askResult, setAskResult] = useState<QuickAskResult | null>(null);
   const [asking, setAsking] = useState(false);
   const [unifiedBusy, setUnifiedBusy] = useState(false);
@@ -377,9 +460,34 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       dateISO: tomorrowISO(),
       time: "09:00",
     });
-    setSavedNote(false);
-    setSavedNotePageId(null);
-    setSavedEvents([]);
+    // ── ROUND 55 (owner spec §3a/§3b): READ the persisted links back —
+    // a capture that already belongs to a matter shows THAT matter under
+    // File under matter (never "standalone"), a saved note shows as saved,
+    // and diary entries already created from this transcript show as
+    // Saved with Update — only genuinely new candidates prompt Add.
+    const persistedMatterId = String(capture.matterId || "");
+    setSelectedMatterId(persistedMatterId || preselectedMatterId);
+    setSavedNote(Boolean(capture.notePageId));
+    setSavedNotePageId(capture.notePageId || null);
+    const transcriptKey = String(capture.verbatimText || "").slice(0, 400);
+    const ids: Record<string, string> = {};
+    if (transcriptKey) {
+      for (const e of ((appState.events as any[]) || [])) {
+        if (String(e.rawTranscript || "").slice(0, 400) === transcriptKey && e.id) {
+          const day = lagosDayKeyOf(String(e.date || "")) || "";
+          ids[`${String(e.title || "")}${day}`] = String(e.id);
+        }
+      }
+    }
+    if (capture.eventId && Object.keys(ids).length === 0) {
+      const linked = ((appState.events as any[]) || []).find((e) => String(e.id) === String(capture.eventId));
+      if (linked) {
+        const day = lagosDayKeyOf(String(linked.date || "")) || "";
+        ids[`${String(linked.title || "")}${day}`] = String(linked.id);
+      }
+    }
+    setSavedEventIds(ids);
+    setSavedEvents(Object.keys(ids));
     setAskResult(null);
     setAdjournedAdded(false);
     setConfirmDiscard(false);
@@ -393,6 +501,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     setBlueprintExpanded(false);
     setBlueprintReliefsText("");
     setGeneratingMsg("");
+    setMatterMoveConfirm(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capture.clientLocalId]);
 
@@ -476,6 +585,88 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     }
   };
 
+  // ── ROUND 55 (owner spec §3a): the guarded matter reassignment. Confirm
+  // moves the capture AND every item already saved from it (the case note
+  // page + the diary entries this transcript created) under the newly
+  // selected matter — the warning said they move, so they really move.
+  const handleSelectMatter = (value: string) => {
+    if (value === selectedMatterId) return;
+    if (linkedItemsExist) {
+      setMatterMoveConfirm({ from: selectedMatterId, to: value });
+      return;
+    }
+    setSelectedMatterId(value);
+  };
+
+  const confirmMatterMove = async (): Promise<void> => {
+    if (!matterMoveConfirm) return;
+    const to = matterMoveConfirm.to;
+    const toLabel = to ? matters.find((m) => m.id === to)?.title || "the selected matter" : "standalone (no matter)";
+    setMatterMoving(true);
+    try {
+      const moveIds = new Set<string>(Object.values(savedEventIds));
+      if (capture.eventId) moveIds.add(String(capture.eventId));
+      for (const id of moveIds) {
+        await actions.updateItem("events", { id, matterId: to || null }, "Diary entry");
+      }
+      if (savedNotePageId) {
+        await actions.updateItem("notePages", { id: savedNotePageId, matterId: to || null }, "Case Note");
+      }
+      await linkCapture({
+        clientLocalId: capture.clientLocalId,
+        matterId: to || undefined,
+        ...(savedNotePageId ? { notePageId: savedNotePageId } : {}),
+      }).catch(() => undefined);
+      setSelectedMatterId(to);
+      setMatterMoveConfirm(null);
+      addToast(`Filed under ${toLabel} — saved items moved with it.`, { type: "success" });
+    } catch (err: any) {
+      addToast(err?.message || "Could not move the items — try again.", { type: "error" });
+    } finally {
+      setMatterMoving(false);
+    }
+  };
+
+  // ── ROUND 55 (owner spec §3b): already-saved diary drafts show an Update
+  // action — editing the inline fields persists onto the SAME event instead
+  // of creating a duplicate row.
+  const handleUpdateEvent = async (draft: {
+    title: string;
+    type?: string;
+    dateISO: string;
+    time: string;
+    location?: string;
+    note?: string;
+  }): Promise<void> => {
+    const key = draft.title + draft.dateISO;
+    const eventId = savedEventIds[key];
+    if (!eventId) return;
+    const time = draft.time && /^\d{2}:\d{2}$/.test(draft.time) ? draft.time : "09:00";
+    const date = composeLagosEventDate(draft.dateISO, time);
+    if (!date || isNaN(new Date(date).getTime())) {
+      addToast("That date could not be parsed — adjust it and try again.", { type: "error" });
+      return;
+    }
+    try {
+      await actions.updateItem(
+        "events",
+        {
+          id: eventId,
+          title: draft.title,
+          type: coerceEventType(draft.type, eventTypeNames),
+          date,
+          ...(draft.location ? { location: draft.location } : {}),
+          ...(draft.note ? { note: draft.note } : {}),
+          updatedAt: new Date().toISOString(),
+        },
+        "Diary entry"
+      );
+      addToast("Diary entry updated.", { type: "success" });
+    } catch (err: any) {
+      addToast(err?.message || "Could not update the entry.", { type: "error" });
+    }
+  };
+
   const handleAddEvent = async (draft: {
     title: string;
     type?: string;
@@ -483,6 +674,10 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     time: string;
     location?: string;
     note?: string;
+    /** Vox provenance (owner spec 2026-12-03): the raw dictated transcript
+     * the entry came from — persisted on the event so Event Details can
+     * trace it back to Vox. */
+    rawTranscript?: string | null;
   }): Promise<boolean> => {
     if (!draft.title?.trim() || !draft.dateISO) {
       addToast("Pick a date for the entry first.", { type: "info" });
@@ -491,12 +686,32 @@ export const TriageCard: React.FC<TriageCardProps> = ({
     const key = draft.title + draft.dateISO;
     if (savedEvents.includes(key)) return true;
     const time = draft.time && /^\d{2}:\d{2}$/.test(draft.time) ? draft.time : "09:00";
-    const date = new Date(`${draft.dateISO}T${time}:00`);
-    if (isNaN(date.getTime())) {
+    // ROUND 54 (unified dates): the dictated instant is composed on the LAGOS
+    // wall clock (+01:00) — the same clock time on every device, zero drift.
+    const date = composeLagosEventDate(draft.dateISO, time);
+    if (!date || isNaN(new Date(date).getTime())) {
       addToast("That date could not be parsed — adjust it and try again.", { type: "error" });
       return false;
     }
     try {
+      const coercedType = coerceEventType(draft.type, eventTypeNames);
+      // ROUND 54 (unified dates): NO DUPLICATE SITTINGS — a court-type entry
+      // for a matter on a day an active court event already occupies is
+      // refused with that row named (the same guard Court Mode applies).
+      if (isCourtTypeLike(coercedType) && selectedMatterId) {
+        const existing = findActiveCourtEventOnDay(
+          (appState.events as any[]) || [],
+          selectedMatterId,
+          draft.dateISO,
+        );
+        if (existing) {
+          addToast(
+            `A court event for this matter is already on ${draft.dateISO} ("${existing.title}") — not adding a duplicate sitting.`,
+            { type: "info", duration: 7000 },
+          );
+          return false;
+        }
+      }
       const created: any = await actions.addItem(
         "events",
         {
@@ -506,18 +721,31 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           // dump. eventDescriptionFrom prefers the (inline-edited) note and
           // falls back to the meta-stripped draft.
           description: eventDescriptionFrom(draft.note, displayText),
-          type: coerceEventType(draft.type, eventTypeNames),
-          date: date.toISOString(),
-          endDate: new Date(date.getTime() + 60 * 60 * 1000).toISOString(),
+          type: coercedType,
+          date,
+          endDate: new Date(new Date(date).getTime() + 60 * 60 * 1000).toISOString(),
           matterId: selectedMatterId || undefined,
           matterTitle: matters.find((m) => m.id === selectedMatterId)?.title,
           status: "Active",
+          // ROUND 48 (owner spec 2026-12-03, CHECK DATES §1): the creator
+          // stamp — My-diary ownership keys on it (the server re-stamps on
+          // createItem, this keeps the optimistic row correct immediately).
+          created_by: currentUser?.id,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
+          // Vox provenance (owner spec 2026-12-03): every quick-capture
+          // diary entry carries where it came from — the raw transcript,
+          // the Vox surface, the mode — so Event Details can trace back to
+          // Vox, re-run extraction, and open Court Mode for the matter.
+          rawTranscript: draft.rawTranscript ?? (verbatimText || null),
+          voxSurface: "quick_capture",
+          voxMode: "dictate",
+          courtModeEligible: courtModeEligibility(coercedType, draft.title, draft.location),
         },
         draft.title || "Calendar entry"
       );
       setSavedEvents((prev) => [...prev, key]);
+      if (created?.id) setSavedEventIds((prev) => ({ ...prev, [key]: String(created.id) }));
       await linkCapture({
         clientLocalId: capture.clientLocalId,
         eventId: created?.id,
@@ -1023,7 +1251,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
               Conversation — {new Set(speakerSet.turns.map((t) => t.speakerId)).size} speakers ·{" "}
               {speakerSet.turns.length} turns
             </span>
-            <span className="text-2xs text-slate-500 dark:text-zinc-400">
+            <span className="text-2xs text-slate-700 dark:text-zinc-300">
               Tap a name to relabel or merge — the draft updates everywhere.
             </span>
           </div>
@@ -1275,7 +1503,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       {proposals ? (
         <div className="flex flex-col gap-2">
           {proposals.newMatter && !dismissedProposals.includes("newMatter") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-violet-200 bg-violet-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-violet-300 bg-violet-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-violet-700">
@@ -1284,7 +1512,9 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 mt-0.5 break-words">
                     {proposals.newMatter.title}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {/* ROUND 57 (contrast chunk): dark secondary text on the
+                      light tinted card — slate-700/zinc-300, not 500/400. */}
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {[
                       proposals.newMatter.practiceArea,
                       proposals.newMatter.clientName,
@@ -1305,7 +1535,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss new matter proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-violet-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "newMatter"])}
                   />
                 )}
@@ -1331,6 +1561,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   variant="outline"
                   size="sm"
                   minTouchTarget
+                  className={CONTRAST_OUTLINE}
                   onClick={() => setDismissedProposals((d) => [...d, "newMatter"])}
                 >
                   Link to Existing Matter instead
@@ -1340,7 +1571,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {proposals.contactUpsert && !dismissedProposals.includes("contact") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-sky-200 bg-sky-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-sky-300 bg-sky-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-sky-700">
@@ -1349,7 +1580,8 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 mt-0.5">
                     {proposals.contactUpsert.name}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {/* ROUND 57 (contrast chunk): dark secondary text. */}
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {[
                       proposals.contactUpsert.phone,
                       proposals.contactUpsert.email,
@@ -1371,7 +1603,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss contact proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-sky-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "contact"])}
                   />
                 )}
@@ -1389,7 +1621,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 disabled={appliedProposal === "contact"}
                 loading={proposalBusy === "contact"}
                 onClick={() => void applyContactUpsert()}
-                className="self-start"
+                className={`self-start ${appliedProposal === "contact" ? "" : CONTRAST_OUTLINE}`}
               >
                 {appliedProposal === "contact"
                   ? "Contact saved"
@@ -1401,7 +1633,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {proposals.propertyNote && !dismissedProposals.includes("propertyNote") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-teal-200 bg-teal-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-teal-300 bg-teal-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-teal-700">
@@ -1430,7 +1662,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss property note proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-teal-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "propertyNote"])}
                   />
                 )}
@@ -1446,7 +1678,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 disabled={appliedProposal === "propertyNote"}
                 loading={proposalBusy === "propertyNote"}
                 onClick={() => void applyPropertyNote()}
-                className="self-start"
+                className={`self-start ${appliedProposal === "propertyNote" ? "" : CONTRAST_OUTLINE}`}
               >
                 {appliedProposal === "propertyNote" ? "Note logged" : "Log Property Note"}
               </Button>
@@ -1454,7 +1686,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {activeBlueprint && !dismissedProposals.includes("draft") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-indigo-300 bg-indigo-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-indigo-700">
@@ -1467,7 +1699,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                           .join(" → ")
                       : "Document type needed"}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {matters.find((m) => m.id === selectedMatterId)?.title ? (
                       <>Linked: {matters.find((m) => m.id === selectedMatterId)!.title}</>
                     ) : activeBlueprint.matchConfidence > 0 ? (
@@ -1488,7 +1720,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss drafting blueprint"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-indigo-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "draft"])}
                   />
                 )}
@@ -1504,7 +1736,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                       variant="outline"
                       size="sm"
                       onClick={() => setSelectedMatterId(alt.matterId)}
-                      className="!rounded-full !text-2xs !font-medium !text-indigo-700 !border-indigo-200 hover:!bg-indigo-100 truncate max-w-[220px]"
+                      className="!rounded-full !text-2xs !font-medium !text-indigo-700 !border-indigo-300 hover:!bg-indigo-100 truncate max-w-[220px]"
                       title={`Link to ${alt.label}`}
                     >
                       Link: {alt.label} ({Math.round(alt.score * 100)}%)
@@ -1542,7 +1774,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
               ) : null}
 
               {/* Missing fields count (computed in code — AC2.5). */}
-              <p className="text-2xs text-slate-500 dark:text-zinc-400">
+              <p className="text-2xs text-slate-700 dark:text-zinc-300">
                 {blueprintMissingCount > 0
                   ? `${blueprintMissingCount} field${blueprintMissingCount === 1 ? "" : "s"} to fill — placeholders stay clickable in DraftPro.`
                   : "All critical fields sourced from the file record."}
@@ -1669,7 +1901,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   </Button>
                 </div>
               ) : (
-                <p className="text-2xs text-slate-500 dark:text-zinc-400">
+                <p className="text-2xs text-slate-700 dark:text-zinc-300">
                   Opened in DraftPro — fill the placeholder pills and export.
                 </p>
               )}
@@ -1677,7 +1909,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
           ) : null}
 
           {proposals.financialEntry && !dismissedProposals.includes("financial") ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+            <div className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-xs font-bold uppercase tracking-wide text-amber-700">
@@ -1689,7 +1921,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                       : `${proposals.financialEntry.currency} `}
                     {proposals.financialEntry.amount.toLocaleString()}
                   </p>
-                  <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {proposals.financialEntry.description}
                     {proposals.financialEntry.matterId
                       ? ` · ${
@@ -1709,7 +1941,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss financial entry proposal"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 hover:!bg-amber-100 shrink-0"
                     onClick={() => setDismissedProposals((d) => [...d, "financial"])}
                   />
                 )}
@@ -1722,7 +1954,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 disabled={appliedProposal === "financial"}
                 loading={proposalBusy === "financial"}
                 onClick={() => void applyFinancialEntry()}
-                className="self-start"
+                className={`self-start ${appliedProposal === "financial" ? "" : CONTRAST_OUTLINE}`}
               >
                 {appliedProposal === "financial" ? "Entry logged" : "Log Entry"}
               </Button>
@@ -1761,7 +1993,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     iconOnly
                     icon={XMarkIcon}
                     aria-label="Dismiss task update"
-                    className="!text-slate-400 dark:text-zinc-500 shrink-0"
+                    className="!text-slate-600 dark:text-zinc-400 shrink-0"
                     onClick={() => setTaskUpdatesDone((prev) => [...prev, u.itemId])}
                   />
                 </div>
@@ -1839,7 +2071,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     className="!max-w-full"
                     icon={active ? CheckIcon : undefined}
                     title={match.reason || "Matched from your note"}
-                    onClick={() => setSelectedMatterId(match.matterId)}
+                    onClick={() => handleSelectMatter(match.matterId)}
                   >
                     <span className="truncate max-w-[180px]">
                       {matter?.title || "Matter"}
@@ -1861,8 +2093,31 @@ export const TriageCard: React.FC<TriageCardProps> = ({
             aria-label="File under matter"
             options={matterOptions}
             value={selectedMatterId}
-            onChange={(e) => setSelectedMatterId((e.target as HTMLSelectElement).value)}
+            onChange={(e) => handleSelectMatter((e.target as HTMLSelectElement).value)}
           />
+          {capture.matterId && (
+            <p className="text-2xs text-primary-600 dark:text-primary-300 font-semibold" title="This voice note already belongs to a matter">
+              Linked to {matters.find((m) => m.id === capture.matterId)?.title || "a matter"} — changing it moves the saved items too
+            </p>
+          )}
+          {matterMoveConfirm && (
+            <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 text-xs leading-relaxed">
+              <p className="font-bold text-amber-800 dark:text-amber-300">
+                Move this note under “{matterMoveConfirm.to ? matters.find((m) => m.id === matterMoveConfirm.to)?.title || "the selected matter" : "No matter (standalone)"}”?
+              </p>
+              <p className="text-amber-700 dark:text-amber-400/90 mt-1">
+                Associated items and notes already saved from this voice note (the case note, diary entries) will move under the newly selected matter.
+              </p>
+              <div className="flex gap-2 mt-2">
+                <Button variant="primary" size="sm" minTouchTarget disabled={matterMoving} onClick={() => { void confirmMatterMove(); }}>
+                  {matterMoving ? "Moving…" : "Move items"}
+                </Button>
+                <Button variant="outline" size="sm" minTouchTarget disabled={matterMoving} onClick={() => setMatterMoveConfirm(null)}>
+                  Keep {matterMoveConfirm.from ? matters.find((m) => m.id === matterMoveConfirm.from)?.title || "current" : "standalone"}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <p className="text-sm text-slate-500 dark:text-zinc-400">No matters yet — the note will be saved standalone.</p>
@@ -1934,7 +2189,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       {/* ── DIARY (owner spec §3) — inline editable events, never a dead end. */}
       {addToDiary ? (
         <div className="flex flex-col gap-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-900/60 p-3">
-          <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400">
+          <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
             Add to Diary{eventDrafts.length > 0 ? ` — ${eventDrafts.length} item${eventDrafts.length > 1 ? "s" : ""} from your note` : ""}
           </span>
           {eventDrafts.map((ev, i) => {
@@ -1956,8 +2211,8 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     </span>
                   </p>
                   {added ? (
-                    <span className="inline-flex items-center gap-1 text-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-1 shrink-0">
-                      <CheckIcon className="w-3 h-3" /> Added
+                    <span className="inline-flex items-center gap-1 text-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-1 shrink-0" title="Already saved from this note — edit the fields and press Update to change the same entry">
+                      <CheckIcon className="w-3 h-3" /> Saved
                     </span>
                   ) : null}
                 </div>
@@ -1990,22 +2245,55 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     styleVariant="modern"
                     containerClassName="flex-1 min-w-0"
                   />
-                  <Button
-                    variant={added ? "success" : "primary"}
-                    size="sm"
-                    minTouchTarget
-                    icon={added ? CheckIcon : CalendarIcon}
-                    disabled={added}
-                    onClick={() =>
-                      void handleAddEvent({
-                        ...ev,
-                        dateISO: undated ? quickForm.dateISO : ev.dateISO,
-                      })
-                    }
-                  >
-                    {added ? "Added" : "Add"}
-                  </Button>
+                  {added ? (
+                    // ROUND 55: saved rows stay EDITABLE — Update persists the
+                    // inline edits onto the SAME event (no duplicate row); a
+                    // date/time change re-keys the saved map so the state
+                    // tracks the move.
+                    <Button
+                      variant="success"
+                      size="sm"
+                      minTouchTarget
+                      icon={CalendarIcon}
+                      onClick={() => {
+                        const nextDate = undated ? quickForm.dateISO : ev.dateISO;
+                        void handleUpdateEvent({ ...ev, dateISO: nextDate }).then(() => {
+                          const newKey = ev.title + nextDate;
+                          const id = savedEventIds[key];
+                          if (id && newKey !== key) {
+                            setSavedEventIds((m) => {
+                              const next = { ...m };
+                              delete next[key];
+                              next[newKey] = id;
+                              return next;
+                            });
+                            setSavedEvents((keys) => keys.map((k) => (k === key ? newKey : k)));
+                          }
+                        });
+                      }}
+                    >
+                      Update
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      minTouchTarget
+                      icon={CalendarIcon}
+                      onClick={() =>
+                        void handleAddEvent({
+                          ...ev,
+                          dateISO: undated ? quickForm.dateISO : ev.dateISO,
+                        })
+                      }
+                    >
+                      Add
+                    </Button>
+                  )}
                 </div>
+                {/* ROUND 37: the date's colour-coded calendar dots (what that
+                    day already carries — hearings, deadlines, lease expiry …). */}
+                <DateDots dateISO={undated ? quickForm.dateISO : ev.dateISO} dateDots={dateDots} />
                 {/* Diary note (owner spec §A + 2026-11-19): the concise
                     action summary that lands in the entry's Notes field —
                     pre-filled by the analysis, editable inline before save. */}
@@ -2067,6 +2355,8 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                   containerClassName="flex-1 min-w-0"
                 />
               </div>
+              {/* ROUND 37: the quick-schedule date's colour-coded dots too. */}
+              <DateDots dateISO={quickForm.dateISO} dateDots={dateDots} />
               <Button
                 variant="primary"
                 size="md"
@@ -2103,23 +2393,23 @@ export const TriageCard: React.FC<TriageCardProps> = ({
 
       {/* ── ENDORSEMENT (owner spec §4) — structured courtroom fields. ───── */}
       {hasEndorsement && endorsement ? (
-        <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+        <div className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50/60 p-3">
           <span className="text-xs font-bold uppercase tracking-wide text-amber-700">
             Courtroom endorsement detected
           </span>
           <div className="text-sm text-slate-800 dark:text-zinc-200 leading-relaxed">
             {endorsement.court ? <p className="font-semibold">{endorsement.court}</p> : null}
             {endorsement.suitNumber ? (
-              <p className="text-xs text-slate-600 dark:text-zinc-400">Suit No: {endorsement.suitNumber}</p>
+              <p className="text-xs text-slate-800 dark:text-zinc-300">Suit No: {endorsement.suitNumber}</p>
             ) : null}
             {endorsement.parties ? (
-              <p className="text-xs text-slate-600 dark:text-zinc-400">Parties: {endorsement.parties}</p>
+              <p className="text-xs text-slate-800 dark:text-zinc-300">Parties: {endorsement.parties}</p>
             ) : null}
             {endorsement.judge ? (
-              <p className="text-xs text-slate-600 dark:text-zinc-400">Judge: {endorsement.judge}</p>
+              <p className="text-xs text-slate-800 dark:text-zinc-300">Judge: {endorsement.judge}</p>
             ) : null}
             {endorsement.orders && endorsement.orders.length > 0 ? (
-              <ol className="list-decimal ml-4 mt-1 text-xs text-slate-700 dark:text-zinc-300 space-y-0.5">
+              <ol className="list-decimal ml-4 mt-1 text-xs text-slate-800 dark:text-zinc-200 space-y-0.5">
                 {endorsement.orders.map((order, i) => (
                   <li key={i}>{order}</li>
                 ))}
@@ -2133,18 +2423,78 @@ export const TriageCard: React.FC<TriageCardProps> = ({
               minTouchTarget
               icon={adjournedAdded ? CheckIcon : CalendarIcon}
               disabled={adjournedAdded}
+              className={adjournedAdded ? "" : CONTRAST_OUTLINE}
               onClick={async () => {
-                const ok = await handleAddEvent({
-                  title: `Adjourned — ${endorsement.suitNumber || endorsement.parties || "matter"}`,
-                  type: "Mention",
-                  dateISO: endorsement.nextAdjournedDate!,
-                  time: endorsement.nextAdjournedTime || "09:00",
-                  location: endorsement.court,
-                  // Concise Notes field for the diary entry (§A): the formal
-                  // endorsement block, not the raw transcript.
-                  note: formatEndorsementText(endorsement).slice(0, 600) || undefined,
-                });
-                if (ok) setAdjournedAdded(true);
+                // MATTER-ANCHORED TITLE (owner spec 2026-12-03): the adjourned
+                // diary entry leads with the matter/client identity, then the
+                // proceeding — the matched matter's title when one is
+                // selected, else the endorsement parties (attribution
+                // parentheticals stripped), else the suit number. NEVER the
+                // old "Adjourned — <parties>" title that made distinct
+                // matters impossible to tell apart on the calendar.
+                const matchedMatter = matters.find((m) => m.id === selectedMatterId);
+                const adjournedTitle =
+                  matterAnchoredCourtTitle(
+                    matchedMatter?.title ||
+                      stripAttributionClauses(endorsement.parties) ||
+                      endorsement.suitNumber ||
+                      "Matter",
+                    "Adjourned Hearing",
+                  ) || "Matter — Adjourned Hearing";
+                // The adjournment itself is stated in the notes as a clear,
+                // human-readable line (deterministically formatted) ahead of
+                // the formal endorsement block.
+                const adjournedLine = matterAdjournedLine(
+                  endorsement.nextAdjournedDate!,
+                  endorsement.nextAdjournedTime || null,
+                );
+                const adjournedNote = [
+                  adjournedLine,
+                  formatEndorsementText(endorsement).slice(0, 600),
+                ]
+                  .filter(Boolean)
+                  .join("\n\n");
+                // ROUND 1 — Workstream B2: the dictated adjournment is ONE
+                // server transaction now (recordProceeding — kind 'sitting',
+                // source 'triage'): the proceeding row, the endorsement note
+                // (the adjournment line + the formal block, verbatim), the
+                // matter-anchored diary row (duplicate days LINK the existing
+                // row, never a second sitting), the matter's next date and
+                // the audit trail land atomically. The old two-step pair
+                // (handleAddEvent then a bare field patch) is superseded.
+                try {
+                  const result = await recordProceeding({
+                    matterId: matchedMatter?.id || selectedMatterId || "",
+                    kind: "sitting",
+                    endorsementText: adjournedNote,
+                    noteType: "endorsement",
+                    nextAdjournedDate: endorsement.nextAdjournedDate!,
+                    nextAdjournedTime: endorsement.nextAdjournedTime || "09:00",
+                    addToDiary: true,
+                    eventType: coerceEventType("Court Hearing", eventTypeNames),
+                    eventTitle: adjournedTitle,
+                    source: "triage",
+                    idempotencyKey: crypto.randomUUID(),
+                  });
+                  setAdjournedAdded(true);
+                  setSavedEvents((prev) => [
+                    ...prev,
+                    `adjourned:${endorsement.nextAdjournedDate}`,
+                  ]);
+                  if (result?.eventCreated === false && result?.eventId) {
+                    addToast(
+                      `Adjourned date recorded — the diary already had ${endorsement.nextAdjournedDate}; the matter's next date moved to it.`,
+                      { type: "success" },
+                    );
+                  } else {
+                    addToast(
+                      `Adjourned date added to the diary (${endorsement.nextAdjournedDate}).`,
+                      { type: "success" },
+                    );
+                  }
+                } catch (err: any) {
+                  addToast(err?.message || "Could not record the adjourned date.", { type: "error" });
+                }
               }}
             >
               {adjournedAdded
@@ -2152,7 +2502,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                 : `Add adjourned date (${endorsement.nextAdjournedDate}) to Diary`}
             </Button>
           ) : null}
-          <p className="text-2xs text-amber-700/80 leading-snug">
+          <p className="text-2xs text-amber-800 dark:text-amber-300 leading-snug">
             The full endorsement text rides along in the saved case note.
           </p>
         </div>

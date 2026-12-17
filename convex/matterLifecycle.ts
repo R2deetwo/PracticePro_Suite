@@ -39,6 +39,9 @@
  * never edit history rows.
  */
 import { mutation, query } from "./_generated/server";
+import { dispatchWorkflowEvent } from "./workflowEvents";
+// ROUND 2 — D6: the restore gate normalizes the snapshot's parties leniently.
+import { normalizeLitigationPartiesLenient } from "./litigationPartyContract";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { resolveUserBySessionToken } from "./sessions";
@@ -293,6 +296,41 @@ export const closeMatter = mutation({
       metadata: { priorStatus: matter.status || null, withClosingNote: !!note },
     });
 
+    // Workflow Intelligence (2026-12-17): closing a matter is now a
+    // RECORDED lifecycle event (execution-history ledger + Automation
+    // Studio rules once the matter_closed trigger ships). Previously the
+    // close/reopen/archive/restore transitions fired NOTHING — no rule,
+    // no orchestration, no history beyond firmActivity. Non-blocking:
+    // a backbone failure can never fail the close itself.
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_closed",
+        entityType: "matter",
+        entityId: String(matter.id || matter._id),
+        title: matter.title || null,
+        detail: note ? "Closed with closing summary" : "Closed",
+        meta: { priorStatus: matter.status || null, hadClosingNote: !!note },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+        ruleEvent: {
+          triggerType: "matter_closed",
+          value: "any",
+          entityId: String(matter.id || matter._id),
+          matter: {
+            id: String(matter.id || matter._id),
+            title: matter.title || null,
+            type: matter.type || null,
+            stage: matter.stage || null,
+            clientId: matter.clientId || null,
+            assignedUsers: Array.isArray(matter.assignedUsers) ? matter.assignedUsers : [],
+          },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] close event dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { success: true };
   },
 });
@@ -334,6 +372,36 @@ export const reopenMatter = mutation({
       matterId: String(matter.id || matter._id),
       metadata: { priorStatus: matter.status || null },
     });
+
+    // Workflow Intelligence: recorded lifecycle event (see closeMatter).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_reopened",
+        entityType: "matter",
+        entityId: String(matter.id || matter._id),
+        title: matter.title || null,
+        detail: "Reopened",
+        meta: { priorStatus: matter.status || null },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+        ruleEvent: {
+          triggerType: "matter_reopened",
+          value: "any",
+          entityId: String(matter.id || matter._id),
+          matter: {
+            id: String(matter.id || matter._id),
+            title: matter.title || null,
+            type: matter.type || null,
+            stage: matter.stage || null,
+            clientId: matter.clientId || null,
+            assignedUsers: Array.isArray(matter.assignedUsers) ? matter.assignedUsers : [],
+          },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] reopen event dispatch failed (non-blocking):", evtErr?.message);
+    }
 
     return { success: true };
   },
@@ -426,6 +494,23 @@ export const archiveMatter = mutation({
       metadata: { priorStatus: matter.status || "Active", softArchive: true },
     });
 
+    // Workflow Intelligence: recorded lifecycle event (see closeMatter).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_archived",
+        entityType: "matter",
+        entityId: canonicalId,
+        title: matter.title || null,
+        detail: "Archived",
+        meta: { priorStatus: matter.status || "Active", softArchive: true },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] archive event dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { success: true };
   },
 });
@@ -502,6 +587,16 @@ export const restoreMatter = mutation({
       if (!snapshot || snapshot.title === undefined) {
         throw new Error("Cannot restore: the archive record has no data snapshot.");
       }
+      // ROUND 2 — D6: the restore gate. The narrowed parties validator (the
+      // typed LitigationParty shape) would refuse an OLD archive snapshot
+      // that predates the migration — so the snapshot's parties normalize
+      // LENIENTLY before the re-insert (junk coerced, unfixable rows
+      // dropped-and-counted, never invented). A restore is never blocked by
+      // its archive's age.
+      if (Array.isArray((snapshot as any).parties)) {
+        const lenient = normalizeLitigationPartiesLenient((snapshot as any).parties);
+        (snapshot as any).parties = lenient.parties;
+      }
       await ctx.db.insert("matters", {
         ...snapshot,
         status: priorStatus,
@@ -526,9 +621,71 @@ export const restoreMatter = mutation({
       metadata: { restoredStatus: priorStatus },
     });
 
+    // Workflow Intelligence: recorded lifecycle event (see closeMatter).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId: auth.firmId,
+        type: "matter_restored",
+        entityType: "matter",
+        entityId: String(row.itemId || ""),
+        title: row.itemName || null,
+        detail: "Restored from archive",
+        meta: { restoredStatus: priorStatus },
+        actorId: String(auth.user._id),
+        actorName: auth.user.name || null,
+      });
+    } catch (evtErr: any) {
+      console.warn("[matterLifecycle] restore event dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { success: true };
   },
 });
+
+
+// ─── WORKFLOW INTELLIGENCE: stage-duration analytics (pure, 2026-12-17) ──────
+/**
+ * stageDurationStats — turn a matter's stageHistory rows (matterStageHistory,
+ * by_matter newest-last) into per-visit durations in days. The pure core of
+ * "how long does THIS firm's 'Trial' stage actually take" — the signal the
+ * stalled-matter detector historically lacked (wall-clock only). Pure and
+ * unit-tested; consumers (reports, ALOA context) read it via
+ * getMatterStageHistory. A stage with no exit yet reports `days: null` and
+ * `current: true`.
+ */
+export interface StageVisit {
+  stage: string;
+  enteredAt: string | null;
+  exitedAt: string | null;
+  days: number | null;
+  current: boolean;
+}
+
+export function stageDurationStats(
+  rows: Array<{ fromStage?: string | null; toStage?: string | null; changedAt?: string | null }>,
+  nowMs: number = Date.now(),
+): StageVisit[] {
+  const visits: StageVisit[] = [];
+  const ts = (v: string | null | undefined): number | null => {
+    if (!v) return null;
+    const t = new Date(v).getTime();
+    return Number.isNaN(t) ? null : t;
+  };
+  for (let i = 0; i < rows.length; i++) {
+    const to = String(rows[i]?.toStage || "").trim();
+    if (!to) continue;
+    const enteredAt = ts(rows[i]?.changedAt);
+    const exit = ts(rows[i + 1]?.changedAt);
+    if (exit !== null && enteredAt !== null) {
+      visits.push({ stage: to, enteredAt: rows[i]?.changedAt ?? null, exitedAt: rows[i + 1]?.changedAt ?? null, days: Math.max(0, (exit - enteredAt) / 86400000), current: false });
+    } else if (enteredAt !== null) {
+      visits.push({ stage: to, enteredAt: rows[i]?.changedAt ?? null, exitedAt: null, days: null, current: true });
+    } else {
+      visits.push({ stage: to, enteredAt: null, exitedAt: null, days: null, current: i === rows.length - 1 });
+    }
+  }
+  return visits;
+}
 
 // ─── Assignment (V-MATTER-9, V-MATTER-15, V-MATTER-17) ──────────────────────
 

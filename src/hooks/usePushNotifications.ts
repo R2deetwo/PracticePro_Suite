@@ -187,15 +187,22 @@ export function usePushNotifications(userId?: string, firmId?: string, sessionTo
                 messagingContext.selectedInboxId = 'system-inbox';
                 messagingContext.selectedFeedbackId = String(data.feedbackId);
               }
-              window.dispatchEvent(new CustomEvent('pp:navigate', {
-                detail: {
-                  view: data.view,
-                  id: conversationId || data.feedbackId || undefined,
-                  ...(isMessagingPush
-                    ? { context: messagingContext }
-                    : { context: { ...(data as any) } }),
-                },
-              }));
+              // §9.3 (post-polish round 2026-12-16): park the deep-link on
+              // the window BEFORE dispatching. On a COLD launch from the
+              // notification shade the Capacitor tap can arrive before App's
+              // 'pp:navigate' listener has mounted — without the parked copy
+              // the navigation died with the missed event and the user landed
+              // on the dashboard after sitting through the splash. App drains
+              // the parked payload the moment its listener attaches.
+              const detail = {
+                view: data.view,
+                id: conversationId || data.feedbackId || undefined,
+                ...(isMessagingPush
+                  ? { context: messagingContext }
+                  : { context: { ...(data as any) } }),
+              };
+              (window as any).__ppPendingNavigate = detail;
+              window.dispatchEvent(new CustomEvent('pp:navigate', { detail }));
             }
           })
         );

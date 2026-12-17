@@ -27,6 +27,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
+// The release endpoint every channel checks against (web and APK alike).
+// Always the production origin — releases come from production regardless of
+// which channel this build shipped from; see the comment at the fetch site.
+// 2026-12-15 (updates chunk): extracted to a constant so the endpoint is
+// discoverable and swappable in one place.
+const VERSION_CHECK_ENDPOINT = 'https://practice-pro-vega.vercel.app/version.json';
+
 const POLL_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 const INITIAL_DELAY_MS = 5_000; // 5 seconds after launch
 
@@ -39,6 +46,10 @@ export interface ApkVersionCheckState {
   remoteVersionCode?: number;
   /** The download URL for the new APK. */
   apkUrl?: string;
+  /** Exact size of the release APK in bytes — lets users verify the
+   *  download finished before installing ("failed to extract" = truncated
+   *  download; an APK is a ZIP whose index sits at the END of the file). */
+  apkSizeBytes?: number;
   /** The current app's version code. */
   localVersionCode?: number;
   /** Open the APK download URL in the system browser. */
@@ -58,6 +69,7 @@ export function useApkVersionCheck(): ApkVersionCheckState {
   const [remoteVersion, setRemoteVersion] = useState<string | undefined>(undefined);
   const [remoteVersionCode, setRemoteVersionCode] = useState<number | undefined>(undefined);
   const [apkUrl, setApkUrl] = useState<string | undefined>(undefined);
+  const [apkSizeBytes, setApkSizeBytes] = useState<number | undefined>(undefined);
   const [localVersionCode, setLocalVersionCode] = useState<number | undefined>(undefined);
   const [dismissed, setDismissed] = useState(false);
   const localBuildRef = useRef<number | undefined>(undefined);
@@ -91,8 +103,13 @@ export function useApkVersionCheck(): ApkVersionCheckState {
 
     const check = async () => {
       try {
-        // Fetch version.json from the production URL (not bundled local copy)
-        const url = `https://practice-pro-vega.vercel.app/version.json?_=${Date.now()}`;
+        // Fetch version.json from the PRODUCTION release endpoint (never the
+        // bundled local copy — releases come from production regardless of
+        // which channel this build shipped from; that is also why the origin
+        // is a named constant below rather than window.location.origin).
+        // 2026-12-15 (updates chunk): extracted to a constant so the release
+        // endpoint is discoverable and swappable in one place.
+        const url = `${VERSION_CHECK_ENDPOINT}?_=${Date.now()}`;
         const res = await fetch(url, {
           cache: 'no-store',
           headers: { 'Cache-Control': 'no-cache' },
@@ -123,6 +140,7 @@ export function useApkVersionCheck(): ApkVersionCheckState {
         setRemoteVersion(data.apkVersion);
         setRemoteVersionCode(data.apkVersionCode);
         setApkUrl(data.apkUrl);
+        setApkSizeBytes(typeof data.apkSizeBytes === 'number' ? data.apkSizeBytes : undefined);
         setUpdateAvailable(true);
         setDismissed(false);
 
@@ -177,6 +195,7 @@ export function useApkVersionCheck(): ApkVersionCheckState {
     remoteVersion,
     remoteVersionCode,
     apkUrl,
+    apkSizeBytes,
     localVersionCode,
     downloadUpdate,
     dismiss,

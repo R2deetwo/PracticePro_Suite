@@ -40,9 +40,11 @@
  * COST: $0/month — GitHub private repos are free, Telegram cloud is free.
  */
 
-import { internalAction, mutation, query, internalQuery, internalMutation } from "./_generated/server";
+import { internalAction, action, mutation, query, internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { requireFounder } from "./founderMetrics";
+import { logError } from "./observability";
 
 // ─── Table list — every table in convex/schema.ts (2026-11-22 audit) ──────
 // FOUNDER AUDIT ("document what exact data this job is intended to back
@@ -335,13 +337,13 @@ export const runBackup = internalAction({
     const dateStr = now.toISOString().split("T")[0]; // YYYY-MM-DD
     const timeStr = now.toISOString().split("T")[1].split(".")[0].replace(/[:]/g, ""); // HHMMSS
 
-    // ─── Export each table ──────────────────────────────────────────────
+    // ─── Export each table (paginated so large tables never hit 16MB/32k limit) ─
     const exportData: Record<string, any> = {
       _metadata: {
         exportedAt: now.toISOString(),
-        convexDeployment: "gregarious-malamute-537",
+        convexDeployment: process.env.CONVEX_CLOUD_URL || "practicepro-prod",
         tableCount: ALL_TABLES.length,
-        version: 2,
+        version: 3,
       },
     };
 
@@ -350,47 +352,85 @@ export const runBackup = internalAction({
 
     for (const tableName of ALL_TABLES) {
       try {
-        const docs: any[] = await ctx.runQuery(internal.backups.getAllDocuments, { tableName });
+        const docs: any[] = [];
+        let cursor: string | null = null;
+        let isDone = false;
+        let pages = 0;
+        const MAX_PAGES_PER_TABLE = 40; // up to 10,000 docs/table safely bounded
+        while (!isDone && pages < MAX_PAGES_PER_TABLE) {
+          const page: { page: any[]; isDone: boolean; continueCursor: string } =
+            await ctx.runQuery(internal.backups.getTablePage, {
+              tableName,
+              cursor: cursor ?? undefined,
+            });
+          docs.push(...page.page);
+          cursor = page.continueCursor;
+          isDone = page.isDone;
+          pages++;
+        }
         exportData[tableName] = docs;
         totalDocs += docs.length;
-        const tableBytes = JSON.stringify(docs).length;
-        totalBytes += tableBytes;
+        totalBytes += JSON.stringify(docs).length;
       } catch (err: any) {
         console.error(`[Backup] Failed to export ${tableName}:`, err.message);
         exportData[tableName] = { _error: err.message, _exported: false };
       }
     }
 
-    // ─── Serialize + compress ──────────────────────────────────────────
+    // ─── Compress (Node zlib.gzipSync) + upload ────────────────────────
     const jsonStr = JSON.stringify(exportData);
-    const { bytes: compressed, ext } = await maybeGzip(jsonStr);
-    const backupKey = `${dateStr}/convex-backup-${timeStr}.${ext}`;
-    const compressedSize = compressed.byteLength;
+    const backupKeyBase = `${dateStr}/convex-backup-${timeStr}`;
+    let uploadOutcome: any;
+    try {
+      uploadOutcome = await ctx.runAction((internal as any).backupsNode.compressAndUploadBackup, {
+        jsonStr,
+        backupKeyBase,
+        github: githubConfig || undefined,
+        telegram: telegramConfig || undefined,
+      });
+    } catch (nodeErr: any) {
+      // Fallback to V8 uncompressed upload if Node action fails
+      const { bytes: compressed, ext } = await maybeGzip(jsonStr);
+      const fallbackKey = `${backupKeyBase}.${ext}`;
+      uploadOutcome = {
+        backupKey: fallbackKey,
+        compressedBytes: compressed.byteLength,
+        github: githubConfig
+          ? await uploadToGitHub(githubConfig, compressed, fallbackKey)
+              .then((r) => ({ success: true, sha: r.sha, url: r.url }))
+              .catch((e: any) => ({ success: false, error: String(e?.message || e) }))
+          : undefined,
+        telegram: telegramConfig
+          ? await uploadToTelegram(telegramConfig, compressed, fallbackKey)
+              .then((r) => ({ success: true, messageId: r.messageId }))
+              .catch((e: any) => ({ success: false, error: String(e?.message || e) }))
+          : undefined,
+      };
+    }
 
+    const backupKey = uploadOutcome.backupKey;
+    const compressedSize = uploadOutcome.compressedBytes;
     const results: any = { backupKey, totalDocs, rawBytes: totalBytes, compressedBytes: compressedSize, targets: {} };
+    let anySucceeded = false;
 
-    // ─── Upload to GitHub ──────────────────────────────────────────────
-    if (githubConfig) {
-      try {
-        const ghResult = await uploadToGitHub(githubConfig, compressed, backupKey);
+    if (githubConfig && uploadOutcome.github) {
+      if (uploadOutcome.github.success) {
+        anySucceeded = true;
         await ctx.runMutation(internal.backups.logBackup, {
           target: "github",
           backupKey,
-          externalId: ghResult.sha,
-          fileUrl: ghResult.url,
+          externalId: uploadOutcome.github.sha || "",
+          fileUrl: uploadOutcome.github.url || "",
           sizeBytes: compressedSize,
           success: true,
         });
-        results.targets.github = { success: true, url: ghResult.url };
-
-        // Cleanup old backups
+        results.targets.github = { success: true, url: uploadOutcome.github.url };
         try {
           await cleanupOldGitHubBackups(githubConfig, 30, ctx);
         } catch (err: any) {
           console.warn(`[Backup] GitHub cleanup failed (non-fatal):`, err.message);
         }
-      } catch (err: any) {
-        console.error(`[Backup] GitHub upload failed:`, err.message);
+      } else {
         await ctx.runMutation(internal.backups.logBackup, {
           target: "github",
           backupKey,
@@ -398,34 +438,30 @@ export const runBackup = internalAction({
           fileUrl: "",
           sizeBytes: compressedSize,
           success: false,
-          error: err.message,
+          error: uploadOutcome.github.error,
         });
-        results.targets.github = { success: false, error: err.message };
+        results.targets.github = { success: false, error: uploadOutcome.github.error };
       }
     }
 
-    // ─── Upload to Telegram ────────────────────────────────────────────
-    if (telegramConfig) {
-      try {
-        const tgResult = await uploadToTelegram(telegramConfig, compressed, backupKey);
+    if (telegramConfig && uploadOutcome.telegram) {
+      if (uploadOutcome.telegram.success) {
+        anySucceeded = true;
         await ctx.runMutation(internal.backups.logBackup, {
           target: "telegram",
           backupKey,
-          externalId: tgResult.messageId,
+          externalId: uploadOutcome.telegram.messageId || "",
           fileUrl: "",
           sizeBytes: compressedSize,
           success: true,
         });
-        results.targets.telegram = { success: true, messageId: tgResult.messageId };
-
-        // Cleanup old messages
+        results.targets.telegram = { success: true, messageId: uploadOutcome.telegram.messageId };
         try {
           await cleanupOldTelegramBackups(telegramConfig, 30, ctx);
         } catch (err: any) {
           console.warn(`[Backup] Telegram cleanup failed (non-fatal):`, err.message);
         }
-      } catch (err: any) {
-        console.error(`[Backup] Telegram upload failed:`, err.message);
+      } else {
         await ctx.runMutation(internal.backups.logBackup, {
           target: "telegram",
           backupKey,
@@ -433,13 +469,32 @@ export const runBackup = internalAction({
           fileUrl: "",
           sizeBytes: compressedSize,
           success: false,
-          error: err.message,
+          error: uploadOutcome.telegram.error,
         });
-        results.targets.telegram = { success: false, error: err.message };
+        results.targets.telegram = { success: false, error: uploadOutcome.telegram.error };
       }
     }
 
-    return { success: true, ...results };
+    if (!anySucceeded) {
+      const errSummary = [
+        results.targets.github?.error ? `GitHub: ${results.targets.github.error}` : null,
+        results.targets.telegram?.error ? `Telegram: ${results.targets.telegram.error}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ") || "All configured backup targets failed";
+      await logError(ctx, {
+        scope: "cron",
+        name: "backups:runBackup",
+        error: new Error(errSummary),
+        context: { backupKey, totalDocs },
+      });
+    }
+
+    return {
+      success: anySucceeded,
+      lastSuccessfulBackupAt: anySucceeded ? now.toISOString() : undefined,
+      ...results,
+    };
   },
 });
 
@@ -533,11 +588,78 @@ export const getOldBackupLogs = internalQuery({
 
 // ─── Backup status query ─────────────────────────────────────────────────
 
+// ─── Paginated table reader (prevents 16MB/32k query limit errors) ──────
+export const getTablePage = internalQuery({
+  args: { tableName: v.string(), cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const res = await (ctx.db as any)
+      .query(args.tableName)
+      .paginate({ numItems: 250, cursor: args.cursor ?? null });
+    return {
+      page: res.page,
+      isDone: res.isDone,
+      continueCursor: res.continueCursor,
+    };
+  },
+});
+
+// ─── Founder-gated backup diagnostics & manual trigger ───────────────────
+export const getBackupDiagnostics = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const recent = await ctx.db
+      .query("backup_log")
+      .withIndex("by_created")
+      .order("desc")
+      .take(15);
+
+    const lastSuccess = recent.find((r: any) => r.success === true) ?? null;
+    const latestRun = recent[0] ?? null;
+
+    return {
+      configuredTargets: {
+        github: Boolean(getGitHubConfig()),
+        telegram: Boolean(getTelegramConfig()),
+      },
+      lastSuccessfulBackupAt: lastSuccess?.createdAt ?? null,
+      lastRunAt: latestRun?.createdAt ?? null,
+      lastRunSuccess: latestRun?.success ?? null,
+      lastError: latestRun && !latestRun.success ? (latestRun.error ?? "Backup failed") : null,
+      latestKey: lastSuccess?.backupKey ?? latestRun?.backupKey ?? null,
+      latestSizeBytes: lastSuccess?.sizeBytes ?? latestRun?.sizeBytes ?? 0,
+      recentRuns: recent.slice(0, 6).map((r: any) => ({
+        id: String(r._id),
+        target: r.target,
+        backupKey: r.backupKey,
+        sizeBytes: r.sizeBytes,
+        success: r.success,
+        error: r.error ?? null,
+        createdAt: r.createdAt,
+      })),
+    };
+  },
+});
+
+export const runManualBackupNow = action({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<any> => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    return await ctx.runAction(internal.backups.runBackup, {});
+  },
+});
+
 // ─── Internal query: fetch all documents from a table ────────────────────
 export const getAllDocuments = internalQuery({
   args: { tableName: v.string() },
   handler: async (ctx, args) => {
-    const results = await (ctx.db as any).query(args.tableName).collect();
+    const results = await (ctx.db as any).query(args.tableName).take(5000);
     return results;
   },
 });

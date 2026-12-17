@@ -58,6 +58,8 @@ import AutomationSettings from './AutomationSettings';
 import SubscriptionSettings from './SubscriptionSettings';
 import SecuritySettings from './SecuritySettings';
 import AgentSettings from './AgentSettings';
+import { AgentSystemPanel } from './AgentSystemPanel';
+import SettingsModeToggle from './SettingsModeToggle';
 import DataManagementSettings from './DataManagementSettings';
 import ChangelogSettings from './ChangelogSettings';
 import AccountRecoverySettings from './AccountRecoverySettings';
@@ -73,13 +75,18 @@ import DisplaySettings from './DisplaySettings';
 import SecurityAccessView from '../SecurityAccessView';
 import EstateCommunitySettings from './EstateCommunitySettings';
 import { Input } from '../ui/Input';
+import { Button } from '../ui';
 import { filterSettingsGroups } from '../../utils/settingsSearch';
+import { SettingsModeProvider, useSettingsMode, AdvancedModeHint } from '../../contexts/SettingsModeContext';
+// PANEL MANIFEST (settings redesign brief §7.1/7.2, Chunk 4): the honest
+// Simple/Advanced contract. SettingsTab + the advanced-block map live in
+// ONE place; the footer hint renders ONLY on panels that actually have
+// mode-dependent content (P2 fix — it used to render on every panel).
+import { SettingsTab, panelHasAdvanced, PANEL_ADVANCED_HINTS, PANEL_INLINE_DISCLOSURE } from './panelManifest';
 
 import { useFeatures } from '../../hooks/useFeatures';
 import { LegalIntelligenceHub } from './LegalIntelligenceHub';
 import { useProduct } from '../../contexts/ProductContext';
-
-type SettingsTab = 'profile' | 'firm' | 'subscription' | 'security' | 'templates' | 'agents' | 'help' | 'data' | 'changelog' | 'legalIntel' | 'recovery' | 'communications' | 'notifications' | 'portal' | 'securityAccess' | 'categories' | 'display';
 
 const tabMapping: Record<string, { main: SettingsTab, sub?: TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint' }> = {
     'my-profile': { main: 'profile' },
@@ -93,6 +100,9 @@ const tabMapping: Record<string, { main: SettingsTab, sub?: TemplateSubTab | Cat
     'security-logs': { main: 'security' },
     'agent-management': { main: 'agents' },
     'api-config': { main: 'agents' },
+    // Help → Security & Access Architecture deep-link target (owner brief
+    // 2026-12-15): opens the actionable SentryPass controls panel.
+    'security-access': { main: 'securityAccess' },
     'workflow-management': { main: 'templates', sub: 'workflows' },
     // PRACTICE-PROFILE ENGINE: deep-link target for the Getting Started
     // checklist's "Pre-configure your practice" item — opens Firm
@@ -226,77 +236,93 @@ const SidebarContents: React.FC<{
     // CRO AUDIT FIX — need openModal for the feedback button
     const { openModal: openModalFromUI } = useUI();
 
+    const { isAdvanced, setMode } = useSettingsMode();
     const canManageConfig = permissions.canManageFirmDetails || permissions.canManageTemplates;
 
-    type Child = { id: SettingsTab; label: string; visible: boolean };
+    type Child = { id: SettingsTab; label: string; visible: boolean; tier?: 'simple' | 'advanced'; keywords?: string[] };
     type Group = {
         key: string; label: string; description?: string;
         icon: React.ReactNode; domId?: string;
         section: 'account' | 'practice' | 'system';
+        tier?: 'simple' | 'advanced';
+        keywords?: string[];
         children: Child[];
     };
 
     const groups: Group[] = [
         {
             key: 'profile', label: 'My Profile', description: 'Your info & account details',
-            icon: <UserCircleIcon />, section: 'account',
+            icon: <UserCircleIcon />, section: 'account', tier: 'simple',
             children: [
-                { id: 'profile', label: 'Profile', visible: true },
-                { id: 'notifications', label: 'Notifications', visible: canManageConfig },
-                { id: 'display', label: 'Display', visible: canManageConfig },
-                { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin },
+                { id: 'profile', label: 'Profile', visible: true, tier: 'simple', keywords: ['name', 'email', 'phone', 'whatsapp', 'password', 'title', 'me', 'account'] },
+                { id: 'notifications', label: 'Notifications', visible: canManageConfig, tier: 'simple', keywords: ['alerts', 'reminders', 'email', 'sounds', 'haptics', 'push', 'quiet'] },
+                { id: 'display', label: 'Preferences', visible: canManageConfig, tier: 'simple', keywords: ['appearance', 'theme', 'dark mode', 'oled', 'accent', 'colour', 'color', 'font', 'text size', 'startup', 'calendar', 'display'] },
+                { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin, tier: 'advanced', keywords: ['2fa', 'two factor', 'mfa', 'backup', 'recover'] },
             ],
         },
         {
             key: 'agents', label: 'AI Settings', description: isProperty ? 'ARIA configuration' : 'ALOA configuration',
-            icon: <ZapIcon />, section: 'practice',
-            children: [{ id: 'agents', label: 'AI Settings', visible: canUseAI }],
+            icon: <ZapIcon />, section: 'practice', tier: 'advanced',
+            children: [{ id: 'agents', label: 'AI Settings', visible: canUseAI, tier: 'advanced', keywords: ['ai', 'aloa', 'aria', 'assistant', 'model', 'provider', 'api', 'vox', 'voice', 'brain'] }],
+        },
+        {
+            key: 'agentSystem', label: 'Agents & Knowledge', description: 'Agent directory, knowledge & quality',
+            icon: <ShieldCheckIcon />, section: 'practice', tier: 'advanced',
+            children: [{ id: 'agentSystem', label: 'Agents & Knowledge', visible: currentUser?.role === UserRole.Admin, tier: 'advanced', keywords: ['agent', 'knowledge', 'folder', 'quality', 'qc', 'pipeline', 'proposal'] }],
         },
         {
             key: 'firm', label: isProperty ? 'Portfolio Details' : 'Firm Details', description: 'Identity, branding & comms',
-            icon: <OfficeBuildingIcon />, domId: 'settings-nav-firm', section: 'practice',
+            icon: <OfficeBuildingIcon />, domId: 'settings-nav-firm', section: 'practice', tier: 'simple',
+            keywords: ['team', 'users', 'staff', 'invite', 'bank', 'accounts', 'compliance', 'trust', 'switch', 'workspace'],
             children: [
-                { id: 'firm', label: 'Details', visible: permissions.canManageFirmDetails },
-                { id: 'communications', label: 'Communications', visible: canManageConfig },
+                { id: 'firm', label: 'Details', visible: permissions.canManageFirmDetails, tier: 'simple', keywords: ['team', 'users', 'bank', 'financial', 'compliance', 'logo', 'address', 'invite code'] },
+                { id: 'communications', label: 'Communications', visible: canManageConfig, tier: 'advanced', keywords: ['email', 'sms', 'whatsapp', 'brevo', 'integrations'] },
             ],
         },
         {
             key: 'subscription', label: 'Billing & Plans', description: 'Subscription & add-ons',
-            icon: <div className="font-serif font-bold text-base">₦</div>, section: 'practice',
-            children: [{ id: 'subscription', label: 'Billing & Plans', visible: canManageConfig }],
+            icon: <div className="font-serif font-bold text-base">₦</div>, section: 'practice', tier: 'simple',
+            keywords: ['billing', 'plan', 'subscription', 'invoice', 'payment', 'upgrade', 'pricing'],
+            children: [{ id: 'subscription', label: 'Billing & Plans', visible: canManageConfig, tier: 'simple', keywords: ['invoice', 'payment', 'upgrade', 'trial'] }],
         },
         {
             key: 'portal', label: isUnified ? 'Portal Access' : isProperty ? "Residents' Portal" : 'Client Portal',
             description: 'Invitations & security',
-            icon: <ShieldCheckIcon className="text-primary-500" />, domId: 'portal-access', section: 'practice',
+            icon: <ShieldCheckIcon className="text-primary-500" />, domId: 'portal-access', section: 'practice', tier: 'simple',
+            keywords: ['portal', 'client', 'resident', 'invite', 'invitation', 'visitor', 'vms', 'sentrypass', 'codes', 'gatehouse'],
             children: [
-                { id: 'portal', label: 'Portal', visible: canManageConfig },
-                { id: 'securityAccess', label: 'Security & Access', visible: canManageConfig },
+                { id: 'portal', label: 'Portal', visible: canManageConfig, tier: 'simple', keywords: ['invite', 'invitation', 'client', 'resident', 'access', 'visitor codes'] },
+                // VMS ENTITLEMENT (2026-11-27): Security & Access is the VMS
+                // (SentryPass) surface — hidden on legal-only (Vega) products.
+                { id: 'securityAccess', label: 'Security & Access', visible: canManageConfig && (isProperty || isUnified), tier: 'advanced', keywords: ['sentrypass', 'vms', 'visitor', 'gatehouse', 'cso', 'shift', 'gate'] },
             ],
         },
         {
             key: 'templates', label: isProperty ? 'Portfolio Configuration' : 'Firm Configuration',
             description: 'Workflows, templates & categories',
-            icon: <ClipboardListIcon />, section: 'practice',
+            icon: <ClipboardListIcon />, section: 'practice', tier: 'simple',
+            keywords: ['workflow', 'checklist', 'document', 'template', 'category', 'automation', 'blueprint', 'event types', 'folders'],
             children: [
-                { id: 'templates', label: 'Templates & Workflows', visible: permissions.canManageTemplates },
-                { id: 'categories', label: 'Categories & Types', visible: permissions.canManageTemplates },
+                { id: 'templates', label: 'Templates & Workflows', visible: permissions.canManageTemplates, tier: 'simple', keywords: ['workflow', 'checklist', 'document template', 'blueprint', 'practice areas'] },
+                { id: 'categories', label: 'Categories & Types', visible: permissions.canManageTemplates, tier: 'advanced', keywords: ['event types', 'contact types', 'folders', 'document categories'] },
             ],
         },
         {
             key: 'security', label: 'Data & Security', description: 'Audit logs, backup & cleanup',
-            icon: canUseAuditLogs ? <ShieldCheckIcon /> : <LockClosedIcon />, section: 'system',
+            icon: canUseAuditLogs ? <ShieldCheckIcon /> : <LockClosedIcon />, section: 'system', tier: 'advanced',
+            keywords: ['security', 'audit', 'logs', 'export', 'backup', 'data', 'delete', 'gdpr', 'ndpa'],
             children: [
-                { id: 'security', label: 'Security', visible: true },
-                { id: 'data', label: 'Data & Export', visible: true },
+                { id: 'security', label: 'Security', visible: true, tier: 'advanced', keywords: ['audit log', 'activity', 'sessions', 'privacy'] },
+                { id: 'data', label: 'Data & Export', visible: true, tier: 'advanced', keywords: ['export', 'backup', 'download', 'purge', 'danger zone'] },
             ],
         },
         {
             key: 'help', label: 'Help & Updates', description: 'Guides, support & release notes',
-            icon: <HelpCircleIcon />, section: 'system',
+            icon: <HelpCircleIcon />, section: 'system', tier: 'simple',
+            keywords: ['help', 'support', 'guide', 'tour', 'checklist', 'changelog', 'whats new', 'release'],
             children: [
-                { id: 'help', label: 'Help', visible: true },
-                { id: 'changelog', label: 'What\'s New', visible: true },
+                { id: 'help', label: 'Help', visible: true, tier: 'simple', keywords: ['tour', 'checklist', 'blueprint', 'guides', 'support'] },
+                { id: 'changelog', label: 'What\'s New', visible: true, tier: 'simple', keywords: ['changelog', 'release notes', 'updates'] },
             ],
         },
     ];
@@ -304,19 +330,44 @@ const SidebarContents: React.FC<{
     if (isLegal && isEnterprise) {
         groups.push({
             key: 'legalIntel', label: 'Legal Intelligence', description: 'Statute library & research',
-            icon: <ShieldCheckIcon />, section: 'practice',
-            children: [{ id: 'legalIntel', label: 'Legal Intelligence', visible: true }],
+            icon: <ShieldCheckIcon />, section: 'practice', tier: 'advanced',
+            children: [{ id: 'legalIntel', label: 'Legal Intelligence', visible: true, tier: 'advanced' }],
         });
     }
+
+    const modeFilteredGroups: Group[] = isAdvanced
+        ? groups
+        : groups
+              .map((g) => ({
+                  ...g,
+                  children: g.children.filter((c) => c.tier !== 'advanced' || c.id === activeTab),
+              }))
+              .filter((g) => g.tier !== 'advanced' || g.children.some((c) => c.id === activeTab));
 
     // 2026-11-25 audit response (nav overload): quick-search the nav
     // itself — jump straight to a panel instead of scanning 9 groups / 20
     // sections. Pure filter grammar: src/utils/settingsSearch.ts
     // (unit-tested); a group hit keeps all children, a child hit prunes to
     // the matching panels, empty query passes through untouched.
+    //
+    // AUTOFILL HARDENING (Settings Overhaul Pass 2, §1): browsers kept
+    // offering saved email/password credentials on this field (it is the
+    // first text input in the drawer, so Chrome/Safari password managers
+    // guessed "login form"). The fix set, all of it preserved on the
+    // Input primitive: type=search + autoComplete="off" + a non-login
+    // name + the password-manager ignore attributes (LastPass
+    // data-lpignore, 1Password data-1p-ignore, Dashlane/other
+    // data-form-type="other") + readOnly until first focus (autofill
+    // never targets a readonly field, and the flag lifts the moment the
+    // user actually focuses the box) + spellcheck off. The field is also
+    // far from any password input by construction.
     const [settingsQuery, setSettingsQuery] = useState('');
+    const [searchTouched, setSearchTouched] = useState(false);
     const searching = settingsQuery.trim().length > 0;
-    const searchedGroups = filterSettingsGroups(groups, settingsQuery);
+    const searchedGroups = filterSettingsGroups(modeFilteredGroups, settingsQuery);
+    const hiddenAdvancedMatches = !isAdvanced && searching
+        ? filterSettingsGroups(groups, settingsQuery).length - searchedGroups.length
+        : 0;
 
     const renderGroup = (g: Group) => {
         const visibleChildren = g.children.filter(c => c.visible);
@@ -365,6 +416,14 @@ const SidebarContents: React.FC<{
                     type="search"
                     aria-label="Search settings"
                     placeholder="Search settings"
+                    name="settings-nav-filter"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
+                    readOnly={!searchTouched}
+                    onFocus={() => setSearchTouched(true)}
                     value={settingsQuery}
                     onChange={(e) => setSettingsQuery(e.target.value)}
                     styleVariant="settings"
@@ -393,10 +452,23 @@ const SidebarContents: React.FC<{
             {searchedGroups.filter(g => g.section === 'system').map(renderGroup)}
             {/* No-match state for the quick search (2026-11-25). */}
             {searching && searchedGroups.length === 0 && (
-                <p className="px-3 py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
-                    No settings match &ldquo;{settingsQuery.trim()}&rdquo;.
-                </p>
+                <div className="px-3 py-6 text-center space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400">
+                        No {isAdvanced ? '' : 'Simple '}settings match &ldquo;{settingsQuery.trim()}&rdquo;.
+                    </p>
+                    {hiddenAdvancedMatches > 0 && (
+                        <Button variant="outline" size="sm" onClick={() => setMode('advanced')}>
+                            Show {hiddenAdvancedMatches} Advanced match{hiddenAdvancedMatches === 1 ? '' : 'es'}
+                        </Button>
+                    )}
+                </div>
             )}
+            {/* Simple-mode sidebar callout REMOVED (redundant clutter): users
+                already have the global Simple | Advanced toggle in the header
+                and the contextual "Switch to Advanced" hint on each settings
+                page (AdvancedModeHint, rendered in the main pane below). The
+                nav card stays clean — Share Feedback sits directly beneath
+                Help & Updates. */}
             {/* CRO AUDIT FIX — Feedback button kept visible in the nav. */}
             <NavItem
                 label="Share Feedback"
@@ -482,7 +554,7 @@ const HelpOnboardingPanel: React.FC = () => {
                 <p className="text-sm text-slate-500 dark:text-zinc-400">Re-run the app tour, restore the Getting Started checklist, or open the full Help Center.</p>
             </div>
 
-            <div className="bg-white dark:bg-zinc-800 rounded-lg border border-black/5 dark:border-white/5 p-4 space-y-4">
+            <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-800 p-4 space-y-4">
                 <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-800 dark:text-zinc-200">Restart App Tour</p>
@@ -527,18 +599,48 @@ const HelpOnboardingPanel: React.FC = () => {
     );
 };
 
-export const SettingsView: React.FC = () => {
+const SettingsViewInner: React.FC = () => {
     const { coreState } = useCoreState();
-    const { theme, setTheme, settingsTargetId, navigateTo, currentHistoryEntry, openModal, addToast } = useUI();
+    const { theme, setTheme, settingsTargetId, navigateTo, currentHistoryEntry, openModal, addToast, updateCurrentHistoryEntry } = useUI();
     const { executionState } = useExecutionState();
     const { currentUser } = useAuth();
     const { handleUpdateUser, deleteItem, handleUpdateWorkflow, handleUpdateFirmDetails } = useDataActions();
     const { canUseAuditLogs, canUseAI, canUseAutomation } = useFeatures();
+    const { mode, setMode, isAdvanced } = useSettingsMode();
 
-    const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
-    const [activeSubTab, setActiveSubTab] = useState<TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint' | null>(null);
+    // EXACT BACK NAVIGATION (Settings Overhaul Pass 2, §1): activeTab /
+    // activeSubTab used to be throwaway local state — navigating to a
+    // sub-view (Help, Compliance, a deep-linked modal) and pressing Back
+    // remounted Settings on the Profile tab, losing the user's place.
+    // The tab/sub-tab now live on the CURRENT history entry's context
+    // (written on every change while Settings is the active view), the
+    // scroll offset lives in a session cache, and the initial state is
+    // read back from both — so Back returns to the exact tab, sub-section
+    // and scroll position.
+    const savedSettingsCtx = (currentHistoryEntry?.context ?? {}) as {
+        settingsTab?: SettingsTab;
+        settingsSubTab?: TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint';
+    };
+    // Every valid tab id appears as some tabMapping entry's `main` — use
+    // that as the whitelist so a stale/foreign context value can never
+    // seed an unknown tab.
+    const isValidSettingsTab = (t: unknown): t is SettingsTab =>
+        typeof t === 'string' && Object.values(tabMapping).some((m) => m.main === t);
+    const [activeTab, setActiveTab] = useState<SettingsTab>(
+        isValidSettingsTab(savedSettingsCtx.settingsTab) ? savedSettingsCtx.settingsTab : 'profile'
+    );
+    const [activeSubTab, setActiveSubTab] = useState<TemplateSubTab | CategorySubTab | 'automations' | 'practice-blueprint' | null>(savedSettingsCtx.settingsSubTab ?? null);
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
     const processedTargetIdRef = useRef<string | null>(null);
+    // Latest scroll offset of the content pane (ref, not state — scrolling
+    // must not re-render the tree; it is persisted to the session cache).
+    const scrollTopRef = useRef<number>(0);
+    // Seed the scroll cache BEFORE first paint of the content effect — a
+    // returning Back-navigation replays this offset (see below).
+    try {
+        const cached = parseInt(sessionStorage.getItem('practicepro_settings_scroll') || '0', 10);
+        scrollTopRef.current = Number.isFinite(cached) && cached > 0 ? cached : 0;
+    } catch { /* private mode — no cache, no restore */ }
     const permissions = usePermissions();
 
     const isDemo = currentUser?.email === 'demo@practicepro.ng';
@@ -628,12 +730,52 @@ export const SettingsView: React.FC = () => {
         setActiveSubTab(null);
     };
 
-    // Scroll content to top on tab change
+    // Persist the active tab/sub-tab onto the current history entry so
+    // navigateTo(...) → Back restores the exact panel (Pass 2, §1). While
+    // Settings is the active view, historyIndex points at THIS entry, so
+    // the write lands on the settings entry — by the time the user
+    // navigates away (help / compliance / a sub-view), the tab state is
+    // already saved on the entry Back will return to.
+    useEffect(() => {
+        updateCurrentHistoryEntry({
+            context: {
+                ...(currentHistoryEntry?.context ?? {}),
+                settingsTab: activeTab,
+                settingsSubTab: activeSubTab,
+            },
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab, activeSubTab]);
+
+    // Content scroll offset: a session-scoped cache (NOT the history entry
+    // — at unmount time the history index has already moved to the NEW
+    // view, so an unmount flush would write the settings context onto the
+    // wrong entry). Written on scroll (cheap, passive), replayed on the
+    // first mount effect run below when returning via Back.
+    const SETTINGS_SCROLL_CACHE = 'practicepro_settings_scroll';
+    const handleContentScroll = (e: React.UIEvent<HTMLElement>) => {
+        const top = (e.target as HTMLElement).scrollTop;
+        scrollTopRef.current = top;
+        try { sessionStorage.setItem(SETTINGS_SCROLL_CACHE, String(top)); } catch { /* private mode */ }
+    };
+
+    // Scroll content to top on tab change — EXCEPT the first run after a
+    // Back-navigation restore, where the saved offset is replayed instead
+    // (Pass 2, §1: "return to the exact place they left"). A deep-link
+    // target (settingsTargetId) scrolls to its own element afterwards and
+    // overwrites the cache with the new position.
+    const firstScrollRunRef = useRef(true);
     useEffect(() => {
         const scrollContainer = document.getElementById('settings-content-scroll');
-        if (scrollContainer) {
-            scrollContainer.scrollTop = 0;
+        if (!scrollContainer) return;
+        if (firstScrollRunRef.current) {
+            firstScrollRunRef.current = false;
+            if (scrollTopRef.current > 0) {
+                scrollContainer.scrollTop = scrollTopRef.current;
+                return;
+            }
         }
+        scrollContainer.scrollTop = 0;
     }, [activeTab, activeSubTab]);
 
     // Close drawer on Escape key
@@ -680,7 +822,8 @@ export const SettingsView: React.FC = () => {
             case 'agents':
                 return isDemo
                     ? demoGate(isProperty ? "ARIA Brain" : "ALOA™ AI Architecture", isProperty ? "Configure your property AI agents, document parsers, and custom model parameters in your own workspace." : "Configure personalized AI personalities, agency settings, and model parameters in your own workspace.")
-                    : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} />;
+                    : <AgentSettings firmDetails={props.firmDetails} onUpdateFirmDetails={props.onUpdateFirmDetails} currentUser={props.currentUser} advanced={isAdvanced} />;
+            case 'agentSystem': return <AgentSystemPanel currentUser={props.currentUser} />;
             case 'data': return <DataManagementSettings onEnableDevMode={props.onEnableDevMode} />;
             case 'templates':
                 if (isDemo && (activeSubTab === 'automations' || activeSubTab === 'workflows')) {
@@ -737,6 +880,7 @@ export const SettingsView: React.FC = () => {
         security: 'Security',
         templates: isProperty ? 'Portfolio Configuration' : 'Firm Configuration',
         agents: 'AI Settings',
+        agentSystem: 'Agents & Knowledge',
         help: 'Help',
         data: 'Data & Export',
         changelog: "What's New",
@@ -747,13 +891,13 @@ export const SettingsView: React.FC = () => {
         portal: isUnified ? 'Portal Access' : isProperty ? "Residents' Portal" : 'Client Portal',
         securityAccess: 'Security & Access',
         categories: 'Categories & Types',
-        display: 'Display & Realtime',
+        display: 'Preferences',
     };
 
     return (
         <div className="h-[100dvh] flex flex-col bg-slate-50 dark:bg-zinc-950 overflow-hidden">
             {/* ─── Header (sticky, consistent across breakpoints) ─────────────── */}
-            <header className="sticky top-0 pt-safe z-30 flex-shrink-0 glass border-b border-slate-200 dark:border-zinc-800">
+            <header className="sticky top-0 z-30 flex-shrink-0 glass border-b border-slate-200 dark:border-zinc-800">
                 <div className="px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
                     <div className="flex items-center justify-between gap-3">
                         {/* Mobile: hamburger + active tab name. Desktop: Settings title. */}
@@ -779,6 +923,14 @@ export const SettingsView: React.FC = () => {
                                 </p>
                             </div>
                         </div>
+
+                        {/* Suite-wide Simple | Advanced segmented toggle */}
+                        <div className="flex-shrink-0">
+                            <SettingsModeToggle
+                                isAdvanced={isAdvanced}
+                                onChange={(adv) => setMode(adv ? 'advanced' : 'simple')}
+                            />
+                        </div>
                     </div>
                 </div>
             </header>
@@ -797,10 +949,13 @@ export const SettingsView: React.FC = () => {
                         className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
                         onClick={() => setIsMobileDrawerOpen(false)}
                     />
-                    {/* Drawer panel */}
+                    {/* Drawer panel — SAFE AREAS (Chunk 3 audit): the
+                        drawer is viewport-pinned on mobile, so its header
+                        clears the status bar (pt-safe) and its scrollable
+                        list clears the home-indicator (pb-safe). */}
                     <div className="relative w-[85%] max-w-xs bg-white dark:bg-zinc-900 shadow-premium flex flex-col h-full animate-[slideInLeft_0.25s_ease-out]">
                         {/* Drawer header */}
-                        <div className="flex items-center justify-between px-4 py-4 border-b border-slate-200 dark:border-zinc-800 flex-shrink-0">
+                        <div className="flex items-center justify-between px-4 py-4 pt-safe border-b border-slate-200 dark:border-zinc-800 flex-shrink-0">
                             <div>
                                 <h3 className="text-base font-bold text-slate-900 dark:text-white">Settings</h3>
                                 <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -816,7 +971,7 @@ export const SettingsView: React.FC = () => {
                             </button>
                         </div>
                         {/* Drawer contents (scrollable) */}
-                        <div className="flex-1 overflow-y-auto custom-scrollbar">
+                        <div className="flex-1 overflow-y-auto custom-scrollbar pb-safe">
                             <SidebarContents
                                 activeTab={activeTab}
                                 onNavClick={handleNavClick}
@@ -866,6 +1021,7 @@ export const SettingsView: React.FC = () => {
                 {/* Content Area */}
                 <main
                     id="settings-content-scroll"
+                    onScroll={handleContentScroll}
                     className="flex-1 min-w-0 min-h-0 bg-white dark:bg-zinc-900/50 rounded-2xl border border-slate-200 dark:border-zinc-800 overflow-y-auto custom-scrollbar"
                 >
                     <div className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8 pb-24 lg:pb-12">
@@ -880,6 +1036,20 @@ export const SettingsView: React.FC = () => {
                             </button>
                         </div>
                         {renderContent()}
+                        {/* HONEST HINT (Chunk 4, brief P2 + Pass 2 §2): the
+                            footer hint renders ONLY when the active panel
+                            actually has advanced blocks (panelManifest)
+                            AND does not already expose them through an
+                            in-page "Advanced options" disclosure — a panel
+                            with the disclosure never also shows the
+                            "Simple mode is active" banner (no duplicate
+                            affordance at the bottom of the panel). */}
+                        {!isAdvanced && panelHasAdvanced(activeTab) && !PANEL_INLINE_DISCLOSURE.has(activeTab) && (
+                            <AdvancedModeHint
+                                className="mt-6"
+                                description={PANEL_ADVANCED_HINTS[activeTab]}
+                            />
+                        )}
                     </div>
                 </main>
             </div>
@@ -898,5 +1068,11 @@ export const SettingsView: React.FC = () => {
         </div>
     );
 };
+
+export const SettingsView: React.FC = () => (
+    <SettingsModeProvider>
+        <SettingsViewInner />
+    </SettingsModeProvider>
+);
 
 export default SettingsView;

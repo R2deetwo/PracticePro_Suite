@@ -90,8 +90,19 @@ describe('AloaChat wiring — Task 63 contracts', () => {
         );
     });
 
-    it('the loadMessages guard covers the global queue, not just the instance ref (race C)', () => {
-        expect(aloa).toContain('aiQueueRef.current.isProcessing || aiQueueRef.current.pendingCount > 0');
+    it('PHASE R: history loads reactively — the one-shot fetch + stale-overwrite race is gone (race C)', () => {
+        // The old loadMessages effect fetched history once per conversation
+        // switch and setMessages(history...) on resolution — an async write
+        // that raced the live stream and silently dropped in-flight responses
+        // (the Phase 0 audit's F4/F5). The guard-based fix is replaced by a
+        // structural one: the fetch is a reactive useQuery MERGED into the
+        // optimistic layer (mergeAloaHistory), so an overwrite is impossible.
+        expect(aloa).toContain('const serverHistory = useQuery(api.myFunctions.getAloaMessages');
+        expect(aloa).toContain('mergeAloaHistory(serverHistory, messages');
+        // The imperative one-shot fetch that used to race the stream must not return.
+        expect(aloa).not.toContain('convex.query(api.myFunctions.getAloaMessages');
+        // The merge is the only path that turns server rows into view state.
+        expect(aloa).toContain('const displayMessages = React.useMemo(');
     });
 
     it('no fire-and-forget void saveMessageMutation remains (race B client half)', () => {
@@ -104,15 +115,46 @@ describe('AloaChat wiring — Task 63 contracts', () => {
     it('the conversation-creation await is raced against the abort signal (race D)', () => {
         expect(aloa).toContain('await abortRace(createConversationMutation(');
     });
+
+    it('PHASE R: the turn lifecycle is persisted (early streaming row + terminal patch)', () => {
+        // F2/F3: the assistant row is inserted EARLY with status streaming and
+        // patched at every transition — aborts/timeouts/reloads leave an honest
+        // record instead of a silently unanswered turn.
+        expect(aloa).toContain("status: 'streaming'");
+        expect(aloa).toContain("status: 'completed'");
+        expect(aloa).toContain("status: 'failed'");
+        expect(aloa).toContain('const persistTurnArtifacts');
+        // The old save-once-after-stream is gone (the finalize path patches).
+        expect(aloa).not.toContain('message: modelMsg\n                                    }).catch(reportSaveFailure(addToast))');
+    });
+
+    it('PHASE R: retries reuse the turn (no duplicate user question)', () => {
+        expect(aloa).toContain('retryOfMessageId: msg.id');
+        expect(aloa).toContain('const isTurnRetry = !!opts?.retryOfMessageId');
+    });
+
+    it('PHASE R: regenerate / edit-resend truncate durably (no reload resurrection)', () => {
+        expect(aloa).toContain('truncateAloaMessagesMutation({');
+    });
+
+    it('PHASE R: the timeout copy states the REAL deadline (was hardcoded 15 s)', () => {
+        const queue = read('src/utils/aiRequestQueue.ts');
+        expect(queue).toContain('Request timed out after ${timeoutSeconds} seconds');
+        expect(queue).not.toContain("'Request timed out after 15 seconds");
+    });
+
 });
 
 describe('Convex backend — Task 63 contracts', () => {
     const fns = read('convex/myFunctions.ts');
 
     it('saveAloaMessage uses the O(1) document get, not the take(500) scan (race B server half)', () => {
+        // Bounded to saveAloaMessage itself — the PHASE R mutations that follow
+        // it (updateAloaMessage, truncateAloaMessages) legitimately use the
+        // conversation-scoped take(500) row lookup (same bound as the read).
         const save = fns.slice(
             fns.indexOf('export const saveAloaMessage'),
-            fns.indexOf('export const deleteAloaConversation')
+            fns.indexOf('export const updateAloaMessage')
         );
         expect(save).toContain('ctx.db.get(conversationId as any)');
         expect(save).not.toContain('take(500)');

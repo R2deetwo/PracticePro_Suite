@@ -30,7 +30,10 @@ describe('QA §2 — the legal/resource/gatehouse cluster is lazy, not eager', (
         ['DataProcessingAgreement', './DataProcessingAgreement'],
         ['CookiePolicy', './CookiePolicy'],
         ['UsagePolicy', './UsagePolicy'],
-        ['ResourcesPage', './ResourcesPage'],
+        // OWNER SPEC 2026-12-12 (Chunk 1): the single shared ResourcesPage
+        // is split into two product-separated lazy pages.
+        ['LegalResourcesPage', './resources/LegalResourcesPage'],
+        ['AtriumResourcesPage', './resources/AtriumResourcesPage'],
         ['GatekeeperInterface', './portal/GatekeeperInterface'],
         ['WhatsNew', './WhatsNew'],
     ];

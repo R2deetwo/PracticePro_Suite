@@ -120,7 +120,13 @@ const FullScreenSearch: React.FC = () => {
 
     return (
         <div
-            className={`fixed inset-0 ${Z_CLASS.panelOverlay} bg-white dark:bg-zinc-900 flex flex-col sm:hidden animate-fade-in-up`}
+            // SAFE-AREA (Chunk 3, 2026-12-15): on the Android APK the overlay
+            // is viewport-pinned under the system status bar — the header
+            // input collided with the signal/wifi/battery row. The
+            // pt-safe-overlay utility applies
+            // max(env(safe-area-inset-top), native bridge, 16px) so the
+            // header always clears it; the solid bg still covers the bar.
+            className={`fixed inset-0 ${Z_CLASS.panelOverlay} bg-white dark:bg-zinc-900 flex flex-col sm:hidden animate-fade-in-up pt-safe-overlay`}
             role="dialog"
             aria-modal="true"
             aria-label="Search"

@@ -19,7 +19,7 @@
  * archived audio tiers accurately.
  */
 
-import { acquireMicStream, releaseMicStream } from './micStream';
+import { acquireMicStream, releaseMicStream, holdMicOnHide } from './micStream';
 
 export type RecorderStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'stopped' | 'error';
 
@@ -247,6 +247,13 @@ export class VoiceRecorder {
     recorder.start(this.opts.segmentMs);
     this.status = 'recording';
     this.lastChunkAt = Date.now();
+    // PHASE V (ALOA audit §154): the recorder is the pause-on-hide
+    // consumer — while a session is live (recording or paused), the mic
+    // singleton must NOT force-release on hide; THIS class pauses instead
+    // and its resume then finds the tracks alive. The hold drops at
+    // cleanup (stop/destroy/error), where micStream's own hidden check
+    // releases immediately if the tab is already hidden.
+    holdMicOnHide('voice-recorder', true);
     this.armWatchdog();
     this.startTicker();
   }
@@ -396,6 +403,7 @@ export class VoiceRecorder {
   }
 
   private cleanup() {
+    holdMicOnHide('voice-recorder', false);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

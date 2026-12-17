@@ -76,7 +76,7 @@ naming + debug-build distribution), **D1–D3** (docs).
 | D3 | Task routing context | `CONTEXT.md` | Not audited line-by-line; not brand-focused. | Add the same brand-rules pointer. | **GAP** | S |
 | D4 | Root guides | `RUNBOOK.md`, `ALOAGUIDE.md`, `DEV_TOOLKIT.md`, etc. | Mixed usage (company name as product shorthand in places). | Sweep deferred with C3 — the standard + AGENTS pointer govern new writing; old text is corrected opportunistically. | PARTIAL | M |
 | D5 | Brand docs | `docs/brand-architecture.md`, `docs/brand/{vega,atrium}.md` | The standard itself. | Compliant (is the standard). | OK | — |
-| D6 | Repo name | `github.com/R2deetwo/PracticeProVEGA` | Jumbled, but renaming is out of scope per guardrails. | Documented as known debt. | DEFERRED | — |
+| D6 | Repo name | `github.com/R2deetwo/PracticePro_Suite` | Renamed from `PracticeProVEGA` 2026-12-03 (owner-approved; workflows/scripts/docs swept, GitHub redirects old links). | Resolved. | DONE | — |
 
 ### W — Website (regression check only)
 

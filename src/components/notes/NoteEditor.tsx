@@ -745,9 +745,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ page, matter, onSave, on
     const isDemo = currentUser?.email === 'demo@practicepro.ng';
 
     // PHASE 1: Fetch full content on-demand if missing
+    // ID FIX (Practice Notes crash, 2026-12-17): prefer the Convex `_id` over
+    // the client-preserved UUID in `id` — db.get() throws on non-base32 ids.
+    const pageConvexId = (page as any)?._id ? String((page as any)._id) : page.id;
     const fullPage = useQuery(
         api.myFunctions.getNotePage,
-        !isDemo && currentUser?.firmId ? { pageId: page.id, firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : 'skip'
+        !isDemo && currentUser?.firmId ? { pageId: pageConvexId, firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : 'skip'
     ) as any;
 
     useEffect(() => {

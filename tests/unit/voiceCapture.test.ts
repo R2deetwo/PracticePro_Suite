@@ -40,6 +40,8 @@ import {
   GEMINI_FAILURE_MESSAGES,
   buildQuickAskContext,
   QUICK_ASK_SYSTEM_PROMPT,
+  VOX_SURFACE_PROMPTS,
+  ENDORSEMENT_FORMAT_SYSTEM_PROMPT,
   addDaysISO,
   buildAnalysisPrompt,
   rankAndValidateMatterMatches,
@@ -870,7 +872,15 @@ describe('formatEndorsementText', () => {
     expect(out).toContain('PROCEEDINGS / ORDERS:');
     expect(out).toContain('1. Parties to file written addresses within 14 days.');
     expect(out).toContain('2. Hearing on the adjourned date.');
-    expect(out).toContain('NEXT ADJOURNED DATE: 2026-12-14 at 09:00');
+    // Owner spec 2026-12-03: the adjourned date renders as the readable
+    // "Matter adjourned to …" line — never a bare ISO date.
+    expect(out).toContain('Matter adjourned to Monday, 14 December 2026 at 9:00 AM');
+    expect(out).not.toContain('NEXT ADJOURNED DATE: 2026-12-14');
+  });
+
+  it('renders the adjourned line without a time when none was captured', () => {
+    const out = formatEndorsementText({ orders: ['Matter stood down.'], nextAdjournedDate: '2026-12-04' });
+    expect(out).toContain('Matter adjourned to Friday, 4 December 2026');
   });
 
   it('returns empty string for nothing meaningful', () => {
@@ -1799,5 +1809,120 @@ describe('wavRmsLevel (digital-silence guard)', () => {
   it('never throws on garbage bytes (assumes speech — audio is never killed by the guard)', () => {
     const garbage = new Uint8Array(64).fill(0xff);
     expect(wavRmsLevel(garbage)).toBeGreaterThan(0);
+  });
+});
+
+// ─── Vox provenance round (owner spec 2026-12-03): Nigerian courtroom ───────
+// hardening — the extraction/formatting prompts must enforce matter-anchored
+// titles, the canonical COURT HEARING label, named-counsel attribution and
+// the readable adjourned-date line.
+
+describe('buildAnalysisPrompt (court event precision, owner spec 2026-12-03)', () => {
+  const lagos = { dateISO: '2026-12-03', weekday: 'Thursday', time: '09:00' };
+  const matters = [
+    { id: 'm1', title: 'Femi Owolabi & Rashid — Arraignment', suitNumber: 'FHC/L/CR/7/2026' },
+  ];
+  const contacts: { id: string; name: string }[] = [];
+
+  it('carries the COURT EVENT PRECISION block with all four hardening rules', () => {
+    const out = buildAnalysisPrompt({ lagos, matters, contacts, eventTypeNames: ['Court Hearing', 'Meeting'] });
+    expect(out).toContain('COURT EVENT PRECISION');
+    // 1. Matter-anchored titles — never "Adjourned — ...".
+    expect(out).toContain('MATTER-ANCHORED TITLES');
+    expect(out).toContain('NEVER a vague "Adjourned — ..." title');
+    // 2. One canonical COURT HEARING label for court appearances.
+    expect(out).toContain("never a bare \"Court\" type");
+    // 3. Counsel attribution — never "represented by us".
+    expect(out).toContain('COUNSEL ATTRIBUTION');
+    expect(out).toContain('NEVER default to "represented by us"');
+    // 4. The readable adjourned-date line.
+    expect(out).toContain('ADJOURNED DATE LINE');
+    expect(out).toContain('Matter adjourned to Friday, 4 December 2026');
+  });
+
+  it('grounds counsel attribution in the dictating lawyer\'s actual name', () => {
+    const out = buildAnalysisPrompt({
+      lagos,
+      matters,
+      contacts,
+      eventTypeNames: ['Court Hearing'],
+      counselName: 'Chigozie Ubah',
+    });
+    expect(out).toContain('The dictating lawyer (Chigozie Ubah)');
+    expect(out).toContain('Represented by Chigozie Ubah');
+    expect(out).toContain('"Mark Johnson for the other side"');
+  });
+
+  it('keeps the attribution rule neutral when no counsel name is supplied', () => {
+    const out = buildAnalysisPrompt({ lagos, matters, contacts, eventTypeNames: [] });
+    expect(out).toContain('the dictating counsel');
+    expect(out).not.toContain('(Chigozie Ubah)');
+  });
+
+  it('instructs the events field to build matter-anchored titles with the Court Hearing type', () => {
+    const out = buildAnalysisPrompt({ lagos, matters, contacts, eventTypeNames: ['Court Hearing', 'Meeting'] });
+    expect(out).toContain('<MATTER-ANCHORED short calendar title');
+    expect(out).toContain("a court appearance is 'Court Hearing' when that firm type exists");
+    expect(out).toContain("include the line 'Matter adjourned to <Weekday, DD Month YYYY>'");
+  });
+
+  it('instructs the endorsement parties field to name counsel per side, never "represented by us"', () => {
+    const out = buildAnalysisPrompt({
+      lagos,
+      matters,
+      contacts,
+      eventTypeNames: [],
+      counselName: 'Chigozie Ubah',
+    });
+    expect(out).toContain("NEVER 'represented by us'");
+    expect(out).toContain('(Counsel: Chigozie Ubah)');
+    expect(out).toContain('(Counsel: Mark Johnson)');
+  });
+
+  it('keeps every prior contract intact (TODAY line, directories, strict JSON envelope)', () => {
+    const out = buildAnalysisPrompt({ lagos, matters, contacts, eventTypeNames: ['Meeting'] });
+    expect(out).toContain('TODAY (Lagos, Nigeria');
+    expect(out).toContain('Femi Owolabi & Rashid — Arraignment');
+    expect(out).toContain('Respond with STRICT JSON only');
+  });
+});
+
+describe('VOX_SURFACE_PROMPTS (court event precision, owner spec 2026-12-03)', () => {
+  it('event surface: matter-anchored titles + counsel attribution + adjourned line', () => {
+    const event = VOX_SURFACE_PROMPTS.event;
+    expect(event).toContain('E.2. The Title line is MATTER-ANCHORED');
+    expect(event).toContain('Femi Owolabi & Rashid — Arraignment');
+    expect(event).toContain('NEVER lead with "Adjourned"');
+    expect(event).toContain('E.6. COUNSEL ATTRIBUTION');
+    expect(event).toContain('never default representation to "us"/"we"');
+    expect(event).toContain('Matter adjourned to <Weekday, DD Month YYYY>');
+  });
+
+  it('calendar surface: Court Hearing category + matter-anchored title + adjourned line', () => {
+    const calendar = VOX_SURFACE_PROMPTS.calendar;
+    expect(calendar).toContain('A court appearance (hearing, mention, arraignment, trial, ruling, motion, adjourned date) is labelled "Court Hearing"');
+    expect(calendar).toContain('C.4.');
+    expect(calendar).toContain('The Title line stays matter-anchored');
+    expect(calendar).toContain('never "Adjourned — ..."');
+    expect(calendar).toContain('C.7. An adjourned date renders as a readable line');
+    expect(calendar).toContain('Matter adjourned to Friday, 4 December 2026');
+    expect(calendar).toContain('never "represented by us"');
+  });
+
+  it('endorsement surface: named-counsel appearance + the adjourned-date line', () => {
+    const endorsement = VOX_SURFACE_PROMPTS.endorsement;
+    expect(endorsement).toContain('9b. COUNSEL ATTRIBUTION');
+    expect(endorsement).toContain('never phrase appearance as "represented by us"');
+    expect(endorsement).toContain('"Mark Johnson appeared for the other side"');
+    expect(endorsement).toContain('9c. ADJOURNED DATE');
+    expect(endorsement).toContain('Matter adjourned to Friday, 4 December 2026');
+  });
+});
+
+describe('ENDORSEMENT_FORMAT_SYSTEM_PROMPT (court event precision)', () => {
+  it('keeps the standard courtroom sequence and the new attribution + adjourned rules', () => {
+    expect(ENDORSEMENT_FORMAT_SYSTEM_PROMPT).toContain('STANDARD COURTROOM ENDORSEMENT SEQUENCE');
+    expect(ENDORSEMENT_FORMAT_SYSTEM_PROMPT).toContain('never phrase appearance as "represented by us"');
+    expect(ENDORSEMENT_FORMAT_SYSTEM_PROMPT).toContain('Matter adjourned to Friday, 4 December 2026');
   });
 });

@@ -272,11 +272,4 @@ describe('F4 — source contracts', () => {
       expect(client).toContain(`export function ${name}`);
     }
   });
-
-  it('the round document exists and records the audit', () => {
-    const doc = read('ATRIUM_ROUND_F_FINANCIAL_OPERATIONS.md');
-    expect(doc).toContain('payment processing audit');
-    expect(doc).toContain('timingSafeEqualHex');
-    expect(doc).toContain('deliberately deferred');
-  });
 });

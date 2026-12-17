@@ -51,7 +51,7 @@ const navItemsList: NavItemDef[] = [
     { view: 'billing', text: 'Financials', icon: <BillingIcon />, permission: (p) => p.canViewBilling },
     { view: 'reporting', text: 'Analytics', icon: <ReportingIcon />, permission: (p) => p.canViewBilling },
     { view: 'properties', text: 'Properties', icon: <OfficeBuildingIcon />, permission: () => true },
-    { view: 'messaging', text: 'Messages', icon: <MessagingIcon />, permission: (p) => p.canViewMessaging },
+    { view: 'messaging', text: 'Conversations', icon: <MessagingIcon />, permission: (p) => p.canViewMessaging },
     { view: 'archive', text: 'Archive', icon: <ArchiveIcon />, permission: (p) => p.canViewArchive },
     { view: 'help', text: 'Help', icon: <HelpIcon />, permission: () => true },
     { view: 'settings', text: 'Settings', icon: <CogIcon />, permission: () => true },
@@ -100,7 +100,11 @@ const NavItem: React.FC<{
                     </span>
                 )}
             </div>
-            <span className="text-2xs font-medium">{text}</span>
+            {/* whitespace-nowrap (2026-11-28 mobile audit): a nav label must
+                never fold onto two lines on a 360px viewport — "Properties"
+                and "Financials" wrapped and pushed the tab bar taller on
+                narrow devices. */}
+            <span className="text-2xs font-medium whitespace-nowrap">{text}</span>
         </button>
     );
 };
@@ -204,6 +208,11 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         if (item.view === 'matters' && !isLegal) return false;
         if (item.view === 'research' && !isLegal) return false;
         if (item.view === 'documents' && !isLegal) return false;
+        // PRODUCT BOUNDARY (Atrium isolation): ALOA Vox (quickCapture) is a
+        // legal-practice surface — the tab never renders in pure Atrium, so
+        // an Atrium firm can never reach the legal capture view (or its
+        // upgrade card) from the mobile bar. Vega/Komplete unchanged.
+        if (item.view === 'quickCapture' && !isLegal) return false;
         if (item.view === 'properties' && !hasPropertyFeatures) return false;
         return item.permission(permissions);
     });

@@ -56,6 +56,39 @@ import { useAuth } from "../contexts/AuthContext";
 
 const QUEUE_KEY = 'practicepro_offline_queue';
 
+// PASS 2 §5 (top-bar sync pill): the queue's "last synced" timestamp —
+// written when a replay flushes items successfully AND when the app
+// (re)connects with an empty queue (everything is live-synced through
+// Convex at that point). Read by the top-bar status pill's popover.
+const LAST_SYNCED_KEY = 'practicepro_last_synced_at';
+
+/** Milliseconds since epoch of the last confirmed sync, or null. */
+export function getLastSyncedAt(): number | null {
+    try {
+        const raw = localStorage.getItem(LAST_SYNCED_KEY);
+        if (!raw) return null;
+        const n = parseInt(raw, 10);
+        return Number.isFinite(n) && n > 0 ? n : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Record "everything is synced" — call after a successful flush or on
+ *  (re)connect with an empty queue. */
+export function markSyncedAt(now = Date.now()): void {
+    try {
+        localStorage.setItem(LAST_SYNCED_KEY, String(now));
+    } catch {
+        // storage unavailable — the pill simply falls back to no timestamp
+    }
+}
+
+/** Current number of locally-queued mutations (cheap localStorage read). */
+export function getOfflineQueueLength(): number {
+    return readQueue().length;
+}
+
 // All mutations this hook knows how to replay.
 // Add new entries here when extending offline coverage to new flows.
 const MUTATION_NAMES = [
@@ -337,6 +370,12 @@ export function useOfflineQueue() {
         const remainingIds = new Set(remaining.map(r => r.id));
         writeQueue(stored.filter(item => !attemptedIds.has(item.id) || remainingIds.has(item.id)));
 
+        // PASS 2 §5: a successful flush with nothing left retryable means
+        // the device is fully synced — stamp it for the top-bar pill.
+        if (successCount > 0 && readQueue().length === 0) {
+            markSyncedAt();
+        }
+
         if (successCount > 0 && droppedCount === 0) {
             addToast(
                 `Synced ${successCount} item${successCount > 1 ? 's' : ''} from offline queue.`,
@@ -358,6 +397,10 @@ export function useOfflineQueue() {
     // Replay on 'online' event (with 2s grace period for Convex reconnect)
     useEffect(() => {
         if (isOnline) {
+            // PASS 2 §5: (re)connecting with an empty queue means every
+            // change is already live — that IS a synced state. Stamp it so
+            // the pill's "Last synced" is honest from the first connect.
+            if (getOfflineQueueLength() === 0) markSyncedAt();
             const timer = setTimeout(() => replayQueue(), 2000);
             return () => clearTimeout(timer);
         }

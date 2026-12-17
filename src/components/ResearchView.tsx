@@ -17,7 +17,11 @@ import { ResearchStudio } from './research/ResearchStudio';
 // file remains for the day a licensed corpus is wired in (see
 // docs/audits/2026-11-12-phase0-ux-audit.md UX-05).
 import { LAW_REPORTS_DISCLOSURE } from '../utils/citationVerification';
-import NotesView from './NotesView';
+// PRACTICE NOTES REBUILD (2026-12-17): the dedicated workspace replaces the
+// legacy three-column NotesView on the Practice Notes tab. The legacy
+// NotesView remains in the repo (App-level deep-link route + contract
+// tests) but is no longer mounted here — one Practice Notes experience.
+import PracticeNotesWorkspace from './practice-notes/PracticeNotesWorkspace';
 import ErrorBoundary from './ErrorBoundary';
 import { ChevronRightIcon, LockClosedIcon, ResearchIcon, PlusIcon, ScalesIcon } from '../constants';
 import { useFeatures } from '../hooks/useFeatures';
@@ -532,7 +536,7 @@ const ResearchView: React.FC<{ initialTab?: ResearchTab }> = ({ initialTab }) =>
 
     return (
         <div className="h-full flex flex-col overflow-hidden bg-slate-50 dark:bg-zinc-900">
-            <div className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex flex-wrap justify-between items-center gap-2 mb-0">
+            <div className="sticky top-0 z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex flex-wrap justify-between items-center gap-2 mb-0">
                 {/* Page header: same ResearchIcon as the sidebar nav, paired
                     with the "Research" title and "PracticePro Research" subtitle
                     so the page identity matches its navigation entry point. */}
@@ -568,7 +572,7 @@ const ResearchView: React.FC<{ initialTab?: ResearchTab }> = ({ initialTab }) =>
                     {activeTab === 'research_notes' && renderMyResearch()}
                     {activeTab === 'notes' && (
                         <div className="h-full overflow-hidden p-0 bg-transparent">
-                            <NotesView noBox={true} />
+                            <PracticeNotesWorkspace noBox={true} />
                         </div>
                     )}
                     {activeTab === 'contract_analyzer' && (

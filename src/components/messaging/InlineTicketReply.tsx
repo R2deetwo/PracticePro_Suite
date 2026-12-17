@@ -14,6 +14,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { SendIcon } from '../../constants';
 import { AutoExpandingChatInput } from '../ui/AutoExpandingChatInput';
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
 
 export interface InlineTicketReplyProps {
     ticketId: string;
@@ -33,7 +35,30 @@ export const InlineTicketReply: React.FC<InlineTicketReplyProps> = ({
     const { bearerToken } = useAuth();
     const [text, setText] = useState('');
     const [sending, setSending] = useState(false);
+    // Post-polish round (2026-12-16, §9.1): on touch devices there is no
+    // Shift key — the desktop "Shift+Enter to send" clutter never renders.
+    // Enter inserts a newline (mobile keyboards' enter must not mis-send);
+    // sending is the send button's job. On desktop Enter sends, with the
+    // honest hint.
+    const [isTouchDevice] = useState(
+        () => typeof window !== 'undefined' &&
+            (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
+    );
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    // Live mirror for the Vox engine (read at start/stop time).
+    const textRef = useRef(text);
+    useEffect(() => { textRef.current = text; }, [text]);
+
+    // ── ALOA VOX (ROUND 42): dictate the ticket reply — words stream in
+    //    live and the message pass shapes clean copy on Stop. Sending
+    //    stays the user's own action (Shift+Enter / Send).
+    const ticketVox = useStreamingVox({
+        surface: 'message',
+        entityContext: [{ key: 'Channel', value: `Ticket reply ${ticketId}` }],
+        getText: () => textRef.current,
+        onText: (next) => setText(next),
+        onError: (message, opts) => addToast(message, opts),
+    });
 
     // Auto-focus on mount so the admin can type immediately
     useEffect(() => {
@@ -82,18 +107,33 @@ export const InlineTicketReply: React.FC<InlineTicketReplyProps> = ({
                     value={text}
                     onChange={setText}
                     onSend={handleSend}
+                    leadingSlot={
+                        /* §9.1: ICON-ONLY Vox trigger — the labeled "Vox" +
+                            "Reformat" buttons ate ~160px of the composer row
+                            on mobile and squeezed the textarea into a narrow
+                            vertical strip. Mic-only (40px) here; Reformat
+                            stays available in the composer's own controls. */
+                        <VoxTrigger
+                            vox={ticketVox}
+                            ariaLabelPrefix="Ticket reply"
+                            iconOnly
+                            reformatAvailable={false}
+                        />
+                    }
                     placeholder="Type your reply to the resident/client..."
                     sendDisabled={!text.trim() || sending}
                     sendIcon={sending ? undefined : <SendIcon />}
                     sendAriaLabel={sending ? 'Sending reply' : 'Send reply'}
-                    hint="Shift+Enter to send"
+                    sendOnEnter={!isTouchDevice}
                     containerClassName="w-full"
                     textareaClassName="text-base bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
                 />
                 <div className="flex items-center justify-between mt-2">
-                    <span className="text-2xs text-slate-400">
-                        Shift+Enter to send
-                    </span>
+                    {!isTouchDevice && (
+                        <span className="text-2xs text-slate-400">
+                            Enter to send · Shift+Enter for a new line
+                        </span>
+                    )}
                     <div className="flex gap-1.5">
                         <button
                             onClick={onCancel}

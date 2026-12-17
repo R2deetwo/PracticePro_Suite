@@ -1,11 +1,14 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Task, CalendarEvent, ModalType, TaskStatus, TaskStatusValues, User, Matter, Document } from '../../types';
 import { ChevronDownIcon, CalendarIcon, ListBulletIcon, EditIcon, ClockIcon } from '../../constants';
 
 import { useUI } from '../../contexts/UIContext';
 import { expandRecurringEvents } from '../../utils/calendarUtils';
+// ROUND 54 (owner spec 2026-12-07, unified dates): Events ALWAYS before
+// Tasks — pill order, default sub-view and the calendar deep-link day key.
+import { formatLagosDayKeyShort, lagosDayKeyOf } from '../../utils/lagosDate';
 import Tooltip from '../Tooltip';
-import { Button } from '../ui';
+import { Button, Menu, MenuItem } from '../ui';
 import { StatutoryTaskTimeline } from './StatutoryTaskTimeline';
 import { ENTERPRISE_WORKFLOWS } from '../../utils/enterpriseWorkflows';
 
@@ -64,7 +67,18 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
 }) => {
     const { setHighlightTarget, closeModal } = useUI();
     const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
-    const dropdownRefs = useRef<Record<string, HTMLDivElement | null>>({});
+    // CHUNK 5: the per-row status dropdown rides the shared ui/Menu primitive.
+    // NOTE: no document-level outside-click dismissal here — the Menu panel is
+    // PORTALED to document.body, outside the trigger refs. A mousedown on a
+    // portaled item used to hit such a handler, unmount the menu before the
+    // click event dispatched, and swallow the status change (menu closed,
+    // nothing happened). Menu owns its own outside-mousedown + Escape
+    // dismissal, so a second, racing handler here is only harmful.
+    const dropdownTriggerRefs = useRef<Record<string, React.RefObject<HTMLButtonElement>>>({});
+    const getDropdownTriggerRef = (id: string): React.RefObject<HTMLButtonElement> => {
+        if (!dropdownTriggerRefs.current[id]) dropdownTriggerRefs.current[id] = React.createRef<HTMLButtonElement>();
+        return dropdownTriggerRefs.current[id];
+    };
 
     // Detect enterprise workflow
     const hasStatutoryWorkflow = useMemo(() => {
@@ -74,25 +88,13 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
         return !!(wf.subCategories as any)[matter.subCategory];
     }, [matter?.type, matter?.subCategory]);
 
-    // TASK 64 — honor the deep-linked sub-view (Getting Started "Add a court
-    // date" lands directly on Events). Falls back to the previous defaults.
+    // TASK 64 + ROUND 54 (owner spec 2026-12-07): EVENTS before TASKS —
+    // the default sub-view AND the pill order both put Events first (the
+    // matter's court dates are the practice's heartbeat; the Getting Started
+    // "Add a court date" step also lands here).
     const [subView, setSubView] = useState<'timeline' | 'list' | 'events'>(
-        initialSubView || (hasStatutoryWorkflow ? 'timeline' : 'list')
+        initialSubView || (hasStatutoryWorkflow ? 'timeline' : 'events')
     );
-
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (
-                openDropdownId &&
-                dropdownRefs.current[openDropdownId] &&
-                !dropdownRefs.current[openDropdownId]!.contains(event.target as Node)
-            ) {
-                setOpenDropdownId(null);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [openDropdownId]);
 
     const handleStatusChange = (taskId: string, newStatus: TaskStatus) => {
         onUpdateTaskStatus(taskId, newStatus);
@@ -107,8 +109,11 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
 
     const handleViewInCalendar = (event: CalendarEvent) => {
         setHighlightTarget({ view: 'calendar', filter: { id: event.id }, color: 'blue' });
+        // ROUND 54 (unified dates): the target day is the event's LAGOS day —
+        // never the UTC projection of its instant (which could open the
+        // diary on the wrong day off-Lagos).
         navigateTo('calendar', null, {
-            date: new Date(event.date).toISOString().split('T')[0],
+            date: lagosDayKeyOf(event.date),
             calendarViewMode: 'diary',
         });
     };
@@ -192,27 +197,36 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
                                                 {task.title}
                                             </p>
                                         </div>
-                                        <div className="relative shrink-0" ref={el => { dropdownRefs.current[task.id] = el; }}>
+                                        <div className="relative shrink-0">
                                             <button
+                                                ref={getDropdownTriggerRef(task.id)}
                                                 onClick={e => { e.stopPropagation(); setOpenDropdownId(openDropdownId === task.id ? null : task.id); }}
                                                 className={`px-2 py-1 text-2xs font-bold uppercase tracking-wider rounded border transition-colors flex items-center gap-1.5 ${getStatusBadgeClass(task.status)}`}
+                                                aria-haspopup="menu"
+                                                aria-expanded={openDropdownId === task.id}
                                             >
                                                 {task.status.replace('_', ' ')}
                                                 <ChevronDownIcon className="w-2.5 h-2.5" />
                                             </button>
-                                            {openDropdownId === task.id && (
-                                                <div className={`absolute right-0 mt-1 w-40 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 ${Z_CLASS.panelOverlay} overflow-hidden py-1 ring-1 ring-black/5`}>
-                                                    {TaskStatusValues.map(status => (
-                                                        <button
-                                                            key={status}
-                                                            onClick={e => { e.stopPropagation(); handleStatusChange(task.id, status); }}
-                                                            className="block w-full text-left px-4 py-2 text-2xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-700 hover:text-primary-600 transition-colors"
-                                                        >
-                                                            {status.replace('_', ' ')}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
+                                            <Menu
+                                                anchorRef={getDropdownTriggerRef(task.id)}
+                                                open={openDropdownId === task.id}
+                                                onClose={() => setOpenDropdownId(null)}
+                                                align="end"
+                                                minWidth={180}
+                                                maxWidth={220}
+                                                ariaLabel="Task status"
+                                            >
+                                                {TaskStatusValues.map(status => (
+                                                    <MenuItem
+                                                        key={status}
+                                                        active={status === task.status}
+                                                        onClick={() => handleStatusChange(task.id, status)}
+                                                    >
+                                                        {status.replace('_', ' ')}
+                                                    </MenuItem>
+                                                ))}
+                                            </Menu>
                                         </div>
                                     </div>
                                         <div className="flex justify-between items-center text-2xs text-slate-500 dark:text-zinc-400 font-medium">
@@ -282,7 +296,7 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
                                             <p className="text-sm font-bold text-slate-800 dark:text-zinc-100 truncate">{event.title}</p>
                                             <div className="flex items-center gap-1.5 text-2xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
                                                 <CalendarIcon className="w-3.5 h-3.5" />
-                                                {new Date(event.date).toLocaleDateString('en-GB')}
+                                                {formatLagosDayKeyShort(lagosDayKeyOf(event.date)) || new Date(event.date).toLocaleDateString('en-GB')}
                                                 {isRecurring && <span className="text-3xs bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 px-1 rounded">RECURRING</span>}
                                             </div>
                                         </div>
@@ -359,13 +373,13 @@ export const TasksAndEventsTab: React.FC<TasksAndEventsTabProps> = ({
                 </div>
             )}
 
-            {/* Sub-view Tab Pills */}
+            {/* Sub-view Tab Pills — ROUND 54: Events ALWAYS before Tasks. */}
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-zinc-800 rounded-lg w-fit">
                 {hasStatutoryWorkflow && (
                     <TabPill id="timeline" label="Timeline" active={subView === 'timeline'} onClick={() => setSubView('timeline')} />
                 )}
-                <TabPill id="list" label="Tasks" active={subView === 'list'} onClick={() => setSubView('list')} />
                 <TabPill id="events" label="Events" active={subView === 'events'} onClick={() => setSubView('events')} highlight={isCourtDateGuide && subView !== 'events'} />
+                <TabPill id="list" label="Tasks" active={subView === 'list'} onClick={() => setSubView('list')} />
             </div>
 
             {/* Timeline */}

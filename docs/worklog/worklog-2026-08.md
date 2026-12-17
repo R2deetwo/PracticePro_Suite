@@ -159,7 +159,7 @@ Work Log:
 
 Stage Summary:
 - Feature live on Vercel + Cloudflare + production Convex. APK published by the bot bump process.
-- Follow-ups for the next session: (a) found no firm-facing way to re-open the blueprint from the Help view — consider adding a link; (b) later phases from the design doc (automations recipes wiring, document-template seeding, state-specific library variants, AI sub-category feed into drafting prompts); (c) remind user to revoke the PAT ghp_vhdm... once work concludes.
+- Follow-ups for the next session: (a) found no firm-facing way to re-open the blueprint from the Help view — consider adding a link; (b) later phases from the design doc (automations recipes wiring, document-template seeding, state-specific library variants, AI sub-category feed into drafting prompts); (c) remind user to revoke the PAT ghp_[rotated] once work concludes.
 ---
 <!-- section-date: 2026-08-11 | Task ID: 5 -->
 Task ID: 5
@@ -167,7 +167,7 @@ Agent: Super Z (main)
 Task: Practice Profile Engine — integrate & ship the practice-area configuration pre-fill (repo was re-cloned with the fresh PAT the user supplied; prior session built the engine as a standalone package but could not apply it because the old PAT was revoked).
 
 Work Log:
-- Fresh PAT ghp_vhdm... valid for user R2deetwo; live repo is R2deetwo/PracticeProVEGA (not practice-pro). Re-cloned; prior work (commit 96bdee34) had already added wizard Step 3 practice-profile collection but NOT the blueprint engine.
+- Fresh PAT ghp_[rotated] valid for user R2deetwo; live repo is R2deetwo/PracticeProVEGA (not practice-pro). Re-cloned; prior work (commit 96bdee34) had already added wizard Step 3 practice-profile collection but NOT the blueprint engine.
 - Surveyed integration surfaces: CoreContext (hardcoded product lists ALWAYS overriding DB rows — the "trashy defaults" root cause #1), DataProvider addItem/updateItem/deleteItem contracts (id mapped from _id for server rows), createFirm (seeds legal-flavoured categories for EVERY product — root cause #2), GettingStartedChecklist/CompleteSetupBanner item lists, TemplatesSettings tabs, SettingsView tabMapping, Convex getGettingStartedChecklist.
 - Copied the 4 engine files into the repo (practiceProfileLibrary.ts, atriumProfileLibrary.ts, usePracticeProfile.ts, PracticeProfileSetup.tsx) with 3 adjustments: gray→yellow event colours (PALETTE_COLORS alignment), disabled-logic fix on the select step, and a new mergePlans() + component support so Komplete/unified firms get legal+portfolio plans merged and de-duplicated.
 - CONTENT GAP FIX: added the "Under Litigation (Land Dispute)" sub-category to the Real Estate workflow (the user explicitly asked for "Acquisition, Under Litigation" — Acquisition existed as "Property Acquisition (Conveyancing)", Under Litigation was missing).

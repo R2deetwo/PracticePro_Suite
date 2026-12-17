@@ -1,0 +1,10 @@
+{
+  "_doc": "ROUND 2 — Workstream D2: the sole-writer register. convex/applications.ts is the ONLY writer of matter_applications (birth + the status pointer) and the ONLY inserter into the append-only application_events chain. Every convex/src file mentioning the tables is registered here with an honest disposition. The guard (scripts/checkApplicationWriters.mjs, wired into npm run lint) fails CI in BOTH directions: a new unregistered toucher must route writes through convex/applications.ts or register the read; a stale entry must be removed.",
+  "convex": {
+    "applications": "writer — recordApplication (the birth transaction) + updateApplicationStatus (the append-only transitions + the ONE status-pointer patch)",
+    "schema": "read — the tables' definitions (matter_applications + application_events, the D2 schema)"
+  },
+  "src": {
+    "hooks/useApplications.ts": "client-family — the ONE sanctioned consumer: getApplicationsForMatter (the visibility-filtered read), recordApplication (births), updateApplicationStatus (transitions); bearer sessionToken identity always"
+  }
+}

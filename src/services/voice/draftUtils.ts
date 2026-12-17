@@ -13,6 +13,8 @@
  * by tests/unit/voiceCapture.test.ts.
  */
 
+import { matterAdjournedLine } from "../../utils/courtEventLabels";
+
 /** Normalise whitespace for prefix comparison (assembleVerbatim collapses it). */
 function normaliseWs(s: string): string {
   return (s || "").replace(/\s+/g, " ").trim();
@@ -160,9 +162,12 @@ export function formatEndorsementText(e: {
     orders.forEach((o, i) => lines.push(`${i + 1}. ${o}`));
   }
   if (e.nextAdjournedDate) {
-    lines.push(
-      `NEXT ADJOURNED DATE: ${e.nextAdjournedDate}${e.nextAdjournedTime ? ` at ${e.nextAdjournedTime}` : ""}`
-    );
+    // Owner spec 2026-12-03: the adjourned date renders as a clear,
+    // human-readable line ("Matter adjourned to Friday, 4 December 2026")
+    // — deterministically formatted from the stored ISO date, never a bare
+    // machine date. Falls back to the raw value when unparseable.
+    const readable = matterAdjournedLine(e.nextAdjournedDate, e.nextAdjournedTime || null);
+    lines.push(readable || `NEXT ADJOURNED DATE: ${e.nextAdjournedDate}`);
   }
   return lines.join("\n");
 }

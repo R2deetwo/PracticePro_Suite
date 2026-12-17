@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PrimaryButton, GhostButton } from '../../shared/ctas';
-import { VEGA_TIERS, formatTierPrice, type TierId } from '../../../constants/tiers';
+import { VEGA_TIERS, formatTierPrice, annualSavingsPct, type TierId } from '../../../constants/tiers';
 
 /**
  * VegaPricing — R56: the light-enterprise pricing band.
@@ -105,6 +105,17 @@ export const VegaPricing: React.FC<{
                         const t = VEGA_TIERS[id];
                         const { price, per } = formatTierPrice(t, 'monthly');
                         const isReco = !!t.recommended;
+                        // TRS-14: the savings badge is computed from the tier's own
+                        // prices (see annualSavingsPct) — it can no longer drift from
+                        // the matrix, and the Free card no longer claims a discount.
+                        const savingsPct = annualSavingsPct(t);
+                        const badge = id === 'Enterprise'
+                            ? 'Custom — sized to the firm'
+                            : savingsPct
+                                ? `Annual saves ${savingsPct}%`
+                                : t.monthlyPrice === 0
+                                    ? 'Free to start — no annual'
+                                    : 'Billed annually';
                         return (
                             <div key={id} className={isReco ? CARD_RECO : CARD_PLAIN}>
                                 {isReco && (
@@ -118,7 +129,7 @@ export const VegaPricing: React.FC<{
                                     {per && <span className="text-sm text-slate-500 ml-1.5">{per === 'Per Annum' ? '/yr' : per}</span>}
                                 </p>
                                 <p className="font-mono text-2xs tracking-widest text-slate-400 mb-5">
-                                    {id === 'Enterprise' ? 'Custom — sized to the firm' : 'Annual saves 20%'}
+                                    {badge}
                                 </p>
                                 <ul className="space-y-2.5">
                                     {/* 2026-11-23 (owner direction): the no-repetition

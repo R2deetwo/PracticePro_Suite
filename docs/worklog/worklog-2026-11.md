@@ -1475,22 +1475,27 @@ found and fixed while closing the loop:
 ### DEPLOYMENT KEYS — PERMANENT ARCHIVE (owner-supplied 2026-11-20; NEVER delete, never rotate out of this file)
 
 These two `dev:` admin keys are the owner's standing access to the
-non-production Convex deployments. They are archived here VERBATIM per the
-owner's explicit instruction ("never delete — permanent archive"). Format:
+non-production Convex deployments. REDACTED 2026-12-03 (round 51 pre-listing
+hygiene audit): the verbatim values were removed from the repo — live
+credentials must never live in the repo (ENVIRONMENTS.md custody rule 2);
+the values live ONLY in the custody store OUTSIDE the repo
+(`/home/z/my-project/config/convex-deploy-keys.env`) and the GitHub
+secrets. Git history retains the pre-redaction values — rotate both keys
+before any external listing/transfer of this repository. Format:
 `dev:<deployment-slug>|<base64>`; use with `npx convex dev --deploy-key` /
 `npx convex deploy --deploy-key` (or `CONVEX_DEPLOY_KEY=<key>`).
 
 - STAGING (shiny-echidna-432 — every push to main auto-deploys here):
 
   ```
-  dev:shiny-echidna-432|eyJ2MiI6ImEzNzRkNTJkNjYxZTQxNjU5Y2FhZTlhMzgwZGE5NGJmIn0=
+  dev:shiny-echidna-432|[REDACTED 2026-12-03 — custody store outside the repo only]
   ```
 
 - ALOX (groovy-mandrill-732 — the Aloa X supervisor application's reserved
   deployment; empty by design until the supervisor app is built out):
 
   ```
-  dev:groovy-mandrill-732|eyJ2MiI6IjNkOTYwYWY4NTUyODQ3NWZhZGRkNzEwN2ZiMmRjMWYzIn0=
+  dev:groovy-mandrill-732|[REDACTED 2026-12-03 — custody store outside the repo only]
   ```
 
 Production remains `gregarious-malamute-537.convex.cloud` (promote-only).
@@ -1778,22 +1783,20 @@ practice-pro-vega.vercel.app.
 
 ## 2026-11-20 (d) — THE LANDING ALOA WAS CSP-BLOCKED (round 3, the real one) + Vox rebrand + diarization + ingester repairs
 
-### CREDENTIAL ARCHIVE (owner-supplied 2026-11-20; same standing instruction as the staging/alox keys above — never delete)
+### CREDENTIAL ARCHIVE — REDACTED 2026-12-03 (round 51 pre-listing hygiene audit)
 
-- GITHUB PAT (repo R2deetwo/PracticeProVEGA — pushes + workflow_dispatch).
-  NOTE: GitHub PUSH PROTECTION rejects any push containing a raw `ghp_`
-  token (secret scanning), so the value is archived SPLIT in two halves —
-  concatenate HALF_A + HALF_B to recover the working token:
-
-  ```
-  HALF_A: ghp_aAKZcZa7DECrZIPKbElvqNRdq
-  HALF_B: 1VGMq3E1Sls
-  ```
-
-  (The same value is recorded verbatim in the session worklog outside the
-  repo; this entry is the in-repo recovery copy. Rotate from GitHub →
-  Settings → Developer settings → Personal access tokens when a new one
-  is minted — then update BOTH halves here.)
+- GITHUB PAT (repo R2deetwo/PracticePro_Suite — pushes + workflow_dispatch):
+  the split-half in-repo copy (HALF_A/HALF_B) of the then-live PAT was
+  REMOVED — a live credential must never live in the repo, split or not
+  (GitHub push protection rejecting raw `ghp_` values is a feature, not
+  an obstacle to route around). Custody stays as the later "PAT custody"
+  note documents: the custody store OUTSIDE the repo
+  (`/home/z/my-project/config/convex-deploy-keys.env`, `GITHUB_PAT=`) plus
+  the local git remote URL; the out-of-repo session worklog also records
+  the value verbatim. Git history retains the pre-redaction halves —
+  ROTATE the PAT (GitHub → Settings → Developer settings → Personal access
+  tokens) BEFORE any external listing, packaging, or transfer of this
+  repository.
 
 ### Fix 1 — the landing ALOA "still canned" ROOT CAUSE: the CSP blocked the fetch
 
@@ -2046,7 +2049,7 @@ echo dedupe, canUseVox on both mirrors (incl. trial window).
 - STAGING (shiny-echidna-432): Convex functions deployed + verified live
   (POST /ai/stream unauth 401, OPTIONS preflight 200 — auth gate and
   CORS intact after the safetySettings/tools forwarding change).
-- PUSH TO MAIN: BLOCKED — the archived GitHub PAT (ghp_aAKZ…3E1Sls,
+- PUSH TO MAIN: BLOCKED — the archived GitHub PAT (ghp_[rotated],
   split-archived above) now returns 401 (expired/revoked). Everything is
   committed locally as e377e1ce with all gates green; a FRESH PAT is
   needed to push + trigger the production pipelines (convex-production-
@@ -2138,9 +2141,9 @@ that simple." Also: use the supplied GitHub PAT and stop asking for it.
 --inline-query` with CONVEX_DEPLOY_KEY) + the new internal
 `alox.founderDiagnostics` query. Production topology:
 
-- TWO founder accounts: "Mr. Chigozie Ubah" p***s@gmail.com (ACTIVE: 1
-  Samsung SM-A145R token, data_only capable, updated today) and "Vadar
-  Radar" d***t@gmail.com (DORMANT: 0 tokens, 0 sessions — an early
+- TWO founder accounts: "[owner name redacted 2026-12-03]" [redacted]@gmail.com (ACTIVE: 1
+  Android device token, data_only capable, updated today) and "[test
+  persona redacted 2026-12-03]" [redacted]@gmail.com (DORMANT: 0 tokens, 0 sessions — an early
   bootstrap/test account; a role was changed by hand, exactly what the old
   alert text said).
 - ZERO tokens shared across accounts — the transport double-push vector is
@@ -2183,9 +2186,9 @@ that simple." Also: use the supplied GitHub PAT and stop asking for it.
    Aloa X dashboard "Founder account logins" feed regardless of push.
 4. Keep-or-remove answer for the owner: KEEPING BOTH IS NOW FINE (quiet,
    monitored, every login on either account notifies). If he prefers to
-   retire "Vadar Radar": Convex dashboard → users → that row → change role
+   retire the test persona: Convex dashboard → users → that row → change role
    away from Founder (or set deactivatedAt) — the new tripwire will fire
-   exactly ONE "Founder accounts changed — REMOVED: d***t@gmail.com"
+   exactly ONE "Founder accounts changed — REMOVED: [redacted]@gmail.com"
    notification confirming it. Not done from here: it is a destructive
    production identity change and the account's owner is not identified.
 
@@ -2194,9 +2197,12 @@ that simple." Also: use the supplied GitHub PAT and stop asking for it.
 embedded in the local git remote URL — future sessions stop asking. It is
 NOT in any repo file: the repository is PUBLIC (double-checked via API:
 private: false) and GitHub push protection blocks raw ghp_ values anyway.
-The two Convex deploy keys archived verbatim in entry (c) remain as
-instructed; flag again for the owner: staging/AloaX keys in a public repo
-is a standing exposure — rotate by replace-first if that ever matters.
+Round 51 (2026-12-03) closed both standing exposures the hard way: the
+split-half PAT copy in the 2026-11-20 (d) entry and the two verbatim dev
+keys in entry (c) were REDACTED from the repo (values live only in the
+custody store outside the repo). Git history retains the pre-redaction
+values — ROTATE the PAT and both dev keys before any external
+listing/transfer of this repository.
 
 **Gates:** convex tsc 0, root tsc 0, vitest 3,316 passed / 1 skipped,
 identity audit passed, UI ratchet held. Deployed to production via the

@@ -5,6 +5,12 @@ import { getEventTypeBadgeClass, getEventTypeColorClass, getInitials, getUserCol
 import { GridIcon, ListIcon, PlusIcon, CalendarIcon, GavelIconLarge, ContactsIcon, ChevronRightIcon, ClockIcon, LockClosedIcon } from '../constants';
 import Tooltip from './Tooltip';
 import { parseDateString, expandRecurringEvents, computeAtriumVirtualEvents } from '../utils/calendarUtils';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the main calendar's day
+// bucketing keys every stored date to its LAGOS day — the same day every
+// diary/court surface keys it to.
+import { lagosDayKeyOf } from '../utils/lagosDate';
+import { getCalendarDayStartHour, setCalendarDayStartHour, DAY_START_HOUR_EVENT, DAY_START_HOUR_OPTIONS, dayStartHourLabel } from '../utils/calendarPrefs';
+import { Select } from './ui';
 import { useCoreState } from '../contexts/CoreContext';
 import { useUI } from '../contexts/UIContext';
 import { useExecutionState } from '../contexts/ExecutionContext';
@@ -281,20 +287,19 @@ interface DiaryModeViewProps {
 }
 
 const DiaryModeView: React.FC<DiaryModeViewProps> = ({ selectedDate, events, tasks, openModal, eventTypes, users }) => {
-    // ─── CRITICAL: Use LOCAL date string, NOT UTC ────────────────────
+    // ─── CRITICAL: the selected day and every stored event/task date key to
+    // their LAGOS day (ROUND 54, unified dates) — one instant, one day, on
+    // every device. Grid day enumeration stays local (pure calendar math).
     const dateStr = selectedDate.toLocaleDateString('en-CA');
 
     const dayEvents = events.filter(e => {
         if (!e.date) return false;
-        // TIMEZONE FIX: same local-parse rule as getEventsForDay.
-        const eventDate = parseDateString(e.date);
-        return eventDate.toLocaleDateString('en-CA') === dateStr;
+        return lagosDayKeyOf(e.date) === dateStr;
     });
 
     const dayTasks = tasks.filter(t => {
         if (!t.dueDate) return false;
-        const taskDate = new Date(t.dueDate);
-        return taskDate.toLocaleDateString('en-CA') === dateStr;
+        return lagosDayKeyOf(t.dueDate) === dateStr;
     });
 
     // Categorize events
@@ -488,6 +493,31 @@ export const CalendarView: React.FC = () => {
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const [localViewMode, setLocalViewMode] = useState<'month' | 'week' | 'diary'>(propViewMode);
 
+    // ROUND 37 (owner spec 2026-11-30): the user's day-start hour — the
+    // week/day time-grid opens HERE instead of at midnight. Default 06:00;
+    // editable from the week toolbar (below) and Settings → Calendar.
+    const [dayStartHour, setDayStartHourState] = useState<number>(() => getCalendarDayStartHour());
+    useEffect(() => {
+        const on = (event: Event) => {
+            setDayStartHourState((event as CustomEvent).detail?.hour ?? getCalendarDayStartHour());
+        };
+        window.addEventListener(DAY_START_HOUR_EVENT, on);
+        return () => window.removeEventListener(DAY_START_HOUR_EVENT, on);
+    }, []);
+
+    // ROUND 37: entering the week view (or changing the hour) scrolls the
+    // grid straight to the day-start hour. Layout math: the day columns
+    // start with a 40px sticky header cell and every hour slot is 80px,
+    // so hour H sits at absolute y = 40 + H*80; the -10 sliver keeps a hint
+    // of the previous hour visible and scrolling up stays possible.
+    useEffect(() => {
+        if (localViewMode !== 'week') return;
+        const el = scrollContainerRef.current;
+        if (!el) return;
+        const target = Math.max(0, 40 + dayStartHour * 80 - 10);
+        if (Math.abs(el.scrollTop - target) > 4) el.scrollTop = target;
+    }, [localViewMode, dayStartHour]);
+
     useEffect(() => { setLocalViewMode(propViewMode); }, [propViewMode]);
 
     const selectedDateObj = useMemo(() => parseDateString(selectedDate), [selectedDate]);
@@ -598,22 +628,24 @@ export const CalendarView: React.FC = () => {
         const targetDateStr = date.toLocaleDateString('en-CA');
         return expandedEvents.filter(e => {
             if (!e.date) return false;
-            // TIMEZONE FIX: parseDateString parses 'YYYY-MM-DD' as a LOCAL
-            // date (new Date() treated it as UTC midnight — events showed a
-            // day early west of Greenwich). Matches DiaryEventTile's parser.
-            const eventDate = parseDateString(e.date);
-            return eventDate.toLocaleDateString('en-CA') === targetDateStr;
+            // ROUND 54 (unified dates): the event's LAGOS day must equal the
+            // cell's calendar day — the stored instant is never keyed by the
+            // viewing device's timezone (which sat a day off off-Lagos) nor
+            // by the raw UTC projection.
+            return lagosDayKeyOf(e.date) === targetDateStr;
         });
     };
 
-    // Current time indicator position
-    const currentTimeTop = (new Date().getHours() * 80) + (new Date().getMinutes() / 60 * 80) + 40;
+    // Current time indicator position (ROUND 49: the day/date header row now
+    // lives OUTSIDE the day columns as a pinned sticky row, so hour H sits at
+    // H*80 from the top of the column — no +40 header offset inside columns).
+    const currentTimeTop = (new Date().getHours() * 80) + (new Date().getMinutes() / 60 * 80);
     const currentTimeLabel = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
     return (
         <div className="flex flex-col h-full bg-white dark:bg-zinc-900 overflow-hidden">
             {/* ─── Header Toolbar — static, golden-ratio spacing ─────────── */}
-            <div className="sticky top-0 z-30 glass flex-shrink-0 px-4 sm:px-6 lg:px-8 py-3 sm:py-4 border-b border-slate-100 dark:border-zinc-800/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-safe">
+            <div className="sticky top-0 z-30 glass flex-shrink-0 px-4 sm:px-6 lg:px-8 py-3 sm:py-4 border-b border-slate-100 dark:border-zinc-800/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 {/* Date title + nav — aligned on center axis */}
                 <div className="flex items-center gap-3 sm:gap-4 w-full sm:w-auto">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight flex-1 min-w-0 truncate">
@@ -638,6 +670,23 @@ export const CalendarView: React.FC = () => {
                 </div>
                 {/* View switcher + new event */}
                 <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
+                    {/* ROUND 37 (2026-11-30): Day starts at — the user-configurable
+                        day-start hour for the week/day time grid (default 6 AM). A
+                        Select primitive (ratchet: no new raw elements). */}
+                    {localViewMode === 'week' ? (
+                        <Select
+                            aria-label="Day starts at"
+                            title="When the day view starts"
+                            value={String(dayStartHour)}
+                            onChange={(e) => {
+                                const hour = Number((e.target as HTMLSelectElement).value);
+                                setDayStartHourState(setCalendarDayStartHour(hour));
+                            }}
+                            options={DAY_START_HOUR_OPTIONS.map((hour) => ({ value: String(hour), label: dayStartHourLabel(hour) }))}
+                            containerClassName="w-auto flex-shrink-0"
+                            selectClassName="w-auto text-xs font-bold py-1.5 pr-8 pl-3"
+                        />
+                    ) : null}
                     <div className="flex bg-slate-100 dark:bg-zinc-800 p-1 rounded-lg">
                         <button onClick={() => handleViewSwitch('month')} className={`p-1.5 rounded-lg transition-all ${localViewMode === 'month' ? 'bg-white dark:bg-zinc-700 shadow-sm text-primary-600' : 'text-slate-400'}`} aria-label="Month" title="Month">
                             <GridIcon className="w-4 h-4" />
@@ -706,68 +755,109 @@ export const CalendarView: React.FC = () => {
                         users={props.users}
                     />
                 ) : (
-                    /* ═══ WEEK / DAY VIEW — timeline architecture ═══ */
-                    <div ref={scrollContainerRef} className="flex-1 overflow-auto custom-scrollbar relative overscroll-contain pb-14 md:pb-0" style={{ WebkitOverflowScrolling: 'touch' }}>
-                        <div className="min-h-[1920px] flex w-full">
-                            {/* Time sidebar — muted typography, centered */}
-                            <div className="sticky left-0 w-10 sm:w-14 flex-shrink-0 border-r border-slate-50 dark:border-zinc-800/40 bg-white dark:bg-zinc-900 z-30">
-                                <div className="h-10 border-b border-slate-50 dark:border-zinc-800/40 bg-white dark:bg-zinc-900/95 backdrop-blur-sm sticky top-0 z-40"></div>
-                                {Array.from({ length: 24 }).map((_, i) => (
-                                    <TimeSlot key={i} time={`${i === 0 ? 12 : i > 12 ? i - 12 : i}${i < 12 ? 'AM' : 'PM'}`} hourHeight={80} />
-                                ))}
-                            </div>
+                    /* ═══ WEEK / DAY VIEW — timeline architecture ═══
+                       ROUND 49 (owner bug report 2026-12-03, image_cd7be4 +
+                       image_cd7bff): the day-columns wrapper used to carry
+                       `overflow-x-auto` — which per CSS computes its overflow-y
+                       to `auto` as well — creating a SECOND nested vertical
+                       scrollbar that fought the outer one, while the per-column
+                       `sticky top-0` headers bound to that (vertically)
+                       non-scrolling inner box, so MON 30 … SUN 6 never pinned
+                       while scrolling the hours.
 
-                            {/* Day columns */}
-                            <div className="flex-1 relative min-h-full flex min-w-0 overflow-x-auto">
+                       New architecture — ONE scroll container, ZERO nesting:
+                       • ONE `overflow-auto` container (scrollContainerRef) is
+                         the only box that ever scrolls (vertical AND, on
+                         narrow viewports, horizontal).
+                       • Inside it a single flex-col `min-w-max` wrapper whose
+                         width is driven by the body row (gutter + 7 min-w
+                         columns) — the pinned header row and the body row get
+                         identical widths BY CONSTRUCTION, so headers and
+                         columns can never drift during horizontal scroll.
+                       • Header row: `sticky top-0` (pins against the one scroll
+                         container) with its corner cell `sticky left-0` —
+                         weekday/date headers stay visible through 12AM–11PM.
+                       • Body: time gutter `sticky left-0` (locked to the day
+                         columns during horizontal scroll) + plain flex day
+                         columns — no nested overflow anywhere.
+                       • Heights are explicit (h-10 header + 24 × 80px slots =
+                         h-[1920px] body) so no min-h-full percentage cycle
+                         can re-create nested overflow.
+                       Layout math for the day-start scroll stays EXACT: hour H
+                       sits at absolute y = 40 + H*80 (40px pinned header +
+                       H*80 in the body). */
+                    <div ref={scrollContainerRef} className="flex-1 overflow-auto custom-scrollbar relative overscroll-contain pb-14 md:pb-0" style={{ WebkitOverflowScrolling: 'touch' }}>
+                        <div className="flex flex-col min-w-max">
+                            {/* ── Pinned day/date header row — never scrolls away ── */}
+                            <div className="sticky top-0 z-40 flex bg-white dark:bg-zinc-900/95 backdrop-blur-sm border-b border-slate-50 dark:border-zinc-800/40">
+                                {/* Corner cell — also sticky-left so the time gutter never slides under the day headers */}
+                                <div className="sticky left-0 z-30 w-10 sm:w-14 flex-shrink-0 bg-white dark:bg-zinc-900/95 border-r border-slate-50 dark:border-zinc-800/40"></div>
                                 {weekDays.map((dayDate) => {
-                                    const eventsForDay = getEventsForDay(dayDate);
                                     const isDayToday = isToday(dayDate);
                                     return (
-                                        <div key={dayDate.toISOString()} className="flex-1 min-w-[100px] sm:min-w-[120px] relative border-r border-slate-50 dark:border-zinc-800/30 last:border-r-0 min-h-full">
-                                            {/* Column header */}
-                                            <div className="sticky top-0 z-20 h-10 bg-white dark:bg-zinc-900/95 border-b border-slate-50 dark:border-zinc-800/40 flex flex-col items-center justify-center backdrop-blur-sm">
-                                                <span className={`text-3xs uppercase font-bold ${isDayToday ? 'text-primary-600' : 'text-slate-400 dark:text-zinc-500'}`}>
-                                                    {dayDate.toLocaleDateString('en-GB', { weekday: 'short' })}
-                                                </span>
-                                                <div className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-bold ${isDayToday ? 'bg-primary-600 text-white' : 'text-slate-700 dark:text-zinc-300'}`}>
-                                                    {dayDate.getDate()}
-                                                </div>
-                                            </div>
-
-                                            {/* Grid lines — ultra subtle */}
-                                            {Array.from({ length: 24 }).map((_, i) => (
-                                                <div key={i} className="absolute w-full border-t border-slate-50 dark:border-zinc-800/20 pointer-events-none" style={{ top: (i * 80) + 40 }} />
-                                            ))}
-
-                                            {/* Current time indicator — pulsing dot + timestamp badge */}
-                                            {isDayToday && (
-                                                <div className="absolute w-full z-10 pointer-events-none" style={{ top: currentTimeTop }}>
-                                                    <div className="absolute w-full border-t border-primary-500/60 top-0 left-0"></div>
-                                                    <div className="absolute flex items-center gap-1 -left-1 -top-1.5">
-                                                        <div className="w-2.5 h-2.5 bg-primary-500 rounded-full shadow-sm animate-pulse"></div>
-                                                        <span className="text-3xs font-bold text-primary-600 bg-white dark:bg-zinc-900 px-1 rounded shadow-sm">{currentTimeLabel}</span>
-                                                    </div>
-                                                </div>
-                                            )}
-
-                                            {/* Events */}
-                                            <div className="relative mt-10 h-full">
-                                                {organizeEventsWithOverlaps(eventsForDay).map(({ event, columnIndex, columnCount, hasConflict }) => (
-                                                    <DiaryEventTile
-                                                        key={event.id}
-                                                        event={event}
-                                                        openModal={openModal}
-                                                        eventTypes={eventTypes}
-                                                        columnCount={columnCount}
-                                                        columnIndex={columnIndex}
-                                                        hasConflict={hasConflict}
-                                                        allUsers={props.users}
-                                                    />
-                                                ))}
+                                        <div key={dayDate.toISOString()} className="flex-1 min-w-[100px] sm:min-w-[120px] h-10 flex flex-col items-center justify-center select-none">
+                                            <span className={`text-3xs uppercase font-bold ${isDayToday ? 'text-primary-600' : 'text-slate-400 dark:text-zinc-500'}`}>
+                                                {dayDate.toLocaleDateString('en-GB', { weekday: 'short' })}
+                                            </span>
+                                            <div className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-bold ${isDayToday ? 'bg-primary-600 text-white' : 'text-slate-700 dark:text-zinc-300'}`}>
+                                                {dayDate.getDate()}
                                             </div>
                                         </div>
                                     );
                                 })}
+                            </div>
+
+                            {/* ── Body — single scrollable flow: sticky time gutter + day columns ── */}
+                            <div className="flex h-[1920px]">
+                                {/* Time sidebar — muted typography, centered, pinned left */}
+                                <div className="sticky left-0 w-10 sm:w-14 flex-shrink-0 border-r border-slate-50 dark:border-zinc-800/40 bg-white dark:bg-zinc-900 z-30">
+                                    {Array.from({ length: 24 }).map((_, i) => (
+                                        <TimeSlot key={i} time={`${i === 0 ? 12 : i > 12 ? i - 12 : i}${i < 12 ? 'AM' : 'PM'}`} hourHeight={80} />
+                                    ))}
+                                </div>
+
+                                {/* Day columns — plain flex, NO nested overflow container */}
+                                <div className="flex-1 flex min-w-0">
+                                    {weekDays.map((dayDate) => {
+                                        const eventsForDay = getEventsForDay(dayDate);
+                                        const isDayToday = isToday(dayDate);
+                                        return (
+                                            <div key={dayDate.toISOString()} className="flex-1 min-w-[100px] sm:min-w-[120px] relative border-r border-slate-50 dark:border-zinc-800/30 last:border-r-0">
+                                                {/* Grid lines — ultra subtle (hour i at i*80; header lives above the column) */}
+                                                {Array.from({ length: 24 }).map((_, i) => (
+                                                    <div key={i} className="absolute w-full border-t border-slate-50 dark:border-zinc-800/20 pointer-events-none" style={{ top: i * 80 }} />
+                                                ))}
+
+                                                {/* Current time indicator — pulsing dot + timestamp badge */}
+                                                {isDayToday && (
+                                                    <div className="absolute w-full z-10 pointer-events-none" style={{ top: currentTimeTop }}>
+                                                        <div className="absolute w-full border-t border-primary-500/60 top-0 left-0"></div>
+                                                        <div className="absolute flex items-center gap-1 -left-1 -top-1.5">
+                                                            <div className="w-2.5 h-2.5 bg-primary-500 rounded-full shadow-sm animate-pulse"></div>
+                                                            <span className="text-3xs font-bold text-primary-600 bg-white dark:bg-zinc-900 px-1 rounded shadow-sm">{currentTimeLabel}</span>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {/* Events — positioned from the top of the column (hour 0) */}
+                                                <div className="relative h-full">
+                                                    {organizeEventsWithOverlaps(eventsForDay).map(({ event, columnIndex, columnCount, hasConflict }) => (
+                                                        <DiaryEventTile
+                                                            key={event.id}
+                                                            event={event}
+                                                            openModal={openModal}
+                                                            eventTypes={eventTypes}
+                                                            columnCount={columnCount}
+                                                            columnIndex={columnIndex}
+                                                            hasConflict={hasConflict}
+                                                            allUsers={props.users}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             </div>
                         </div>
                     </div>

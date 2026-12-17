@@ -3,8 +3,23 @@ import React from 'react';
 import { Matter, FirmActivity, User, View, Contact, ModalType } from '../../types';
 import { timeAgo } from '../../utils/colorUtils';
 import { sanitize } from '../../utils/sanitization';
-import { MattersIcon } from '../../constants';
+import { CheckCircleIcon, MattersIcon } from '../../constants';
+import { Button } from '../ui';
 import { Skeleton } from '../ui/Skeleton';
+import { useDataActions } from '../../contexts/DataContext';
+import { useUI } from '../../contexts/UIContext';
+// D1 (round 2): the ONE deterministic posture derivation — the widget
+// renders the engine's output, never its own comparisons.
+import { deriveMatterPosture, postureLabel, postureTone } from '../../legal/matterStatusEngine';
+import { lagosToday } from '../../utils/lagosDate';
+
+// The ONE colour rule (matterStatusEngine.postureTone): red = lapsed,
+// amber = actionable-now, slate = awareness.
+const POSTURE_TONE_CLASSES: Record<string, string> = {
+    red: 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400',
+    amber: 'bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
+    slate: 'bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400',
+};
 
 interface RecentMattersWidgetProps {
     matters: Matter[];
@@ -18,6 +33,8 @@ interface RecentMattersWidgetProps {
 }
 
 const RecentMattersWidget: React.FC<RecentMattersWidgetProps> = ({ matters, contacts, firmActivity, users, currentUser, onNavigateToDetail, openModal, isLoading = false }) => {
+    const { updateItem } = useDataActions();
+    const { addToast } = useUI();
     const categories = ['Recent', 'Review', 'Stale'] as const;
     const [activeCategory, setActiveCategory] = React.useState<typeof categories[number]>(() => {
         return (localStorage.getItem(`recent_matters_cat_${currentUser.id}`) as any) || 'Recent';
@@ -197,6 +214,20 @@ const RecentMattersWidget: React.FC<RecentMattersWidgetProps> = ({ matters, cont
                     <div className="animate-fade-in-scale h-full">
                         {recentMatters.map((item) => {
                             const client = contacts.find(c => c.id === item.matter.clientId);
+                            // D1: the posture engine reads the matter-row facts
+                            // (lifecycle status / next hearing / review reminder /
+                            // appeal marker). The order-compliance legs ride the
+                            // orders surfaces (C4) until the firm-wide read wires
+                            // them here — absent facts never invent postures.
+                            const posture = deriveMatterPosture(
+                                {
+                                    status: item.matter.status,
+                                    nextAdjournedDate: item.matter.nextAdjournedDate,
+                                    onAppeal: item.matter.onAppeal,
+                                    reviewReminder: item.matter.reviewReminder,
+                                },
+                                lagosToday()
+                            );
                             return (
                                 <div
                                     key={item.matter.id}
@@ -220,9 +251,56 @@ const RecentMattersWidget: React.FC<RecentMattersWidgetProps> = ({ matters, cont
                                         <div className="px-2 py-0.5 bg-slate-100 dark:bg-zinc-800 rounded text-3xs font-black uppercase tracking-wider text-slate-500">
                                             {item.matter.referenceNumber}
                                         </div>
+                                        {posture.kind !== 'active_quiet' && (
+                                            <span
+                                                className={`block max-w-full truncate rounded px-2 py-0.5 text-3xs font-bold tracking-tight ${POSTURE_TONE_CLASSES[postureTone(posture)]}`}
+                                                title="Matter posture — the one deterministic ladder (D1)"
+                                            >
+                                                {postureLabel(posture)}
+                                            </span>
+                                        )}
                                         {activeCategory === 'Review' && item.matter.reviewReminder && (
-                                            <div className="text-3xs font-bold text-red-500 uppercase tracking-tight">
-                                                Due {new Date(item.matter.reviewReminder.remindAt).toLocaleDateString('en-GB')}
+                                            <div className="flex items-center gap-1">
+                                                {/* UI polish round: overdue-aware colour + a one-tap
+                                                    completion — the widget row resolves the review
+                                                    without a round-trip to the matter. */}
+                                                <span
+                                                    className={`text-3xs font-bold uppercase tracking-tight ${
+                                                        new Date(item.matter.reviewReminder.remindAt) <= new Date()
+                                                            ? 'text-red-500'
+                                                            : 'text-amber-500'
+                                                    }`}
+                                                    title={
+                                                        new Date(item.matter.reviewReminder.remindAt) <= new Date()
+                                                            ? 'Review overdue'
+                                                            : 'Review upcoming'
+                                                    }
+                                                >
+                                                    {new Date(item.matter.reviewReminder.remindAt) <= new Date() ? 'Overdue ' : 'Due '}
+                                                    {new Date(item.matter.reviewReminder.remindAt).toLocaleDateString('en-GB')}
+                                                </span>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    type="button"
+                                                    iconOnly
+                                                    icon={CheckCircleIcon}
+                                                    onClick={(e: React.MouseEvent) => {
+                                                        e.stopPropagation();
+                                                        updateItem('matters', {
+                                                            ...item.matter,
+                                                            reviewReminder: {
+                                                                ...item.matter.reviewReminder,
+                                                                dismissed: true,
+                                                                completedAt: new Date().toISOString(),
+                                                            },
+                                                        }, item.matter.title);
+                                                        addToast(`Marked as reviewed — the review badge clears for “${item.matter.title}”.`, { type: 'success' });
+                                                    }}
+                                                    className="p-1 rounded text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/30 transition-colors"
+                                                    title="Mark as reviewed — completes this reminder (the badge clears)"
+                                                    aria-label={`Mark ${item.matter.title} as reviewed`}
+                                                />
                                             </div>
                                         )}
                                     </div>

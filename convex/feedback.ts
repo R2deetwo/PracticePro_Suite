@@ -411,6 +411,91 @@ export const deleteFeedbackThread = mutation({
  */
 
 /**
+ * mutation: deleteFeedbackMessage — ROUND 37 (owner spec 2026-11-30)
+ * Lets a user delete ONE of their own messages inside their PracticePro Team /
+ * Support Channel thread: the ROOT feedback message (no replyTimestamp) or a
+ * specific user reply (identified by its epoch-ms timestamp — stable across
+ * the client's auto-reply filtering, unlike array indices).
+ *
+ * Soft-delete only, mirroring deleteFeedbackThread's compliance posture: the
+ * row keeps an audit trail (isDeleted/deletedAt/deletedBy on replies;
+ * userMessageDeletedAt/userMessageDeletedBy on the root) and the client hides
+ * the reply / renders "You deleted this message." for the root.
+ *
+ * AUTH (same shape as deleteFeedbackThread): the session caller must own the
+ * thread (userEmail match); founders may moderate any thread. Regular users
+ * can only delete their OWN messages — founder replies are not theirs to
+ * delete, and the root of a thread is the user's own first post, so it is
+ * deletable by its owner.
+ */
+export const deleteFeedbackMessage = mutation({
+  args: {
+    feedbackId: v.id("user_feedback"),
+    /** The reply's epoch-ms timestamp. Omitted → the root user message. */
+    replyTimestamp: v.optional(v.number()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const feedback = await ctx.db.get(args.feedbackId);
+    if (!feedback) throw new Error("Feedback thread not found");
+
+    // AUTH CHECK (R16 strict) — resolve the caller from the verified bearer
+    // session; owner-only (founders may moderate). Same list as
+    // deleteFeedbackThread: 2026-11-24 practiceprosystems@gmail.com added.
+    const FOUNDER_EMAILS = ['founder@practicepro.ng', 'admin@practicepro.ng', 'practiceprosystems@gmail.com'];
+    let callerEmailLower: string | undefined;
+    let isFounder = false;
+    if (args.sessionToken) {
+      const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+      callerEmailLower = String((caller as any).tokenIdentifier || (caller as any).email || "").toLowerCase().trim();
+      isFounder = FOUNDER_EMAILS.includes(callerEmailLower);
+    } else {
+      throw new Error("Unauthenticated: a verified session is required. Please sign in again.");
+    }
+    if (!isFounder) {
+      const feedbackEmailLower = feedback.userEmail?.toLowerCase().trim();
+      if (callerEmailLower && feedbackEmailLower && feedbackEmailLower !== callerEmailLower) {
+        throw new Error("Not authorized to delete messages in this thread");
+      }
+    }
+
+    // ROOT message — the user's original post.
+    if (args.replyTimestamp === undefined) {
+      if ((feedback as any).userMessageDeletedAt) {
+        return { success: true, alreadyDeleted: true };
+      }
+      await ctx.db.patch(args.feedbackId, {
+        userMessageDeletedAt: Date.now(),
+        userMessageDeletedBy: callerEmailLower || "user",
+      } as any);
+      return { success: true };
+    }
+
+    // REPLY — match by timestamp; the user may only delete their own replies
+    // (founders may moderate any). Idempotent on already-deleted targets.
+    const replies = (feedback as any).replies || [];
+    const index = replies.findIndex(
+      (r: any) => Number(r?.timestamp) === Number(args.replyTimestamp),
+    );
+    if (index < 0) throw new Error("Message not found in this thread");
+    const reply = replies[index];
+    if (!isFounder && !reply?.isUserReply) {
+      throw new Error("You can only delete your own messages");
+    }
+    if (reply?.isDeleted) return { success: true, alreadyDeleted: true };
+    replies[index] = {
+      ...reply,
+      isDeleted: true,
+      deletedAt: Date.now(),
+      deletedBy: callerEmailLower || "user",
+    };
+    await ctx.db.patch(args.feedbackId, { replies } as any);
+    return { success: true };
+  },
+});
+
+/**
  * mutation: submitDataRestoreRequest
  * Called when an existing beta user cannot find their workspace after the migration.
  */

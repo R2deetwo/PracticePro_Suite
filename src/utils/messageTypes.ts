@@ -19,6 +19,14 @@ export const MSG_TYPE_LABELS: Record<AutomationMessageType, string> = {
   vendor_update: 'New Vendor Alert',
   general_announcement: 'General Announcement',
   maintenance_update: 'Maintenance Update',
+  // ROUND 49 — legal WhatsApp pipeline message types (same name everywhere).
+  court_reminder: 'Court Date Reminder',
+  court_update: 'Court Update',
+  // ROUND 53 — lawyer calendar-event reminders + the delivery test.
+  event_reminder: 'Event Reminder',
+  // ROUND 1 — C3: order-compliance deadline reminders (same name everywhere).
+  order_deadline: 'Order Deadline Reminder',
+  delivery_test: 'Delivery Test',
 };
 
 /** Human label for any message type — falls back to Title-Case of the key. */
@@ -87,6 +95,14 @@ export const MSG_TYPE_FINANCE: Record<AutomationMessageType, TypeFinance> = {
   vendor_update:       { fields: [], total: [], note: 'No figures — free text' },
   general_announcement:{ fields: [], total: [], note: 'No figures — free text' },
   maintenance_update:  { fields: [], total: [], note: 'No figures — free text' },
+  // ROUND 49 — legal court messages never carry figures.
+  court_reminder:      { fields: [], total: [], note: 'No figures — court date facts only' },
+  court_update:        { fields: [], total: [], note: 'No figures — client-safe court update' },
+  // ROUND 53 — same no-figures rule for the new legal types.
+  event_reminder:      { fields: [], total: [], note: 'No figures — calendar facts only' },
+  // ROUND 1 — C3: order deadlines are dates + the order's own verbatim text.
+  order_deadline:      { fields: [], total: [], note: 'No figures — order facts only' },
+  delivery_test:      { fields: [], total: [], note: 'No figures — delivery verification only' },
 
   // Formal demands legitimately total everything owed.
   rent_reminder: {

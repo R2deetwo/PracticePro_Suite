@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Ban, Undo2 } from 'lucide-react';
 import type { Invoice } from '../../types';
+import { Z_CLASS } from '../../overlays/constants';
 
 // ── Void / Reinstate Invoice Modal (accounting-integrity round) ──────────
 // The audited retirement path: a reason is REQUIRED and becomes part of the
@@ -21,7 +22,7 @@ export const VoidInvoiceModal: React.FC<{
     const isVoid = mode === 'void';
     const isRevert = mode === 'revert';
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`} onClick={onClose}>
             <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
                     {isVoid

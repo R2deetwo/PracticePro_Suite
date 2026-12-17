@@ -116,13 +116,12 @@ export const StaffPassesPanel: React.FC = () => {
     };
 
     return (
-        <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-soft border border-slate-200 dark:border-zinc-700 p-5">
-            <div className="flex items-center gap-2 mb-1">
-                <div className="w-8 h-8 bg-sky-100 dark:bg-sky-900/30 rounded-lg flex items-center justify-center">
-                    <ClockIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                </div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">Staff Passes — quiet time-tracking</h3>
-                <span className="ml-auto text-2xs font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400">in-house only</span>
+        // Mounted inside the Staff Passes DisclosureGroup accordion (owner
+        // brief 2026-12-15) — the accordion header carries the title; the
+        // panel keeps its scope chip and every control.
+        <div>
+            <div className="flex items-center justify-end gap-2 mb-2">
+                <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400">in-house only</span>
             </div>
             <p className="text-2xs text-slate-500 dark:text-zinc-400 mb-4 leading-relaxed">
                 Issue in-house workers (cleaners, technicians, security, contractors) a code they present at the gate. The gate stamps their arrival and departure — the attendance log below is the movement record for estate management. Visitor guests get their codes from their resident, not from here.

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { CalendarEvent, Matter, CustomEventType, EventTypeString, View, User, CourtType, EventStatus, AppMode } from '../../types';
 import { SettingsIcon, CalendarIcon, ClockIcon, MapPinIcon, OfficeBuildingIcon, PlusIcon, XIcon, SaveIcon, UserCircleIcon, BellIcon, RepeatIcon, GavelIconLarge, InfoIcon, UserIcon } from '../../constants';
 import { inputModern } from '../../utils/formStyles';
@@ -7,6 +7,26 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { UserAssignment } from './UserAssignment';
 import { useProduct } from '../../contexts/ProductContext';
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
+// Vox provenance round (owner spec 2026-12-03): events dictated through the
+// form's Vox trigger carry their transcript + surface forward — Event
+// Details can trace them back to Vox — and court appearances are stamped
+// Court Mode-eligible.
+import { courtModeEligibility } from '../../utils/courtEventLabels';
+// §6 (post-polish round 2026-12-16): a dictated/typed Description derives a
+// concise, EDITABLE Event Title — never clobbering a title the user set.
+import { deriveTitleFromDescription } from '../../utils/titleAutofill';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the EventForm composes
+// its instants on the LAGOS wall clock, guards against a duplicate court
+// sitting for the same matter+day, and keeps matters.nextAdjournedDate in
+// step when an edited hearing moves.
+import { composeLagosEventDate, lagosDayKeyOf, lagosToday } from '../../utils/lagosDate';
+import { findActiveCourtEventOnDay } from '../../utils/courtDateSync';
+import { buildRefixArgs } from '../../utils/proceedingRefix';
+import { useRecordProceeding } from '../../hooks/useRecordProceeding';
+import { useDataActions } from '../../contexts/DataContext';
+import { useExecutionState } from '../../contexts/ExecutionContext';
 
 const commonInputClass = inputModern;
 
@@ -39,6 +59,12 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     const { coreState, isDataLoaded } = useCoreState();
     const { addToast } = useUI();
     const { isProperty } = useProduct();
+    // ROUND 54 (unified dates): the firm's events (duplicate guard pool) and
+    // the write action that keeps the matter's next date in step.
+    const dataActions = useDataActions();
+    const recordProceeding = useRecordProceeding();
+    const { executionState } = useExecutionState();
+    const executionStateEvents = (executionState.events as CalendarEvent[]) || [];
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
@@ -85,6 +111,94 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     const [judicialDivision, setJudicialDivision] = useState('');
 
     const isEditing = !!eventToEdit;
+
+    // ── ALOA VOX (ROUND 42 — context-aware dictation into the event/diary
+    //    form): dictate "mention before Justice Okafor on Thursday 10am in
+    //    the Ikeja property matter, Ade and I attending" — the words stream
+    //    into the Description live, and on Stop the calendar-aware pass
+    //    resolves the date/time, classifies the category and extracts the
+    //    fields. NO-CLOBBER: extracted values land only in fields the user
+    //    has not touched; nothing saves without their review.
+    const descriptionRef = useRef(description);
+    useEffect(() => { descriptionRef.current = description; }, [description]);
+    // §6: smart description→title autofill. titleTouchedRef flips the first
+    // time the user types in the title field — from then on the derivation
+    // never runs again (their wording is final). An EMPTY title (cleared by
+    // hand, or never filled) may always be re-derived.
+    const titleTouchedRef = useRef(false);
+    const syncTitleFromDescription = (text: string) => {
+        if (isEditing) return; // an existing event keeps its own title
+        if (titleTouchedRef.current && title.trim()) return;
+        const derived = deriveTitleFromDescription(text);
+        if (derived) setTitle(derived);
+    };
+    // Whether the user has edited the date themselves — a default-initialized
+    // date is NOT user-filled, so an extracted date may still land in it.
+    const dateTouchedRef = useRef(false);
+    const fromCalendar = initialContext?.openedFrom === 'calendar';
+    const activeCalendarDate = initialContext?.date instanceof Date
+        ? toDatetimeLocalString(initialContext.date).slice(0, 10)
+        : typeof initialContext?.date === 'string'
+            ? String(initialContext.date).slice(0, 10)
+            : '';
+    const voxSurface = fromCalendar ? 'calendar' : 'event';
+    const matterForVox = matters.find(m => m.id === matterId);
+    const applyVoxFields = (fields: Record<string, string>) => {
+        if (fields.title && !title.trim()) setTitle(fields.title.slice(0, 160));
+        else if (fields.description) syncTitleFromDescription(fields.description);
+        const spokenDate = (fields.date || fields.start || '').trim();
+        if (spokenDate && !dateTouchedRef.current && !isEditing) {
+            // Backend F.3: "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (24h).
+            const m = spokenDate.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+            if (m) {
+                const hh = m[4] ? parseInt(m[4], 10) : date.getHours();
+                const mm = m[5] ? parseInt(m[5], 10) : date.getMinutes();
+                const parsed = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hh, mm, 0, 0);
+                if (!isNaN(parsed.getTime())) {
+                    setDate(parsed);
+                    const newEnd = new Date(parsed.getTime() + 60 * 60 * 1000);
+                    setEndDate(prev => (prev <= parsed ? newEnd : prev));
+                }
+            }
+        }
+        const spokenCourt = (fields.court || fields.location || '').trim().toLowerCase();
+        if (spokenCourt && !court && !isEditing) {
+            const matched = Object.values(CourtType).find(ct =>
+                ct.toLowerCase() === spokenCourt || ct.toLowerCase().includes(spokenCourt)
+            );
+            if (matched) setCourt(matched);
+        }
+        const spokenAttendees = (fields.attendees || '').trim();
+        if (spokenAttendees) {
+            const spokenNames = spokenAttendees.split(/,|\band\b/i).map(x => x.trim().toLowerCase()).filter(Boolean);
+            for (const spoken of spokenNames) {
+                const spokenFirst = spoken.split(/\s+/)[0];
+                const match = users.find(u => {
+                    const name = (u.name || '').toLowerCase();
+                    return name === spoken || name.split(/\s+/)[0] === spokenFirst;
+                });
+                if (match) setAssignedUsers(prev => new Set(prev).add(match.id));
+            }
+        }
+    };
+    const eventVox = useStreamingVox({
+        surface: voxSurface,
+        entityContext: [
+            { key: 'Matter', value: matterForVox?.title || '(none selected)' },
+            ...(fromCalendar ? [{ key: 'ACTIVE DATE', value: activeCalendarDate || '(none)' }] : []),
+        ],
+        formFields: [
+            { key: 'title', label: 'Event title', type: 'text', currentValue: title },
+            { key: 'description', label: 'Description / notes', type: 'longtext', currentValue: description },
+            { key: 'date', label: 'Event date & time', type: 'datetime', currentValue: dateTouchedRef.current ? toDatetimeLocalString(date) : '' },
+            { key: 'court', label: 'Court / location', type: 'text', currentValue: court || '' },
+            { key: 'attendees', label: 'Attendees', type: 'text', currentValue: '' },
+        ],
+        getText: () => descriptionRef.current,
+        onText: (text) => { setDescription(text); syncTitleFromDescription(text); },
+        onFields: applyVoxFields,
+        onError: (message, opts) => addToast(message, opts),
+    });
     const isCourtEventType = type === 'Court Hearing' || type === 'Mention';
 
     useEffect(() => {
@@ -174,6 +288,7 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
     const handleStartDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const val = e.target.value;
         if (!val) return;
+        dateTouchedRef.current = true;
         const newDate = new Date(val);
         if (!isNaN(newDate.getTime())) {
             setDate(newDate);
@@ -203,7 +318,64 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             addToast('Event end time cannot be before the start time.', { type: 'info' });
             return;
         }
+        // Vox provenance (owner spec 2026-12-03): pull the raw transcript when
+        // this event's details were dictated through the Vox trigger.
+        const voxProv = eventVox.voxProvenance();
+        const voxProvenanceFields = voxProv
+            ? {
+                  rawTranscript: voxProv.rawTranscript,
+                  voxSurface: voxProv.surface,
+                  voxMode: voxProv.mode,
+              }
+            : {};
         const selectedMatter = matters.find(m => m.id === matterId);
+
+        // ── ROUND 54 (unified dates) ──────────────────────────────────────
+        // (a) The typed wall clock is the LAGOS wall clock — composed at
+        //     +01:00: the same instant on every device, zero drift.
+        // (b) NO DUPLICATE SITTINGS: a court-type event for a matter on a day
+        //     an active court event already occupies is refused with that
+        //     row named (one sitting per matter per day — the same guard
+        //     Court Mode's outcome plan applies).
+        // (c) NO STALE FIELD: editing a court hearing moves
+        //     matters.nextAdjournedDate with it when the field pointed at
+        //     the OLD date.
+        const localParts = (d: Date) => ({
+            dayKey: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+            timeHHmm: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+        });
+        const startParts = localParts(date);
+        const endParts = localParts(endDate);
+        const lagosStartISO = composeLagosEventDate(startParts.dayKey, startParts.timeHHmm);
+        const lagosEndISO = composeLagosEventDate(endParts.dayKey, endParts.timeHHmm);
+        // ROUND 1 (B2): the date-follow context, captured BEFORE the row save
+        // (the event row moves to its new day below; the proceedings
+        // transaction then LINKS it and moves the matter's field).
+        let eventFormDateFollow: {
+            matter: Matter;
+            oldDayKey: string;
+            newDayKey: string;
+        } | null = null;
+
+        if (isCourtEventType && matterId) {
+            const existing = findActiveCourtEventOnDay(executionStateEvents, matterId, startParts.dayKey);
+            if (!isEditing && existing) {
+                addToast(
+                    `A court event for this matter is already on ${startParts.dayKey} ("${existing.title}") — this form would create a duplicate sitting. Edit that entry instead.`,
+                    { type: 'info', duration: 7000 },
+                );
+                return;
+            }
+            if (isEditing && eventToEdit && selectedMatter) {
+                const oldDayKey = lagosDayKeyOf(eventToEdit.date);
+                const newDayKey = lagosDayKeyOf(lagosStartISO);
+                eventFormDateFollow = {
+                    matter: selectedMatter,
+                    oldDayKey,
+                    newDayKey,
+                };
+            }
+        }
 
         let finalDescription = description;
         if (addMeetLink) {
@@ -216,19 +388,30 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             description: finalDescription,
             matterTitle: selectedMatter?.title,
             type,
-            date: date.toISOString(),
-            endDate: endDate.toISOString(),
+            date: lagosStartISO,
+            endDate: lagosEndISO,
             matterId: selectedMatter?.id,
             status: 'Active',
             court: isCourtEventType ? court : undefined,
             judicialDivision: isCourtEventType ? judicialDivision : undefined,
             assignedUsers: Array.from(assignedUsers),
+            // ROUND 48 (owner spec 2026-12-03, CHECK DATES §1): the creator
+            // stamp — My-diary ownership keys on it (the server re-stamps
+            // on createItem; this keeps the optimistic row correct too).
+            created_by: currentUser?.id,
             // Parse the reminder value at submit time. Empty / invalid → fallback to 1.
             reminder: reminderEnabled ? {
                 value: Math.max(1, parseInt(reminderValueStr, 10) || 1),
                 unit: reminderUnit
             } : undefined,
             recurrence: recurrenceEnabled ? { frequency: recurrenceFrequency, endDate: recurrenceEndDate || undefined } : undefined,
+            // Vox provenance (owner spec 2026-12-03): when the event was
+            // dictated/reformatted through the form's Vox trigger, the raw
+            // transcript + surface + mode ride along — Event Details renders
+            // them for traceability back to Vox. A court appearance is
+            // stamped Court Mode-eligible either way (matter link or not).
+            ...voxProvenanceFields,
+            courtModeEligible: courtModeEligibility(type, title, isCourtEventType ? court : undefined),
         };
 
         setIsSubmitting(true);
@@ -238,6 +421,31 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
             } else {
                 await onSave(eventData);
                 localStorage.removeItem('draft_newEvent');
+            }
+            // ── ROUND 1 (Workstream B2): the field-follow runs AFTER the row
+            // save — the diary row is already on its new day, so the server
+            // transaction LINKS it (never a duplicate) and moves the
+            // matter's next date, writing the proceedings row + the audit
+            // trail with it. The old write (a bare field patch through the
+            // generic update) is retired.
+            if (
+                eventFormDateFollow &&
+                eventFormDateFollow.newDayKey &&
+                eventFormDateFollow.oldDayKey &&
+                eventFormDateFollow.newDayKey !== eventFormDateFollow.oldDayKey &&
+                eventFormDateFollow.matter.nextAdjournedDate &&
+                lagosDayKeyOf(eventFormDateFollow.matter.nextAdjournedDate) === eventFormDateFollow.oldDayKey
+            ) {
+                try {
+                    await recordProceeding(
+                        buildRefixArgs(
+                            { matter: eventFormDateFollow.matter, newDayKey: eventFormDateFollow.newDayKey, source: 'event_form' },
+                            lagosToday(),
+                        ),
+                    );
+                } catch {
+                    addToast('The hearing moved, but the matter\'s next date could not be updated.', { type: 'warning' });
+                }
             }
             onClose();
         } catch (e: any) {
@@ -265,7 +473,7 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
 
                     <div className="space-y-2 group">
                         <label htmlFor="title" className={labelClass}>Event Title</label>
-                        <input autoComplete="off" data-lpignore="true"  type="text" id="title" value={title} onChange={e => setTitle(e.target.value)} className={commonInputClass} placeholder="e.g. Strategy Meeting with Lead Counsel" required autoFocus />
+                        <input autoComplete="off" data-lpignore="true"  type="text" id="title" value={title} onChange={e => { titleTouchedRef.current = true; setTitle(e.target.value); }} className={commonInputClass} placeholder="e.g. Strategy Meeting with Lead Counsel" required autoFocus />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
@@ -293,8 +501,13 @@ export const EventForm: React.FC<EventFormProps> = ({ matters, users, appMode, e
                     </div>
 
                     <div className="space-y-2 group">
-                        <label htmlFor="description" className={labelClass}>Description</label>
-                        <textarea id="description" value={description} onChange={e => setDescription(e.target.value)} rows={3} className={`${commonInputClass} resize-none`} placeholder="Additional context or meeting agenda..." />
+                        <div className="flex items-center">
+                            <label htmlFor="description" className={labelClass}>Description</label>
+                            <div className="ml-auto flex items-center gap-2">
+                                <VoxTrigger vox={eventVox} ariaLabelPrefix="Event details" reformatAvailable={!!description.trim()} />
+                            </div>
+                        </div>
+                        <textarea id="description" value={description} onChange={e => { setDescription(e.target.value); syncTitleFromDescription(e.target.value); }} rows={3} className={`${commonInputClass} resize-none`} placeholder="Additional context or meeting agenda..." />
                     </div>
                 </div>
 

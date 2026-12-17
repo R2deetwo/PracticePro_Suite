@@ -6,8 +6,8 @@ the SaaS hardening program. Assumes access to: this GitHub repo, the
 Vercel project, the Convex dashboard (gregarious-malamute-537), and the
 Play/Android signing keystore for APK builds.
 
-**Sister docs:** `ARCHITECTURE.md` (system map), `SAAS_HARDENING_PLAN.md`
-(program status), `worklog.md` (round-by-round decisions + evidence).
+**Sister docs:** `ARCHITECTURE.md` (system map), `worklog.md` (round-by-round
+decisions + evidence).
 
 ---
 

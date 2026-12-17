@@ -13,6 +13,7 @@ import { ExecutionProvider } from './ExecutionContext';
 import { DocumentProvider } from './DocumentContext';
 import { OnboardingProvider } from './OnboardingProvider';
 import { AloaProvider } from './AloaProvider';
+import { WorkspaceModeProvider } from '../workspace/WorkspaceModeContext';
 import { ProviderComposer } from '../utils/providerUtils';
 
 /**
@@ -34,7 +35,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         <ExecutionProvider />,
         <DocumentProvider />,
         <OnboardingProvider />,
-        <AloaProvider />
+        <AloaProvider />,
+        <WorkspaceModeProvider />
       ]}
     >
       {children}

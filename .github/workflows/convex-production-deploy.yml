@@ -189,6 +189,39 @@ jobs:
             echo "::warning::Could not set GEMINI_API_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (gregarious-malamute-537 → Settings → Environment Variables)."
           fi
 
+      - name: Ensure META_WA_* are set (direct-Meta WhatsApp gateway)
+        # 2026-12-13, owner request: "can i do it without chakra and just log
+        # in to my meta?… IGNORE THE CHAKRA PLAN… WIRE THIS UP NOW PROPERLY."
+        # Direct Meta (WhatsApp Cloud API) takes precedence the moment BOTH
+        # vars are present on the Convex deployment (convex/whatsappProvider.ts
+        # resolves Meta before Chakra) — no Chakra account, no Chakra
+        # subscription, no Chakra 402 template gate. Set both repo secrets to
+        # rotate; leave them unset to keep the deployment value untouched.
+        continue-on-error: true
+        env:
+          META_WA_TOKEN: ${{ secrets.META_WA_ACCESS_TOKEN }}
+          META_WA_PHONE: ${{ secrets.META_WA_PHONE_NUMBER_ID }}
+        run: |
+          if [ -z "$META_WA_PHONE" ]; then
+            echo "::warning::META_WA_PHONE_NUMBER_ID GitHub secret is not set — the direct-Meta gateway will not activate. Set META_WA_ACCESS_TOKEN + META_WA_PHONE_NUMBER_ID repo secrets to wire it."
+            exit 0
+          fi
+          if npx convex env set META_WA_PHONE_NUMBER_ID "$META_WA_PHONE"; then
+            echo "✓ META_WA_PHONE_NUMBER_ID set on production."
+          else
+            echo "::warning::Could not set META_WA_PHONE_NUMBER_ID (the deploy key may lack env permissions). Set it in the Convex dashboard (gregarious-malamute-537 → Settings → Environment Variables)."
+            exit 0
+          fi
+          if [ -z "$META_WA_TOKEN" ]; then
+            echo "::warning::META_WA_ACCESS_TOKEN GitHub secret is not set — META_WA_PHONE_NUMBER_ID was set, but without the token the gateway stays unconfigured (whatsappProvider falls back to Chakra)."
+            exit 0
+          fi
+          if npx convex env set META_WA_ACCESS_TOKEN "$META_WA_TOKEN"; then
+            echo "✓ META_WA_ACCESS_TOKEN set on production — the direct-Meta WhatsApp gateway (graph.facebook.com) is now the active gateway for all WhatsApp sends."
+          else
+            echo "::warning::Could not set META_WA_ACCESS_TOKEN (the deploy key may lack env permissions). Set it in the Convex dashboard (gregarious-malamute-537 → Settings → Environment Variables)."
+          fi
+
       - name: Point SITE_URL at production on the Convex deployment
         continue-on-error: true
         env:

@@ -4,6 +4,7 @@ import { Matter } from '../types';
 import { BellIcon, BellPlusIcon, TrashIcon, CheckCircleIcon } from '../constants';
 import { useCoreState } from '../contexts/CoreContext';
 import { useDataActions } from '../contexts/DataContext';
+import { useUI } from '../contexts/UIContext';
 import { Button } from './ui';
 import { Z_CLASS } from '../overlays/constants';
 
@@ -25,6 +26,7 @@ const PRESET_DAYS: Array<{ days: number; label: string }> = [
 
 const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
     const { updateItem } = useDataActions();
+    const { addToast } = useUI();
     const [isOpen, setIsOpen] = useState(false);
     const [showCustomDate, setShowCustomDate] = useState(false);
     const [customDateValue, setCustomDateValue] = useState('');
@@ -73,12 +75,24 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
     const clearReminder = (e: React.MouseEvent) => {
         e.stopPropagation();
         updateMatter({ ...matter, reviewReminder: undefined });
+        // UI polish round (owner spec): the feedback is explicit — CLEARING
+        // deletes the reminder with NO completion record (vs Mark as
+        // reviewed, which completes it). The user is never left guessing why
+        // the badge went away.
+        addToast('Review reminder cleared — no completion record kept.', { type: 'info' });
     };
 
-    const dismissReminder = (e: React.MouseEvent) => {
+    // UI polish round (owner spec): completing a review is ALWAYS available
+    // (not just once overdue), and the completion is EXPLICIT — the reminder is
+    // marked reviewed (dismissed + a completedAt stamp), never silently hidden.
+    const markReviewed = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (reminder) {
-            updateMatter({ ...matter, reviewReminder: { ...reminder, dismissed: true } });
+            updateMatter({
+                ...matter,
+                reviewReminder: { ...reminder, dismissed: true, completedAt: new Date().toISOString() }
+            });
+            addToast(`Marked as reviewed — the review badge clears for “${matter.title}”.`, { type: 'success' });
         }
     };
 
@@ -141,13 +155,15 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
                     {isDue ? 'Review overdue' : isSoon ? `Review in ${daysUntil} day${daysUntil === 1 ? '' : 's'}` : `Review ${formatDate(reminder.remindAt)}`}
                 </span>
 
-                <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity ml-1">
-                    {isDue && (
-                        <button onClick={dismissReminder} aria-label="Mark Done" title="Mark Done" className="hover:text-green-600 bg-white/50 dark:bg-black/20 rounded p-0.5">
-                            <CheckCircleIcon className="w-3 h-3" />
-                        </button>
-                    )}
-                    <button onClick={clearReminder} aria-label="Clear Reminder" title="Clear Reminder" className="hover:text-red-500 bg-white/50 dark:bg-black/20 rounded p-0.5">
+                {/* UI polish round: always-visible actions with HONEST labels —
+                    "Mark as reviewed" COMPLETES the reminder (dismissed + a
+                    completedAt stamp); "Clear" deletes it entirely. The tooltip
+                    states the difference so nobody guesses why a badge stays. */}
+                <div className="flex items-center gap-1 ml-1">
+                    <button onClick={markReviewed} aria-label="Mark as reviewed" title="Mark as reviewed — completes this reminder (the badge clears)" className="hover:text-green-600 bg-white/50 dark:bg-black/20 rounded p-0.5">
+                        <CheckCircleIcon className="w-3 h-3" />
+                    </button>
+                    <button onClick={clearReminder} aria-label="Clear Reminder" title="Clear — removes the reminder entirely (no completion record)" className="hover:text-red-500 bg-white/50 dark:bg-black/20 rounded p-0.5">
                         <TrashIcon className="w-3 h-3" />
                     </button>
                 </div>
@@ -225,19 +241,27 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
 
     return (
         <div className="relative inline-flex" onClick={(e) => e.stopPropagation()}>
+            {/* TOUCH-VISIBILITY FIX (revised 2026-12-15, owner brief): the bell
+                now hides at rest and reveals on the PARENT card's hover /
+                keyboard focus — but with the `[@media(hover:none)]` escape
+                hatch so touch WebViews and phones (no hover) always see it
+                at AA contrast (slate-500 = 4.6:1 on white). That keeps the
+                original touch lesson while decluttering the resting card.
+                The ACTIVE-reminder badge above never hides — it is status,
+                not an action. */}
             <Button
                 ref={anchorRef}
                 variant="bare"
                 size="sm"
                 iconOnly
                 onClick={(e) => { e.stopPropagation(); setIsOpen(!isOpen); }}
-                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 flex items-center justify-center p-1.5 rounded-md text-slate-400 hover:text-primary-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all shadow-sm sm:shadow-none"
+                className="flex items-center justify-center p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                 title="Set Review Reminder"
                 aria-label="Set review reminder"
                 aria-haspopup="true"
                 aria-expanded={isOpen}
             >
-                <BellPlusIcon className="w-3.5 h-3.5" />
+                <BellPlusIcon className="w-4 h-4" />
             </Button>
             {/* PORTAL: renders at document.body — immune to the matter card's
                 overflow-hidden, so every preset is fully visible & clickable. */}

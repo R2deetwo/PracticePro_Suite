@@ -11,21 +11,24 @@
  * Both ConvexErrorBoundary (outside AuthContext, works even when the
  * provider tree is crashed) and AuthContext (boot-time validation gate)
  * import this so they can never disagree about what "logged out" means.
+ *
+ * UNIFIED PASS (2026-12-15) — PWA ISOLATION: keys are now SCOPE-SUFFIXED
+ * (`<base>:web` for browser tabs, `<base>:pwa` for installed standalone
+ * PWAs — see src/utils/authStorage.ts). clearAllAuthStorage() wipes THIS
+ * window's scope plus any legacy UNSCOPED leftovers — never the other
+ * scope: signing out of a dead session in a browser tab must never log out
+ * an independently-authenticated PWA window (and vice versa). The other
+ * scope's token is a DIFFERENT server-side session; if it is dead too, its
+ * own window's validation query retires it there.
  */
 
-/** Every client-side key that carries identity/session state. */
-export const AUTH_SESSION_KEYS = [
-  'practicepro_user_session',
-  'practicepro_portal_session',
-  'practicepro_session_bearer',
-  'practicepro_cached_user',
-  'practicepro_portal_type',
-  'practicepro_original_session',
-  'practicepro_original_bearer',
-  'practicepro_impersonation_role',
-  'practicepro_pending_impersonate_token',
-  'practicepro_session_locked',
-] as const;
+import { AUTH_STORAGE_SCOPE, scopedAuthKey, AUTH_SESSION_BASE_KEYS } from './authStorage';
+
+/**
+ * Every UNSCOPED base key that carries identity/session state (the source
+ * list authStorage.AUTH_SESSION_BASE_KEYS mirrors).
+ */
+export const AUTH_SESSION_KEYS = AUTH_SESSION_BASE_KEYS;
 
 function safeStorages(): Storage[] {
   const out: Storage[] = [];
@@ -35,12 +38,19 @@ function safeStorages(): Storage[] {
   return out;
 }
 
-/** Remove every auth/session key from both storages. Never throws. */
+/**
+ * Remove every auth/session key for THIS window's scope (plus legacy
+ * unscoped leftovers) from both storages. Never touches the other scope's
+ * keys. Never throws.
+ */
 export function clearAllAuthStorage(): void {
   for (const storage of safeStorages()) {
     for (const key of AUTH_SESSION_KEYS) {
       try {
-        storage.removeItem(key);
+        storage.removeItem(key);            // legacy unscoped (pre-2026-12-15)
+        storage.removeItem(scopedAuthKey(key)); // this window's scope
+        // Belt-and-braces: a stale value in the OTHER scope is left alone
+        // by design (PWA isolation) — never removed here.
       } catch {
         /* storage unavailable (private mode / SSR) — nothing to clear */
       }
@@ -57,9 +67,10 @@ export function clearAllAuthStorage(): void {
  */
 export function authSignInUrl(): string {
   try {
+    const portalTypeKey = scopedAuthKey('practicepro_portal_type');
     const portalType =
-      globalThis.sessionStorage?.getItem?.('practicepro_portal_type') ||
-      globalThis.localStorage?.getItem?.('practicepro_portal_type');
+      globalThis.sessionStorage?.getItem?.(portalTypeKey) ||
+      globalThis.localStorage?.getItem?.(portalTypeKey);
     if (portalType === 'client') return '/portal/client/login?expired=1';
     if (portalType === 'tenant') return '/portal/tenant/login?expired=1';
   } catch {
@@ -67,3 +78,8 @@ export function authSignInUrl(): string {
   }
   return '/?expired=1';
 }
+
+/** This window's auth storage scope (re-exported for callers that log or
+ *  branch on it — e.g. diagnostics explaining why a sign-out didn't touch
+ *  the PWA session). */
+export { AUTH_STORAGE_SCOPE };

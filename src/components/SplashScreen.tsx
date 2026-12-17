@@ -38,6 +38,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { Z_TIERS } from '../overlays/constants';
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Logo } from '../constants';
@@ -217,7 +218,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
             style={{
                 backgroundColor: '#000000',
                 pointerEvents: isVisible ? 'auto' : 'none',
-                zIndex: 9999,
+                zIndex: Z_TIERS.splash,
             }}
         >
             {/* Branding Core */}

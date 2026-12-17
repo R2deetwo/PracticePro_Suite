@@ -5,10 +5,10 @@ import { logError } from "./observability";
 import { requireFirmUser } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, resolveCaller, assertSameFirm } from "./callerAuth";
 import { withCronReporting } from "./observability";
-import { buildAutomatedEmailHtml } from "./emailBranding";
+import { buildAutomatedEmailHtml, portalCtaForMessageType, workspaceLoginUrl, portalLoginUrl, RESIDENT_MESSAGE_TYPES, CLIENT_MESSAGE_TYPES } from "./emailBranding";
 // Task 48: Automation Studio rule engine — participant-sent portal
 // attachments fire the document_uploaded trigger (see sendPortalMessage).
-import { dispatchRulesForEvent } from "./automationRules";
+import { dispatchWorkflowEvent } from "./workflowEvents";
 // ROUND B (money truth): ledger booking for proof settlements (H1), amount
 // rounding (M5) and registry-validated charge types.
 import { makeTxHash } from "./sentry";
@@ -19,6 +19,12 @@ import { phonesMatch } from "./contactIntegrity";
 // V2 FINANCIAL TRUTH: the one outstanding-balance contract (server-computed
 // for the portal — the client never recomputes money).
 import { invoiceOutstanding, computeClientFinancialSummary } from "./invoiceFinancials";
+// ROUND 53 (owner spec 2026-12-06): per-user reminder channel preferences —
+// consulted at DELIVERY time (a preference change is honoured even for
+// rows already queued).
+import { userWhatsAppOptIn, userWhatsAppNumber, userEmailRemindersOn } from "./reminderChannels";
+// V3 contact identity (E.164 forms for contact phones).
+import { normaliseNgPhone } from "./ngPhone";
 
 // ─── QUERY BOUNDING POLICY (Item 4, perf — 2026-09-12) ────────────────────────
 // Every read in this module is BOUNDED. Unbounded `.collect()` calls were
@@ -72,7 +78,10 @@ function portalCallerAliases(caller: any): Set<string> {
 // messages, invoices) key on the CONTACT id, not the user id — the alias
 // set must cover both shapes so identity rebinding preserves legacy data
 // while still refusing every foreign id.
-async function portalCallerExtendedAliases(
+// EXPORTED (2026-12-16): the fee module's portal reads (getClientFeesForPortal,
+// submitFeePaymentProof) resolve the same contact↔caller binding — one
+// implementation, one behaviour.
+export async function portalCallerExtendedAliases(
   ctx: any,
   caller: any,
   firmId?: string
@@ -374,9 +383,11 @@ export const updateMaintenanceTicketStatus = mutation({
     const { ticketId, sessionToken: _st, ...updates } = args;
     await ctx.db.patch(ticketId, { ...updates, updatedAt: Date.now() });
 
-    // If admin posted a resolution + the ticket has a linked conversation,
-    // also post a portal_message reply so the resident gets notified in-thread.
-    if (updates.resolution) {
+    // ── §9.3 (post-polish round 2026-12-16): the resident hears about EVERY
+    // status change, not only the ones that carry a resolution. Previously
+    // marking a ticket "In Progress" posted nothing — the update never
+    // reached its recipient until they happened to open the portal.
+    {
       const ticket: any = await ctx.db.get(ticketId);
       if (ticket?.conversationId) {
         const now = Date.now();
@@ -387,7 +398,7 @@ export const updateMaintenanceTicketStatus = mutation({
           senderName: "Property Manager",
           senderRole: "Admin",
           subject: `Update: ${ticket.subject}`,
-          content: `Your maintenance request status is now "${updates.status}".\n\nResolution: ${updates.resolution}`,
+          content: `Your maintenance request status is now "${String(updates.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}".${updates.resolution ? `\n\nResolution: ${updates.resolution}` : ""}`,
           attachments: [],
           attachmentNames: [],
           propertyId: ticket.propertyId,
@@ -418,19 +429,25 @@ export const updateMaintenanceTicketStatus = mutation({
         // don't check the portal regularly would miss status updates.
         if (ticket.tenantEmail) {
           try {
+            // 2026-12-13 (owner spec): resident-facing email carries a
+            // "Go to Portal" CTA deep-linked to the Resident Portal login
+            // with the tenant's email prefilled — never a bare "log in to
+            // your portal" paragraph with no link.
             ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
               to: ticket.tenantEmail,
               toName: ticket.tenantName || undefined,
               subject: `Maintenance Update: ${ticket.subject}`,
               htmlContent: `
-                <div style="font-family: sans-serif; max-width: 600px; margin: auto;">
-                  <h2 style="color: #10b981;">Maintenance Request Update</h2>
-                  <p>Hi ${ticket.tenantName || 'Resident'},</p>
-                  <p>Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
-                  <p><strong>Status:</strong> ${updates.status}<br/>
-                  <strong>Resolution:</strong> ${updates.resolution}</p>
-                  <p>Please log in to your resident portal to view the full conversation.</p>
-                  <p style="color: #64748b; font-size: 12px; margin-top: 20px;">PracticePro Systems Limited — Lagos, Nigeria</p>
+                <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">
+                  <h2 style="color:#0f766e;margin:0 0 16px;font-size:18px;">Maintenance Request Update</h2>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;">Hello ${ticket.tenantName || 'Resident'},</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;">Your maintenance request "<strong>${ticket.subject}</strong>" has been updated:</p>
+                  <p style="color:#1f2937;font-size:15px;line-height:1.7;"><strong>Status:</strong> ${String(updates.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}${updates.resolution ? `<br/><strong>Resolution:</strong> ${updates.resolution}` : ""}</p>
+                  <div style="text-align:center;margin:24px 0 8px;">
+                    <a href="${portalLoginUrl('tenant', ticket.tenantEmail)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">Go to Portal</a>
+                  </div>
+                  <p style="color:#64748b;font-size:12px;line-height:1.6;margin:0 0 8px;">You can view the full conversation, reply and add photos right inside your Residents' Portal.</p>
+                  <p style="color:#94a3b8;font-size:11px;line-height:1.6;margin-top:20px;">PracticePro Systems Limited — Lagos, Nigeria</p>
                 </div>
               `,
               firmId: ticket.firmId || 'system',
@@ -774,15 +791,18 @@ const DEFAULT_RESIDENT_TYPES = [
   { key: "other",         label: "Other",                category: "other",           icon: "📝", defaultPriority: "low" },
 ];
 
-const DEFAULT_CLIENT_TYPES = [
-  { key: "doc_review",         label: "Document Review",         category: "legal",          icon: "📄", defaultPriority: "medium" },
-  { key: "meeting",            label: "Schedule a Meeting",      category: "administrative", icon: "📅", defaultPriority: "medium" },
-  { key: "case_update",        label: "Case Status Update",      category: "legal",          icon: "⚖️", defaultPriority: "low"    },
-  { key: "billing_inquiry",    label: "Billing Inquiry",         category: "billing",        icon: "💳", defaultPriority: "medium" },
-  { key: "new_instruction",    label: "New Instruction",         category: "legal",          icon: "📌", defaultPriority: "high"   },
-  { key: "document_request",   label: "Request Document Copy",   category: "administrative", icon: "📋", defaultPriority: "low"    },
-  { key: "complaint",          label: "Complaint / Feedback",    category: "other",          icon: "💬", defaultPriority: "medium" },
-  { key: "other",              label: "Other",                   category: "other",          icon: "📝", defaultPriority: "low"    },
+export const CLIENT_PORTAL_DEFAULT_TYPES = [
+  { key: "document_review",     label: "Document Review",                 category: "legal",          icon: "📄", defaultPriority: "medium" },
+  { key: "schedule_meeting",    label: "Schedule a Meeting",              category: "administrative", icon: "📅", defaultPriority: "medium" },
+  { key: "case_status_update",  label: "Case Status Update",              category: "legal",          icon: "📈", defaultPriority: "low"    },
+  { key: "billing_inquiry",     label: "Billing Inquiry",                 category: "billing",        icon: "🧾", defaultPriority: "medium" },
+  { key: "new_instruction",    label: "New Instruction",                 category: "legal",          icon: "✍️", defaultPriority: "high"   },
+  { key: "complaint",           label: "Complaint",                       category: "other",          icon: "⚠️", defaultPriority: "high"   },
+  { key: "feedback",            label: "Feedback",                        category: "other",          icon: "💬", defaultPriority: "low"    },
+  { key: "court_date_reminder", label: "Court Date / Hearing Reminder",   category: "legal",          icon: "⏰", defaultPriority: "urgent" },
+  { key: "document_signing",    label: "Document Signing / Execution",  category: "legal",          icon: "🖊️", defaultPriority: "high"   },
+  { key: "payment_reminder",    label: "Payment / Retainer Reminder",    category: "billing",        icon: "💳", defaultPriority: "high"   },
+  { key: "other",               label: "Other",                           category: "other",          icon: "📁", defaultPriority: "medium" },
 ];
 
 /**
@@ -813,7 +833,7 @@ export const getServiceRequestTypes = query({
     // We don't write here (queries must be pure) — the admin UI will persist
     // them on first edit, or the createMaintenanceTicket path can seed them.
     if (types.length === 0) {
-      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : DEFAULT_CLIENT_TYPES;
+      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : CLIENT_PORTAL_DEFAULT_TYPES;
       return defaults.map((t, i) => ({
         _id: `default_${t.key}`,
         firmId: args.firmId,
@@ -859,7 +879,7 @@ export const getAllServiceRequestTypes = query({
       .take(500);
 
     if (types.length === 0) {
-      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : DEFAULT_CLIENT_TYPES;
+      const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : CLIENT_PORTAL_DEFAULT_TYPES;
       return defaults.map((t, i) => ({
         _id: `default_${t.key}`,
         firmId: args.firmId,
@@ -904,7 +924,7 @@ export const seedDefaultServiceRequestTypes = mutation({
       .first();
     if (existing) return; // already seeded
 
-    const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : DEFAULT_CLIENT_TYPES;
+    const defaults = args.portalType === "resident" ? DEFAULT_RESIDENT_TYPES : CLIENT_PORTAL_DEFAULT_TYPES;
     const now = Date.now();
     for (let i = 0; i < defaults.length; i++) {
       const t = defaults[i];
@@ -1220,9 +1240,10 @@ export const updateClientServiceRequestStatus = mutation({
     delete (updates as any).userEmail;
     await ctx.db.patch(requestId, { ...updates, updatedAt: Date.now() });
 
-    // Mirror the maintenance-ticket pattern: post a reply message to the
-    // linked conversation if admin provided a resolution.
-    if (updates.resolution) {
+    // ── §9.3: the client hears about EVERY status change (an "In Progress"
+    // the client never hears about is an update that never reached its
+    // recipient). The resolution, when present, rides along as before.
+    {
       const req: any = await ctx.db.get(requestId);
       if (req?.conversationId) {
         const now = Date.now();
@@ -1233,7 +1254,7 @@ export const updateClientServiceRequestStatus = mutation({
           senderName: "Legal Team",
           senderRole: "Admin",
           subject: `Update: ${req.subject}`,
-          content: `Your service request status is now "${updates.status}".\n\nResolution: ${updates.resolution}`,
+          content: `Your service request status is now "${String(updates.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}".${updates.resolution ? `\n\nResolution: ${updates.resolution}` : ""}`,
           attachments: [],
           attachmentNames: [],
           matterId: req.matterId,
@@ -1565,6 +1586,22 @@ export const createPortalInvite = action({
     const inviteUrl = `${portalBase}?token=${token}`;
     const portalLabel = args.portalType === "client" ? "Client Portal" : "Residents' Portal";
     const productName = args.portalType === "client" ? "VEGA" : "ATRIUM";
+    const brandingCtx: any = await ctx.runQuery((internal as any).portals.getPortalBrandingContext, {
+      firmId: args.firmId,
+      propertyId: args.portalType === "resident" ? (args as any).propertyId || (args as any).entityId : undefined,
+    });
+    // Post-polish round (2026-12-16, §8.1): the name in the invite must
+    // match the portal's own context. A CLIENT invite names the FIRM (the
+    // legal team) — a Komplete firm's estate name must NEVER bleed into a
+    // legal client's invitation. Only RESIDENT invites carry the estate /
+    // property name.
+    const estateOrPropertyName =
+      args.portalType === "client"
+        ? (brandingCtx?.firmName || "your legal team")
+        : (brandingCtx?.estateName ||
+           brandingCtx?.propertyName ||
+           brandingCtx?.firmName ||
+           "your property");
     const inviteeGreeting = resolvedInviteeName ? resolvedInviteeName : args.inviteeEmail;
     const personalMsg = args.message ? `\n\nPersonal message: ${args.message}` : "";
 
@@ -1601,8 +1638,9 @@ export const createPortalInvite = action({
               <h1 style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:24px;font-weight:800;color:#0f172a;margin:0 0 12px;line-height:1.3;">Set Up Your Portal Access</h1>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#475569;margin:0 0 28px;">
                 Hello ${inviteeGreeting},<br/><br/>
-                Your property manager has invited you to access the <strong style="color:#0f172a;">${portalLabel}</strong> on PracticePro.<br/><br/>
-                Through the portal, you can view your lease details, payment history, important notices, and communicate directly with your property management team.
+                ${args.portalType === "client"
+                  ? `Your legal team has invited you to access the <strong style="color:#0f172a;">${portalLabel}</strong> for <strong style="color:#0f172a;">${estateOrPropertyName}</strong>.<br/><br/>Through the portal, you can view matter updates, check invoices and payment history, review shared documents, and communicate directly with your legal team.`
+                  : `Your property manager has invited you to access the <strong style="color:#0f172a;">${portalLabel}</strong> for <strong style="color:#0f172a;">${estateOrPropertyName}</strong>.<br/><br/>Through the portal, you can view your payment history, check important notices, communicate directly with your property management team, and view your lease details, as the case may be.`}
               </p>
 
               <!-- CTA Button -->
@@ -1640,7 +1678,7 @@ export const createPortalInvite = action({
           <tr>
             <td style="background:#ffffff;border-radius:0 0 12px 12px;padding:20px 40px;border-top:1px solid #e2e8f0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;color:#94a3b8;text-align:center;margin:0 0 4px;">
-                PracticePro Systems Limited &middot; Lagos, Nigeria
+                Powered by PracticePro &middot; PracticePro Systems Limited
               </p>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:10px;color:#cbd5e1;text-align:center;margin:0;">
                 NDPA 2023 Compliant &middot; ISO 27001 Aligned &middot; AES-256 Encrypted
@@ -1657,7 +1695,7 @@ export const createPortalInvite = action({
       emailResult = await ctx.runAction(internal.communications.sendEmailCore, {
         to: args.inviteeEmail!,
         toName: resolvedInviteeName,
-        subject: `You're Invited: ${portalLabel} on PracticePro`,
+        subject: `You're Invited: ${portalLabel} — ${estateOrPropertyName}`,
         htmlContent: htmlBody,
         firmId: args.firmId,
       });
@@ -2024,6 +2062,19 @@ export const resendPortalInvite = action({
     const inviteUrl = `${portalBase}?token=${newToken}`;
     const portalLabel = existing.portalType === "client" ? "Client Portal" : "Residents' Portal";
     const productName = existing.portalType === "client" ? "VEGA" : "ATRIUM";
+    const brandingCtx: any = await ctx.runQuery(internal.portals.getPortalBrandingContext, {
+      firmId: existing.firmId,
+      propertyId: existing.propertyId,
+    });
+    // §8.1: same portal-type-aware rule as the create path — a CLIENT
+    // resend names the FIRM; only resident invites carry the estate name.
+    const estateOrPropertyName =
+      existing.portalType === "client"
+        ? (brandingCtx?.firmName || "your legal team")
+        : (brandingCtx?.estateName ||
+           brandingCtx?.propertyName ||
+           brandingCtx?.firmName ||
+           "your property");
     const channel = existing.channel || "email";
 
     let emailResult: any = { success: true, simulated: true };
@@ -2048,7 +2099,7 @@ export const resendPortalInvite = action({
               <h1 style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:22px;font-weight:700;color:#ffffff;margin:0 0 8px;">Reminder: ${portalLabel} Invitation</h1>
               <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.7;color:#94a3b8;margin:0 0 24px;">
                 Hello ${existing.inviteeName || existing.inviteeEmail},<br/><br/>
-                This is a reminder about your invitation to the <strong style="color:#e2e8f0;">${portalLabel}</strong>. Your secure link has been refreshed. Set up your password to gain access.
+                This is a reminder about your invitation to the <strong style="color:#e2e8f0;">${portalLabel}</strong> for <strong style="color:#e2e8f0;">${estateOrPropertyName}</strong>. Your secure link has been refreshed. Set up your password to gain access.
               </p>
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
@@ -2079,7 +2130,7 @@ export const resendPortalInvite = action({
           <tr>
             <td style="background:#0f172a;border-radius:0 0 16px 16px;padding:20px 32px;border-top:1px solid rgba(255,255,255,0.04);border-left:1px solid rgba(255,255,255,0.06);border-right:1px solid rgba(255,255,255,0.06);">
               <div style="text-align:center;">
-                <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;color:#475569;margin:0 0 4px;">PracticePro Systems Limited &middot; Lagos, Nigeria</p>
+                <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;color:#475569;margin:0 0 4px;">Powered by PracticePro &middot; PracticePro Systems Limited</p>
                 <p style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:10px;color:#334155;margin:0;">NDPA 2023 Compliant &middot; ISO 27001 Aligned &middot; AES-256 Encrypted</p>
               </div>
             </td>
@@ -2093,7 +2144,7 @@ export const resendPortalInvite = action({
       emailResult = await ctx.runAction(internal.communications.sendEmailCore, {
         to: existing.inviteeEmail!,
         toName: existing.inviteeName,
-        subject: `Reminder: ${portalLabel} Invitation on PracticePro`,
+        subject: `Reminder: ${portalLabel} Invitation — ${estateOrPropertyName}`,
         htmlContent: htmlBody,
         firmId: existing.firmId,
       });
@@ -2562,7 +2613,19 @@ export const findPropertyByCustomId = internalQuery({
 export const linkPortalUserToProperty = internalMutation({
   args: {
     propertyId: v.id("properties"),
-    updates: v.any(), // { units?: [...], currentTenantId?: string, tenantId?: string }
+    // OPS-14 (2026-12-10 audit, D6 widen step): the "updates" blob now has a
+    // REAL contract — exactly the tenant-link keys every call site uses,
+    // mirroring the properties table's nullable strings. Unknown keys are
+    // rejected at the boundary instead of being blind-patched onto a
+    // property document.
+    updates: v.object({
+      units: v.optional(v.array(v.any())),
+      currentTenantId: v.optional(v.string()),
+      tenantId: v.optional(v.string()),
+      tenantName: v.optional(v.string()),
+      tenantEmail: v.optional(v.string()),
+      tenantPhone: v.optional(v.string()),
+    }),
   },
   handler: async (ctx, args) => {
     await ctx.db.patch(args.propertyId, args.updates as any);
@@ -3302,6 +3365,89 @@ export const cancelScheduledMessage = mutation({
 });
 
 /**
+ * ROUND 53 (owner spec 2026-12-06) — dispatcher-side recipient resolution.
+ *
+ * The pre-Round-53 dispatcher resolved every tenantId through
+ * getUser({tokenIdentifier}) — which NEVER matches the custom user ids the
+ * lawyer reminder rows carry (and read phone fields the users table didn't
+ * have), so court/event reminders to assigned lawyers failed with "No phone
+ * number could be resolved" on every dispatch. Resolution order now:
+ *   1. USERS (by custom id, then Convex _id) — the lawyer/team reminders;
+ *      the WhatsApp leg is gated by notificationPreferences.whatsapp
+ *      (default true) and the number is the purpose-specific
+ *      whatsappNumber (phone as fallback), E.164 digits.
+ *   2. CONTACTS (by custom id) — the Atrium tenant sends; contact rows
+ *      honour message_opt_outs (checked below), not user preferences.
+ *   3. Legacy getUser({tokenIdentifier}) — pre-Round-53 rows only.
+ */
+interface ReminderRecipient {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  /** E.164 digits (no "+") — the Meta-ready WhatsApp destination. */
+  whatsappNumber: string | null;
+  whatsappOptIn: boolean;
+  emailOptIn: boolean;
+}
+
+async function resolveReminderRecipients(ctx: any, msg: any): Promise<ReminderRecipient[]> {
+  const ids: string[] = Array.isArray(msg?.tenantIds) ? msg.tenantIds.map(String) : [];
+  if (ids.length === 0) return [];
+  let candidates: any = null;
+  try {
+    candidates = await ctx.runQuery(internal.myFunctions.getReminderRecipientCandidates, {
+      firmId: String(msg.firmId),
+      ids,
+    });
+  } catch { /* best-effort — the legacy lookup below still runs */ }
+  const out: ReminderRecipient[] = [];
+  const seen = new Set<string>();
+  const pushUser = (u: any, key: string) => {
+    if (!u || seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      id: key,
+      name: u.name ?? null,
+      email: u.email ?? null,
+      whatsappNumber: userWhatsAppNumber(u),
+      whatsappOptIn: userWhatsAppOptIn(u),
+      emailOptIn: userEmailRemindersOn(u),
+    });
+  };
+  const pushContact = (c: any, key: string) => {
+    if (!c || seen.has(key)) return;
+    seen.add(key);
+    const raw = (c.phone || "").toString();
+    out.push({
+      id: key,
+      name: c.name ?? null,
+      email: c.email ?? null,
+      whatsappNumber: raw ? normaliseNgPhone(raw) || null : null,
+      // Contacts have no per-channel user prefs — message_opt_outs (the
+      // dispatch-time opt-out checked below) governs them.
+      whatsappOptIn: true,
+      emailOptIn: true,
+    });
+  };
+  for (const id of ids) {
+    const u = (candidates?.users || []).find(
+      (x: any) => String(x.id) === id || String(x._id) === id,
+    );
+    if (u) { pushUser(u, id); continue; }
+    const c = (candidates?.contacts || []).find(
+      (x: any) => String(x.id) === id || String(x._id) === id,
+    );
+    if (c) { pushContact(c, id); continue; }
+    // Legacy fallback: pre-Round-53 rows carrying portal tokenIdentifiers.
+    try {
+      const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: id });
+      if (tenant) pushUser(tenant, id);
+    } catch { /* unresolved — the caller surfaces "no recipient" honestly */ }
+  }
+  return out;
+}
+
+/**
  * processScheduledMessages — Internal ACTION called by cron every 5 minutes.
  * Finds all scheduled messages whose scheduledFor time has passed and
  * ACTUALLY SENDS them via the appropriate channel (Brevo email / Chakra WhatsApp).
@@ -3398,14 +3544,12 @@ export const processScheduledMessages = internalAction({
           if (msg.recipientEmail) {
             emails.push({ email: msg.recipientEmail, name: msg.recipientName });
           } else if (msg.tenantIds && msg.tenantIds.length > 0) {
-            for (const tenantId of msg.tenantIds) {
-              try {
-                const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: tenantId });
-                if (tenant?.email) emails.push({ email: tenant.email, name: tenant.name });
-              } catch (lookupErr: any) {
-                sendError = `Tenant lookup failed for ${tenantId}: ${lookupErr?.message || lookupErr}`;
-                console.warn(`[processScheduledMessages] Tenant lookup failed for ${tenantId}:`, sendError);
-              }
+            // ROUND 53: resolve ids → users (channel preference honoured)
+            // → contacts → legacy tokenIdentifiers.
+            const recipients = await resolveReminderRecipients(ctx, msg);
+            for (const rcpt of recipients) {
+              if (!rcpt.emailOptIn) continue;
+              if (rcpt.email) emails.push({ email: rcpt.email, name: rcpt.name || undefined });
             }
           }
           if (emails.length === 0) {
@@ -3415,8 +3559,15 @@ export const processScheduledMessages = internalAction({
           // letterhead + the footer the user specified — "this is an automated
           // message", an unsubscribe link, and a small "Powered by PracticePro
           // Systems" line. Manual sends keep their composer-provided HTML.
+          // 2026-12-13 (owner spec): the branded shell now applies by MESSAGE
+          // TYPE too (a payment receipt is a resident-facing automated notice
+          // even when the row wasn't engine-enqueued), and resident/client
+          // message types gain a "Go to Portal" CTA deep-linked to the
+          // portal login with the recipient's email prefilled — never the
+          // marketing landing page.
           let firmNameForEmail = "PracticePro";
-          if (msg.isAutomation) {
+          const typeIsAutomatedShell = !!msg.isAutomation || RESIDENT_MESSAGE_TYPES.has(String(msg.messageType)) || CLIENT_MESSAGE_TYPES.has(String(msg.messageType));
+          if (typeIsAutomatedShell) {
             firmNameForEmail = await getFirmName(String(msg.firmId));
           }
           for (const rcpt of emails) {
@@ -3428,12 +3579,18 @@ export const processScheduledMessages = internalAction({
                 to: rcpt.email,
                 toName: rcpt.name || rcpt.email,
                 subject: msg.messageType ? `${msg.messageType.replace(/_/g, ' ')}` : 'Message from your Property Manager',
-                htmlContent: msg.isAutomation
+                htmlContent: typeIsAutomatedShell
                   ? buildAutomatedEmailHtml({
                       firmId: String(msg.firmId),
                       firmName: firmNameForEmail,
                       body: msg.content,
                       contactKey: rcpt.email.toLowerCase(),
+                      // Transactional receipts keep the unsubscribe footer
+                      // (includeUnsubscribe false keeps the "concerns your
+                      // tenancy" line) but still get the branded shell +
+                      // portal CTA.
+                      ...(msg.messageType === "payment_receipt" ? { includeUnsubscribe: false } : {}),
+                      portalCta: portalCtaForMessageType(msg.messageType, rcpt.email),
                     })
                   : `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;"><p style="white-space:pre-line;">${msg.content}</p></div>`,
               });
@@ -3455,15 +3612,20 @@ export const processScheduledMessages = internalAction({
           if (msg.recipientPhone) {
             phones.push(msg.recipientPhone);
           } else if (msg.tenantIds && msg.tenantIds.length > 0) {
-            for (const tenantId of msg.tenantIds) {
-              try {
-                const tenant: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: tenantId });
-                const tenantPhone = tenant?.phone || tenant?.phoneNumber;
-                if (tenantPhone) phones.push(tenantPhone);
-              } catch (lookupErr: any) {
-                sendError = `Tenant lookup failed for ${tenantId}: ${lookupErr?.message || lookupErr}`;
-                console.warn(`[processScheduledMessages] Tenant lookup failed for ${tenantId}:`, sendError);
-              }
+            // ROUND 53 (owner spec 2026-12-06): users first (lawyer/team
+            // reminder rows — notificationPreferences.whatsapp gates the leg,
+            // whatsappNumber is the destination), then contacts (Atrium
+            // tenants), then the legacy tokenIdentifier lookup. THIS is the
+            // fix that makes the lawyer court/event reminders resolvable at
+            // dispatch time — the pre-Round-53 lookup never matched a custom
+            // user id and the users table had no phone fields at all.
+            const recipients = await resolveReminderRecipients(ctx, msg);
+            for (const rcpt of recipients) {
+              if (!rcpt.whatsappOptIn) continue; // user turned the channel off
+              if (rcpt.whatsappNumber) phones.push(rcpt.whatsappNumber);
+            }
+            if (phones.length === 0 && recipients.length > 0 && recipients.every((r) => !r.whatsappOptIn)) {
+              sendError = sendError || "Recipient(s) have WhatsApp reminders turned off (notificationPreferences.whatsapp = false)";
             }
           }
           if (phones.length === 0) {
@@ -4870,14 +5032,58 @@ export const getClientMattersByUserId = query({
     const contactIds = new Set<string>([String(clientContact._id)]);
     if ((clientContact as any).id) contactIds.add(String((clientContact as any).id));
 
-    return matters
+    const clientMatters = matters
       .filter(m => contactIds.has(String(m.clientId ?? "")))
       // V3 (V-MATTER-4): archived matters are deliberately hidden from the
       // client portal — they exist for the firm's audit/restore workflow,
       // not as active client work.
-      .filter(m => m.status !== "Archived")
-      .map(m => ({
-        id: String(m._id),
+      .filter(m => m.status !== "Archived");
+
+    // ROUND 1 — C4 (client-safe order status, read-only): the client sees
+    // ONLY counts (active + overdue compliance deadlines) — matter progress
+    // the same way nextAdjournedDate is. The order's own text is INTERNAL
+    // (the verbatim order + the chain's reasons never enter the portal
+    // projection) — the D8 discipline of docs/audit/court-orders.md.
+    // Post-polish round (2026-12-16, §8.2): resolve the assigned team's NAMES
+    // server-side (same id-matching rule getClientPortalMessages uses) so the
+    // portal matters list can show the real lawyer names instead of falling
+    // back to the firm name once per assigned user id.
+    const assignedIds = [...new Set(clientMatters.flatMap(m => (m.assignedUsers || [])).filter(Boolean))];
+    const assignedNameMap = new Map<string, string>();
+    if (assignedIds.length > 0) {
+      const firmUsers = await ctx.db
+        .query("users")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .take(200);
+      for (const uid of assignedIds) {
+        const found = firmUsers.find(u => u.id === uid || u.tokenIdentifier === uid || String(u._id) === uid);
+        if (found?.name) assignedNameMap.set(String(uid), found.name);
+      }
+    }
+
+    const todayDayKey = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
+    const orderCountsByMatter = new Map<string, { active: number; overdue: number }>();
+    const orderRows = (await ctx.db
+      .query("court_orders")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", String(args.firmId)))
+      .take(5000)) as any[];
+    for (const order of orderRows) {
+      const key = String(order.matterId || "");
+      if (!key || String(order.firmId || "") !== String(args.firmId)) continue;
+      if ((order.status || "active") !== "active") continue;
+      const counts = orderCountsByMatter.get(key) ?? { active: 0, overdue: 0 };
+      counts.active += 1;
+      const deadline = String(order.complianceDeadline || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayDayKey) counts.overdue += 1;
+      orderCountsByMatter.set(key, counts);
+    }
+
+    return clientMatters
+      .map(m => {
+        const idKey = String(m._id);
+        const counts = orderCountsByMatter.get(idKey) ?? { active: 0, overdue: 0 };
+        return ({
+        id: idKey,
         title: m.title,
         suitNumber: m.suitNumber,
         referenceNumber: m.referenceNumber,
@@ -4887,12 +5093,20 @@ export const getClientMattersByUserId = query({
         nextAdjournedDate: m.nextAdjournedDate,
         stageLastUpdated: m.stageLastUpdated,
         assignedUsers: m.assignedUsers,
+        // §8.2: the resolved, deduplicated team names for the matters card.
+        assignedUserNames: [...new Set((m.assignedUsers || [])
+          .map((uid: string) => assignedNameMap.get(String(uid)))
+          .filter((n?: string): n is string => !!n))],
         clientId: m.clientId,
         // PORTAL MATTER DETAIL FIX: ClientMatterDetailView renders the client
         // action-items checklist — previously this field was missing from the
         // mapping, so the tab always showed empty for portal users.
         clientActionItems: (m as any).clientActionItems,
-      }));
+        // ROUND 1 — C4: client-safe order compliance counts (read-only).
+        activeOrderCount: counts.active,
+        overdueOrderCount: counts.overdue,
+        }) as any;
+      });
   },
 });
 
@@ -4902,8 +5116,12 @@ export const getClientMattersByUserId = query({
  * getOrCreateConversation — Finds or creates a portal conversation for a
  * specific portal user + firm pair. Conversations are 1:1 between a portal
  * user and the firm. If a matterId is provided, it scopes the conversation.
+ *
+ * EXPORTED (2026-12-16): the fee module reuses this one conversation
+ * resolver for fee reminders / proof threads — clients get ONE thread with
+ * the firm, and payment conversations land in the same inbox.
  */
-async function getOrCreateConversation(
+export async function getOrCreateConversation(
   ctx: any,
   args: {
     firmId: string;
@@ -4985,12 +5203,24 @@ export const sendPortalMessage = mutation({
     propertyId: v.optional(v.string()),
     unitId: v.optional(v.string()),
     matterId: v.optional(v.string()),
+    // ── ADMIN → CLIENT PORTAL FIX (2026-12-16, owner brief §1) ──────────
+    // When STAFF send to a CLIENT's portal, the conversation must key on the
+    // CLIENT's portal user id — previously an admin-origin message without a
+    // unitId keyed the thread on the ADMIN's own id, so the client never saw
+    // it. The caller passes the client contact's linked portal userId
+    // (contact.userId) here; it is validated to belong to the same firm
+    // before use. Tenant sends via unitId keep working unchanged.
+    participantId: v.optional(v.string()),
     // CRITICAL: Pass the active conversation ID to ensure messages continue in
     // the same thread. Without this, the backend might create a new conversation.
     conversationId: v.optional(v.string()),
     // Sub-threading: when a portal user replies within a specific ticket's
     // thread, pass the ticket ID so the reply is grouped under that ticket.
     threadTicketId: v.optional(v.string()),
+    requestActionType: v.optional(v.string()),
+    requestUnitName: v.optional(v.string()),
+    requestPropertyName: v.optional(v.string()),
+    requestPropertyAddress: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -5067,6 +5297,33 @@ export const sendPortalMessage = mutation({
       }
     }
 
+    // ── ADMIN → CLIENT PORTAL (2026-12-16): staff messaging a CLIENT's ──
+    // portal inbox passes the client contact's linked portal userId
+    // (contact.userId). The id is verified to be a real user of THIS firm
+    // with a portal role before the thread keys on it — otherwise the
+    // caller-supplied value is ignored (same refuse-foreign-ids rule the
+    // rest of this module applies). It takes precedence over the unitId
+    // lookup: an explicit, validated recipient id outranks a best-effort
+    // unit-to-tenant guess.
+    if (isAdminMessage && args.participantId) {
+      try {
+        const candidate: any = await ctx.db.get(args.participantId as any);
+        const candidateFirm = String(candidate?.firmId || "");
+        const candidateRole = String(candidate?.role || "");
+        const isPortalRole = candidateRole === "Client" || candidateRole === "Tenant" || candidateRole === "Portal User";
+        if (candidate && candidateFirm === String(args.firmId) && isPortalRole) {
+          effectiveParticipantId = String(candidate._id);
+          effectiveParticipantName = candidate.name || args.senderName;
+          effectiveParticipantEmail = candidate.email || effectiveParticipantEmail;
+          effectiveParticipantRole = candidateRole;
+        } else {
+          console.warn("[sendPortalMessage] participantId is not a portal user of this firm — ignored.");
+        }
+      } catch (e) {
+        console.warn("[sendPortalMessage] Failed to resolve participantId:", e);
+      }
+    }
+
     // If a conversationId was provided, use it directly (threading fix)
     if (args.conversationId) {
       const existing = await ctx.db.get(args.conversationId as any);
@@ -5121,6 +5378,11 @@ export const sendPortalMessage = mutation({
       status: "unread",
       isRead: false,
       threadTicketId: args.threadTicketId ?? undefined,
+      requestActionType: args.requestActionType ?? undefined,
+      requestActionStatus: args.requestActionType ? "pending" : undefined,
+      requestUnitName: args.requestUnitName ?? undefined,
+      requestPropertyName: args.requestPropertyName ?? undefined,
+      requestPropertyAddress: args.requestPropertyAddress ?? undefined,
       createdAt: now,
       updatedAt: now,
     });
@@ -5143,15 +5405,22 @@ export const sendPortalMessage = mutation({
             createdAt: now as any,
             updatedAt: now as any,
           });
-          // ─── AUTOMATION RULE ENGINE (Task 48): document_uploaded ──────
+          // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE: document_uploaded ──
           // A PARTICIPANT-sent attachment IS a client document upload —
           // that is exactly what the "New Document Review" recipe
-          // (triggerValue 'client_portal') means. Non-blocking by contract.
+          // (triggerValue 'client_portal') means. Now routed through the
+          // backbone so the upload is ALSO recorded in the workflow_events
+          // execution-history ledger (rules behaviour unchanged). Non-blocking.
           if (!isAdminMessage) {
             try {
-              await dispatchRulesForEvent(ctx, {
+              await dispatchWorkflowEvent(ctx, {
                 firmId: args.firmId,
-                event: {
+                type: "document_uploaded",
+                entityType: "document",
+                entityId: String(docId),
+                title: fileName,
+                detail: "Client portal upload",
+                ruleEvent: {
                   triggerType: "document_uploaded",
                   value: "client_portal",
                   entityId: String(docId),
@@ -5164,7 +5433,7 @@ export const sendPortalMessage = mutation({
                 },
               });
             } catch (ruleErr: any) {
-              console.warn("[sendPortalMessage] automation-rule dispatch failed (non-blocking):", ruleErr?.message);
+              console.warn("[sendPortalMessage] workflow event dispatch failed (non-blocking):", ruleErr?.message);
             }
           }
         }
@@ -5203,13 +5472,34 @@ export const sendPortalMessage = mutation({
     // double-notify here. sendPortalMessage is only called for free-form
     // chat messages from the portal.)
     try {
+      const isSentryRequest = args.requestActionType === "sentry_pass_enable";
+      const unitBadge = args.requestUnitName ? ` (Unit ${args.requestUnitName})` : '';
+      const propSuffix = args.requestPropertyName ? ` at ${args.requestPropertyName}` : '';
       await notifyFirmAdmins(ctx, {
         firmId: args.firmId,
-        title: `New portal message from ${args.senderName || 'portal user'}`,
-        message: `${args.senderName || 'A portal user'} sent: ${args.content.substring(0, 120)}${args.content.length > 120 ? '...' : ''}`,
+        title: isSentryRequest
+          ? `Sentry Pass Request from ${args.senderName || 'Resident'}${unitBadge}`
+          : `New portal message from ${args.senderName || 'portal user'}`,
+        message: isSentryRequest
+          ? `${args.senderName || 'A resident'} requested Sentry Pass activation${args.requestUnitName ? ` for Unit ${args.requestUnitName}` : ''}${propSuffix}.`
+          : `${args.senderName || 'A portal user'} sent: ${args.content.substring(0, 120)}${args.content.length > 120 ? '...' : ''}`,
         type: "portal_new_message",
-        // BADGE FIX: conversation link (see portal_maintenance_ticket note).
-        link: { view: "messaging", initialTab: "inbox", id: String(conversationId), context: { activeConversationId: String(conversationId), initialTab: "inbox", selectedInboxId: String(conversationId) } },
+        // Deep-link straight to the client_tenant conversation in MessagesView
+        // (selectedInboxType: "conversation") without triggering team-DM routing.
+        link: {
+          view: "messaging",
+          initialTab: "inbox",
+          id: String(conversationId),
+          context: {
+            initialTab: "inbox",
+            selectedInboxId: String(conversationId),
+            selectedInboxType: "conversation",
+            ...(isSentryRequest ? {
+              requestActionType: "sentry_pass_enable",
+              settingsTargetId: "portal-access",
+            } : {}),
+          },
+        },
         actorName: args.senderName,
         actorEmail: args.senderEmail,
       });
@@ -6194,6 +6484,32 @@ export const submitPaymentProof = mutation({
         console.warn("[paymentProof] suppression hold failed:", e?.message);
       }
     }
+
+    // ── NOTIFY THE PROPERTY MANAGER (owner spec 2026-12-13) ────────────
+    // portal_payment_proof was DEFINED in NOTIFICATION_TYPE_DEFAULTS but
+    // never fired — a resident could submit a payment proof and the firm's
+    // review queue filled silently: no bell, no push, no email. Now the
+    // same notifyFirmAdmins rail as tickets/service requests alerts the
+    // admin team, with the REAL-WORLD actor cast correctly: the RESIDENT /
+    // TENANT is the payer/submitter (never "the landlord" — a landlord
+    // receives rent remittances; a tenant submits payment proofs). The
+    // in-app notification deep-links to Financials → Payment Proofs.
+    try {
+      const submitter = args.tenantName || "A resident";
+      const amountNote = args.amount ? ` of ₦${args.amount.toLocaleString("en-NG")}` : "";
+      await notifyFirmAdmins(ctx, {
+        firmId: args.firmId,
+        title: "New Payment Proof Submitted",
+        message: `${submitter} (Resident) submitted a payment proof${amountNote} for review.\n\nReference: ${args.paystackReference || args.idempotencyKey || String(proofId)}\nSubmitted: just now\n\nOpen the Payment Proofs screen to review and confirm the payment.`,
+        type: "portal_payment_proof",
+        link: { view: "billing", context: { billingTab: "inbox" } },
+        actorName: args.tenantName || undefined,
+        actorEmail: args.tenantEmail || undefined,
+      });
+    } catch (e: any) {
+      console.warn("[paymentProof] admin notification failed:", e?.message);
+    }
+
     return proofId;
   },
 });
@@ -6630,6 +6946,22 @@ export const getFirmPortalSettings = query({
       .query("portal_settings")
       .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
       .first();
+    // ── VMS CAPABILITY (2026-11-27): additive field — the founder-approved
+    //    entitlement flag from the FIRM record (distinct from the operational
+    //    portal_settings.vmsEnabled toggle below). The resident portal
+    //    AND-gates the Visitors tab on it; the admin Portal Access section
+    //    swaps its operational toggles for the request-access card when it
+    //    is false. Backend enforcement lives in assertVmsEntitlement.
+    //    Two-form firm lookup (custom id field, then raw Convex _id) — the
+    //    same convention as the VMS entitlement family.
+    let vmsFirm: any = await ctx.db
+      .query("firms")
+      .filter((q: any) => q.eq(q.field("id"), args.firmId))
+      .first();
+    if (!vmsFirm) {
+      try { vmsFirm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
+    }
+    const vmsCapability = vmsFirm ? vmsFirm.vmsEnabled === true : false;
     // Default settings if none exist — the SAME defaults the upsert path
     // writes for a brand-new row (Round QA §1: the two return shapes now
     // agree, so the client sees one honest type instead of a 3-field
@@ -6644,9 +6976,11 @@ export const getFirmPortalSettings = query({
         vmsResidentNotifications: false,
         vmsGracePeriodMinutes: 30,
         vmsDefaultExpiryHours: 6,
+        vmsBusinessExpiryHours: 2,
+        vmsCapability,
       };
     }
-    return settings;
+    return { ...settings, vmsCapability };
   },
 });
 
@@ -6667,6 +7001,8 @@ export const updateFirmPortalSettings = mutation({
     vmsResidentNotifications: v.optional(v.boolean()),
     vmsGracePeriodMinutes: v.optional(v.number()),
     vmsDefaultExpiryHours: v.optional(v.number()),
+    // Unified Pass (2026-12-15): tight window cap for Business / Delivery passes
+    vmsBusinessExpiryHours: v.optional(v.number()),
     userEmail: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -6708,10 +7044,192 @@ export const updateFirmPortalSettings = mutation({
         vmsResidentNotifications: updates.vmsResidentNotifications ?? false,
         vmsGracePeriodMinutes: updates.vmsGracePeriodMinutes ?? 30,
         vmsDefaultExpiryHours: updates.vmsDefaultExpiryHours ?? 6,
+        vmsBusinessExpiryHours: updates.vmsBusinessExpiryHours ?? 2,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
     }
+  },
+});
+
+/**
+ * decideResidentSentryPassRequest — One-click Activate / Decline from a
+ * resident's Sentry Pass enablement request card inside Messages.
+ *
+ * When activated:
+ *  - Frictionlessly enables Sentry Pass capability on the firm (vmsEnabled: true)
+ *    and operational portal_settings (vmsEnabled: true) + property override if needed
+ *    (no blocking paywall dead-end; billing follows the existing add-on pricing).
+ *  - Persists requestActionStatus ("approved" | "declined") on the portal_messages row.
+ *  - Posts an in-thread confirmation reply so the resident sees immediate feedback.
+ */
+export const decideResidentSentryPassRequest = mutation({
+  args: {
+    messageId: v.id("portal_messages"),
+    decision: v.union(v.literal("activate"), v.literal("decline")),
+    firmId: v.string(),
+    adminId: v.string(),
+    adminName: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userEmail: args.userEmail,
+      firmId: args.firmId,
+    });
+    assertSameFirm(caller, args.firmId);
+
+    const msg: any = await ctx.db.get(args.messageId);
+    if (!msg) throw new Error("Request message not found");
+    if (String(msg.firmId || "") !== String(args.firmId)) {
+      throw new Error("Not authorized: cross-firm request action denied.");
+    }
+    if (msg.requestActionStatus && msg.requestActionStatus !== "pending") {
+      return { success: true, alreadyDecided: true, status: msg.requestActionStatus };
+    }
+
+    const now = Date.now();
+    const newStatus = args.decision === "activate" ? "approved" : "declined";
+    const actorName = args.adminName || (caller as any).name || "Property Manager";
+
+    await ctx.db.patch(msg._id, {
+      requestActionStatus: newStatus,
+      requestDecidedAt: now,
+      requestDecidedBy: String(args.adminId || (caller as any)._id || ""),
+      requestDecidedByName: actorName,
+      status: "replied",
+      isRead: true,
+      updatedAt: now,
+    } as any);
+
+    if (args.decision === "activate") {
+      // 1. Ensure firm-level vmsEnabled capability is active (frictionless add-on activation)
+      let firmRow: any = await ctx.db
+        .query("firms")
+        .filter((q: any) => q.eq(q.field("id"), args.firmId))
+        .first();
+      if (!firmRow) {
+        try { firmRow = await ctx.db.get(args.firmId as any); } catch { /* ignore */ }
+      }
+      if (firmRow) {
+        // CRASH FIX (owner report: "Visitors — Something Went Wrong" right
+        // after activating SentryPass): activation previously set ONLY
+        // vmsEnabled/vmsRequestStatus, but every VMS query the Visitors tab
+        // mounts (getResidentTokens) runs assertVmsEntitlementReadOnly →
+        // assertVmsEntitlementCore, whose add-on gate THROWS VMS_ADDON_REQUIRED
+        // when firm.subscriptionAddons.vms is missing/none — so the freshly
+        // enabled tab crashed, and "Try Again" re-threw (the Convex watch
+        // keeps the stored error). Granting SentryPass now also seeds the
+        // add-on grant, mirroring exactly what startVmsAddonTrial /
+        // seedVmsPersonas write. A still-active trial/active grant is kept
+        // untouched; an EXPIRED/SUSPENDED grant is left as-is (the resident
+        // UI maps that entitlement error to a graceful disabled state).
+        const existingVmsAddon = (firmRow.subscriptionAddons as any)?.vms;
+        const addonHealthy = existingVmsAddon
+          && (existingVmsAddon.status === 'trial' || existingVmsAddon.status === 'active');
+        const updatedAddons = addonHealthy
+          ? (firmRow.subscriptionAddons as any)
+          : {
+              ...((firmRow.subscriptionAddons as any) || {}),
+              vms: {
+                status: 'trial',
+                trialStartsAt: now,
+                trialEndsAt: now + 30 * 24 * 60 * 60 * 1000, // 30 days, same as startVmsAddonTrial
+              },
+            };
+        await ctx.db.patch(firmRow._id, {
+          vmsEnabled: true,
+          vmsRequestStatus: "approved",
+          vmsApprovedAt: firmRow.vmsApprovedAt ?? now,
+          subscriptionAddons: updatedAddons,
+        } as any);
+      }
+
+      // 2. Ensure portal_settings.vmsEnabled is true
+      const existingSettings = await ctx.db
+        .query("portal_settings")
+        .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+        .first();
+      if (existingSettings) {
+        await ctx.db.patch(existingSettings._id, {
+          vmsEnabled: true,
+          updatedAt: now,
+        });
+      } else {
+        await ctx.db.insert("portal_settings", {
+          firmId: args.firmId,
+          tenantMessagingEnabled: true,
+          clientMessagingEnabled: false,
+          paymentProofUploadEnabled: true,
+          vmsEnabled: true,
+          vmsGatekeeperNotifications: true,
+          vmsResidentNotifications: true,
+          vmsGracePeriodMinutes: 30,
+          vmsDefaultExpiryHours: 6,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      // 3. Ensure per-property automationSettings.vmsEnabled is not explicitly false
+      if (msg.propertyId) {
+        const propRow: any = await ctx.db
+          .query("properties")
+          .withIndex("by_custom_id", (q: any) => q.eq("id", msg.propertyId))
+          .first();
+        if (propRow && propRow.automationSettings?.vmsEnabled === false) {
+          await ctx.db.patch(propRow._id, {
+            automationSettings: {
+              ...(propRow.automationSettings || {}),
+              vmsEnabled: true,
+            },
+          } as any);
+        }
+      }
+    }
+
+    // Post in-thread confirmation/decline feedback for the resident
+    const unitPart = msg.requestUnitName ? `Unit ${msg.requestUnitName}` : "your unit";
+    const propPart = msg.requestPropertyName ? ` at ${msg.requestPropertyName}` : "";
+    const replyContent = args.decision === "activate"
+      ? `✅ Sentry Pass has been activated for ${unitPart}${propPart}. You can now open the Visitors tab in your Residents' Portal to generate 6-digit visitor access codes.`
+      : `Your request to enable Sentry Pass for ${unitPart}${propPart} was declined by ${actorName}. Please reply here if you have any questions.`;
+
+    if (msg.conversationId) {
+      await ctx.db.insert("portal_messages", {
+        firmId: args.firmId,
+        conversationId: String(msg.conversationId),
+        senderId: String(args.adminId || (caller as any)._id || "admin"),
+        senderName: actorName,
+        senderRole: "Admin",
+        subject: args.decision === "activate" ? "Sentry Pass Activated" : "Sentry Pass Request Declined",
+        content: replyContent,
+        attachments: [],
+        attachmentNames: [],
+        propertyId: msg.propertyId,
+        unitId: msg.unitId,
+        status: "unread",
+        isRead: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const conv: any = await ctx.db.get(msg.conversationId as any);
+      if (conv) {
+        await ctx.db.patch(conv._id, {
+          lastMessageAt: now,
+          lastMessagePreview: replyContent.substring(0, 80),
+          lastMessageBy: "admin",
+          lastMessageIsAutomation: false,
+          unreadByParticipant: (conv.unreadByParticipant || 0) + 1,
+          unreadByAdmin: 0,
+          updatedAt: now,
+        });
+      }
+    }
+
+    return { success: true, status: newStatus };
   },
 });
 
@@ -7046,15 +7564,21 @@ export const notifyAutomationDigest = internalMutation({
     const title = args.failed > 0
       ? `Automation: ${args.failed} of ${total} message${total === 1 ? "" : "s"} failed`
       : `Automation sent ${args.sent} message${args.sent === 1 ? "" : "s"}`;
+    // ROUND 53 (badge-parity fix): the delivery history — per-message send
+    // status, provider response and the reason for every failure — lives in
+    // the SENT tab (OutboxTab, automation_logs). The Scheduled tab only shows
+    // the live queue + a capped recent-dispatch list, so both the copy and
+    // the deep link now point at Sent (the tab whose badge also carries the
+    // unread digest count, cleared on visit).
     const message = args.failed > 0
-      ? `${args.sent} automated message${args.sent === 1 ? "" : "s"} delivered, ${args.failed} failed — check the Scheduled tab for reasons and follow-up.`
-      : `Automated reminders went out to ${args.sent} recipient${args.sent === 1 ? "" : "s"}. Full delivery history is in Messages → Scheduled.`;
+      ? `${args.sent} automated message${args.sent === 1 ? "" : "s"} delivered, ${args.failed} failed — check Messages → Sent for the failure reasons and follow-up.`
+      : `Automated reminders went out to ${args.sent} recipient${args.sent === 1 ? "" : "s"}. Full delivery history is in Messages → Sent.`;
     await notifyFirmAdmins(ctx, {
       firmId: args.firmId,
       title,
       message,
       type: "automation_digest",
-      link: { view: "messaging", context: { initialTab: "scheduled" } },
+      link: { view: "messaging", context: { initialTab: "outbox" } },
     });
     return { success: true };
   },
@@ -7140,6 +7664,11 @@ async function notifyFirmAdmins(
         type: args.type,
         view: args.link?.view || "messaging",
         conversationId: String(args.link?.id || args.link?.context?.activeConversationId || ""),
+        // ROUND 53: forward the intended landing tab (e.g. "outbox" for
+        // automation digests) so tapping the push opens the SAME surface the
+        // in-app notification row deep-links to — previously the payload had
+        // no initialTab and every push tap fell back to Conversations.
+        initialTab: args.link?.context?.initialTab || "",
       },
       ...(conversationTag ? { tag: conversationTag } : {}),
     });
@@ -7521,8 +8050,12 @@ export const getFirmPortalInvitesInternal = internalQuery({
  * buildLightModeNotificationEmail — Generates a professional light-mode HTML
  * email for any notification type. NOT used for portal invitations (which
  * retain their dark theme).
+ *
+ * EXPORTED (2026-12-16): the fee module's reminder/validation emails use
+ * this same branded template — every client-facing notification email
+ * renders from ONE builder.
  */
-function buildLightModeNotificationEmail(opts: {
+export function buildLightModeNotificationEmail(opts: {
   recipientName: string;
   subject: string;
   bodyContent: string;
@@ -7618,6 +8151,32 @@ export const sendAdminNotificationEmail = internalAction({
   },
   handler: async (ctx, args) => {
     try {
+      // 2026-12-13 (owner spec): this is an INTERNAL staff notification —
+      // the recipient is the firm's own team member, so the CTA is a
+      // "Log In" button deep-linked to the exact workspace screen the
+      // notification is about (never "Go to Portal", never the marketing
+      // landing page): a submitted payment proof opens the Payment Proofs
+      // review screen in Financials; messages/tickets/service requests
+      // open the Messaging inbox; automation digests open Messages.
+      // The firm's product picks the login-modal theme (Atrium emerald for
+      // property firms, Vega blue for legal).
+      let firmProduct: string | null = null;
+      try {
+        const firmInfo = await ctx.runQuery(internal.communications.getFirmProductInternal, {
+          firmId: args.firmId,
+        });
+        firmProduct = firmInfo ?? null;
+      } catch { /* best-effort theming */ }
+
+      const deepPath = args.notificationType === "portal_payment_proof"
+        ? "/billing?billingTab=inbox"
+        : "/messaging";
+      const ctaUrl = workspaceLoginUrl(firmProduct, deepPath);
+      const ctaLabel = args.notificationType === "portal_payment_proof"
+        ? "Log In — Review in Payment Proofs"
+        : "Log In";
+      const brandColor = firmProduct === "legal" ? "#1E3A8A" : "#059669";
+
       const htmlBody = `<!DOCTYPE html>
 <html lang="en" style="margin:0;padding:0;">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
@@ -7628,16 +8187,20 @@ export const sendAdminNotificationEmail = internalAction({
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px -2px rgba(0,0,0,0.08);">
           <!-- Header -->
           <tr>
-            <td style="background:linear-gradient(135deg,#10b981 0%,#059669 100%);padding:24px 32px;text-align:center;">
+            <td style="background:linear-gradient(135deg,${brandColor} 0%,#0F172A 100%);padding:24px 32px;text-align:center;">
               <span style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">Practice<span style="color:#fef3c7;">Pro</span></span>
             </td>
           </tr>
           <!-- Body -->
           <tr>
             <td style="padding:32px;">
+              <p style="font-size:15px;font-weight:600;color:#0f172a;margin:0 0 8px;">Hello ${args.toName || 'there'},</p>
               <h1 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">${args.title}</h1>
               <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px;white-space:pre-line;">${args.body}</p>
-              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid #10b981;">
+              <div style="text-align:center;margin:24px 0 8px;">
+                <a href="${ctaUrl}" style="display:inline-block;background-color:${brandColor};color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">${ctaLabel}</a>
+              </div>
+              <div style="margin-top:24px;padding:16px;background:#f1f5f9;border-radius:10px;border-left:3px solid ${brandColor};">
                 <p style="font-size:12px;color:#64748b;margin:0;">This notification was sent because a portal user took an action that requires your attention. You can manage which notifications you receive in Settings → Notifications.</p>
               </div>
             </td>
@@ -7701,5 +8264,106 @@ export const getFirmTransferDetails = query({
       accountName: String(acct.accountName || firm?.name || ""),
       accountNumber: String(acct.accountNumber || ""),
     };
+  },
+});
+
+export const getPortalBrandingContext = internalQuery({
+  args: {
+    firmId: v.string(),
+    propertyId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    let property: any = null;
+    if (args.propertyId) {
+      property = await ctx.db.get(args.propertyId as any).catch(() => null);
+      if (!property) {
+        property = await ctx.db
+          .query("properties")
+          .withIndex("by_custom_id", (q) => q.eq("id", args.propertyId!))
+          .first()
+          .catch(() => null);
+      }
+    }
+    const estateName =
+      String(firm?.settings?.estateName || firm?.settings?.portalName || "").trim() || undefined;
+    const propertyName =
+      String(property?.estateName || property?.name || property?.address || "").trim() || undefined;
+    const firmName = String(firm?.name || "").trim() || undefined;
+    return { estateName, propertyName, firmName };
+  },
+});
+
+// ─── RESIDENTS' PORTAL ESTATE DIRECTORY (2026-12-16, owner brief §2) ─────
+/**
+ * The resident-facing "who to contact" list for the resident's OWN estate:
+ * the contacts the firm tagged as its PM / FM / CSO / gatehouse /
+ * maintenance role-holders AND flagged showInResidentDirectory.
+ *
+ * Guarded twice:
+ *   1. requirePortalCaller + assertSameFirm — portal identity, right firm.
+ *   2. RESIDENCY — the caller must actually live on the requested estate
+ *      (the property's currentTenantId/tenantId or the tenancy email), so a
+ *      resident of estate A can never enumerate estate B's staff contacts.
+ *
+ * PROJECTION: name, role, phone, WhatsApp, email, duty hours — nothing else.
+ * Contact notes, matter links, portal/account fields and every other column
+ * on the contact row NEVER cross this boundary (owner brief §2: "keeping
+ * private internal-only notes/staff records strictly hidden").
+ */
+export const getResidentEstateDirectory = query({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requirePortalCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    assertSameFirm(caller, args.firmId);
+
+    const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+    if (!property || String(property.firmId) !== String(args.firmId)) {
+      throw new Error("Not authorized: estate not found in your workspace.");
+    }
+
+    // RESIDENCY CHECK — the same matching getTenantInfo uses: the property's
+    // tenant id (legacy single-tenant model) or the tenancy email.
+    const callerId = String(caller._id);
+    const callerEmail = String((caller as any).email || "").toLowerCase().trim();
+    const propTenantId = String(property.currentTenantId || property.tenantId || "");
+    const propTenantEmail = String(
+      property.rentalDetails?.tenantEmail || property.tenantEmail || "",
+    ).toLowerCase().trim();
+    const livesHere =
+      (propTenantId && propTenantId === callerId) ||
+      (callerEmail && propTenantEmail && propTenantEmail === callerEmail);
+    if (!livesHere) {
+      throw new Error("Not authorized: you are not a resident of this estate.");
+    }
+
+    const rows: any[] = await ctx.db
+      .query("contacts")
+      .withIndex("by_operational_estate", (q: any) =>
+        q.eq("firmId", String(args.firmId)).eq("operationalEstateId", args.propertyId))
+      .collect();
+
+    const ROLE_ORDER: Record<string, number> = { pm: 0, fm: 1, cso: 2, gatehouse: 3, maintenance: 4 };
+    return rows
+      .filter((c) =>
+        !!c.operationalRole &&
+        c.showInResidentDirectory === true &&
+        !c.isArchived &&
+        !c.mergedIntoId)
+      .map((c) => ({
+        id: String(c._id),
+        name: String(c.name || ""),
+        role: String(c.operationalRole),
+        phone: c.phone ? String(c.phone) : null,
+        whatsapp: c.whatsappNumber ? String(c.whatsappNumber) : null,
+        email: c.email ? String(c.email) : null,
+        dutyHours: c.dutyHours ? String(c.dutyHours) : null,
+      }))
+      .sort((a, b) => (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9));
   },
 });

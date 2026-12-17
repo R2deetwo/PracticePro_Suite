@@ -6,10 +6,12 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
+import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 import { XIcon, SendIcon } from '../../constants';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 /**
  * TeamMessageModal — multi-recipient team messaging with Select All.
  *
@@ -134,14 +136,19 @@ const TeamMessageModal: React.FC<TeamMessageModalProps> = ({ onClose }) => {
 
     // Portal to document.body — same fixed-position containment fix as
     // ComposeModal (ancestors with retained transforms must not capture
-    // this `fixed inset-0` overlay).
+    // this `fixed inset-0` overlay). skinClass re-applied on the portal
+    // root keeps the modal's primary-* accents in the workspace register
+    // (Vega/Komplete blue, Atrium jade) — R89 portal-skin standard.
+    const skinClass = useAccentSkinClass();
+    const panelRef = React.useRef<HTMLDivElement>(null);
+    useOverlayBehavior({ isOpen: true, onClose, panelRef });
     return createPortal(
-        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-end sm:items-center justify-center sm:p-4`}>
+        <div className={`fixed inset-0 ${skinClass} ${Z_CLASS.modal} flex items-end sm:items-center justify-center sm:p-4`} role="dialog" aria-modal="true" aria-label="New Team Message">
             {/* Backdrop */}
             <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
 
             {/* Modal */}
-            <div className="relative bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto flex flex-col border border-slate-200 dark:border-zinc-700">
+            <div ref={panelRef} className="relative bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto flex flex-col border border-slate-200 dark:border-zinc-700">
                 {/* Accent bar */}
                 <div className="h-1.5 w-full bg-gradient-to-r from-primary-600 to-primary-600 rounded-t-2xl sm:rounded-t-2xl" />
 

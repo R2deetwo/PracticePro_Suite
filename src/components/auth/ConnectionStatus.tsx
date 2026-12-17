@@ -1,15 +1,42 @@
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheckIcon, DismissIcon, RevertIcon, ZapIcon, OfficeBuildingIcon, CheckCircleIcon, SearchIcon, TrashIcon } from '../../constants';
+import { DismissIcon, RevertIcon, OfficeBuildingIcon, TrashIcon } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+// PASS 2 §5 (top-bar ONLINE pill = real connection & sync status): the pill
+// now reports the offline-queue state — Online / Synced, Syncing… (with a
+// pending count) while items replay, and Offline (queued locally) when the
+// device has no network. Its popover shows last-synced time and a Sync Now
+// button when items are queued. Workspace switching is OUT of the pill on
+// desktop/web — the left-sidebar workspace dropdown under the firm name is
+// the single switcher surface (its diagnose call now carries the bearer
+// session, so it actually lists workspaces).
+import { useOfflineQueue, getOfflineQueueLength, getLastSyncedAt } from '../../hooks/useOfflineQueue';
+import { Button } from '../ui';
 
 import { Z_CLASS } from '../../overlays/constants';
+// Pass 2 §5: the popover sits above the header's local chrome — the
+// panelRaise tier (z-60), not a raw literal (UX-18 z-index governance).
+const POPOVER_Z = Z_CLASS.panelRaise;
+
+/** Format the last-synced timestamp for the popover (device locale). */
+function formatLastSynced(at: number | null): string {
+    if (!at) return 'Not synced yet';
+    const d = new Date(at);
+    const now = Date.now();
+    const diffMin = Math.floor((now - at) / 60000);
+    if (diffMin < 1) return 'Just now';
+    if (diffMin < 60) return `${diffMin} minute${diffMin === 1 ? '' : 's'} ago`;
+    const sameDay = new Date(now).toDateString() === d.toDateString();
+    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return sameDay ? `Today at ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`;
+}
+
 const ConnectionStatus: React.FC = () => {
   const { currentUser, refreshUser, bearerToken } = useAuth();
   const { matterState } = useMatterState();
@@ -18,6 +45,7 @@ const ConnectionStatus: React.FC = () => {
   const diagnoseMutation = useMutation(api.myFunctions.diagnoseConnectivity);
   const repairMutation = useMutation(api.myFunctions.repairAccountConnection);
   const deleteFirmMutation = useMutation(api.myFunctions.deleteFirm);
+  const { replayQueue } = useOfflineQueue();
 
   // Status now includes 'network-offline' — distinct from 'offline' (offline MODE)
   // 'connected' = account is linked AND device has network
@@ -26,7 +54,51 @@ const ConnectionStatus: React.FC = () => {
   // 'orphaned' = account has no firm
   const [status, setStatus] = useState<'connected' | 'network-offline' | 'offline' | 'orphaned'>('connected');
 
-  // Diagnostic Modal State
+  // ── Sync status (Pass 2 §5) ──
+  const [pendingCount, setPendingCount] = useState(() =>
+    typeof window === 'undefined' ? 0 : getOfflineQueueLength()
+  );
+  const [lastSynced, setLastSynced] = useState<number | null>(() =>
+    typeof window === 'undefined' ? null : getLastSyncedAt()
+  );
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [showStatusPopover, setShowStatusPopover] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  // Poll the offline queue + last-synced stamp (cheap localStorage reads —
+  // the pill needs to reflect queue activity from anywhere in the app).
+  useEffect(() => {
+    const refresh = () => {
+      setPendingCount(getOfflineQueueLength());
+      setLastSynced(getLastSyncedAt());
+    };
+    refresh();
+    const interval = setInterval(refresh, 4000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Close the popover on click-outside / Escape.
+  useEffect(() => {
+    if (!showStatusPopover) return;
+    const onPointer = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setShowStatusPopover(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowStatusPopover(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showStatusPopover]);
+
+  // Diagnostic Modal State (orphaned / offline-mode recovery only — the
+  // connected pill no longer opens workspace diagnostics; the sidebar's
+  // workspace dropdown is the switcher surface).
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [scanResult, setScanResult] = useState<any>(null);
@@ -46,8 +118,6 @@ const ConnectionStatus: React.FC = () => {
       setStatus('orphaned');
     } else if (!deviceOnline) {
       // Device has no network — show grey "Offline" indicator.
-      // This is the KEY fix: previously this check was missing, so the
-      // green "Online" dot stayed green even when data was turned off.
       setStatus('network-offline');
     } else if (isDataLoaded && matterState.matters) {
       setStatus('connected');
@@ -56,7 +126,7 @@ const ConnectionStatus: React.FC = () => {
     }
   }, [isDataLoaded, currentUser, isOfflineMode, isOrphaned, matterState.matters, deviceOnline]);
 
-  // Auto-Scan whenever the modal is opened
+  // Auto-Scan whenever the modal is opened (orphaned/offline-mode recovery)
   useEffect(() => {
     if (showDiagnostics && currentUser?.email) {
       runScan();
@@ -162,72 +232,128 @@ const ConnectionStatus: React.FC = () => {
     });
   }, [scanResult]);
 
-  const handleButtonClick = () => {
-    // When the device is offline, show a simple toast — NOT the workspace
-    // diagnostics modal. The user just needs to know they're offline.
-    if (status === 'network-offline') {
-      addToast('You are currently offline. Some features may be unavailable.', { type: 'warning' });
-      return;
+  const handleSyncNow = async () => {
+    setIsSyncing(true);
+    try {
+      await replayQueue();
+    } finally {
+      setIsSyncing(false);
+      setPendingCount(getOfflineQueueLength());
+      setLastSynced(getLastSyncedAt());
     }
-    setShowDiagnostics(true);
   };
 
-  // Render Status Badge
-  const renderBadge = () => {
+  // ── The connected / network-offline pill: real connection & sync state ──
+  const isSyncingState = status === 'connected' && pendingCount > 0;
+
+  const renderSyncBadge = () => {
+    if (isSyncingState) {
+      // Online with queued items — the replay loop is flushing them.
+      return (
+        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm hover:bg-slate-100 transition-colors dark:hover:bg-zinc-800/60">
+          <div className="w-3 h-3 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
+          <span className="text-2xs font-black text-primary-600 dark:text-primary-400 uppercase tracking-widest hidden sm:inline">
+            Syncing… ({pendingCount})
+          </span>
+        </div>
+      );
+    }
     if (status === 'connected') {
       return (
-        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm hover:bg-slate-100 transition-colors group">
+        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm hover:bg-slate-100 transition-colors dark:hover:bg-zinc-800/60">
           <div className="w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
-          <span className="text-2xs font-black text-emerald-600 uppercase tracking-widest hidden sm:inline">Online</span>
+          <span className="text-2xs font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest hidden sm:inline">Online</span>
         </div>
       );
     }
-
-    if (status === 'network-offline') {
-      // Grey indicator — device has no network connection.
-      // This is what shows when the user turns off their data.
-      return (
-        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm bg-slate-100 border border-slate-200 hover:bg-slate-200 transition-colors">
-          <div className="w-2 h-2 bg-slate-400 rounded-full"></div>
-          <span className="text-2xs font-black text-slate-500 uppercase tracking-widest hidden sm:inline">Offline</span>
-        </div>
-      );
-    }
-
-    if (status === 'offline') {
-      return (
-        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors">
-          <div className="w-2 h-2 bg-amber-500 rounded-full"></div>
-          <span className="text-2xs font-black text-amber-700 uppercase tracking-widest">Offline Mode</span>
-        </div>
-      );
-    }
-
+    // network-offline — grey indicator; queued changes (if any) live in the
+    // popover ("queued locally").
     return (
-      <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-primary-50 border border-primary-200 hover:bg-primary-100 transition-colors">
-        <div className="w-2 h-2 bg-primary-500 rounded-full"></div>
-        <span className="text-2xs font-black text-primary-700 uppercase tracking-widest">Setup Needed</span>
+      <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm bg-slate-100 border border-slate-200 hover:bg-slate-200 transition-colors dark:bg-zinc-800/60 dark:border-zinc-700 dark:hover:bg-zinc-800">
+        <div className="w-2 h-2 bg-slate-400 rounded-full"></div>
+        <span className="text-2xs font-black text-slate-500 dark:text-zinc-400 uppercase tracking-widest hidden sm:inline">
+          Offline{pendingCount > 0 ? ` · ${pendingCount} queued` : ''}
+        </span>
       </div>
     );
   };
 
-  if (!showDiagnostics && (status === 'connected' || status === 'network-offline')) {
-    return (
-      <button
-        onClick={handleButtonClick}
-        title={status === 'network-offline' ? "You are offline — tap for info" : "System Online - Click for details"}
-        className="focus:outline-none"
-      >
-        {renderBadge()}
-      </button>
-    );
-  }
+  // ── The sync status popover (compact; no workspace switching here) ──
+  const renderStatusPopover = () => (
+    <div
+      ref={popoverRef}
+      className={`absolute right-0 top-full mt-2 ${POPOVER_Z} w-72 rounded-lg border border-slate-200 bg-white p-3 shadow-xl dark:border-zinc-700 dark:bg-zinc-900`}
+      role="dialog"
+      aria-label="Connection and sync status"
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-2xs font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">Connection &amp; Sync</h3>
+        <button
+          onClick={() => setShowStatusPopover(false)}
+          className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+          aria-label="Close status"
+        >
+          <DismissIcon className="w-3.5 h-3.5" />
+        </button>
+      </div>
 
+      <div className="space-y-2 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-slate-500 dark:text-zinc-400">Connection</span>
+          {status === 'connected' ? (
+            <span className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Online
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 font-bold text-slate-500 dark:text-zinc-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" /> Offline
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-slate-500 dark:text-zinc-400">Last synced</span>
+          <span className="font-semibold text-slate-700 dark:text-zinc-200">{formatLastSynced(lastSynced)}</span>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-slate-500 dark:text-zinc-400">Pending changes</span>
+          {pendingCount === 0 ? (
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">All synced</span>
+          ) : (
+            <span className="font-semibold text-amber-600 dark:text-amber-400">
+              {pendingCount} queued locally
+            </span>
+          )}
+        </div>
+
+        {pendingCount > 0 && status === 'connected' && (
+          <Button
+            variant="primary"
+            size="sm"
+            className="w-full !mt-3"
+            disabled={isSyncing}
+            onClick={() => void handleSyncNow()}
+          >
+            {isSyncing ? 'Syncing…' : `Sync Now (${pendingCount})`}
+          </Button>
+        )}
+
+        <p className="pt-1 text-2xs leading-relaxed text-slate-400 dark:text-zinc-500">
+          {status === 'connected'
+            ? 'Your workspace stays live over a secure connection. Changes made offline sync automatically the moment you reconnect.'
+            : 'You are offline — changes you make are saved on this device and sync automatically when you reconnect.'}
+        </p>
+      </div>
+    </div>
+  );
+
+  // The orphaned / offline-mode recovery trigger label
   const triggerLabel = status === 'offline' ? "Reconnect" : "Find Office";
   const triggerIcon = status === 'offline' ? <RevertIcon className="w-3 h-3 text-amber-600" /> : <OfficeBuildingIcon className="w-3 h-3 text-primary-700" />;
   const triggerColor = status === 'offline' ? 'bg-amber-50 border-amber-200' : 'bg-primary-100 border-primary-300';
 
-  // The Modal Content
+  // The Modal Content (orphaned / offline-mode recovery diagnostics)
   const modalContent = showDiagnostics ? (
     <div className={`fixed inset-0 ${Z_CLASS.systemAlert} flex justify-center items-start pt-24 animate-fade-in pointer-events-auto`}>
       {/* Backdrop */}
@@ -363,12 +489,38 @@ const ConnectionStatus: React.FC = () => {
     </div>
   ) : null;
 
+  // CONNECTED / NETWORK-OFFLINE: the sync pill + compact status popover.
+  // Workspace switching deliberately does NOT live here (Pass 2 §5) — the
+  // sidebar workspace dropdown is the one switcher surface.
+  if (!showDiagnostics && (status === 'connected' || status === 'network-offline')) {
+    return (
+      <div className="relative">
+        <button
+          onClick={() => setShowStatusPopover((o) => !o)}
+          title={
+            isSyncingState
+              ? `Syncing ${pendingCount} change${pendingCount === 1 ? '' : 's'}…`
+              : status === 'network-offline'
+                ? 'Offline — changes are queued on this device'
+                : 'Online — all changes synced'
+          }
+          aria-expanded={showStatusPopover}
+          aria-haspopup="dialog"
+          className="focus:outline-none"
+        >
+          {renderSyncBadge()}
+        </button>
+        {showStatusPopover && renderStatusPopover()}
+      </div>
+    );
+  }
+
   return (
     <>
-      {/* Trigger Button */}
+      {/* Trigger Button (orphaned / offline-mode recovery) */}
       <button
         className={`flex flex-col items-center justify-center px-3 py-1 rounded leading-none cursor-pointer border ${triggerColor} shadow-sm transition-all hover:scale-105 active:scale-95`}
-        onClick={handleButtonClick}
+        onClick={() => setShowDiagnostics(true)}
         title="Click to troubleshoot connection"
       >
         <div className="relative mb-0.5">{triggerIcon}</div>

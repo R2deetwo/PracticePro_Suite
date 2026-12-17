@@ -202,13 +202,26 @@ describe('R55 the component (src/components/HeroRibbons.tsx)', () => {
         // the vertical fade the old gradient strokeStyle used to paint per
         // frame is now two static overlay divs: linear-gradient(to bottom,
         // ground, ground00) at the top and (to top, …) at the bottom, each
-        // fade-fraction tall, right-cropped like the canvas
+        // fade-fraction tall, right-cropped like the canvas.
+        // 2026-12-12: the default ground is the hub hero's ivory canvas
+        // (the light editorial rebuild) — the dark-navy default retired
+        // with the navy hero.
         expect(comp).toContain('linear-gradient(to bottom, ${ground}');
         expect(comp).toContain('linear-gradient(to top, ${ground}');
-        expect(comp).toContain("ground = '#050B18'");
+        expect(comp).toContain("ground = '#F7F8F6'");
         expect(comp).toContain('const fadePct = `${RIBBON_PRESET.fade * 100}%`');
-        // and the hero ground it must match is unchanged
-        expect(read('src', 'sites', 'hub', 'sections', 'HeroSection.tsx')).toContain("HUB_HERO_GROUND = '#050B18'");
+        // and the hero ground it must match is the same ivory
+        expect(read('src', 'sites', 'hub', 'sections', 'HeroSection.tsx')).toContain("HUB_HERO_GROUND = '#F7F8F6'");
+    });
+
+    it('2026-12-12: the light-ground tone — the silk re-inks itself on ivory', () => {
+        // on the light ground the additive 'lighter' blend would wash the
+        // lines out: the component detects the light ground and re-inks —
+        // normal blend, deep emerald stroke, quieter alphas. Same geometry,
+        // same tiers, same reduced-motion contract.
+        expect(comp).toContain("blend: 'source-over'");
+        expect(comp).toContain('rgb: [4, 108, 78]');
+        expect(comp).toContain('isLightGround');
     });
 });
 
@@ -216,12 +229,13 @@ describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
     const hero = read('src', 'sites', 'hub', 'sections', 'HeroSection.tsx');
 
     it('renders <HeroRibbons /> as the FIRST child of the hero wrapper', () => {
-        const firstChildAt = hero.indexOf('<HeroRibbons />');
+        const firstChildAt = hero.indexOf('<HeroRibbons ground={HUB_HERO_GROUND} />');
         expect(firstChildAt).toBeGreaterThan(-1);
-        // it precedes the content column and the featured card (the exact
-        // render strings, not JSDoc mentions)
+        // it precedes the content column (the exact render strings, not
+        // JSDoc mentions). 2026-12-12 declutter: the EcosystemSwitcher is
+        // retired — the ribbons are the hero's only exhibit now.
         expect(firstChildAt).toBeLessThan(hero.indexOf('hero-stagger relative z-20 container'));
-        expect(firstChildAt).toBeLessThan(hero.indexOf('<FeaturedSolutionsCard onOpenProduct'));
+        expect(hero).not.toContain('<EcosystemSwitcher');
         // and the wrapper is relative + overflow-hidden + fills the first
         // viewport MINUS the docked ticker's 3rem base bar (R72: hero +
         // h-12 MarqueeStrip = exactly 100dvh together)
@@ -230,19 +244,31 @@ describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
 
     it('all hero content sits above the canvas (z-20)', () => {
         expect(hero).toContain('hero-stagger relative z-20');
-        expect(hero).toContain('absolute bottom-10 right-6 xl:right-10 z-20');
+        // 2026-12-12 declutter (owner direction): the switcher box — and
+        // its r42-card-in card entrance — is retired with the box; the
+        // copy column's staggered entrance (hero-stagger) is the only
+        // entrance left.
+        expect(hero).not.toContain('r42-card-in');
+        expect(hero).not.toContain('<EcosystemSwitcher');
     });
 
-    it('the hero ground colour is unchanged (#050B18, the R53 navy)', () => {
-        expect(hero).toContain("HUB_HERO_GROUND = '#050B18'");
+    it("the hero ground is the ivory canvas (2026-12-12; was #050B18, the R53 navy)", () => {
+        expect(hero).toContain("HUB_HERO_GROUND = '#F7F8F6'");
         expect(hero).toContain('style={{ background: HUB_HERO_GROUND }}');
     });
 
-    it('the old animations are fully unmounted — no bands, no swirl, no photo', () => {
+    it('the old animations are fully unmounted — no bands, no swirl, no ambient photo', () => {
         expect(hero).not.toContain('BandsBackground');
         expect(hero).not.toContain('SwirlBands');
-        expect(hero).not.toContain('<img');
+        // 2026-12-12 declutter: the ECOSYSTEM SWITCHER is retired, so the
+        // hero carries NO images at all — no ambient photograph, no
+        // video, no loop, no product captures. The exhibit is the silk
+        // ribbons alone.
+        expect(hero).not.toContain('<video');
         expect(hero).not.toContain('ambient-still');
+        expect(hero).not.toContain('autoPlay');
+        expect(hero).not.toContain('<img');
+        expect(hero).not.toContain("src: '");
     });
 });
 

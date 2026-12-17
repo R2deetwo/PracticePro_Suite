@@ -138,8 +138,11 @@ describe('V1-D — geminiService transmission boundary', () => {
     it('message text and system instructions are redacted in BOTH paths (pre-existing; pinned)', () => {
         expect(sendMessageFn).toContain('stripPII(msg.content)');
         expect(streamMessageFn).toContain('stripPII(msg.content)');
-        expect(sendMessageFn).toContain('stripPII(systemInstruction + researchSuffix)');
-        expect(streamMessageFn).toContain('stripPII(systemInstruction + researchSuffix)');
+        // PHASE A (ALOA audit §10, 2026-12-17): the knowledge context is now
+        // WIRED into the payload — and the redaction contract covers it too:
+        // stripPII wraps the whole with-knowledge instruction in both paths.
+        expect(sendMessageFn).toContain('stripPII(systemInstructionWithKnowledge + researchSuffix)');
+        expect(streamMessageFn).toContain('stripPII(systemInstructionWithKnowledge + researchSuffix)');
     });
 
     it('extracted attachment TEXT is redacted before it enters the payload in BOTH paths', () => {

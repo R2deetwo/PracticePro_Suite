@@ -13,15 +13,17 @@ import {
     ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
     ResearchIcon, OfficeBuildingIcon, ChevronDownIcon, CheckCircleIcon, PlusIcon,
     ShieldCheckIcon, LockClosedIcon, ReportingIcon as DashboardChartIcon,
-    ArchiveIcon, HelpIcon, MicrophoneIcon
+    ArchiveIcon, HelpIcon
 } from '../constants';
+import { CalendarCheck as OperationsIcon } from 'lucide-react';
 import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
 import { useAloa } from '../contexts/AloaProvider';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
-import { Button } from './ui/Button';
-import { stampVoxUsedAt } from '../utils/voxUsageTracking';
-import { VoxUpsellModal } from './quickcapture/VoxUpsellModal';
+// PASS 2 §5: the workspace switcher's diagnose call needs the bearer —
+// R16 strict identity rejects email-only calls, which is why the dropdown
+// always fell back to "No other workspaces found.".
+import { useAuth } from '../contexts/AuthContext';
 
 // V7 (A: initial payload): the onboarding checklist (~40 KB source) rode
 // the eager entry chunk via Sidebar's static import though it only renders
@@ -158,6 +160,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const { isSidebarRetracted, openModal, addToast } = useUI();
     const { isLegal, isProperty, isUnified, product, hasPropertyFeatures, terminology } = useProduct();
     const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+    const { bearerToken } = useAuth();
 
     // Data fetching for workspaces
     const diagnoseMutation = useMutation(api.myFunctions.diagnoseConnectivity);
@@ -182,14 +185,6 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
 
     const currentPlan = coreState.firmDetails?.subscriptionPlan || SubscriptionPlan.Core; // Task 62: firmDetails can be undefined booting from the offline cache
     const features = useFeatures();
-    // ALOA VOX DESKTOP ENTRY (owner, 2026-11-25): the prominent sidebar
-    // recording pill — desktop parity with the APK's bottom-nav Vox tab.
-    // Entitlement mirrors the bottom-nav tab rule (quickCapture gated by
-    // canUseVox): Pro+ records in one tap; Free/Growth see the lock dot and
-    // land on the dedicated Vox upgrade card on tap.
-    const { openPanel: openAloaPanel } = useAloa();
-    const { light: hapticLight } = useHapticFeedback();
-    const [showVoxUpsell, setShowVoxUpsell] = useState(false);
     // K-3: plan hierarchy from the ONE authoritative (trial-aware)
     // entitlement computation — a firm trialing Komplete sees ALOA-X for
     // the trial window; the old raw-subscriptionPlan read said 'Core'
@@ -219,14 +214,36 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const firmInitials = (coreState.firmDetails.name || 'F').substring(0, 2).toUpperCase();
     const logoUrl = coreState.firmDetails.logoUrl;
 
-    // Fetch available workspaces when dropdown opens
+    // Fetch available workspaces when dropdown opens.
+    // PASS 2 §5 (single source of truth): the call now carries the bearer
+    // session (R16 strict identity) — diagnoseConnectivity previously got
+    // ONLY the email, so resolveCaller threw Unauthenticated, the catch
+    // zeroed the list, and the dropdown showed "No other workspaces
+    // found." for everyone. The server response lists the CURRENT firm
+    // first (status 'Linked') plus every firm the user created, joined or
+    // is linked to — the dropdown therefore shows ALL workspaces with
+    // "Active" on the current one, one-click switching for the rest, and
+    // the empty message only when the user truly has no workspaces.
     useEffect(() => {
         if (isWorkspaceOpen && currentUser?.email && canUseMultiFirm) {
             setIsLoadingWorkspaces(true);
-            diagnoseMutation({ email: currentUser.email })
+            diagnoseMutation({
+                email: currentUser.email,
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser.email,
+            })
                 .then((result) => {
                     if (result.availableFirms) {
-                        setAvailableWorkspaces(result.availableFirms);
+                        // Stable order: the linked (current) firm first, then
+                        // the others oldest-created first — same ordering the
+                        // ConnectionStatus diagnostics list uses.
+                        const sorted = [...result.availableFirms].sort((a: any, b: any) => {
+                            const aLinked = a.status === 'Linked' ? 0 : 1;
+                            const bLinked = b.status === 'Linked' ? 0 : 1;
+                            if (aLinked !== bLinked) return aLinked - bLinked;
+                            return (a.createdAt || 0) - (b.createdAt || 0);
+                        });
+                        setAvailableWorkspaces(sorted);
                     }
                 })
                 .catch(() => {
@@ -234,7 +251,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 })
                 .finally(() => setIsLoadingWorkspaces(false));
         }
-    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm]);
+    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm, bearerToken]);
 
     const handleSwitchWorkspace = async (targetFirmId: string) => {
         if (targetFirmId === coreState.firmDetails.id) return;
@@ -321,16 +338,26 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                                         <button
                                             key={firm.id}
                                             onClick={() => handleSwitchWorkspace(firm.id)}
+                                            disabled={isActive}
+                                            title={isActive ? 'This is your current workspace' : `Switch to ${firm.name}`}
                                             className={`
-                                                w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors 
+                                                w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm transition-colors 
                                                 ${isActive
-                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400'
+                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400 cursor-default'
                                                     : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-700'
                                                 }
                                             `}
                                         >
                                             <span className="truncate">{firm.name}</span>
-                                            {isActive && <CheckCircleIcon className="w-3.5 h-3.5" />}
+                                            {isActive ? (
+                                                <span className="flex shrink-0 items-center gap-1 text-2xs font-bold text-primary-600 dark:text-primary-400">
+                                                    <CheckCircleIcon className="w-3.5 h-3.5" /> Active
+                                                </span>
+                                            ) : (
+                                                <span className="shrink-0 text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                                                    Switch
+                                                </span>
+                                            )}
                                         </button>
                                     );
                                 })
@@ -372,11 +399,16 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
 
             {/* Getting Started Checklist — Phase 2 widget from docs/archive/specs/SETUP_WIZARD_DESIGN.md.
                 Persistent, dismissible, auto-completes items when actions are done.
-                Only shown for non-portal users (Admins and Lawyers) and only when
-                the sidebar is expanded — when retracted, the icon-only mode doesn't
-                have room for a multi-item card. */}
+                ROLE GATE (owner brief 2026-12-10): the checklist drives FIRM SETUP
+                (bank account, billing rates, portal invites, team management) —
+                admin-only actions. Invited members (Lawyer/Paralegal/External
+                Counsel) now SKIP it — they get the MemberWelcome dashboard card
+                (Help Center nudge) and the app tour instead, instead of dead-end
+                permission walls. Only Admin/Founder see the widget.
+                Only when the sidebar is expanded — when retracted, the icon-only
+                mode doesn't have room for a multi-item card. */}
             {!isSidebarRetracted && currentUser?.firmId &&
-             currentUser.role !== UserRole.Client && currentUser.role !== UserRole.Tenant && (
+             (currentUser.role === UserRole.Admin || currentUser.role === UserRole.Founder) && (
                 <React.Suspense fallback={
                     <div className="mx-3 mb-3 rounded-lg border border-black/5 dark:border-white/5 p-4 space-y-2" role="status" aria-label="Loading checklist…">
                         <Skeleton variant="text" className="h-3 w-2/3" />
@@ -390,50 +422,6 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
             {/* Nav List */}
             <div key={product} className="flex-1 overflow-y-auto py-4 custom-scrollbar scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-zinc-800 scrollbar-track-transparent animate-fade-in-up">
 
-                {/* ALOA VOX — the desktop recording place (owner, 2026-11-25).
-                    The APK has its prominent bottom-nav Vox tab; after the
-                    2026-11-20 pill removal desktop's only entries were the
-                    small header mic and the in-panel chat mic. The owner
-                    checking the ADR-0007 work found the desktop lacked the
-                    APK's obvious "place for recording a message through to
-                    Aloa" — the pill returns as its own control ABOVE the
-                    main-menu list (honoring the 2026-11-20 note: not
-                    inside the menu section itself). Same entitlement as the
-                    bottom-nav tab; the pill is desktop-only by construction
-                    (the sidebar never renders on mobile widths). */}
-                <div className={`${isSidebarRetracted ? 'px-1' : 'px-3'} mb-3`}>
-                    <Button
-                        variant="bare"
-                        size="md"
-                        icon={MicrophoneIcon}
-                        iconOnly={isSidebarRetracted}
-                        aria-label="ALOA Vox — start recording"
-                        title="ALOA Vox — dictate a note, task or question"
-                        className={`relative w-full ${isSidebarRetracted ? 'justify-center' : 'justify-start'} gap-3 rounded-xl border border-primary-400/50 dark:border-primary-600/50 bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-700 dark:to-primary-800 text-white shadow-md shadow-primary-500/20 hover:shadow-primary-500/40 transition-all ${isSidebarRetracted ? 'w-11 h-11 mx-auto' : 'px-3 py-2.5'}`}
-                        onClick={() => {
-                            if (!features.canUseVox) {
-                                setShowVoxUpsell(true);
-                                return;
-                            }
-                            hapticLight();
-                            stampVoxUsedAt();
-                            openAloaPanel('capture');
-                        }}
-                    >
-                        {!isSidebarRetracted && (
-                            <span className="flex flex-col items-start text-left leading-tight min-w-0">
-                                <span className="text-sm font-bold">ALOA Vox</span>
-                                <span className="text-[10px] font-medium text-white/75">Tap to record — voice to Aloa</span>
-                            </span>
-                        )}
-                        {!features.canUseVox && (
-                            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border-2 border-primary-600 flex items-center justify-center shadow-sm" aria-hidden>
-                                <LockClosedIcon className="w-2.5 h-2.5 text-primary-600" />
-                            </span>
-                        )}
-                    </Button>
-                </div>
-
                 {/* Main Menu — V7 (C: information architecture): items are
                     grouped by business operation instead of interleaved. Legal
                     practice operations (Matters → Documents → Contract
@@ -442,12 +430,12 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     utilities (Tasks, Messages, Calendar, Clients). Product
                     gating and every lock are unchanged — order only. */}
                 <NavSection title="MAIN MENU" isRetracted={isSidebarRetracted}>
-                    {/* (The Vox pill itself is ABOVE this section since
-                        2026-11-25 — see the pill block. It deliberately
-                        does NOT live inside the menu list, per the
-                        2026-11-20 owner note; the Header mic button and the
-                        mobile bottom nav's Vox tab remain voice entry
-                        points.) */}
+
+                    {/* (ROUND 21, owner directive 2026-11-26: the sidebar
+                        Vox pill is REMOVED — voice capture is already
+                        reachable from the header mic. Voice entry points
+                        that remain: the header mic, the mobile bottom-nav
+                        Vox tab, and the in-panel chat mic.) */}
                     <NavItemLink
                         item={{ view: 'dashboard', text: 'Home', icon: <DashboardIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
@@ -502,7 +490,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink
-                        item={{ view: 'messaging', text: 'Messages', icon: <MessagingIcon /> }}
+                        item={{ view: 'messaging', text: 'Conversations', icon: <MessagingIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink
@@ -528,6 +516,17 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         charges, payment proofs, reconciliation) — the old
                         isProperty test locked unified firms out of their own
                         property revenue. */}
+                    {/* OPERATIONS CADENCE (PM/FM/CSO, 2026-12-15 owner brief):
+                        the unified estate operations workspace — role-filtered
+                        views, operating cadence checklists, one-click tasks.
+                        Property-capable firms only (Atrium + Komplete's
+                        property bridge; standalone Vega never sees it). */}
+                    {hasPropertyFeatures && (
+                    <NavItemLink
+                        item={{ view: 'operations', text: 'Operations', icon: <OperationsIcon /> }}
+                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                    />
+                    )}
                     {permissions.canViewBilling && (
                     <NavItemLink
                         item={{ view: 'billing', text: 'Financials', icon: <BillingIcon /> }}
@@ -574,10 +573,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 </NavSection>
 
             </div>
-            {/* ALOA VOX desktop entry (2026-11-25) — Free/Growth taps on the
-                sidebar pill land on the same dedicated Vox upgrade card as
-                the bottom-nav tab (owner spec 2026-11-20). */}
-            {showVoxUpsell && <VoxUpsellModal onClose={() => setShowVoxUpsell(false)} />}
+
         </aside>
     );
 };

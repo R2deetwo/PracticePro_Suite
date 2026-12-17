@@ -203,11 +203,34 @@ const VacancyPipeline: React.FC = () => {
 
   const { unitById } = usePropertyGroups(coreState.properties || []);
 
+  // #310 FIX (2026-12-17, owner brief): these two useMemos used to sit
+  // BELOW the loading early-return below. While the live query was in
+  // flight the component returned a spinner after 6 hooks; when data
+  // arrived (or the query key changed) the re-render ran 8 hooks — the
+  // hook count changed between renders of the SAME mounted component,
+  // which React reports as "Minified React error #310 / #300" (fewer or
+  // more hooks than the previous render). Every hook now runs
+  // unconditionally BEFORE any return; both derivations are pure
+  // functions of `leads` (an empty array while loading), so they are safe
+  // to compute during the spinner frame.
+  const byStage = useMemo(() => {
+    const map: Record<LeadPipelineStage, LeadPipelineEntry[]> = { Inquiry: [], Vetted: [], Lease_Generated: [], Closed: [] };
+    leads.forEach((l: any) => { if (map[l.stage as LeadPipelineStage]) map[l.stage as LeadPipelineStage].push(l); });
+    return map;
+  }, [leads]);
+
+  const conversionRate = useMemo(() => {
+    if (leads.length === 0) return 0;
+    return Math.round((leads.filter((l: any) => l.stage === 'Closed').length / leads.length) * 100);
+  }, [leads]);
+
   // UX-11 (Phase 1): a loading funnel is no longer indistinguishable from an
   // empty one. While the live query is in flight the board rendered "No
   // applicants" columns — managers thought their leads had vanished. The
   // spinner pattern mirrors MaintenanceQueue.tsx:178-184. When the query is
   // skipped (no firm yet) or has resolved, the board renders normally.
+  // NOTE: this early return must stay AFTER every hook call (see #310 FIX
+  // above) — no hooks may be added below this point.
   const isPipelineLoading = liveLeads === undefined && Boolean(firmId);
   if (isPipelineLoading) {
     return (
@@ -241,17 +264,6 @@ const VacancyPipeline: React.FC = () => {
     // 4. Last resort
     return unitId;
   };
-
-  const byStage = useMemo(() => {
-    const map: Record<LeadPipelineStage, LeadPipelineEntry[]> = { Inquiry: [], Vetted: [], Lease_Generated: [], Closed: [] };
-    leads.forEach((l: any) => { if (map[l.stage as LeadPipelineStage]) map[l.stage as LeadPipelineStage].push(l); });
-    return map;
-  }, [leads]);
-
-  const conversionRate = useMemo(() => {
-    if (leads.length === 0) return 0;
-    return Math.round((leads.filter((l: any) => l.stage === 'Closed').length / leads.length) * 100);
-  }, [leads]);
 
   const handleAdvance = async (lead: LeadPipelineEntry) => {
     const next = NEXT_STAGE[lead.stage];

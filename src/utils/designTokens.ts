@@ -106,6 +106,9 @@ export const TEXT_SECONDARY = 'text-slate-600 dark:text-zinc-300';
 export const BORDER_STANDARD = 'border-slate-200 dark:border-zinc-700';
 export const BG_PAGE = 'bg-slate-50 dark:bg-zinc-900';
 export const BG_CARD = 'bg-white dark:bg-zinc-800';
+/** ROUND 46 (Phase 2): the resizable-pane divider hairline — the 1px line
+ *  on the resize handle (thickens to 3px primary on hover/drag). */
+export const DIVIDER_HANDLE = 'bg-slate-300 dark:bg-zinc-700';
 
 // ─── Product Brand Colors (single source of truth) ───────────────
 export const PRODUCT_COLORS = {

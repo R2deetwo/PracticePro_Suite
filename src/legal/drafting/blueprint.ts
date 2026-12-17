@@ -415,8 +415,17 @@ export function validateDraftBlueprint(
   }
 
   // ── Bundle dependency order (spec §4.3) ───────────────────────────────
+  // CHUNK 1 (owner spec 2026-12-08): the Writ of Summons now CARRIES its
+  // Endorsement of Claim as the reverse/backing sheet of the same instrument
+  // — a separate indorsement_of_claim document in the same bundle would print
+  // the endorsement twice. When both resolve from the dictation, the writ
+  // wins and the standalone sheet is dropped (kept only when a writ was not
+  // demanded at all).
+  const resolvedDeduped = resolved.filter(
+    (t) => !(t === "indorsement_of_claim" && resolved.includes("writ_of_summons"))
+  );
   const ordered = sortBlueprintDocuments(
-    resolved.map((documentType) => ({
+    resolvedDeduped.map((documentType) => ({
       documentType,
       BUNDLE_ORDER_HINT: 0,
     }))

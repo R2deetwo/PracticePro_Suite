@@ -32,7 +32,7 @@ import { Button, Card, EmptyState, Input, Select } from '../../ui';
 import { useUI } from '../../../contexts/UIContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useDataActions } from '../../../contexts/DataContext';
-import { Home, Plus, Keyboard as KeyboardIcon } from 'lucide-react';
+import { Home, Plus, ChevronDown, Keyboard as KeyboardIcon } from 'lucide-react';
 import { Property, Contact } from '../../../types';
 import { getUnitDisplay } from '../../../utils/propertyPayload';
 import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, type UnitGroupKey, type UnitHealth } from './useUnitHealth';
@@ -60,6 +60,11 @@ interface UnitsConsoleProps {
     highlightTarget: string | null;
     selectedUnit: Property | null;
     onSelectUnit: (u: Property | null) => void;
+    /** Deep-link filter (EXPIRED-pill jump, 2026-12-15): a navigation context
+     *  can ask for a focused filter view — e.g. `unitsFilter: 'expired'` from
+     *  the property card's EXPIRED chip — applied on arrival (and on every
+     *  NEW deep link; re-clicking the same pill is a no-op). */
+    deepLinkFilter?: string | null;
     /* Re-homed handlers — closures over property context, unchanged logic. */
     onCollectRent: (unit: Property, d: UnitDisplay) => void;
     onCompose: (unit: Property, d: UnitDisplay) => void;
@@ -76,6 +81,7 @@ interface UnitsConsoleProps {
 const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     property, owner, allUnits, archivedUnits, tenancyUnits, tenancyStatus,
     ticketsByUnit, contacts, firmId, highlightTarget, selectedUnit, onSelectUnit,
+    deepLinkFilter,
     onCollectRent, onCompose, onEditUnit, onDraftAction, onQuitNoticeDrafted,
     onMarkQuitNoticeServed, onDraftSevenDayNotice, onInitializeMatter,
     onUpdateEvictionTracker, canUseEviction,
@@ -175,18 +181,33 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
 
     // ── Filters / search / grouping ──
     const counts = useMemo(() => {
-        const c: Record<'all' | UnitFilter, number> = { all: entries.length, occupied: 0, vacant: 0, maintenance: 0, listed: 0, action: 0, watch: 0 };
+        const c: Record<'all' | UnitFilter, number> = { all: entries.length, occupied: 0, vacant: 0, maintenance: 0, listed: 0, expired: 0, action: 0, watch: 0 };
         for (const e of entries) {
             const s = String(e.unit.status || 'Vacant').toLowerCase();
             if (s === 'occupied') c.occupied++;
             else if (s === 'vacant') c.vacant++;
             else if (s === 'maintenance') c.maintenance++;
             else if (s === 'listed') c.listed++;
+            if (e.health.daysOverstayed > 0) c.expired++;
             if (e.health.level === 'action') c.action++;
             else if (e.health.level === 'watch') c.watch++;
         }
         return c;
     }, [entries]);
+
+    // ── Deep-link filter (EXPIRED-pill jump, 2026-12-15) ──
+    // A focused arrival: replace whatever filters/search are active with the
+    // one requested filter, so the user lands on exactly the slice the pill
+    // promised. Re-applying the same value is a no-op (it is already on).
+    const VALID_FILTERS: UnitFilter[] = ['occupied', 'vacant', 'maintenance', 'listed', 'expired', 'action', 'watch'];
+    useEffect(() => {
+        if (!deepLinkFilter) return;
+        const f = deepLinkFilter as UnitFilter;
+        if (!VALID_FILTERS.includes(f)) return;
+        setActiveFilters(prev => (prev.length === 1 && prev[0] === f ? prev : [f]));
+        setSearch('');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [deepLinkFilter]);
 
     const visible: UnitEntry[] = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -196,6 +217,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 const statusOk = activeFilters.every(f => {
                     if (f === 'action') return e.health.level === 'action';
                     if (f === 'watch') return e.health.level === 'watch';
+                    if (f === 'expired') return e.health.daysOverstayed > 0;
                     return true; // health filters don't constrain status; status filters checked below
                 });
                 const hasStatusFilter = activeFilters.some(f => ['occupied', 'vacant', 'maintenance', 'listed'].includes(f));
@@ -203,7 +225,13 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 if (!statusOk || !statusMatch) return false;
             }
             if (q) {
-                const hay = `${e.display.name} ${e.display.tenantName || ''} ${(e.unit as any).unitName || ''} ${(e.unit as any).name || ''}`.toLowerCase();
+                // SEARCH FIELDS (2026-12-15, owner brief): unit name/number,
+                // occupant/tenant name, status, lease dates and the derived
+                // "expired" state — plus the legacy name fields. Searching
+                // "occupied", "2026" or "expired" now behaves how it reads.
+                const lease = (e.unit.rentalDetails || (e.unit as any)) as any;
+                const leaseTxt = `${lease?.leaseEnd || ''} ${lease?.leaseStart || ''} ${e.health.daysOverstayed > 0 ? 'expired' : ''}`;
+                const hay = `${e.display.name} ${e.display.tenantName || ''} ${(e.unit as any).unitName || ''} ${(e.unit as any).name || ''} ${String(e.unit.status || '')} ${leaseTxt}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -386,7 +414,15 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             }
             if (typing) return;
 
-            if (e.key === '/') { e.preventDefault(); searchInputRef.current?.focus(); return; }
+            if (e.key === '/') {
+                // SEARCH FOCUS (2026-12-15): focus AND select — so typing replaces
+                // any stale query instead of appending to it, and focusing never
+                // touches the list state (no "jump to no units").
+                e.preventDefault();
+                searchInputRef.current?.focus();
+                searchInputRef.current?.select?.();
+                return;
+            }
             if (e.key === 'ArrowDown') { e.preventDefault(); if (view === 'console') moveCursor(1); return; }
             if (e.key === 'ArrowUp') { e.preventDefault(); if (view === 'console') moveCursor(-1); return; }
             if (e.key === 'Enter') {
@@ -421,6 +457,34 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     };
 
     const expandedId = selectedUnit ? String(selectedUnit.id) : null;
+
+    // ── EXPIRED "more below" cue (EXPIRED-pill jump, 2026-12-15) ──
+    // After the deep link lands on the first expired unit, a clear downward
+    // pointer stays visible while MORE expired units exist further down the
+    // list; tapping it advances to the next one (wraps to the first).
+    const expiredVisible = useMemo(() => visible.filter(e => e.health.daysOverstayed > 0), [visible]);
+    const expiredBelowCount = useMemo(() => {
+        if (expiredVisible.length < 2) return 0;
+        const cur = visible.findIndex(e => selectedUnit && e.unit.id === selectedUnit.id);
+        const from = cur >= 0 ? cur : 0;
+        return visible.slice(from + 1).filter(e => e.health.daysOverstayed > 0).length;
+    }, [visible, expiredVisible.length, selectedUnit]);
+    const showExpiredCue = deepLinkFilter === 'expired'
+        && activeFilters.some(f => f === 'expired')
+        && expiredVisible.length > 1;
+    const advanceExpiredCue = useCallback(() => {
+        if (expiredVisible.length === 0) return;
+        const cur = expiredVisible.findIndex(e => selectedUnit && e.unit.id === selectedUnit.id);
+        const next = expiredVisible[(cur + 1) % expiredVisible.length];
+        onSelectUnit(next.unit);
+        setTimeout(() => {
+            const byCustomId = document.querySelector(`[data-unit-id="${next.unit.id}"]`);
+            const byConvexId = (next.unit as any)._id && String((next.unit as any)._id) !== String(next.unit.id)
+                ? document.querySelector(`[data-unit-convex-id="${String((next.unit as any)._id)}"]`)
+                : null;
+            (byCustomId || byConvexId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+    }, [expiredVisible, selectedUnit, onSelectUnit]);
 
     const renderGroup = (g: { key: string; label: string; entries: UnitEntry[] }) => (
         <div key={g.key || 'all'}>
@@ -481,7 +545,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                         <div className="min-w-0 flex-1 text-xs text-slate-600 dark:text-zinc-300 space-y-1">
                             <p className="font-bold text-slate-800 dark:text-white text-sm">The Units tab is now a work-first console</p>
                             <p>One quiet list, sorted by what needs you. The <span className="font-bold">health dot</span> summarizes each unit (● Action · ◐ Watch · ● OK) — hover it for the reasons. Filters, search and group-by narrow the list; your Console / Cards choice is remembered.</p>
-                            <p className="text-slate-500 dark:text-zinc-400">Keyboard: <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↑</kbd> <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↓</kbd> move · <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">Enter</kbd> expand · <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">/</kbd> search · press <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">?</kbd> anytime for all shortcuts.</p>
+                            <p className="text-slate-500 dark:text-zinc-400">Keyboard: <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↑</kbd> <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↓</kbd> move · <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">Enter</kbd> expand · <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">/</kbd> search</p>
                         </div>
                         <Button size="sm" variant="ghost" onClick={dismissIntro} aria-label="Dismiss intro">Got it</Button>
                     </div>
@@ -501,7 +565,6 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 view={view}
                 onViewChange={changeView}
                 onAddUnit={() => setShowAddUnitForm(v => !v)}
-                onHelp={() => openModal('keyboardShortcuts')}
             />
 
             {!attentionDismissed && attention.total > 0 && (
@@ -550,14 +613,6 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                         description={`Add units to ${property.address || 'this property'} to start recording tenancies.`}
                     />
                 </Card>
-            ) : visible.length === 0 ? (
-                <Card padding="md">
-                    <EmptyState
-                        icon={<Home className="w-6 h-6" />}
-                        title="No units match"
-                        description="Try clearing the filters or searching for something else."
-                    />
-                </Card>
             ) : view === 'console' ? (
                 <div>
                     <div className="rounded-2xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 overflow-hidden">
@@ -573,7 +628,33 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                             <span />
                         </div>
                         <div ref={listRef} role="grid" aria-rowcount={visible.length} aria-label="Units">
-                            {grouped.map(renderGroup)}
+                            {visible.length === 0 ? (
+                                /* NO-MATCH STAYS INLINE (2026-12-15, owner brief):
+                                   a zero-result search/filter no longer REPLACES the
+                                   console with an empty-state card — the shell, header
+                                   and footer stay exactly where they were, so pressing
+                                   `/` and refining never "jumps to no units". */
+                                <div className="px-3 py-10 text-center" data-testid="units-no-match">
+                                    <p className="text-sm font-bold text-slate-700 dark:text-zinc-200">No units match</p>
+                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                                        Widen the search or clear a filter — the console stays put.
+                                    </p>
+                                    <div className="mt-3 flex items-center justify-center gap-2">
+                                        {search && (
+                                            <Button size="sm" variant="secondary" onClick={() => setSearch('')}>
+                                                Clear search
+                                            </Button>
+                                        )}
+                                        {activeFilters.length > 0 && (
+                                            <Button size="sm" variant="outline" onClick={() => setActiveFilters([])}>
+                                                Clear filters
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            ) : (
+                                grouped.map(renderGroup)
+                            )}
                         </div>
                         {/* Live footer — the console's fixed aggregates */}
                         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/80 dark:bg-zinc-800/80">
@@ -589,6 +670,23 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                             </p>
                         </div>
                     </div>
+                    {showExpiredCue && expiredBelowCount > 0 && (
+                        /* MORE-BELOW CUE (EXPIRED-pill jump, 2026-12-15): a clear
+                           downward pointer while more expired units sit further
+                           down the list; tapping it advances (wraps to the first). */
+                        <div className="flex justify-center pt-1" data-testid="units-expired-cue">
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={ChevronDown}
+                                onClick={advanceExpiredCue}
+                                className="rounded-full"
+                                aria-live="polite"
+                            >
+                                {expiredBelowCount} more expired below
+                            </Button>
+                        </div>
+                    )}
                 </div>
             ) : (
                 <UnitsCardsView

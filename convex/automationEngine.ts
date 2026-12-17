@@ -962,6 +962,80 @@ export const onPaymentProofRejected = internalMutation({
   },
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 6a-ROUND53. STAFF-FACING CONTACT OPT-OUTS (Messages → Sent tab)
+// ─────────────────────────────────────────────────────────────────────────────
+// The message_opt_outs table existed but had NO firm-facing write path — the
+// only writers were the email-footer /unsubscribe route (internal). The Sent
+// tab's "Manage recipient" action needs one: a staff member can PAUSE every
+// automated message to a recipient (client, tenant, contact) in one click and
+// resume later. Keying matches BOTH enforcement sites exactly — the engine's
+// enqueue check and the dispatcher's dispatch-time check use the recipient
+// string lowercased, so pausing from the Sent row (same string) is guaranteed
+// to bite for rows queued later AND already queued.
+export const getContactAutomationOptOuts = query({
+  args: {
+    firmId: v.string(),
+    contactKeys: v.array(v.string()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<Record<string, boolean>> => {
+    await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId: args.firmId });
+    const out: Record<string, boolean> = {};
+    for (const raw of args.contactKeys) {
+      const key = String(raw || "").trim().toLowerCase();
+      if (!key) continue;
+      const row = await ctx.db
+        .query("message_opt_outs")
+        .withIndex("by_firm_contact", (q: any) => q.eq("firmId", args.firmId).eq("contactKey", key))
+        .first();
+      out[key] = !!row;
+    }
+    return out;
+  },
+});
+
+export const setContactAutomationOptOut = mutation({
+  args: {
+    firmId: v.string(),
+    contactKey: v.string(),
+    optOut: v.boolean(),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail, firmId: args.firmId });
+    const key = String(args.contactKey || "").trim().toLowerCase();
+    if (!key) throw new Error("A recipient identifier is required.");
+    if (args.optOut) {
+      const existing = await ctx.db
+        .query("message_opt_outs")
+        .withIndex("by_firm_contact", (q: any) => q.eq("firmId", args.firmId).eq("contactKey", key))
+        .first();
+      if (!existing) {
+        const channel = key.includes("@") ? "email" : "whatsapp";
+        await ctx.db.insert("message_opt_outs", {
+          firmId: args.firmId,
+          contactKey: key,
+          channel,
+          token: "staff",
+          source: "manual",
+          createdAt: Date.now(),
+        });
+      }
+      return { success: true, optedOut: true };
+    }
+    // Resume: remove every opt-out row for the key (all channels/sources).
+    const rows = await ctx.db
+      .query("message_opt_outs")
+      .withIndex("by_firm_contact", (q: any) => q.eq("firmId", args.firmId).eq("contactKey", key))
+      .collect();
+    for (const r of rows) await ctx.db.delete(r._id);
+    return { success: true, optedOut: false, removed: rows.length };
+  },
+});
+
 /** Dispatch-time opt-out check (defense in depth for queued rows). */
 export const isContactOptedOut = internalQuery({
   args: { firmId: v.string(), contactKey: v.string() },

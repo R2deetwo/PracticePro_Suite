@@ -19,6 +19,22 @@ import { transcribeBatch } from '../../services/voice/voiceCaptureService';
 import { convertBlobToWav, extractWebmInitSegment, buildBatchBlob, WebmInitSplit } from '../../utils/webmToWav';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { Button } from '../ui';
+
+// HANG FIX (2026-12-15, owner brief): a dead-but-"online" socket (the
+// half-open case DataProvider's offline queue cannot see) can leave the
+// awaited Convex mutation pending forever, which pinned the submit button
+// on a saving state with no recovery and no re-enable. Race the write:
+// past SAVE_TIMEOUT_MS we reject, the standard save error surfaces, and the
+// handleSubmit finally block re-enables the form so the user can retry.
+const SAVE_TIMEOUT_MS = 20_000;
+const withSaveTimeout = <T,>(p: Promise<T>): Promise<T> =>
+    Promise.race([
+        p,
+        new Promise<T>((_, reject) => {
+            setTimeout(() => reject(new Error('save-timeout')), SAVE_TIMEOUT_MS);
+        }),
+    ]);
 interface SaveToNoteFormProps {
     initialContent: string;
     onClose: () => void;
@@ -491,7 +507,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                     updatedAt: new Date().toISOString()
                 };
                 try {
-                    const savedNb = await addItem('noteNotebooks', newNb as any, newNb.name);
+                    const savedNb = await withSaveTimeout(addItem('noteNotebooks', newNb as any, newNb.name));
                     notebookId = savedNb.id;
                 } catch (e) {
                      addToast("Failed to create notebook", {type: 'error'});
@@ -535,11 +551,11 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                     updatedAt: new Date().toISOString(),
                     type: (destinationType === 'matter' || destinationType === 'property') ? noteType : 'user'
                 };
-                await updateItem('notePages', updatedNote, updatedNote.title);
+                await withSaveTimeout(updateItem('notePages', updatedNote, updatedNote.title));
                 addToast("Note successfully updated.", { type: 'success' });
             } else {
-                await addItem('notePages', notePage as any, notePage.title);
-                addToast(noteType === 'endorsement' ? "Endorsement integrated." : "Note successfully archived.", { type: 'success' });
+                await withSaveTimeout(addItem('notePages', notePage as any, notePage.title));
+                addToast(noteType === 'endorsement' ? "Endorsement integrated." : "Note saved.", { type: 'success' });
             }
             handleClose();
         } catch (error) {
@@ -657,20 +673,24 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                             </div>
 
                             <div className="flex justify-center">
-                                <button
-                                    type="button"
-                                    onClick={handleToggleRecording}
-                                    className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
-                                >
-                                    {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
-                                    {isRecording && transcriptionStatus === 'listening' && (
-                                        <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-25" />
-                                    )}
-                                </button>
+                                {/* embeddedMode: mic is hidden — Aloa Vox is the
+                                    unified voice surface when inside ALOA Chat */}
+                                {!embeddedMode && (
+                                    <button
+                                        type="button"
+                                        onClick={handleToggleRecording}
+                                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
+                                    >
+                                        {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
+                                        {isRecording && transcriptionStatus === 'listening' && (
+                                            <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-25" />
+                                        )}
+                                    </button>
+                                )}
                             </div>
 
                             <div className="flex justify-end">
-                                <button
+                                <Button
                                     type="button"
                                     onClick={() => {
                                         if (!content.trim() && !interimTranscript.trim()) {
@@ -680,10 +700,12 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                                         if (isRecording) setIsRecording(false);
                                         setViewMode('target');
                                     }}
-                                    className="px-6 sm:px-8 py-3 sm:py-2.5 bg-primary-600 text-white rounded-[16px] sm:rounded-[20px] font-bold text-sm shadow-sm shadow-primary-600/20 hover:bg-primary-700 transition-all active:scale-95"
+                                    variant="primary"
+                                    activePress
+                                    className="px-6 py-3 font-bold text-sm"
                                 >
                                     Save
-                                </button>
+                                </Button>
                             </div>
                         </div>
                     </footer>
@@ -697,7 +719,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                         <div className="flex items-center justify-between mb-8">
                             <div>
                                 <h3 className="text-2xl font-bold text-slate-900 dark:text-zinc-100 italic tracking-tight">SAVE NOTE</h3>
-                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Archive to your firm library</p>
+                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Save to your firm library</p>
                             </div>
                             <button onClick={() => setViewMode('compose')} className="p-3 bg-slate-100 dark:bg-zinc-800 rounded-full text-slate-500 hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">
                                 <DismissIcon className="w-5 h-5" />
@@ -812,13 +834,21 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                             </div>
 
                             <div className="pt-6">
-                                <button
+                                {/* MODERNIZED CTA (2026-12-15): ui/Button primary
+                                    with a real loading state — the old hand-rolled
+                                    button could spin on "Archiving…" forever (see
+                                    withSaveTimeout above) and showed no spinner. */}
+                                <Button
                                     onClick={handleSubmit}
-                                    disabled={isSubmitting}
-                                    className="w-full py-5 bg-primary-600 text-white rounded-[24px] font-black text-sm uppercase tracking-[4px] shadow-2xl hover:bg-primary-700 transition-all active:scale-95 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    loading={isSubmitting}
+                                    activePress
+                                    fullWidth
+                                    variant="primary"
+                                    size="lg"
+                                    className="py-5 uppercase tracking-[4px] rounded-[24px]"
                                 >
-                                    {isSubmitting ? 'Archiving…' : 'Archive Note'}
-                                </button>
+                                    {isSubmitting ? 'Saving…' : 'Save Note'}
+                                </Button>
                                 <button
                                     onClick={() => setViewMode('compose')}
                                     className="w-full mt-4 py-4 text-slate-400 font-bold text-2xs uppercase tracking-widest hover:text-slate-600 dark:hover:text-zinc-300 transition-colors"

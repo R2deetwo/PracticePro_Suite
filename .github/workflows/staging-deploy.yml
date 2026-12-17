@@ -157,9 +157,11 @@ jobs:
 
       - name: Install Vercel CLI
         if: steps.staging_cfg.outputs.configured == 'true'
-        # PINNED — see the note in production-deploy.yml (vercel@latest 62.x
-        # broke `vercel pull`; 59.16.0 is the last verified version).
-        run: npm install -g vercel@59.16.0
+        # 2026-12-01 (Round 41 close-out): 59.16.0 began failing
+        # deterministically at deploy finalize ("Error: fetch failed" after
+        # the full upload, 6 runs across runners). 68.0.0 is verified live
+        # (production run 46533523894, v1.0.941 deploy).
+        run: npm install -g vercel@68.0.0
 
       - name: Build staging frontend (wired to the staging backend)
         if: steps.staging_cfg.outputs.configured == 'true'

@@ -43,6 +43,7 @@ import { validateProseFill, } from "../legal/drafting/assemble";
 import { bundleToHtml } from "../legal/drafting/astToHtml";
 import type { AuthorityEntry } from "../legal/drafting/authorityLibrary";
 import { fillProseSlots } from "./geminiService";
+import { bearerStorageKey } from '../utils/authStorage';
 
 const CONVEX_URL =
   (import.meta.env.VITE_CONVEX_URL as string) ||
@@ -53,9 +54,9 @@ const convex = new ConvexHttpClient(CONVEX_URL);
 function readSessionBearer(): string | undefined {
   return (
     (typeof sessionStorage !== "undefined" &&
-      sessionStorage.getItem("practicepro_session_bearer")) ||
+      sessionStorage.getItem(bearerStorageKey())) ||
     (typeof localStorage !== "undefined" &&
-      localStorage.getItem("practicepro_session_bearer")) ||
+      localStorage.getItem(bearerStorageKey())) ||
     undefined
   );
 }

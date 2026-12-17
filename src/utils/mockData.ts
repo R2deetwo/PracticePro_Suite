@@ -19,6 +19,7 @@ export const EMPTY_APP_STATE: AppState = {
     chatMessages: [],
     clientMessages: [],
     noteNotebooks: [],
+    noteSections: [],
     notePages: [],
     workflows: [
         {
@@ -78,6 +79,7 @@ export const EMPTY_APP_STATE: AppState = {
         { id: 'cat_court', firmId: 'TEMPLATE', name: 'Court Processes', parentId: null, product: 'vega' },
         { id: 'cat_corp', firmId: 'TEMPLATE', name: 'CAC Forms', parentId: null, product: 'vega' }
     ],
+    documentFolders: [],
     folderPermissions: {},
     checklistTemplates: [],
     documentTemplates: [],
@@ -101,7 +103,6 @@ export const EMPTY_APP_STATE: AppState = {
         },
         customHolidays: [],
         taxSettings: {
-            vatRate: 0.075,
             whtRate: 0.05
         }
     },

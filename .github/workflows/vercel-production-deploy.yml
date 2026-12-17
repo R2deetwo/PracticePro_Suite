@@ -155,12 +155,14 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # PINNED to 59.16.0 for the same reason as the promote workflow:
-      # vercel@60+ changed project resolution and `vercel pull
-      # --environment=production` fails with "Could not retrieve Project
-      # Settings". Bump DELIBERATELY, never @latest.
+      # 2026-12-01 (Round 41 close-out): the long-pinned 59.16.0 CLI began
+      # failing DETERMINISTICALLY at the deploy finalize call — full 5.5MB
+      # upload succeeds, then "Error: fetch failed" on the API finalization,
+      # across 6 runs / 3+ distinct runners (staging + production). Trial
+      # bump to 68.0.0: if `vercel pull` breaks again ("Could not retrieve
+      # Project Settings", the documented 60+ failure mode), revert this pin.
       - name: Install Vercel CLI
-        run: npm install -g vercel@59.16.0
+        run: npm install -g vercel@68.0.0
 
       # COMMIT_SHA is what generate-version-manifest.cjs (prebuild) bakes
       # into version.json — the verify step below reads it back from the

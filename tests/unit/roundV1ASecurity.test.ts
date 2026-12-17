@@ -67,6 +67,18 @@ function makeCtx(fix: { tables?: Record<string, Row[]> } = {}) {
     const findRows = (table: string, conds: Array<[string, any]>) =>
         (tables[table] ?? []).filter((r) => conds.every(([f, v]) => r[f] !== undefined && String(r[f]) === String(v)));
 
+    // Evaluate a Convex-style filter predicate ((q) => q.eq(q.field("x"), v))
+    // against rows. Previously chainFor.filter was a no-op, which masked
+    // firm-scoped lookups — getNotePage's client-id fallback (2026-12-17
+    // Practice Notes crash fix) relies on withIndex(...).filter(...) being a
+    // real AND of both conditions.
+    const evalFilter = (rows: Row[], fn: (q: any) => any) => {
+        const conds: Array<[string, any]> = [];
+        const q: any = { field: (f: string) => f, eq: (f: any, v: any) => { conds.push([String(f), v]); return q; } };
+        try { fn(q); } catch { /* no conditions */ }
+        return rows.filter((r) => conds.every(([f, v]) => r[f] !== undefined && String(r[f]) === String(v)));
+    };
+
     const chainFor = (rows: Row[]) => {
         const chain: any = {
             first: async () => (rows[0] ?? null),
@@ -74,7 +86,7 @@ function makeCtx(fix: { tables?: Record<string, Row[]> } = {}) {
             collect: async () => rows,
             take: async (n: number) => rows.slice(0, n),
             order: (_d: string) => chain,
-            filter: (_fn: any) => chain,
+            filter: (fn: any) => chainFor(evalFilter(rows, fn)),
         };
         return chain;
     };
@@ -208,6 +220,9 @@ function makeWorld() {
     );
     w.tables.documents.push(
         { _id: 'doc-1', firmId: 'firm-1', title: 'Firm 1 doc', content: 'sekret-1' },
+        // Client-UUID-keyed row — mirrors documents created via addItem
+        // (DataProvider preserves the client uuid in the `id` field).
+        { _id: 'doc-uuid', id: 'c1a5e2d0-4f3b-4a11-9f2c-5d6e7f8a9b0c', firmId: 'firm-1', title: 'UUID doc', content: 'sekret-uuid' },
         { _id: 'doc-f2', firmId: 'firm-2', title: 'Firm 2 doc', content: 'sekret-2' },
     );
     w.tables.properties.push(
@@ -217,6 +232,12 @@ function makeWorld() {
     w.tables.notePages.push(
         { _id: 'page-1', firmId: 'firm-1', content: 'note-1' },
         { _id: 'page-sys', firmId: 'system', content: 'seeded template' },
+        // Client-UUID-keyed rows — mirrors pages created via createPage/addItem
+        // (the client preserves its crypto.randomUUID in the `id` field while
+        // Convex assigns `_id`). Opening such a page crashed the whole
+        // Practice Notes screen before the 2026-12-17 hardening.
+        { _id: 'page-uuid', id: '550e8400-e29b-41d4-a716-446655440000', firmId: 'firm-1', content: 'note-uuid' },
+        { _id: 'page-uuid-f2', id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', firmId: 'firm-2', content: 'note-uuid-f2' },
         { _id: 'page-f2', firmId: 'firm-2', content: 'note-f2' },
     );
     w.tables.aloaConversations.push(
@@ -357,6 +378,23 @@ describe('V1-A SEC-8 — getPropertyDetails + getNotePage', () => {
         expect((await call(getNotePage, world.w.ctx, { ...world.ADMIN_AUTH, pageId: 'page-sys', firmId: 'firm-1' }))?.content).toBe('seeded template');
         expect(await call(getNotePage, world.w.ctx, { ...world.ADMIN_AUTH, pageId: 'page-f2', firmId: 'firm-1' })).toBeNull();
     });
+
+    // CRASH REGRESSION (Practice Notes, 2026-12-17): opening a note passed
+    // pageId = the client-preserved crypto.randomUUID; production db.get()
+    // threw "Unable to decode ID: ID wasn't valid base32" and the error
+    // boundary took down the whole screen. The handler must RESOLVE such ids
+    // through the firm-scoped id-field lookup — never throw.
+    it('note page: client-UUID pageId resolves via the id-field fallback (crash regression)', async () => {
+        const uuid = '550e8400-e29b-41d4-a716-446655440000';
+        const res: any = await call(getNotePage, world.w.ctx, { ...world.ADMIN_AUTH, pageId: uuid, firmId: 'firm-1' });
+        expect(res?.content).toBe('note-uuid');
+        // Unknown UUID → null (not a rejection).
+        expect(await call(getNotePage, world.w.ctx, { ...world.ADMIN_AUTH, pageId: '00000000-0000-4000-8000-000000000000', firmId: 'firm-1' })).toBeNull();
+        // The fallback stays firm-scoped: firm-1 caller + firm-2's UUID → null.
+        expect(await call(getNotePage, world.w.ctx, { ...world.ADMIN_AUTH, pageId: '7c9e6679-7425-40de-944b-e07fc1f90ae7', firmId: 'firm-1' })).toBeNull();
+        // Anonymous callers still rejected on the fallback path.
+        await expect(call(getNotePage, world.w.ctx, { pageId: uuid, firmId: 'firm-1' })).rejects.toThrow(/Unauthenticated/i);
+    });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -372,6 +410,17 @@ describe('V1-A SEC-3 — getDocumentContent', () => {
 
     it('resource-ID substitution: firm-1 staff reading firm-2\'s document → null', async () => {
         expect(await call(getDocumentContent, world.w.ctx, { ...world.ADMIN_AUTH, documentId: 'doc-f2', firmId: 'firm-1' })).toBeNull();
+    });
+
+    // Same crash-regression contract as getNotePage: a client-UUID documentId
+    // (documents created via addItem carry the client uuid in `id`) must
+    // resolve instead of throwing on db.get.
+    it('document: client-UUID documentId resolves via the id-field fallback (crash regression)', async () => {
+        const uuid = 'c1a5e2d0-4f3b-4a11-9f2c-5d6e7f8a9b0c';
+        const res: any = await call(getDocumentContent, world.w.ctx, { ...world.ADMIN_AUTH, documentId: uuid, firmId: 'firm-1' });
+        expect(res?.content).toBe('sekret-uuid');
+        expect(await call(getDocumentContent, world.w.ctx, { ...world.ADMIN_AUTH, documentId: '00000000-0000-4000-8000-000000000000', firmId: 'firm-1' })).toBeNull();
+        await expect(call(getDocumentContent, world.w.ctx, { documentId: uuid, firmId: 'firm-1' })).rejects.toThrow(/Unauthenticated/i);
     });
 });
 

@@ -6,12 +6,15 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { biometricAuth } from '../../utils/biometric';
 import { Capacitor } from '@capacitor/core';
 import { useUI } from '../../contexts/UIContext';
+// Z_CLASS.modal — the named tier for the MFA re-auth overlay (UX-18: raw
+// z-[NNNN] literals are banned outside src/overlays/constants.ts).
+import { Z_CLASS } from '../../overlays/constants';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { useMutation } from 'convex/react';
+import { useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
-import { Button, Select } from '../ui';
+import { Button, Select, Input } from '../ui';
 import {
     SESSION_LOCK_TIMEOUT_OPTIONS,
     useSessionLockSettings,
@@ -204,22 +207,91 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
         });
     };
 
-    const { currentUser } = useAuth();
+    const { currentUser, bearerToken } = useAuth();
     const updateUserSecurity = useMutation(api.myFunctions.updateUserSecurity);
+    const disableOwnMfa = useAction(api.myFunctions.disableOwnMfa);
+
+    // SET-01 (2026-12-10): disabling 2FA re-verifies the password — a hijacked
+    // session can no longer silently drop the second factor. The toggle flips
+    // visually only after the server accepts the proof.
+    const [mfaReauthOpen, setMfaReauthOpen] = useState(false);
+    const [mfaReauthPassword, setMfaReauthPassword] = useState('');
+    const [mfaReauthBusy, setMfaReauthBusy] = useState(false);
 
     const handleToggleMfa = async (newValue: boolean) => {
         if (!currentUser) return;
+        if (!newValue) {
+            setMfaReauthPassword('');
+            setMfaReauthOpen(true);
+            return;
+        }
         try {
-            // Using type assertion for convex IDs dynamically
-            await updateUserSecurity({ userId: currentUser._id as any, isMfaEnabled: newValue });
-            addToast(`Two-Factor Authentication ${newValue ? 'Enabled' : 'Disabled'}.`, { type: 'success' });
+            await updateUserSecurity({ isMfaEnabled: true, userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined) });
+            addToast('Two-Factor Authentication Enabled.', { type: 'success' });
         } catch (e: any) {
             addToast(`Failed to update settings: ${e.message}`, { type: 'error' });
         }
     };
 
+    const handleDisableMfaConfirmed = async () => {
+        setMfaReauthBusy(true);
+        try {
+            const result = await disableOwnMfa({ sessionToken: bearerToken ?? '', password: mfaReauthPassword });
+            if (result?.success) {
+                addToast('Two-Factor Authentication Disabled.', { type: 'success' });
+                setMfaReauthOpen(false);
+            } else {
+                addToast(result?.message || 'Password verification failed — 2FA stays enabled.', { type: 'error' });
+            }
+        } catch (e: any) {
+            addToast(`Failed to disable 2FA: ${e.message}`, { type: 'error' });
+        } finally {
+            setMfaReauthBusy(false);
+        }
+    };
+
     return (
         <div className="space-y-6">
+
+            {/* SET-01: password re-verification before 2FA can be disabled */}
+            {mfaReauthOpen && (
+                <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/50 p-4`} onClick={() => !mfaReauthBusy && setMfaReauthOpen(false)}>
+                    <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
+                        <h4 className="text-base font-bold text-slate-900 dark:text-white">Verify your password</h4>
+                        <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 mb-3">
+                            Disabling Two-Factor Authentication weakens your account's protection. Re-enter your password to confirm.
+                        </p>
+                        <Input
+                            type="password"
+                            value={mfaReauthPassword}
+                            onChange={(e) => setMfaReauthPassword(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter' && mfaReauthPassword && !mfaReauthBusy) handleDisableMfaConfirmed(); }}
+                            placeholder="Your password"
+                            className="w-full"
+                            autoFocus
+                        />
+                        <div className="flex justify-end gap-2 mt-4">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setMfaReauthOpen(false)}
+                                disabled={mfaReauthBusy}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                onClick={handleDisableMfaConfirmed}
+                                disabled={!mfaReauthPassword || mfaReauthBusy}
+                                loading={mfaReauthBusy}
+                            >
+                                Disable 2FA
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* MULTI-FACTOR AUTHENTICATION */}
             <div className="bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md overflow-hidden p-6">
@@ -242,7 +314,7 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
                             checked={!!currentUser?.isMfaEnabled}
                             onChange={(e) => handleToggleMfa(e.target.checked)}
                         />
-                        <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-dim-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-dim-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-dim-600 peer-checked:bg-indigo-600"></div>
+                        <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-zinc-600 peer-checked:bg-indigo-600"></div>
                     </label>
                 </div>
                 {currentUser?.isMfaEnabled && (
@@ -392,7 +464,7 @@ const ContentProtectionSection: React.FC = () => {
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                     <input type="checkbox" className="sr-only peer" checked={enabled} onChange={(e) => toggle(e.target.checked)} />
-                    <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-dim-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-dim-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-dim-600 peer-checked:bg-teal-600"></div>
+                    <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-zinc-600 peer-checked:bg-teal-600"></div>
                 </label>
             </div>
         </div>

@@ -8,7 +8,7 @@ import { useCoreState } from '../contexts/CoreContext';
 import { useProduct } from '../contexts/ProductContext';
 import { useFeatures } from '../hooks/useFeatures';
 import { usePermissions } from '../hooks/usePermissions';
-import { SearchIcon, DashboardIcon, MattersIcon, ContactsIcon, TasksIcon, CalendarIcon, CogIcon, PlusIcon, MoonIcon, SunIcon, ArchiveIcon, DocumentsIcon, ResearchIcon, OfficeBuildingIcon } from '../constants';
+import { SearchIcon, DashboardIcon, MattersIcon, ContactsIcon, TasksIcon, CalendarIcon, CogIcon, PlusIcon, MoonIcon, SunIcon, ArchiveIcon, DocumentsIcon, ResearchIcon, OfficeBuildingIcon, MessagingIcon } from '../constants';
 import Fuse from 'fuse.js';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { resolveContactById } from '../utils/resolveContact';
@@ -30,8 +30,15 @@ interface SearchResult {
     score?: number;
 }
 
+import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
+import { LAUNCHER_OPEN_EVENT } from '../workspace/workspaceMode';
+
 const CommandPalette: React.FC = () => {
     const { isCommandPaletteOpen, setCommandPaletteOpen, navigateTo, openModal, theme, setTheme, toggleSidebar } = useUI();
+    // ROUND 5 (universal command centre): workspace-mode + launcher actions
+    // ride the same static-command surface — permission-free because both
+    // are per-user presentation switches guarded by the shell itself.
+    const { mode: workspaceMode, setMode: setWorkspaceMode } = useWorkspaceMode();
     const { matterState } = useMatterState();
     const { executionState } = useExecutionState();
     const { documentState } = useDocumentState();
@@ -100,6 +107,10 @@ const CommandPalette: React.FC = () => {
         { id: 'nav-contacts', title: 'Go to Contacts', type: 'Navigation', icon: <ContactsIcon />, action: () => navigateTo('contacts') },
         { id: 'nav-tasks', title: 'Go to Tasks', type: 'Navigation', icon: <TasksIcon />, action: () => navigateTo('tasks') },
         { id: 'nav-calendar', title: 'Go to Calendar', type: 'Navigation', icon: <CalendarIcon />, action: () => navigateTo('calendar') },
+        // 2026-12-17 (owner spec): the messaging surface is labelled
+        // "Conversations" in navigation. The palette title carries BOTH
+        // names so searching "messages" or "conversations" lands here.
+        { id: 'nav-messaging', title: 'Go to Conversations (Messages)', type: 'Navigation', icon: <MessagingIcon />, action: () => navigateTo('messaging') },
         ...(isLegalFirm ? ([{ id: 'nav-research', title: researchLocked ? 'Research Studio (Upgrade)' : 'Go to Research Studio', type: 'Navigation', icon: <ResearchIcon />, action: () => researchLocked ? openModal('upgradePlan') : navigateTo('research') }] as SearchResult[]) : []),
         // REACHABILITY FIXES: Timeline and Billing Monitor are fully built
         // views that previously had NO navigation entry anywhere — only
@@ -128,7 +139,9 @@ const CommandPalette: React.FC = () => {
         // System
         { id: 'sys-theme', title: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`, type: 'System', icon: theme === 'dark' ? <SunIcon /> : <MoonIcon />, action: () => setTheme(theme === 'dark' ? 'light' : 'dark') },
         { id: 'sys-sidebar', title: 'Toggle Sidebar', type: 'System', icon: <div className="w-5 h-5 border border-current rounded flex items-center justify-center text-2xs">|||</div>, action: () => toggleSidebar() },
-    ], [navigateTo, openModal, theme, setTheme, toggleSidebar, isLegalFirm, isPropertyFirm, researchLocked, reportingLocked, billingLocked, permissions.canViewBilling, permissions.canViewArchive]);
+        { id: 'sys-workspace-mode', title: `Switch to ${workspaceMode === 'modern' ? 'Classic' : 'Modern'} Workspace`, type: 'System', icon: <div className="w-5 h-5 border border-current rounded flex items-center justify-center text-2xs">▦</div>, action: () => setWorkspaceMode(workspaceMode === 'modern' ? 'classic' : 'modern') },
+        { id: 'sys-launcher', title: 'Open Application Launcher', type: 'System', icon: <div className="w-5 h-5 border border-current rounded flex items-center justify-center text-2xs">▦</div>, action: () => window.dispatchEvent(new CustomEvent(LAUNCHER_OPEN_EVENT)) },
+    ], [navigateTo, openModal, theme, setTheme, toggleSidebar, isLegalFirm, isPropertyFirm, researchLocked, reportingLocked, billingLocked, permissions.canViewBilling, permissions.canViewArchive, workspaceMode, setWorkspaceMode]);
 
     // 2. Dynamic Data Search Index
     const searchIndex = useMemo(() => {

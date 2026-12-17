@@ -8,6 +8,8 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useQuery, useAction, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { UserRole } from '../../types';
+import { Button, Input, Select, Textarea } from '../ui';
 
 interface PaymentGatewayModalProps {
   amount: number;
@@ -81,22 +83,63 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   const bankAccounts = coreState.firmDetails?.bankAccounts;
   const primaryBank = (!forcePracticeProAccount && bankAccounts && bankAccounts.length > 0) ? bankAccounts[0] : null;
 
-  // PracticePro corporate bank details (used when firm hasn't configured their own)
-  // FIX: Use a generic bank name instead of "Providus Bank" — this is a
-  // placeholder that should be replaced with the actual company bank details.
-  // The account number is also a placeholder — update when the real account is available.
-  const PRACTICEPRO_BANK = {
-    bankName: 'PracticePro Systems Ltd',
-    accountNumber: '0000000000',
-    accountName: 'PracticePro Systems Ltd',
-  };
+  // P0 AUDIT FIX (2026-12-10): PracticePro's corporate account comes from the
+  // server-configured organization_payout_details table (maintained in Founder
+  // → Financial Settings) — NEVER from a hardcoded fallback. The old
+  // PRACTICEPRO_BANK constant showed account number 0000000000 to paying
+  // customers as the transfer destination. When no active payout config
+  // exists (and no firm/override account applies) the modal now shows an
+  // honest "not configured" notice instead of fake bank details.
+  const payoutConfig = useQuery(
+    api.myFunctions.getOrgPayoutDetails,
+    forcePracticeProAccount ? { sessionToken: (bearerToken ?? undefined) } : 'skip',
+  );
+  const platformBank =
+    forcePracticeProAccount && payoutConfig?.accountNumber
+      ? {
+          bankName: String(payoutConfig.bankName || ''),
+          accountNumber: String(payoutConfig.accountNumber || ''),
+          accountName: String(payoutConfig.accountName || ''),
+        }
+      : null;
 
-  const bankName = bankDetailsOverride?.bankName || primaryBank?.bankName || PRACTICEPRO_BANK.bankName;
-  const accountNumber = bankDetailsOverride?.accountNumber || primaryBank?.accountNumber || PRACTICEPRO_BANK.accountNumber;
-  const accountName = bankDetailsOverride?.accountName || primaryBank?.accountName || PRACTICEPRO_BANK.accountName;
-  // V2: when an override is provided it is authoritative — a client paying
-  // an INVOICE pays the FIRM's account, never the PracticePro placeholder.
-  const usingOverride = !!(bankDetailsOverride && bankDetailsOverride.accountNumber);
+  // Founder payment account context (2026-12-16): the Financial Hub can
+  // save the receiving currency (USD marks a domiciliary account) and
+  // billing notes — both render under the transfer details so payers get
+  // complete instructions. Platform-account only: invoice overrides and
+  // firm accounts carry no such fields.
+  const platformCurrency =
+    forcePracticeProAccount && payoutConfig?.currency ? String(payoutConfig.currency) : null;
+  const platformBillingNotes =
+    forcePracticeProAccount && payoutConfig?.billingNotes ? String(payoutConfig.billingNotes).trim() : '';
+
+  // Founder dead-end lift: a Founder viewing the not-configured notice gets
+  // an INLINE quick-configure form (role-gated — payers never see it) that
+  // saves the receiving account straight to organization_payout_details.
+  // The getOrgPayoutDetails query is reactive: the moment the save lands,
+  // this very checkout re-renders into the working transfer card. The full
+  // configuration surface (pause/resume, preview, Paystack status) stays in
+  // the Founder app's Financial Hub.
+  const isFounderViewer = currentUser?.role === UserRole.Founder;
+
+  // Effective account: invoice override (the FIRM's projected account for
+  // this invoice) → the firm's own configured account → the platform payout
+  // account for subscription flows. If none resolves, bankConfigured is false
+  // and the transfer UI is replaced by the not-configured notice.
+  const effectiveBank = bankDetailsOverride?.accountNumber
+    ? bankDetailsOverride
+    : primaryBank?.accountNumber
+      ? primaryBank
+      : platformBank;
+  const bankName = effectiveBank?.bankName || '';
+  const accountNumber = effectiveBank?.accountNumber || '';
+  const accountName = effectiveBank?.accountName || '';
+  const bankConfigured = !!(effectiveBank && effectiveBank.accountNumber);
+  // While the platform payout config is still loading, neither the card nor
+  // the not-configured notice renders — a brief flash of "not configured"
+  // followed by real details would look broken.
+  const payoutLoading = forcePracticeProAccount && payoutConfig === undefined;
+  const showNotConfigured = !bankConfigured && !payoutLoading;
 
   // CRO AUDIT Track A — generate a transaction reference client-side. The
   // backend validates that it starts with PP-{firmId}-.
@@ -183,6 +226,47 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
     onClose();
   };
 
+  // ─── Founder inline quick-configure (not-configured dead-end lift) ──
+  const updatePayoutConfig = useMutation(api.myFunctions.updateOrgPayoutDetails);
+  const [fBank, setFBank] = useState('');
+  const [fAcct, setFAcct] = useState('');
+  const [fName, setFName] = useState('');
+  const [fCurrency, setFCurrency] = useState<'NGN' | 'USD'>('NGN');
+  const [fNotes, setFNotes] = useState('');
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+
+  const handleFounderSaveConfig = async () => {
+    setConfigError(null);
+    if (!/^\d{10}$/.test(fAcct)) {
+      setConfigError('Account number must be exactly 10 digits (NUBAN).');
+      return;
+    }
+    if (!fBank.trim() || !fName.trim()) {
+      setConfigError('Bank name and account name are required.');
+      return;
+    }
+    setIsSavingConfig(true);
+    try {
+      await updatePayoutConfig({
+        corporateName: 'PracticePro Systems Limited',
+        bankName: fBank.trim(),
+        accountNumber: fAcct,
+        accountName: fName.trim(),
+        currency: fCurrency,
+        billingNotes: fNotes.trim() || undefined,
+        founderEmail: currentUser?.email || '',
+        sessionToken: (bearerToken ?? undefined),
+      });
+      // The reactive getOrgPayoutDetails query refetches and this checkout
+      // re-renders into the working transfer card — no further action.
+    } catch (err: any) {
+      setConfigError(err?.message || 'Failed to save the account. Try again, or configure it in the Founder app under Financials.');
+    } finally {
+      setIsSavingConfig(false);
+    }
+  };
+
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text).then(() => {
       // Quick visual feedback via the button is sufficient
@@ -243,7 +327,10 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
             </div>
           )}
 
-          {/* Bank Transfer Details */}
+          {/* Bank Transfer Details — P0 AUDIT FIX: only rendered when a REAL
+              account is configured (invoice override, the firm's own account,
+              or the platform payout account). No account → honest notice. */}
+          {bankConfigured ? (
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg p-5 space-y-4">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Transfer to this account</p>
 
@@ -308,9 +395,33 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
                 </button>
               </div>
             </div>
-          </div>
 
-          {/* Confirmation Checkbox */}
+            {/* Receiving currency — USD marks a domiciliary account; the
+                quoted plan price stays in Naira, so say so plainly. */}
+            {platformCurrency === 'USD' && (
+              <div className="pt-2 border-t border-slate-200 dark:border-zinc-700">
+                <span className="inline-block px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-2xs font-black uppercase tracking-widest">USD account</span>
+                <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                  This account receives USD. The quoted price is in Naira — transfer the USD equivalent at the prevailing rate and note it in the narration.
+                </p>
+              </div>
+            )}
+
+            {/* Founder-set billing notes — saved in the Founder Financial
+                Hub and shown here verbatim under the account details. */}
+            {platformBillingNotes && (
+              <div className="pt-2 border-t border-slate-200 dark:border-zinc-700">
+                <p className="text-2xs font-bold text-slate-400 uppercase mb-1">Notes</p>
+                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">{platformBillingNotes}</p>
+              </div>
+            )}
+          </div>
+          ) : null}
+
+          {/* Confirmation Checkbox — P0 AUDIT FIX: also gated on
+              bankConfigured; a checkbox about "the account above" is
+              meaningless when no account was shown. */}
+          {bankConfigured && (
           <label className="flex items-start gap-3 cursor-pointer group">
             <input
               type="checkbox"
@@ -322,10 +433,89 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
               I have transferred the exact amount to the account above. Confirming sends a notification to my legal team — it does not mark the invoice as paid.
             </span>
           </label>
+          )}
+
+          {/* Not-configured notice — replaces the fake bank-details card.
+              Shown only when NO real account resolved for this payment (and
+              the payout config query, if relevant, has finished loading). */}
+          {showNotConfigured && (
+            <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-5 space-y-2">
+              <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Payment account not configured</p>
+              <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                {forcePracticeProAccount
+                  ? (isFounderViewer
+                    ? 'No PracticePro receiving account is configured yet, so this checkout cannot complete. Configure the account in the Founder Financial Hub — saving it lifts this block immediately for every payer, with no redeploy.'
+                    : 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact practiceprosystems@gmail.com to complete your subscription.')
+                  : 'No bank account is configured for this payment, so the transfer step cannot be completed right now. Contact your firm (or reply to the invoice) to arrange payment.'}
+              </p>
+              {/* Founder-only direct path out of the dead end: an INLINE
+                  quick-configure form. Role-gated (payers never see it); the
+                  reactive payout query lifts this checkout the moment the
+                  save lands. Rendered with ui/ primitives — no new raw
+                  elements in src/components. */}
+              {forcePracticeProAccount && isFounderViewer && (
+                <div className="pt-2 space-y-3 border-t border-amber-200 dark:border-amber-800">
+                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">Configure receiving account</p>
+                  <p className="text-2xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                    Founder-only. Save PracticePro's receiving account right here — this checkout lifts immediately for every payer, with no redeploy. The full configuration surface (pause/resume, payer-view preview, card rail status) lives in the Founder app's Financial Hub.
+                  </p>
+                  <Input
+                    label="Bank name"
+                    value={fBank}
+                    onChange={(e) => setFBank(e.target.value)}
+                    placeholder="e.g. Providus Bank"
+                  />
+                  <Input
+                    label="Account number (NUBAN)"
+                    value={fAcct}
+                    onChange={(e) => setFAcct(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="0000000000"
+                    maxLength={10}
+                    inputClassName="font-mono tracking-wider"
+                  />
+                  <Input
+                    label="Account name"
+                    value={fName}
+                    onChange={(e) => setFName(e.target.value)}
+                    placeholder="PracticePro Systems Limited"
+                  />
+                  <Select
+                    label="Currency"
+                    value={fCurrency}
+                    onChange={(e) => setFCurrency(e.target.value === 'USD' ? 'USD' : 'NGN')}
+                    options={[
+                      { value: 'NGN', label: 'Nigerian Naira (NGN)' },
+                      { value: 'USD', label: 'US Dollar (USD — domiciliary)' },
+                    ]}
+                  />
+                  <Textarea
+                    label="Billing notes (optional)"
+                    value={fNotes}
+                    onChange={(e) => setFNotes(e.target.value.slice(0, 300))}
+                    maxLength={300}
+                    placeholder="Shown to payers under the account details — e.g. use your workspace name as the transfer narration."
+                  />
+                  {configError && (
+                    <p className="text-xs text-red-700 dark:text-red-400" role="alert">{configError}</p>
+                  )}
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleFounderSaveConfig}
+                    disabled={isSavingConfig}
+                    className="w-full"
+                  >
+                    {isSavingConfig ? 'Saving...' : 'Save receiving account'}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Confirm Button — V2: only offered when confirming performs a
-              REAL action (subscription record or firm notification). */}
-          {(subscriptionContext || onPaymentReport) && (
+              REAL action (subscription record or firm notification), and
+              P0: only when a real account was displayed. */}
+          {(subscriptionContext || onPaymentReport) && bankConfigured && (
             <button
               onClick={handleConfirmPayment}
               disabled={!confirmChecked}

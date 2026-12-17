@@ -293,8 +293,13 @@ describe('Settings accent standardization — Brand Blue default, green only for
         expect(security).toContain('text-white bg-primary-600 rounded-lg hover:bg-primary-700');
 
         const firm = read('src/components/settings/FirmSettings.tsx');
+        // PASS 2 §3: the trust toggle now rides the shared ToggleSwitch
+        // primitive (which fills with the skin-scoped primary accent) —
+        // assert the adoption + the absence of any emerald hand-roll
+        // instead of the retired inline class string.
         expect(firm).not.toContain("trustAccountingEnabled ? 'bg-emerald-600'");
-        expect(firm).toContain("trustAccountingEnabled ? 'bg-primary-600'");
+        expect(firm).not.toContain('bg-emerald-600');
+        expect(firm).toMatch(/<ToggleSwitch[\s\S]*?label="Enable Trust Account"[\s\S]*?checked=\{!!firmDetails\.trustAccountingEnabled\}/);
     });
 });
 
@@ -303,9 +308,13 @@ describe('Settings accent standardization — Brand Blue default, green only for
 describe('Compliance & Professional Standards consolidation', () => {
     it('the firm-level toggle exists, defaults OFF, and writes firmDetails', () => {
         const firm = read('src/components/settings/FirmSettings.tsx');
-        expect(firm).toContain('Compliance & Professional Standards');
-        expect(firm).toContain('complianceTrackingEnabled: !firmDetails.complianceTrackingEnabled');
-        expect(firm).toMatch(/aria-label="Track compliance and professional standards"/);
+        // PASS 2 §3: the card is titled "Team Compliance" (one plain name
+        // for the card, the toggle label and the link copy); the toggle
+        // rides the shared ToggleSwitch primitive and still writes the
+        // same firmDetails flag.
+        expect(firm).toContain('Team Compliance');
+        expect(firm).toContain('complianceTrackingEnabled: next');
+        expect(firm).toMatch(/label="Track Team Compliance and Professional Standards"/);
         // The team-facing report is linked from the card.
         expect(firm).toContain("navigateTo('compliance')");
     });

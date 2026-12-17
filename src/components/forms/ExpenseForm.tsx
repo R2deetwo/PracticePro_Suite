@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Expense, Matter } from '../../types';
 import { formatNumberWithCommas, parseFormattedNumber, formatNaira } from '../../utils/formatting';
-import { analyzeExpenseDeductibility } from '../../agents/NigerianTaxComplianceAgent';
-import { ZapIcon, CalendarIcon, SaveIcon, XIcon, OfficeBuildingIcon, ShieldCheckIcon, InfoIcon } from '../../constants';
+import { CalendarIcon, SaveIcon, XIcon, OfficeBuildingIcon, InfoIcon } from '../../constants';
 import { Receipt } from 'lucide-react';
 import { inputModern } from '../../utils/formStyles';
 import { useUI } from '../../contexts/UIContext';
@@ -25,8 +24,6 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
   const [amount, setAmount] = useState(0);
   const [description, setDescription] = useState('');
   const [isBillable, setIsBillable] = useState(true);
-  const [taxAnalysis, setTaxAnalysis] = useState<{ isDeductible: boolean; reason: string } | null>(null);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   const isEditing = !!expenseToEdit;
 
@@ -36,9 +33,6 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
       setAmount(expenseToEdit.amount);
       setDescription(expenseToEdit.description);
       setIsBillable(expenseToEdit.isBillable);
-      if (expenseToEdit.taxDeductibility) {
-        setTaxAnalysis(expenseToEdit.taxDeductibility);
-      }
     }
   }, [isEditing, expenseToEdit]);
 
@@ -58,7 +52,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
       description,
       isBillable,
       billedInInvoiceId: null,
-      taxDeductibility: taxAnalysis ? { isDeductible: taxAnalysis.isDeductible, reason: taxAnalysis.reason } : undefined
+      taxDeductibility: undefined
     };
     setIsSubmitting(true);
     try {
@@ -71,14 +65,6 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handleAnalyzeTax = async () => {
-    if (!description.trim()) return;
-    setIsAnalyzing(true);
-    const result = await analyzeExpenseDeductibility({ description } as Expense);
-    setTaxAnalysis(result);
-    setIsAnalyzing(false);
   };
 
     const commonInputClass = inputModern;
@@ -154,30 +140,11 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
                             <input autoComplete="off" data-lpignore="true"  type="checkbox" id="isBillable" checked={isBillable} onChange={e => setIsBillable(e.target.checked)} className="hidden" />
                         </label>
 
-                        {!taxAnalysis && (
-                            <button type="button" onClick={handleAnalyzeTax} disabled={isAnalyzing} className="px-6 py-2.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 text-3xs font-black uppercase tracking-widest rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all flex items-center gap-2">
-                                <ZapIcon className="w-3.5 h-3.5" />
-                                {isAnalyzing ? 'Analyzing...' : 'Check Tax Status'}
-                            </button>
-                        )}
                     </div>
-                    
-                    {taxAnalysis && (
-                        <div className={`p-3 sm:p-4 rounded-lg border transition-all animate-in slide-in-from-top-2 duration-500 ${taxAnalysis.isDeductible ? 'bg-emerald-50 dark:bg-emerald-950/40/50 border-emerald-100 dark:bg-emerald-900/10 dark:border-emerald-900/30' : 'bg-rose-50/50 border-rose-100 dark:bg-rose-900/10 dark:border-rose-900/30'}`}>
-                            <div className="flex gap-4">
-                                <div className={`p-2 rounded-lg h-fit ${taxAnalysis.isDeductible ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 dark:bg-emerald-900/20' : 'bg-rose-100 text-rose-600 dark:bg-rose-900/20'}`}>
-                                    {taxAnalysis.isDeductible ? <ShieldCheckIcon className="w-5 h-5" /> : <InfoIcon className="w-5 h-5" />}
-                                </div>
-                                <div>
-                                    <p className={`text-xs font-black uppercase tracking-widest mb-1 ${taxAnalysis.isDeductible ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-                                        {taxAnalysis.isDeductible ? 'Likely Deductible Asset' : 'Likely Non-Deductible Outlay'}
-                                    </p>
-                                    <p className="text-sm text-slate-700 dark:text-zinc-300 font-medium leading-relaxed">{taxAnalysis.reason}</p>
-                                    <button type="button" onClick={() => setTaxAnalysis(null)} className="mt-4 text-3xs font-black uppercase tracking-widest text-slate-400 hover:text-primary-600 transition-colors">Re-evaluate Logic</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
+                    <div className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
+                        <InfoIcon className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                        <p>Tax deductibility is not determined here. Record supporting details and review the classification in Operations → Financials → Tax &amp; Compliance.</p>
+                    </div>
                 </div>
             </div>
 

@@ -6,6 +6,10 @@
  * - Edit: available ONLY on own messages (isMe === true)
  * - Delete: available ONLY on own messages (isMe === true)
  * - Three-dot menu ONLY on own messages (isMe === true)
+ *
+ * ROUND 37 (owner spec 2026-11-30): the OWN bubble is the SOFT BLUE-GRAY
+ * tier (bg-sky-100/80 + sky border, dark slate text — AA legible) instead
+ * of the harsh saturated blue; incoming stays the neutral slate bubble.
  * - Right-aligned for own messages, left-aligned for others
  * - Timestamp right-aligned inside the bubble
  * - Menu renders via React Portal to document.body (escapes all overflow/stacking)
@@ -14,6 +18,7 @@
  */
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Z_CLASS } from '../../overlays/constants';
 
 export interface ChatMessageBubbleProps {
     content: string;
@@ -161,7 +166,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                         </div>
                     </div>
                 ) : (
-                    <div className={`px-3.5 py-1.5 rounded-2xl text-sm shadow-sm min-w-0 ${isMe ? 'bg-primary-600 text-white rounded-br-md' : 'bg-slate-100 dark:bg-zinc-800 text-slate-900 dark:text-white rounded-bl-md'}`}>
+                    <div className={`px-3.5 py-1.5 rounded-2xl text-sm shadow-sm min-w-0 ${isMe ? 'bg-sky-100/80 text-slate-900 border border-sky-200/80 dark:bg-sky-900/30 dark:text-slate-100 dark:border-sky-800/60 rounded-br-md' : 'bg-slate-100 dark:bg-zinc-800 text-slate-900 dark:text-white rounded-bl-md'}`}>
                         {/* break-words (NOT break-all): break-all makes the
                             browser treat ONE character as the minimum line
                             width, so short words like "WELL?" wrap mid-word
@@ -170,7 +175,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                             unbroken strings (URLs, hashes) without ever
                             splitting a normal word. */}
                         <p className="leading-snug whitespace-pre-wrap break-words">{content}</p>
-                        <span className={`block text-2xs mt-0.5 text-right ${isMe ? 'text-primary-200' : 'text-slate-400'}`}>
+                        <span className={`block text-2xs mt-0.5 text-right ${isMe ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400'}`}>
                             {isEdited && <span className="italic mr-1 opacity-80">edited</span>}
                             {timeStr}
                         </span>
@@ -205,12 +210,16 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
             {/* Menu rendered via React Portal to document.body.
                 This escapes ALL parent overflow-hidden / overflow-y-auto
                 containers and ALL stacking contexts. The menu will never
-                be clipped or hidden behind other elements. */}
+                be clipped or hidden behind other elements.
+                R89: zIndex was a raw 99999 inline literal — ABOVE the crash
+                screen tier and outside the Z_TIERS governance ladder; it now
+                rides the systemAlert rung (9999) like every other context
+                menu (ux-18 z-index governance). */}
             {showMenu && menuPos && createPortal(
                 <div
                     ref={menuRef}
-                    style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 99999 }}
-                    className="py-1 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 min-w-[130px] animate-in fade-in zoom-in-95 duration-100"
+                    style={{ position: 'fixed', top: menuPos.top, left: menuPos.left }}
+                    className={`${Z_CLASS.systemAlert} py-1 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 min-w-[130px] animate-in fade-in zoom-in-95 duration-100`}
                     onClick={(e) => e.stopPropagation()}
                 >
                     <button

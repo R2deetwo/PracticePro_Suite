@@ -18,7 +18,18 @@ export const SegmentedToggle: React.FC<{
   value: string;
   onChange: (value: string) => void;
   className?: string;
-}> = ({ label, options, value, onChange, className }) => (
+  /** ROUND 22: option values that cannot be selected right now (e.g. the
+   *  other Vox pane while a dictation take is live). */
+  disabledValues?: string[];
+  /** Hover/focus explanation shown on a disabled option. */
+  disabledReason?: string;
+  /** ROUND 45 (owner report 2026-12-02 — "ensure Vox always appears dead
+   *  center"): every option gets an EQUAL flex basis so the middle segment
+   *  sits exactly at the pill's center regardless of label lengths
+   *  ("Court" is wider than "Ask" — content-sized segments pushed "Vox"
+   *  left of center). Used by the ALOA top row. */
+  equalSegments?: boolean;
+}> = ({ label, options, value, onChange, className, disabledValues, disabledReason, equalSegments = false }) => (
   <div
     role="group"
     aria-label={label}
@@ -30,8 +41,10 @@ export const SegmentedToggle: React.FC<{
         variant={value === option.value ? "segmented-active" : "segmented"}
         size="sm"
         type="button"
-        className="rounded-full px-3"
+        className={`rounded-full ${equalSegments ? "flex-1 min-w-0 text-center" : "px-3"}`}
         aria-pressed={value === option.value}
+        disabled={disabledValues?.includes(option.value)}
+        title={disabledValues?.includes(option.value) ? disabledReason : undefined}
         onClick={() => onChange(option.value)}
       >
         {option.label}

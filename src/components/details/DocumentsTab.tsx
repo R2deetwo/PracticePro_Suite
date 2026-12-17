@@ -2,11 +2,12 @@
 import React, { useState, DragEvent } from 'react';
 import { Document, Matter, FileDetails, User, ModalType, UserRole } from '../../types';
 import { useCoreState } from '../../contexts/CoreContext';
-import { useDataActions } from '../../contexts/DataContext';
+import { useDataActions, useDataState } from '../../contexts/DataContext';
+import { usePermissions } from '../../hooks/usePermissions';
 import { UploadIcon, UserUploadIcon, ShareIcon, DocumentIcon, EyeIcon, EditIcon, TrashIcon, DownloadIcon } from '../../constants';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { useConvex } from 'convex/react';
+import { useConvex, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import Tooltip from '../Tooltip';
 // Crash guards (owner brief 2026-11-24): a null file name used to reach
@@ -47,6 +48,23 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
 }) => {
     const { deleteItem } = useDataActions();
     const { currentUser, bearerToken } = useAuth();
+    const secureLink = useMutation(api.myFunctions.getSecureFileLink);
+    // ── ROUND 55 (owner spec Chunk 5.5): the CLIENT side of the deletion
+    // guard — the server enforces (convex deleteItem), this just keeps the
+    // UI honest: admin/owner, the uploader, or a matter-team member only.
+    const { canDeleteDocuments } = usePermissions();
+    const { appState } = useDataState();
+    const canDeleteDoc = (doc: Document): boolean => {
+        if (canDeleteDocuments) return true;
+        const email = String(currentUser?.email || '').toLowerCase();
+        const d: any = doc;
+        if ([String(d.uploadedBy || '').toLowerCase(), String(d.createdBy || '').toLowerCase()].includes(email)) return true;
+        const docMatterId = String(d.matterId || matterId || '');
+        if (!docMatterId) return false;
+        const matter: any = (appState.matters || []).find((m: any) => String(m.id) === docMatterId || String(m._id || '') === docMatterId);
+        const team: string[] = ((matter as any)?.assignedUsers || []).map(String);
+        return team.includes(String(currentUser?.id || ''));
+    };
     const { closeModal, addToast } = useUI();
     const convex = useConvex();
     const [isDragging, setIsDragging] = useState(false);
@@ -81,19 +99,36 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
     // storage-id STRING (portal message attachments). The old path read
     // file.dataUrl only, so storage-backed documents silently failed to
     // download from every surface that renders this tab.
+    // ROUND 55 (owner spec Chunk 5.2): storage-backed downloads go through
+    // the AUTHORIZED APP PROXY (/api/file/<one-time-token>) — the raw
+    // Convex deployment/storage origin never reaches the download UI, and
+    // the served filename is the clean document name. Inline dataUrls keep
+    // their direct path; the signed URL remains the last-resort fallback.
     const handleDownload = async (e: React.MouseEvent, doc: Document) => {
         e.stopPropagation();
         const f: any = doc.file;
         let href: string | null = f?.dataUrl ?? null;
         const name = f?.name || doc.title || 'document';
-        if (!href) {
-            const storageId = typeof f === 'string' ? f : f?.storageId;
-            if (storageId) {
-                try {
-                    href = await convex.query(api.myFunctions.getFileUrl, { storageId: String(storageId), sessionToken: (bearerToken ?? undefined) });
-                } catch {
-                    href = null;
-                }
+        if (!href && f?.storageId) {
+            try {
+                const proxied: any = await secureLink({
+                    documentId: String((doc as any)._id || doc.id),
+                    sessionToken: (bearerToken ?? undefined),
+                });
+                const link = document.createElement('a');
+                link.href = proxied.url;
+                link.download = proxied.fileName || name;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                return;
+            } catch {
+                /* proxy link failed — fall through to the signed URL */
+            }
+            try {
+                href = await convex.query(api.myFunctions.getFileUrl, { storageId: String(f.storageId), sessionToken: (bearerToken ?? undefined) });
+            } catch {
+                href = null;
             }
         }
         if (!href) return;
@@ -107,6 +142,12 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
 
     const handleDelete = (e: React.MouseEvent, doc: Document) => {
         e.stopPropagation();
+        // ── ROUND 55 (owner spec Chunk 5.5): the client side of the deletion
+        // guard — the server enforces; this keeps the UI honest.
+        if (!canDeleteDoc(doc)) {
+            addToast('You cannot delete this document — ask an admin, the uploader, or a member of the matter.', { type: 'error' });
+            return;
+        }
         openModal('deleteConfirmation', doc.id, {
             title: `Delete Document "${doc.title}"?`,
             message: "Are you sure you want to delete this document? This action cannot be undone.",
