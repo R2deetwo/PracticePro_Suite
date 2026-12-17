@@ -26383,3 +26383,21 @@ Stage Summary:
 - Phase 0 is complete under its strict gates: nothing modified, nothing deployed; the only artefacts are this audit document and the worklog entry.
 - The owner's three headline concerns are all confirmed with file:line evidence: (1) the missing-response/indefinite-loading defect has five independent, now-precisely-located failure windows sharing one structural root cause (no persisted message lifecycle); (2) ALOA Ask's grounding still rests on regex-gated memory RAG — the structured knowledge system is fetched and discarded, and no firm has knowledge items; (3) Court Mode is a genuinely specialised deterministic scribe whose advertised litigation intelligence (five legal engines) is dead code, while its most valuable data (CPR response clocks) lives on another screen.
 - Recommended next step: review the report, then draft separate implementation briefs starting with Phase R (conversation reliability) — every Phase R item is additive and reversible.
+
+## 2026-12-17 — Estate Operations Command Centre: Phase 1 audit (read-only)
+
+- Feature inventory + gap analysis for the Operational Command Centre redesign
+  (Atrium OS + Komplete property side; Vega untouched), per the owner's
+  repository-aware implementation prompt (Phase 1 of 6).
+- Confirmed: no landing/overview view exists; the firm-wide maintenance console
+  (MaintenanceQueue.tsx) is built but orphaned; complaints do not exist as a
+  type; amenity bookings are firm-scoped (no estate binding); VMS report
+  endpoints are mutations with audit writes (not pollable from an overview).
+- Deliverable: docs/audits/ESTATE_OPERATIONS_Command_Centre_Phase1_Audit.md —
+  module map, data model with status vocabularies, cadence deep-dive
+  (must-preserve set), integration matrix, estate/role context, per-area gap
+  analysis, minimal-duplication IA plan (revive MaintenanceQueue, lift cadence
+  into work-area B, embed VMS panels, ONE new aggregation query), risks
+  (N+1, missing indexes, dual-id space, frozen cadence item keys) and a
+  27-anchor implementer table.
+- Phase 2 (Operational Overview) is staged behind owner review of this audit.
