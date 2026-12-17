@@ -968,7 +968,7 @@ const PdfThumbnailRail: React.FC<{
         aria-label="Page thumbnails"
     >
         <div className="flex items-center justify-between pl-2.5 pr-1 py-1.5 border-b border-slate-200 dark:border-zinc-800 flex-shrink-0">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">Pages</span>
+            <span className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">Pages</span>
             <button
                 type="button"
                 onClick={onClose}

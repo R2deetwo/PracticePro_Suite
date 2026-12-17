@@ -71,7 +71,7 @@ export const ViewerPageNav: React.FC<{
         </ViewerIconButton>
         {!hideIndicator && (
             <span
-                className="min-w-[3.5rem] text-center text-[11px] font-medium tabular-nums text-slate-600 dark:text-zinc-300 select-none"
+                className="min-w-[3.5rem] text-center text-xs font-medium tabular-nums text-slate-600 dark:text-zinc-300 select-none"
                 aria-live="polite"
             >
                 {page} / {totalPages || '–'}
@@ -110,7 +110,7 @@ export const ViewerZoom: React.FC<{
             <button
                 type="button"
                 onClick={onCycleFit}
-                className="h-7 min-w-[3.25rem] px-1 rounded-md text-[11px] font-medium tabular-nums text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60"
+                className="h-7 min-w-[3.25rem] px-1 rounded-md text-xs font-medium tabular-nums text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60"
                 aria-label={`Zoom ${percent}%, ${fitModeLabel(fitMode, percent)}. Activate to change fit mode.`}
             >
                 {percent}%
@@ -151,7 +151,7 @@ export const ViewerShortcutsHelp: React.FC<{
 }> = ({ anchorRef, open, onClose }) => (
     <Menu anchorRef={anchorRef} open={open} onClose={onClose} align="end" minWidth={264} ariaLabel="Keyboard shortcuts">
         <MenuLabel>Keyboard shortcuts</MenuLabel>
-        <div className="px-3 pb-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-zinc-300">
+        <div className="px-3 pb-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs text-slate-600 dark:text-zinc-300">
             {[
                 ['← / →', 'Previous / next page'],
                 ['Home / End', 'First / last page'],
@@ -162,7 +162,7 @@ export const ViewerShortcutsHelp: React.FC<{
                 ['Esc', 'Close panel / exit'],
             ].map(([keys, label]) => (
                 <React.Fragment key={keys}>
-                    <kbd className="justify-self-start rounded border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:text-zinc-200">
+                    <kbd className="justify-self-start rounded border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-1.5 py-0.5 font-mono text-2xs font-semibold text-slate-700 dark:text-zinc-200">
                         {keys}
                     </kbd>
                     <span className="py-0.5">{label}</span>

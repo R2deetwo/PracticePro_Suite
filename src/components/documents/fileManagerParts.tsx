@@ -442,10 +442,10 @@ export const DocRow: React.FC<DocRowProps> = ({ doc, selected, isTouch, category
                     <DocStatusBadge doc={doc} categoryName={categoryName} />
                     {doc.analysisState === 'complete' && <SparklesIcon className="w-3 h-3 text-purple-500 flex-shrink-0" />}
                 </div>
-                <p className={`text-[13px] font-semibold leading-snug line-clamp-2 break-words ${selected ? 'text-primary-900 dark:text-primary-100' : 'text-slate-900 dark:text-white'}`}>{doc.title}</p>
-                {subtitle && <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400 truncate">{subtitle}</p>}
+                <p className={`text-xs font-semibold leading-snug line-clamp-2 break-words ${selected ? 'text-primary-900 dark:text-primary-100' : 'text-slate-900 dark:text-white'}`}>{doc.title}</p>
+                {subtitle && <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400 truncate">{subtitle}</p>}
                 {/* Meta footer — below a hairline divider, Drive-style. */}
-                <div className="mt-1 pt-1 border-t border-slate-100 dark:border-zinc-700/60 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-1 pt-1 border-t border-slate-100 dark:border-zinc-700/60 flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
                     <span className="font-bold truncate">{doc.file ? `${formatBytes(doc.file.size)}${ext ? ` · ${ext.toUpperCase()}` : ''}` : categoryName || 'Document'}</span>
                     <span className="ml-auto pl-2 whitespace-nowrap flex-shrink-0">{formatDateSafe(doc.dateFiled)}</span>
                 </div>

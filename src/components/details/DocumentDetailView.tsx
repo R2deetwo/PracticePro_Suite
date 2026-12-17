@@ -720,7 +720,7 @@ const DocumentDetailViewContent: React.FC = () => {
                         <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" aria-label="Analysis running" />
                     )}
                     {document.analysisState === 'complete' && (
-                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Ready</span>
+                        <span className="text-2xs font-bold text-emerald-600 dark:text-emerald-400">Ready</span>
                     )}
                 </span>
             </MenuItem>
@@ -730,7 +730,7 @@ const DocumentDetailViewContent: React.FC = () => {
             >
                 <span className="flex items-center gap-2">
                     History
-                    {versionCount > 0 && <span className="text-[10px] text-slate-400">{versionCount}</span>}
+                    {versionCount > 0 && <span className="text-2xs text-slate-400">{versionCount}</span>}
                 </span>
             </MenuItem>
             {document.isCourtProcess && (
@@ -911,7 +911,7 @@ const DocumentDetailViewContent: React.FC = () => {
                 viewer controls (when there is room) + Edit / Expand / Share /
                 ⋮. Every control is 28px; the row never wraps. */}
             <div className="hidden md:flex flex-shrink-0 h-12 items-center gap-2 px-3 lg:px-4 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-                <span className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-widest flex-shrink-0 ${badgeClass}`}>
+                <span className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded text-2xs font-black uppercase tracking-widest flex-shrink-0 ${badgeClass}`}>
                     {badge}
                 </span>
                 <div className="min-w-0 flex-1 flex flex-col justify-center">
@@ -926,14 +926,14 @@ const DocumentDetailViewContent: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => setPanel('litigation')}
-                                className="flex-shrink-0 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-widest rounded border bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors"
+                                className="flex-shrink-0 px-1.5 py-0.5 text-2xs font-black uppercase tracking-widest rounded border bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors"
                             >
                                 {statusLabel}
                             </button>
                         )}
                     </div>
                     {metaLine && (
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">{metaLine}</p>
+                        <p className="text-xs text-slate-500 dark:text-zinc-400 truncate tabular-nums">{metaLine}</p>
                     )}
                 </div>
 
@@ -1059,7 +1059,7 @@ const DocumentDetailViewContent: React.FC = () => {
                     >
                         <div className="flex-shrink-0 h-12 flex items-center gap-2 px-4 border-b border-slate-200 dark:border-zinc-800">
                             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{panelTitle}</h3>
-                            <span className="ml-auto text-[11px] text-slate-400 dark:text-zinc-500 truncate max-w-[50%]">{document.title}</span>
+                            <span className="ml-auto text-xs text-slate-400 dark:text-zinc-500 truncate max-w-[50%]">{document.title}</span>
                             <button
                                 type="button"
                                 onClick={() => setPanel(null)}

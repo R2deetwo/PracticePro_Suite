@@ -145,14 +145,14 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         >
             {/* ─── Expanded reader bar — ONE compact header ─── */}
             <header className="flex-shrink-0 h-12 flex items-center gap-2 px-3 sm:px-4 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-widest flex-shrink-0 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400">
+                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-2xs font-black uppercase tracking-widest flex-shrink-0 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400">
                     {isPdf ? 'PDF' : 'HTML'}
                 </span>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate" title={title}>
                         {title}
                     </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 truncate tabular-nums">
                         {isPdf
                             ? pdfState?.numPages ? `${pdfState.numPages} page${pdfState.numPages === 1 ? '' : 's'}` : 'Expanded view'
                             : 'Expanded view'}
