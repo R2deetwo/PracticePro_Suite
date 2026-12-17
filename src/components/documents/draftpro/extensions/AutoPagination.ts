@@ -68,6 +68,8 @@ export const AutoPagination = Extension.create({
             //    nodes the flow engine treats specially.
             const nodes: FlowNode[] = [];
             view.state.doc.forEach((node: any, offset: number) => {
+                // The hidden comments store is review furniture, not a page block.
+                if (node.type.name === 'commentsStore') return;
                 const dom = view.nodeDOM(offset) as HTMLElement | null;
                 if (!dom) return;
                 const jump = appliedJump.get(offset) || 0;

@@ -69,6 +69,11 @@ import { FONTS, FONT_SIZES } from '../draftpro/constants';
 import { DraftProRibbon } from '../draftpro/components/DraftProRibbon';
 import { ToolbarGroup, ToolbarBtn } from '../draftpro/components/ToolbarPrimitives';
 import { DocumentOutline } from '../draftpro/components/DocumentOutline';
+import { TrackChanges, TrackInsert, TrackDelete, listTrackedChanges } from '../draftpro/review/tracking/TrackChanges';
+import { Comments, CommentMark, CommentsStore, getThreads } from '../draftpro/review/comments/Comments';
+import { SearchHighlight } from '../draftpro/review/search/SearchHighlight';
+import { DocumentReviewPanel, type ReviewView } from '../draftpro/components/DocumentReviewPanel';
+import { reviewDocument } from '../draftpro/review/prefinalisation';
 import { letterheadToStaticHtml } from '../../../utils/letterhead';
 import { uploadBlobToConvex } from '../../../utils/convexUpload';
 import { useProduct, useSignerContext } from '../../../contexts/ProductContext';
@@ -671,6 +676,24 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
         } catch { return 'new'; }
     });
     const [outlineOpen, setOutlineOpen] = useState(false);
+    // ─── Review workspace (rebuild Phase 5/6) ─────────────────────────────
+    // Tracked changes, comments, pre-finalisation review, find & compare
+    // live in one right-hand panel; the gate mode is set when the panel is
+    // opened BY print/export so the lawyer can resolve blockers in place.
+    const [reviewView, setReviewView] = useState<ReviewView | null>(null);
+    const [reviewGateMode, setReviewGateMode] = useState(false);
+    const [tracking, setTracking] = useState(false);
+    const [changeCount, setChangeCount] = useState(0);
+    const [commentCount, setCommentCount] = useState(0);
+    const [hasSelection, setHasSelection] = useState(false);
+    const [initialPlaceholderCount] = useState(() => {
+        const n = (initialContent || '').split('data-type="legal-placeholder"').length - 1;
+        return Math.max(0, n);
+    });
+    const baselineHtmlRef = useRef<string | null>(null);
+    const pendingFinalActionRef = useRef<(() => void) | null>(null);
+    const gateBypassRef = useRef(false);
+
     const setWorkspaceModePersisted = (mode: 'new' | 'classic') => {
         setWorkspaceMode(mode);
         try { localStorage.setItem('draftpro:workspace', mode); } catch { /* private mode */ }
@@ -805,6 +828,8 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
 
         return () => clearTimeout(timer);
     }, [draftPrompt, autoStartDrafting]);
+
+
 
     // Keep persistDraftRef updated with the latest onContentChange handler
     // so the AI drafting completion can persist content even if the user
@@ -996,6 +1021,13 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             PageBreak,
             Citation,
             AutoPagination,
+            TrackInsert,
+            TrackDelete,
+            TrackChanges.configure({ author: () => currentUser?.name || 'DraftPro' }),
+            CommentMark,
+            CommentsStore,
+            Comments.configure({ author: () => currentUser?.name || 'DraftPro' }),
+            SearchHighlight,
         ],
         content: initialContent || '',
         editorProps: {
@@ -1004,9 +1036,26 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 style: 'font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.5; color: #111827; background: transparent;',
             },
             handleKeyDown: (view, event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+                const mod = event.ctrlKey || event.metaKey;
+                if (mod && event.key === 's') {
                     event.preventDefault();
                     if (!isDrafting) handleManualSave();
+                    return true;
+                }
+                // Rebuild Phase 6 — review shortcuts (also listed in the Shortcuts dialog)
+                if (mod && event.altKey && event.key.toLowerCase() === 't') {
+                    event.preventDefault();
+                    view.dispatch(view.state.tr.setMeta('draftpro:toggleTracking', true));
+                    return true;
+                }
+                if (mod && event.altKey && event.key.toLowerCase() === 'm') {
+                    event.preventDefault();
+                    setReviewView('comments');
+                    return true;
+                }
+                if (mod && !event.altKey && event.key.toLowerCase() === 'f') {
+                    event.preventDefault();
+                    setReviewView('find');
                     return true;
                 }
                 return false;
@@ -1102,6 +1151,36 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             setPlaceholderCount(placeholders);
         },
     });
+
+    /** Toggle tracking from the keyboard shortcut meta (dispatched in handleKeyDown). */
+    useEffect(() => {
+        if (!editor) return;
+        const onTransaction = ({ transaction }: { transaction: any }) => {
+            if (transaction.getMeta('draftpro:toggleTracking')) {
+                editor.chain().focus().toggleTrackChanges().run();
+            }
+        };
+        editor.on('transaction', onTransaction);
+        return () => { editor.off('transaction', onTransaction); };
+    }, [editor]);
+    /** Mirror the review model into React state (only when a count changes). */
+    useEffect(() => {
+        if (!editor) return;
+        const sync = () => {
+            if (baselineHtmlRef.current === null) baselineHtmlRef.current = editor.getHTML();
+            const storage = editor.storage.trackChanges as { enabled: boolean; changes: unknown[] } | undefined;
+            const enabled = !!storage?.enabled;
+            const changes = storage?.changes?.length ?? 0;
+            const comments = getThreads(editor.state.doc).filter((t) => !t.resolved).length;
+            setTracking((prev) => (prev === enabled ? prev : enabled));
+            setChangeCount((prev) => (prev === changes ? prev : changes));
+            setCommentCount((prev) => (prev === comments ? prev : comments));
+            setHasSelection(!editor.state.selection.empty);
+        };
+        sync();
+        editor.on('transaction', sync);
+        return () => { editor.off('transaction', sync); };
+    }, [editor]);
 
     // ─── Placeholder navigation (owner spec 2026-11-19, §7.3) ────────────────
     // Jump to the next/previous placeholder pill and open the targeted fill
@@ -1878,18 +1957,44 @@ ${allCites.map((c: any) => {
         // Returns true when the print pipeline actually ran, false when the
     // placeholder gate (or an error) blocked it — callers use this to avoid
     // falsely marking the document saved / leaving with unsaved content.
+    /** Pre-finalisation review (rebuild Phase 5 §12.4): print and DOCX export
+     *  are the moments a document leaves DraftPro, so they run the
+     *  deterministic review first. Ready → proceed. Anything pending → the
+     *  Finalise panel opens in gate mode with the blocked action attached;
+     *  "Continue anyway" runs it explicitly. The legacy "allow unfilled
+     *  placeholders" preference is honoured by the review itself. */
+    const runFinalisationGate = useCallback((action: () => void, label: string): boolean => {
+        if (!editor || editor.isDestroyed) return false;
+        if (gateBypassRef.current) {
+            gateBypassRef.current = false;
+            return true;
+        }
+        const html = bundleExportHtml() || editor.getHTML();
+        const changes = listTrackedChanges(editor.state.doc);
+        const linkedMatter = appState.matters?.find((m: any) => m.id === linkedMatterId);
+        const review = reviewDocument({
+            html,
+            resolveAutoFill: (label: string) => resolveAutoFill(label, linkedMatter, undefined, undefined, appState.firmDetails),
+            filledThisSession: Math.max(0, initialPlaceholderCount - placeholderCount),
+            threads: getThreads(editor.state.doc),
+            trackedChanges: {
+                insertions: changes.filter((c) => c.type === 'insert').length,
+                deletions: changes.filter((c) => c.type === 'delete').length,
+            },
+            allowUnfilledPlaceholders,
+        });
+        if (review.status === 'ready') return true;
+        pendingFinalActionRef.current = action;
+        setReviewGateMode(true);
+        setReviewView('finalise');
+        addToast(`${label} paused — ${review.blockers[0] || review.warnings[0]}`, { type: 'warning' });
+        return false;
+    }, [editor, appState.matters, appState.firmDetails, linkedMatterId, initialPlaceholderCount, placeholderCount, allowUnfilledPlaceholders]);
+
     const handlePrint = useCallback((): boolean => {
         if (!editor || editor.isDestroyed) return false;
-        let hasPlaceholders = false;
-        editor.state.doc.descendants((node) => {
-            if (node.type.name === 'legalPlaceholder') hasPlaceholders = true;
-        });
-
-        if (hasPlaceholders && !allowUnfilledPlaceholders) {
-            addToast('Cannot Print: Please fill all outstanding placeholders first.', { type: 'error' });
-            setActiveModal('fill_placeholders');
-            return false;
-        }
+        if (!runFinalisationGate(handlePrint, 'Print')) return false;
+        const hasPlaceholders = placeholderCount > 0;
         // Preference on: warn, but let the user save their work-in-progress.
         if (hasPlaceholders) {
             addToast('Printing with unfilled placeholders — remember to fill them before filing.', { type: 'info' });
@@ -1988,7 +2093,7 @@ ${PAGE_CSS_PRINT}
             return false;
         }
         return true;
-    }, [editor, addToast, title, appState.firmDetails, watermark, allowUnfilledPlaceholders]);
+    }, [editor, addToast, title, appState.firmDetails, watermark, allowUnfilledPlaceholders, runFinalisationGate, placeholderCount]);
 
 const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> => {
         if (!editor) return false;
@@ -2017,6 +2122,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         }
 
         // ─── DOCX: Use the OOXML export pipeline ─────────────────────
+        if (!runFinalisationGate(() => { void saveAsFile('docx'); }, 'DOCX export')) return false;
         const startTime = Date.now();
         try {
             setIsSavingFile(true);
@@ -2052,6 +2158,9 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
             let blob: Blob;
             const generateTimeout = 30000; // DOCX: 30s
             const generatePromise = exportHtmlToDocxBlob(html, {
+                // Rebuild Phase 5: pending tracked changes travel to Word as REAL
+                // revisions (w:ins / w:del) so the reviewer can accept/reject there.
+                trackedChanges: 'keep',
                 title: title || 'Document',
                 author: currentUser?.name || 'PracticePro',
                 firmName: appState?.firmDetails?.name || '',
@@ -2140,7 +2249,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         } finally {
             setIsSavingFile(false);
         }
-    }, [editor, title, currentUser, appState, addToast, generateUploadUrl, handleAddDocumentAndAnalyze, handlePrint]);
+    }, [editor, title, currentUser, appState, addToast, generateUploadUrl, handleAddDocumentAndAnalyze, handlePrint, runFinalisationGate]);
 
     // Clears the editor and resets the title for a fresh start.
     const handleNewDocument = useCallback(async () => {
@@ -2692,7 +2801,16 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     outlineOpen={outlineOpen}
                     setOutlineOpen={setOutlineOpen}
                     onClassicMode={() => setWorkspaceModePersisted('classic')}
+                    tracking={tracking}
+                    changeCount={changeCount}
+                    commentCount={commentCount}
+                    hasSelection={hasSelection}
                     actions={{
+                        toggleTracking: () => editor?.chain().focus().toggleTrackChanges().run(),
+                        acceptAllChanges: () => editor?.chain().focus().acceptChange().run(),
+                        rejectAllChanges: () => editor?.chain().focus().rejectChange().run(),
+                        openReview: (view) => { setReviewGateMode(false); setReviewView(view); },
+                        newComment: () => setReviewView('comments'),
                         newDoc: handleNewDocument,
                         save: handleManualSave,
                         print: handlePrint,
@@ -3111,6 +3229,29 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
             <div className="flex flex-1 min-h-0">
             {!focusMode && workspaceMode === 'new' && outlineOpen && (
                 <DocumentOutline editor={editor} onClose={() => setOutlineOpen(false)} />
+            )}
+            {!focusMode && reviewView && (
+                <DocumentReviewPanel
+                    editor={editor}
+                    view={reviewView}
+                    onViewChange={(v) => { setReviewView(v); }}
+                    onClose={() => { setReviewView(null); setReviewGateMode(false); }}
+                    baselineHtml={baselineHtmlRef.current ?? ''}
+                    onRebaseline={() => { if (editor) baselineHtmlRef.current = editor.getHTML(); addToast('Comparison baseline reset to the current text.', { type: 'info' }); }}
+                    resolveAutoFill={(label) => resolveAutoFill(label, appState.matters?.find((m: any) => m.id === linkedMatterId), undefined, undefined, appState.firmDetails)}
+                    filledThisSession={Math.max(0, initialPlaceholderCount - placeholderCount)}
+                    allowUnfilledPlaceholders={allowUnfilledPlaceholders}
+                    onFillPlaceholders={() => setActiveModal('fill_placeholders')}
+                    onContinue={() => {
+                        // Explicit user decision: run the gated print/export once.
+                        gateBypassRef.current = true;
+                        setReviewGateMode(false);
+                        const action = pendingFinalActionRef.current;
+                        pendingFinalActionRef.current = null;
+                        action?.();
+                    }}
+                    gateMode={reviewGateMode}
+                />
             )}
             <div
                 className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar"
@@ -4165,6 +4306,17 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
            h3 underline removed — Nigerian court-process headings are bold,
            not underlined. Line spacing stays at a professional 1.5. */
         .draftpro-editor-content { padding-bottom: 120px; }
+        /* ── Review markup (rebuild Phase 5/6): tracked changes, comments, search ──
+           The marks carry the model (data attributes); these rules only paint it. */
+        .dp-track-insert { color: #1d4ed8; background: rgba(219, 234, 254, 0.55); text-decoration: underline; text-decoration-color: #93c5fd; }
+        .dp-track-delete { color: #b91c1c; background: rgba(254, 226, 226, 0.6); text-decoration: line-through; }
+        .dp-comment-mark { background: rgba(253, 230, 138, 0.55); border-bottom: 1px dotted #d97706; }
+        .dp-search-hit { background: rgba(250, 204, 21, 0.45); border-radius: 2px; }
+        .dp-search-hit-active { background: rgba(245, 158, 11, 0.8); border-radius: 2px; }
+        [data-comments-store] { display: none !important; }
+        .dp-compare-output p { margin: 0 0 0.5em; }
+        .dp-compare-output ins { background: rgba(187, 247, 208, 0.7); text-decoration: none; color: #065f46; }
+        .dp-compare-output del { background: rgba(254, 202, 202, 0.7); color: #991b1b; }
         .draftpro-editor-content h1 { font-size: 16pt; font-weight: bold; text-transform: uppercase; text-align: center; margin: 1.1em 0 0.5em; break-after: avoid; letter-spacing: 0.02em; }
         .draftpro-editor-content h2 { font-size: 14pt; font-weight: bold; margin: 1em 0 0.45em; break-after: avoid; }
         .draftpro-editor-content h3 { font-size: 12pt; font-weight: bold; margin: 0.9em 0 0.4em; break-after: avoid; }

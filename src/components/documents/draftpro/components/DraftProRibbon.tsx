@@ -15,6 +15,7 @@ import {
     Type, Scissors, Mic, Wand2, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
     AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, Indent, Outdent, Eraser, Undo2, Redo2, ChevronDown, FilePlus, PanelLeft, Maximize2,
     ZoomIn, ZoomOut, Landmark, ScrollText, PenLine, Minus, Plus,
+    Check, CheckCheck, X, MessageSquarePlus, GitCompare, Search, ShieldCheck,
 } from 'lucide-react';
 import { Menu } from '../../../ui/Menu';
 import { Button } from '../../../ui/Button';
@@ -44,6 +45,12 @@ export interface DraftProRibbonActions {
     voiceEdit: () => void;
     openHeaderDesigner: () => void;
     openDraftModal: (modal: RibbonModal, prefillInput?: string) => void;
+    /** Review (rebuild Phase 5/6) */
+    toggleTracking: () => void;
+    acceptAllChanges: () => void;
+    rejectAllChanges: () => void;
+    openReview: (view: 'changes' | 'comments' | 'finalise' | 'find' | 'compare') => void;
+    newComment: () => void;
 }
 
 const TABS = ['File', 'Home', 'Insert', 'Layout', 'References', 'Review', 'View', 'AI Tools'] as const;
@@ -73,10 +80,15 @@ export const DraftProRibbon: React.FC<{
     setOutlineOpen: React.Dispatch<React.SetStateAction<boolean>>;
     onClassicMode: () => void;
     actions: DraftProRibbonActions;
+    tracking?: boolean;
+    changeCount?: number;
+    commentCount?: number;
+    hasSelection?: boolean;
 }> = ({
     editor, title, isSaved, isDrafting, isSavingFile, isProperty, showAiPulse, placeholderCount,
     hasCitations, hasBundle, watermark, setWatermark, pageNumberConfig, setPageNumberConfig,
     zoom, setZoom, setFocusMode, outlineOpen, setOutlineOpen, onClassicMode, actions,
+    tracking = false, changeCount = 0, commentCount = 0, hasSelection = false,
 }) => {
     const [tab, setTab] = useState<Tab>('Home');
     const [menu, setMenu] = useState<'watermark' | 'pagenum' | null>(null);
@@ -430,15 +442,25 @@ export const DraftProRibbon: React.FC<{
 
                 {tab === 'Review' && (
                     <>
+                        <ToolbarGroup label="Tracking">
+                            <ToolbarBtn icon={PenLine} label={tracking ? 'Tracking On' : 'Track Changes'} onClick={actions.toggleTracking} size="lg" active={tracking} disabled={!editor} />
+                            <ToolbarBtn icon={Check} label={`Accept (${changeCount})`} onClick={actions.acceptAllChanges} size="lg" disabled={!editor || !changeCount} className="text-emerald-600 dark:text-emerald-400" />
+                            <ToolbarBtn icon={X} label={`Reject (${changeCount})`} onClick={actions.rejectAllChanges} size="lg" disabled={!editor || !changeCount} className="text-rose-600 dark:text-rose-400" />
+                        </ToolbarGroup>
+                        <ToolbarGroup label="Comments">
+                            <ToolbarBtn icon={MessageSquarePlus} label={hasSelection ? 'New Comment' : 'Comments'} onClick={hasSelection ? actions.newComment : () => actions.openReview('comments')} size="lg" disabled={!editor} />
+                            <ToolbarBtn icon={ScrollText} label={`Threads (${commentCount})`} onClick={() => actions.openReview('comments')} size="lg" disabled={!editor} />
+                        </ToolbarGroup>
+                        <ToolbarGroup label="Finalise">
+                            <ToolbarBtn icon={ShieldCheck} label="Review" onClick={() => actions.openReview('finalise')} size="lg" disabled={!editor} />
+                            <ToolbarBtn icon={GitCompare} label="Compare" onClick={() => actions.openReview('compare')} size="lg" disabled={!editor} />
+                            <ToolbarBtn icon={Search} label="Find" onClick={() => actions.openReview('find')} size="lg" disabled={!editor} />
+                        </ToolbarGroup>
                         <ToolbarGroup label="Fields & Format">
                             <ToolbarBtn icon={Scissors} label={`Fill (${placeholderCount})`} onClick={actions.fillPlaceholders} size="lg" className="text-amber-600 dark:text-amber-400" />
                             {!isProperty && (
                                 <ToolbarBtn icon={Wand2} label="Auto-Format" onClick={actions.autoFormat} size="lg" className="text-emerald-600 dark:text-emerald-400" />
                             )}
-                        </ToolbarGroup>
-                        <ToolbarGroup label="Document">
-                            <ToolbarBtn icon={Save} label="Template" onClick={() => actions.openDraftModal('save_template', title || '')} size="lg" />
-                            <ToolbarBtn icon={Eye} label="Preview" onClick={actions.preview} size="lg" disabled={!editor} />
                         </ToolbarGroup>
                     </>
                 )}

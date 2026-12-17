@@ -40,6 +40,10 @@ export interface DocxExportOptions {
   title?: string;
   author?: string;
   firmName?: string;
+  /** Tracked changes (rebuild Phase 5): 'keep' writes real Word revisions
+   *  (w:ins / w:del) so the reviewer accepts/rejects in Word; 'accept' and
+   *  'reject' flatten the revisions into clean text before export. */
+  trackedChanges?: 'keep' | 'accept' | 'reject';
 }
 
 // ─── XML helpers ────────────────────────────────────────────────────────────
@@ -125,6 +129,45 @@ interface ConvertState {
   lists: ListKind[];      // numbering.xml is generated from this at the end
   /** Real hyperlink relationships (rebuild Phase 4). */
   links: DocxLink[];
+  /** Numeric w:id for the next w:ins / w:del revision (Word requires numbers). */
+  nextRevisionId: number;
+  /** True when the document carried tracked changes (w:ins/w:del emitted). */
+  hasTrackedChanges: boolean;
+}
+
+/** Wrap runs in a Word revision envelope (rebuild Phase 5). Deleted runs use
+ *  <w:delText> instead of <w:t>, exactly as Word writes them. */
+function revisionXml(state: ConvertState, kind: 'insert' | 'delete', el: HTMLElement, inner: string[]): string {
+  const id = state.nextRevisionId++;
+  state.hasTrackedChanges = true;
+  const author = escapeXml(el.getAttribute('data-author') || 'DraftPro');
+  const date = escapeXml(el.getAttribute('data-date') || new Date().toISOString());
+  const body = inner.join('');
+  if (kind === 'delete') {
+    const deletedRuns = body.replace(/<w:t(\s|>)/g, '<w:delText$1').replace(/<\/w:t>/g, '</w:delText>');
+    return `<w:del w:id="${id}" w:author="${author}" w:date="${date}">${deletedRuns}</w:del>`;
+  }
+  return `<w:ins w:id="${id}" w:author="${author}" w:date="${date}">${body}</w:ins>`;
+}
+
+/**
+ * Flatten tracked changes in an HTML string (rebuild Phase 5): 'accept' keeps
+ * insertions and drops deletions; 'reject' drops insertions and keeps the
+ * original (deleted) text. Untracked markup is untouched.
+ */
+export function flattenTrackedHtml(html: string, mode: 'accept' | 'reject'): string {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  const drop = mode === 'accept' ? 'delete' : 'insert';
+  const unwrap = mode === 'accept' ? 'insert' : 'delete';
+  container.querySelectorAll(`span[data-track="${drop}"]`).forEach((el) => el.remove());
+  container.querySelectorAll(`span[data-track="${unwrap}"]`).forEach((el) => {
+    const parent = el.parentNode;
+    if (!parent) return;
+    while (el.firstChild) parent.insertBefore(el.firstChild, el);
+    parent.removeChild(el);
+  });
+  return container.innerHTML;
 }
 
 /** Hyperlink registry for the document being exported (real <w:hyperlink>
@@ -156,6 +199,8 @@ function convertChildren(parent: Node, flags: RunFlags, state: ConvertState, lis
 }
 
 function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: { numId?: number; ilvl: number }): void {
+  // DraftPro review furniture (the hidden comments store) never reaches Word.
+  if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute('data-comments-store')) return;
   if (node.nodeType === Node.TEXT_NODE) {
     // Top-level bare text: wrap into a paragraph (loose text between blocks).
     const text = node.textContent ?? '';
@@ -312,6 +357,14 @@ function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): str
         if (isLegalPlaceholder(el)) {
           const label = el.getAttribute('data-label') || 'PLACEHOLDER';
           out.push(runXml(`[${label}]`, { ...next, bold: true }));
+          return;
+        }
+        const track = el.getAttribute('data-track');
+        if ((track === 'insert' || track === 'delete') && state) {
+          // Tracked change → real Word revision (w:ins / w:del).
+          const inner: string[] = [];
+          el.childNodes.forEach((child) => walk(child, next, inner));
+          out.push(revisionXml(state, track, el, inner));
           return;
         }
         break; // plain span: transparent
@@ -591,17 +644,22 @@ ${nums}
  * list numbering allocation, heading styles, page breaks, placeholders)
  * are assertable without building a ZIP.
  */
-export function convertHtmlToOoxml(html: string): {
+export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions, 'trackedChanges'> = {}): {
   paragraphs: string[];
   lists: { kind: 'ul' | 'ol'; numId: number }[];
   /** Real hyperlink relationships registered during conversion (rebuild
    *  Phase 4) — consumed by exportHtmlToDocxBlob when writing document rels. */
   links: DocxLink[];
+  /** True when w:ins / w:del revisions were emitted (rebuild Phase 5). */
+  hasTrackedChanges: boolean;
 } {
   // Parse into a detached container so conversion never touches the live DOM.
+  const source = options.trackedChanges && options.trackedChanges !== 'keep'
+    ? flattenTrackedHtml(html, options.trackedChanges)
+    : html;
   const container = document.createElement('div');
-  container.innerHTML = html;
-  const state: ConvertState = { paragraphs: [], lists: [], links: [] };
+  container.innerHTML = source;
+  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false };
   convertChildren(container, {}, state);
   return state;
 }
@@ -613,7 +671,7 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
 
   // V4: conversion is extracted (convertHtmlToOoxml) so the DOCX engine is
   // unit-testable without building a ZIP.
-  const state = convertHtmlToOoxml(html);
+  const state = convertHtmlToOoxml(html, { trackedChanges: options.trackedChanges });
 
   const bodyContent = state.paragraphs.join('\n    ') || '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>';
   const numbering = numberingXml(state.lists);

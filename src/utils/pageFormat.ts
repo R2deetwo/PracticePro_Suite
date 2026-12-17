@@ -107,6 +107,14 @@ export const PAGE_CSS_PRINT = `
   sup { font-size: 0.7em; vertical-align: super; }
   sub { font-size: 0.7em; vertical-align: sub; }
   .page-break { page-break-after: always; break-after: page; }
+  /* DraftPro review furniture (rebuild Phase 5): comments never print; the
+     comments store node is hidden; tracked changes print as markup
+     (underlined insertions, struck deletions) exactly as Word prints them. */
+  [data-comments-store] { display: none !important; }
+  .dp-comment-mark { background: none !important; }
+  .dp-search-hit, .dp-search-hit-active { background: none !important; }
+  .dp-track-insert { color: #1d4ed8; text-decoration: underline; }
+  .dp-track-delete { color: #b91c1c; text-decoration: line-through; }
   .watermark {
     position: fixed; top: 50%; left: 50%;
     transform: translate(-50%, -50%) rotate(-35deg);
