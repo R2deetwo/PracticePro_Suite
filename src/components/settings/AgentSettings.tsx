@@ -13,7 +13,7 @@ import { getAssistantName } from '../../utils/assistantIdentity';
 import { useProduct } from '../../contexts/ProductContext';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; id?: string, className?: string }> = ({ title, children, id, className }) => (
-    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-900 dark:bg-[#1f2937] border border-slate-200 dark:border-dim-700 rounded-lg shadow-md p-5 ${className || ''}`}>
+    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg shadow-md p-5 ${className || ''}`}>
         <div className="relative z-10">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-3">{title}</h3>
             {children}
@@ -25,6 +25,14 @@ interface AgentSettingsProps {
     firmDetails: FirmDetails;
     onUpdateFirmDetails: (details: FirmDetails) => void;
     currentUser: User;
+    /** The Settings Simple/Advanced mode (owner spec 2026-13-12). SIMPLE
+     *  (default, advanced=false): the essential everyday controls only —
+     *  the personal API key (with its save/health/clear actions and the
+     *  free-key link) and, for admins, the firm-wide enable/disable +
+     *  fallback key. The noisy/granular low-level surface (the provider
+     *  switch with base URL + model ladders, the memory index, the legal
+     *  corpus tools, the agents registry) is hidden until Advanced. */
+    advanced?: boolean;
 }
 
 // ─── SEED BRAIN BUTTON ──────────────────────────────────────────────────────
@@ -241,7 +249,7 @@ const PublishLegalCorpusButton: React.FC<{
     );
 };
 
-const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirmDetails, currentUser }) => {
+const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirmDetails, currentUser, advanced = false }) => {
     const { addToast } = useUI();
     const { isProperty } = useProduct();
     const { currentUser: authUser, bearerToken } = useAuth();
@@ -426,13 +434,20 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
     }, [hasKey, hasServerKey]);
 
     // Build the agent list dynamically based on product (Vega vs Atrium).
-    // All of these run automatically when AI is enabled — no per-agent toggles.
+    // AGENTS HONESTY AUDIT (owner brief 2026-12-15): verified against the
+    // codebase — every agent below runs AUTOMATICALLY as part of the
+    // assistant pipeline; none supports per-agent enable/disable (no such
+    // config exists in the frontend or in Convex). The only real switches
+    // are the firm-wide AI toggle, the provider choice and the API keys
+    // above — so this list is informational rows with trigger badges, NOT
+    // toggles. Product accuracy: Research Studio is legal-only
+    // (requiredProduct="legal" on the route), so the Research agent row
+    // appears on the Vega list only.
     const agentList = isProperty ? [
         { icon: <ZapIcon className="w-3.5 h-3.5" />, name: 'ARIA Chat', desc: 'Conversational assistant for portfolio & tenant queries.', trigger: 'On Demand' },
         { icon: <DocumentIcon className="w-3.5 h-3.5" />, name: 'ALDIA', desc: 'Document intelligence — summaries, key clauses, risks.', trigger: 'On Upload' },
         { icon: <LockClosedIcon className="w-3.5 h-3.5" />, name: 'PII Shield', desc: 'Redacts NIN, BVN, account numbers from TEXT before AI processing. Attached/binary files are transmitted for analysis unredacted.', trigger: 'Auto' },
         { icon: <BrainIcon className="w-3.5 h-3.5" />, name: 'Brain Memory', desc: 'Vector recall over your firm\'s documents & notes.', trigger: 'On Search' },
-        { icon: <SearchIcon className="w-3.5 h-3.5" />, name: 'Research', desc: 'Multi-source legal research with citations.', trigger: 'In Studio' },
     ] : [
         { icon: <ZapIcon className="w-3.5 h-3.5" />, name: 'ALOA Chat', desc: 'Conversational assistant for matters, drafting & finance.', trigger: 'On Demand' },
         { icon: <DocumentIcon className="w-3.5 h-3.5" />, name: 'ALDIA', desc: 'Document intelligence — summaries, key clauses, risks.', trigger: 'On Upload' },
@@ -447,8 +462,8 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
         <div className="space-y-5">
             <div className="bg-white dark:bg-zinc-800 rounded-lg p-5 border border-slate-200 dark:border-zinc-700 shadow-sm">
                 <div className="flex items-center gap-3">
-                    <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg">
-                        <ZapIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    <div className="p-2 bg-primary-100 dark:bg-primary-900/30 rounded-lg">
+                        <ZapIcon className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                     </div>
                     <div>
                         <h2 className="text-xl font-bold text-slate-900 dark:text-white">AI Assistant</h2>
@@ -495,7 +510,7 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                         </button>
                         <button
                             onClick={() => runKeyHealthCheck({ force: true, toast: true })}
-                            className="px-4 py-2.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 rounded-lg font-bold text-sm hover:bg-emerald-200 dark:hover:bg-emerald-900/50 transition-colors"
+                            className="px-4 py-2.5 bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400 rounded-lg font-bold text-sm hover:bg-primary-200 dark:hover:bg-primary-900/50 transition-colors"
                             title="Check key health (free — verifies the key with Google)"
                         >
                             {keyHealthChecking ? (
@@ -592,8 +607,20 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                             Set a fallback API key for the entire firm. Used when a user hasn't set their own personal key.
                         </p>
 
+                        {/* SIMPLE MODE note (owner spec 2026-13-12): the granular
+                            provider/base-URL/model surface is an Advanced control;
+                            Simple keeps the fallback key + a one-line hint that
+                            the firm currently rides Google Gemini by default. */}
+                        {!advanced && (
+                            <div className="mb-3 p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/70 border border-slate-200 dark:border-zinc-700 text-2xs leading-relaxed text-slate-500 dark:text-zinc-400">
+                                Provider: <b className="text-slate-700 dark:text-zinc-200">Google Gemini</b> (default). Switch to <b>Advanced mode</b> (top of Settings) to route AI through your own OpenAI-compatible endpoint instead.
+                            </div>
+                        )}
+
                         {/* A2 — the escape hatch: run the assistant on any
-                            OpenAI-compatible endpoint instead of Google. */}
+                            OpenAI-compatible endpoint instead of Google.
+                            ADVANCED-ONLY (the settings Simple/Advanced spec). */}
+                        {advanced && (
                         <div className="mb-3">
                             <label className="block text-2xs font-bold text-slate-500 uppercase mb-1.5">AI Provider</label>
                             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="AI provider">
@@ -636,8 +663,9 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                                 OpenAI-compatible runs every ALOA/ARIA chat, draft and self-review through your own endpoint and key — the way out when Google retires a model for new accounts, or billing from your region fails. Server-side conveniences (proactive briefings, dictation) stay on Google.
                             </p>
                         </div>
+                        )}
 
-                        {firmDetails.aiSettings?.aiProvider === 'openai-compatible' && (
+                        {advanced && firmDetails.aiSettings?.aiProvider === 'openai-compatible' && (
                             <div className="mb-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <Input
@@ -773,6 +801,12 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                         </div>
                     </SettingsCard>
 
+                    {/* ADVANCED-ONLY cards (the settings Simple/Advanced spec):
+                        the memory index, the legal-knowledge corpus tools and the
+                        agents registry are technical surfaces — hidden in Simple,
+                        with one line saying where they went. */}
+                    {advanced && (
+                    <>
                     <SettingsCard title="Brain — Memory Index" id="brain-index">
                         <p className="text-xs text-slate-600 dark:text-zinc-400 mb-3">
                             {`${getAssistantName(isProperty)}'s memory is built from your ${isProperty ? "portfolio's" : "firm's"} documents and notes. This allows the AI to recall specific facts instead of guessing.`}
@@ -813,6 +847,13 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                             ))}
                         </div>
                     </SettingsCard>
+                    </>
+                    )}
+                    {!advanced && (
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500 leading-relaxed">
+                            Memory indexing, the legal-knowledge corpus and the agents registry are visible in Advanced mode (top of Settings).
+                        </p>
+                    )}
                 </>
             ) : (
                 <div className="p-4 bg-slate-50 dark:bg-zinc-800 rounded-lg text-center text-sm text-slate-500">

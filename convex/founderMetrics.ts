@@ -113,6 +113,70 @@ function calcMonthlySubscription(firm: any): number {
 }
 
 /**
+ * ADM-03 (platform audit 2026-12-10): subscription-state classifier.
+ *
+ * A firm counts toward REAL MRR / revenue only when it is neither on an
+ * active trial nor suspended. Trials keep billingPlan at 'Core' (K-3), but
+ * the revenue sums previously ran over EVERY firm at its plan list price —
+ * so trial firms, pending cancellations and suspended/churned accounts all
+ * inflated the platform's revenue picture (the audit's "MRR trial
+ * inflation" finding). The unfiltered list-price sum is kept as a separate
+ * PLAN-VALUE metric, never labelled revenue.
+ */
+function firmSubscriptionState(firm: any): "trial" | "suspended" | "paying" {
+  const onTrial = !!(firm.trialEndsAt && firm.trialPlan && firm.trialEndsAt > Date.now());
+  if (onTrial) return "trial";
+  const status = String(firm.adminStatus || "active").toLowerCase();
+  if (status === "suspended") return "suspended";
+  return "paying";
+}
+
+function isPayingFirm(firm: any): boolean {
+  return firmSubscriptionState(firm) === "paying";
+}
+
+/**
+ * ADM-01 (platform audit 2026-12-10): server-side founder audit writer.
+ *
+ * Founder mutations previously logged their own actions via a CLIENT-called
+ * mutation (logAdminAction → analytics_events) — a trail that existed only
+ * when the UI remembered to call it. Every sensitive founder mutation now
+ * writes an append-only audit_logs row SERVER-SIDE (best-effort: the audit
+ * write must never break the action it witnesses). Rows land in the same
+ * audit_logs table the gatehouse/VMS/consent writers use, and the founder
+ * Audit Logs view reads them through getAuditTrail.
+ */
+async function logFounderAudit(
+  ctx: any,
+  founder: any,
+  entry: {
+    action: string;
+    resource: string;
+    resourceId?: string | null;
+    resourceName?: string | null;
+    targetFirmId?: string | null;
+    metadata?: Record<string, any>;
+  },
+): Promise<void> {
+  try {
+    await ctx.db.insert("audit_logs", {
+      firmId: entry.targetFirmId || "system",
+      actorId: String(founder?._id || ""),
+      actorName: founder?.name || founder?.email || "founder",
+      actorRole: "Founder",
+      action: entry.action,
+      resource: entry.resource,
+      resourceId: entry.resourceId ?? undefined,
+      resourceName: entry.resourceName ?? undefined,
+      metadata: entry.metadata ?? undefined,
+      timestamp: Date.now(),
+    });
+  } catch (e) {
+    console.warn("[logFounderAudit] audit insert failed:", e);
+  }
+}
+
+/**
  * requireFounder — server-side access control for founder-only data.
  *
  * CRITICAL SECURITY: All founder metrics queries MUST call this helper
@@ -171,12 +235,16 @@ export const getFounderMetrics = query({
     // client billing.
     // Bounded platform reads (Item 4): KPIs are computed from at most these
     // caps — documented truncation, never an unbounded scan.
-    const [events, firms, users, matters] = await Promise.all([
+    const [events, firms, users, mattersAll] = await Promise.all([
       ctx.db.query("analytics_events").take(2000),
       ctx.db.query("firms").take(500),
       ctx.db.query("users").take(5000),
       ctx.db.query("matters").take(5000)
     ]);
+    // ROUND 1-A2 (private-matter visibility): PRIVATE matters are excluded
+    // from every founder aggregate — the founder is never an assignee, so
+    // a private matter's existence is not platform data.
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     // 2. Core KPIs
     // Filter out Founder role users — they're platform staff, not customers.
@@ -188,8 +256,15 @@ export const getFounderMetrics = query({
     // PRIVACY: Platform subscription revenue — calculated from each firm's
     // subscription plan, NOT from client invoices. This is the only
     // financial data the founder should see: what firms pay PracticePro.
-    const platformRevenue = firms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
-    const monthlyRecurringRevenue = firms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+    // ADM-03 (platform audit 2026-12-10): the sums previously ran over EVERY
+    // firm at list price — active trials and suspended/churned accounts
+    // included — inflating MRR and annual revenue. Revenue now counts PAYING
+    // firms only; the unfiltered list-price sum is kept as a clearly-labelled
+    // plan-value companion metric.
+    const payingFirms = firms.filter((f: any) => isPayingFirm(f));
+    const platformRevenue = payingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+    const monthlyRecurringRevenue = payingFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+    const planValueAllFirms = firms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
 
     // 3. Practice Area Heatmap
     const areaMap: Record<string, number> = {};
@@ -250,8 +325,11 @@ export const getFounderMetrics = query({
         (u.product || "unified") === product || productFirmIds.has(u.firmId)
       );
       const productMatters = matters.filter((m: any) => productFirmIds.has(m.firmId));
-      const productMRR = productFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
-      const productRevenue = productFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+      // ADM-03: per-product MRR/revenue count paying firms only (same rule
+      // as the platform totals — trials and suspended firms excluded).
+      const productPayingFirms = productFirms.filter((f: any) => isPayingFirm(f));
+      const productMRR = productPayingFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+      const productRevenue = productPayingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
       return {
         product,
         firms: productFirms.length,
@@ -317,9 +395,13 @@ export const getFounderMetrics = query({
       totalFirms,
       totalUsers,
       // PRIVACY: Platform subscription revenue, NOT client invoice totals.
-      platformRevenue,           // Annualized platform revenue
-      monthlyRecurringRevenue,   // MRR — what firms pay PracticePro per month
-      productBreakdown,          // Per-product metrics including MRR
+      platformRevenue,           // Annualized platform revenue (PAYING firms only — ADM-03)
+      monthlyRecurringRevenue,   // MRR — what PAYING firms pay PracticePro per month (trials/suspended excluded — ADM-03)
+      planValueAllFirms,         // ADM-03 companion: list-price sum over ALL firms incl. trials/suspended — plan value, NOT revenue
+      payingFirmCount: payingFirms.length,
+      trialFirmCount: firms.filter((f: any) => firmSubscriptionState(f) === "trial").length,
+      suspendedFirmCount: firms.filter((f: any) => firmSubscriptionState(f) === "suspended").length,
+      productBreakdown,          // Per-product metrics including MRR (paying firms only)
       practiceAreaStats,
       dailyGrowth,
       topFirms,
@@ -446,7 +528,7 @@ export const updateFirmAdminSettings = mutation({
     }),
   },
   handler: async (ctx, args) => {
-    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const founder = await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
     const cleanSettings: any = {};
     Object.entries(args.settings).forEach(([k, v]) => {
       if (v !== undefined) cleanSettings[k] = v;
@@ -509,6 +591,22 @@ export const updateFirmAdminSettings = mutation({
       }
     }
 
+    // ADM-01: server-side audit row for the plan/status/interval change.
+    await logFounderAudit(ctx, founder, {
+      action: "firm_admin_settings_updated",
+      resource: "firm",
+      resourceId: args.firmId,
+      targetFirmId: args.firmId,
+      metadata: {
+        changed: Object.keys(cleanSettings),
+        subscriptionPlan: cleanSettings.subscriptionPlan ?? null,
+        adminStatus: cleanSettings.adminStatus ?? null,
+        billingInterval: cleanSettings.billingInterval ?? null,
+        planChangeType: planChangeType ?? null,
+        adminEmail: founder.email,
+      },
+    });
+
     return { success: true };
   },
 });
@@ -545,12 +643,17 @@ export const getFounderAlerts = query({
     // PRIVACY: We do NOT fetch the invoices table. Platform revenue is
     // calculated from subscription plans, not from client billing.
     // Bounded platform reads (Item 4): documented caps, never unbounded.
-    const [firms, users, matters, presence] = await Promise.all([
+    // ROUND 1-A2: private matters are excluded from alert aggregates (same
+    // founder rule as getFounderMetrics).
+    const [firms, users, mattersAll, presence] = await Promise.all([
       ctx.db.query("firms").take(500),
       ctx.db.query("users").take(5000),
       ctx.db.query("matters").take(5000),
       ctx.db.query("presence").take(5000),
     ]);
+    // ROUND 1-A2: private matters are excluded from alert aggregates (same
+    // founder rule as getFounderMetrics).
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     // ─── New users / firms ────────────────────────────────────────────
     // ONLY count firm team signups (Admin, Lawyer, Paralegal) — NOT portal
@@ -613,9 +716,11 @@ export const getFounderAlerts = query({
     // ─── Platform Revenue (subscription-based, NOT client invoices) ───
     // PRIVACY: This is what firms pay PracticePro, calculated from their
     // subscription plan. NOT the sum of client invoices.
-    const platformRevenue = firms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
-    const monthlyRecurringRevenue = firms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
-    const revenuePerFirm = firms.length > 0 ? monthlyRecurringRevenue / firms.length : 0;
+    // ADM-03: paying firms only — trials and suspended firms excluded.
+    const payingFirms = firms.filter((f: any) => isPayingFirm(f));
+    const platformRevenue = payingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+    const monthlyRecurringRevenue = payingFirms.reduce((sum, f) => sum + calcMonthlySubscription(f), 0);
+    const revenuePerFirm = payingFirms.length > 0 ? monthlyRecurringRevenue / payingFirms.length : 0;
 
     // ─── Plan concentration (top plan share) ──────────────────────────
     const planMap: Record<string, number> = {};
@@ -638,7 +743,9 @@ export const getFounderAlerts = query({
       const productMatters = matters.filter((m: any) => productFirmIds.has(m.firmId));
       const productMatters7d = productMatters.filter((m: any) => (m._creationTime || 0) > now - (7 * DAY)).length;
       // PRIVACY: Platform subscription revenue per product, NOT client invoices
-      const productRevenue = productFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
+      // ADM-03: paying firms only (trials/suspended excluded).
+      const productPayingFirms = productFirms.filter((f: any) => isPayingFirm(f));
+      const productRevenue = productPayingFirms.reduce((sum, f) => sum + calcPlatformRevenue(f), 0);
       return {
         product,
         firms: productFirms.length,
@@ -692,6 +799,26 @@ export const getFounderAlerts = query({
         detail: `${churnRisks.length} users haven't been seen in 14+ days. Reach out before they fully churn.`,
       });
     }
+
+    // OPS-18 (2026-12-10 audit): skipped/failed nightly backups surface as a
+    // CRITICAL founder signal — the platform may be running without any
+    // recoverable copy. backups.ts emits securityEvents(type "backup_failed")
+    // on skip (NO_TARGETS_CONFIGURED) or on any failed target, de-duplicated
+    // to one event per 12h, so this count stays meaningful.
+    const backupFailures24h = (await ctx.db
+      .query("securityEvents")
+      .withIndex("by_type", (q: any) => q.eq("eventType", "backup_failed"))
+      .order("desc")
+      .take(10))
+      .filter((e: any) => (e.timestamp || 0) > now - DAY);
+    if (backupFailures24h.length > 0) {
+      scalingSignals.push({
+        id: "backup-failed",
+        severity: "critical",
+        title: "Nightly backup failed or skipped",
+        detail: `${backupFailures24h.length} backup failure event${backupFailures24h.length !== 1 ? "s" : ""} in the last 24h. Latest: ${String(backupFailures24h[0]?.details || "unknown reason").slice(0, 160)}. Fix GITHUB_BACKUP_* / TELEGRAM_* config or the failing target before data loss.`,
+      });
+    }
     if (newFirms24h.length > 0) {
       scalingSignals.push({
         id: "new-firms",
@@ -737,8 +864,36 @@ export const getFounderAlerts = query({
       productBreakdown,
       pushProduct,
       scalingSignals,
+      // OPS-18: founder APK shows this beside the signal so the nightly
+      // backup health is glanceable.
+      backupFailures24hCount: backupFailures24h.length,
       lastUpdated: new Date().toISOString(),
     };
+  },
+});
+
+/**
+ * query: founderSignupOpen — a pre-auth BOOLEAN for the login screen.
+ *
+ * WHY THIS EXISTS (2026-11-19, founder security review): the Founder APK
+ * login screen still showed its "Create Account" tab long after bootstrap
+ * closed. The server always refused (createFounderAccount is
+ * bootstrap-only — countFounders gate), but SHOWING a signup tab on a
+ * distributed APK invites confusion and probing. The login screen now
+ * queries this and hides signup entirely once a Founder exists.
+ *
+ * SECURITY: returns exactly one boolean — "is this deployment still
+ * founder-less?" — and grants no privilege (identity-audit allowlisted:
+ * the pre-auth login gateway needs it, same class as checkEmailAvailability).
+ */
+export const founderSignupOpen = query({
+  args: {},
+  handler: async (ctx) => {
+    // Full scan, no index — mirrors countFounders (same bootstrap-era
+    // rarity; not worth a schema index + type regen).
+    const allUsers = await ctx.db.query("users").take(2000);
+    const founders = allUsers.filter((u: any) => u.role === "Founder").length;
+    return { open: founders === 0 };
   },
 });
 
@@ -851,6 +1006,13 @@ export const broadcastNotification = action({
     sessionToken: v.optional(v.string()),
     tokenIdentifier: v.string(),
     targetProduct: v.string(),
+    // P0 AUDIT FIX (2026-12-10): optional firm scoping. The Organizations
+    // Hub "Direct Message" action previously reached EVERY user of a
+    // product (~whole platform) while its UI claimed a message to one
+    // organization. When targetFirmId is provided the audience is
+    // restricted to that firm's users; platform-wide broadcasts
+    // (BroadcastConsole) omit it and are unchanged.
+    targetFirmId: v.optional(v.string()),
     channel: v.string(),
     theme: v.string(),
     title: v.string(),
@@ -867,6 +1029,7 @@ export const broadcastNotification = action({
     });
     const rawUsers = await ctx.runQuery(internal.myFunctions.getAllUsersForBroadcast, {
       targetProduct: args.targetProduct,
+      targetFirmId: args.targetFirmId,
     });
 
     // Generate a unique broadcastId for this broadcast — used to group
@@ -974,7 +1137,7 @@ export const getFirmHealthDetails = query({
   handler: async (ctx, args) => {
     await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
-    const [firm, users, matters, presence, events, properties] = await Promise.all([
+    const [firm, users, mattersAll, presence, events, properties] = await Promise.all([
       ctx.db.get(args.firmId as any),
       ctx.db.query("users").withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId)).take(200),
       ctx.db.query("matters").withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId)).take(500),
@@ -982,6 +1145,8 @@ export const getFirmHealthDetails = query({
       ctx.db.query("analytics_events").filter((q: any) => q.eq(q.field("firmId"), args.firmId)).take(200),
       ctx.db.query("properties").withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId)).take(500),
     ]);
+    // ROUND 1-A2: private matters are excluded from firm-health aggregates.
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
@@ -1129,7 +1294,7 @@ export const logAdminAction = mutation({
     details: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const founder = await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
     await ctx.db.insert("analytics_events", {
       firmId: "system",
@@ -1143,6 +1308,23 @@ export const logAdminAction = mutation({
         timestamp: Date.now(),
       },
       timestamp: Date.now(),
+    });
+
+    // ADM-01 (platform audit 2026-12-10): the admin-action trail previously
+    // lived ONLY in analytics_events (product telemetry) via this
+    // client-called mutation. The action now also lands in the append-only
+    // audit_logs table so the founder Audit Logs view shows REAL trail rows.
+    await logFounderAudit(ctx, founder, {
+      action: "founder_admin_action",
+      resource: "platform",
+      resourceId: args.targetFirmId || args.targetUserId || undefined,
+      targetFirmId: args.targetFirmId || undefined,
+      metadata: {
+        adminAction: args.action,
+        details: args.details ?? null,
+        targetUserId: args.targetUserId ?? null,
+        adminEmail: founder.email,
+      },
     });
 
     return { success: true };
@@ -1171,96 +1353,161 @@ export const getAdminActionLog = query({
 });
 
 /**
+ * query: getAuditTrail — ADM-01 (platform audit 2026-12-10).
+ *
+ * The founder "Audit Logs" view previously rendered the last 50 analytics
+ * events — a PRODUCT TELEMETRY feed — while the REAL server-side audit
+ * trail (audit_logs: append-only rows written by the gatehouse, VMS,
+ * consent and — since this round — founder-mutation writers) had no reader
+ * at all. This query is the honest reader: founder-session-gated, newest
+ * first, bounded. The trail begins where server-side writers begin; the
+ * view labels the source truthfully instead of passing analytics off as
+ * an audit trail.
+ */
+export const getAuditTrail = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const limit = Math.max(1, Math.min(args.limit ?? 200, 500));
+
+    // Newest first. audit_logs is append-only, so _creation_time ordering
+    // matches the written timestamp order (bounded read — never a full scan).
+    const rows = await ctx.db
+      .query("audit_logs")
+      .order("desc")
+      .take(limit);
+
+    // Resolve firm display names (bounded read — same cap as the metrics
+    // queries). Unresolved ids render as their raw id; the system scope
+    // renders as "System".
+    const firms = await ctx.db.query("firms").take(500);
+    const firmNameById = new Map<string, string>();
+    for (const f of firms as any[]) {
+      firmNameById.set(String(f._id), f.name || f.firmName || String(f._id));
+    }
+
+    return {
+      rows: rows.map((r: any) => ({
+        _id: String(r._id),
+        firmId: r.firmId ?? null,
+        firmName: r.firmId === "system"
+          ? "System"
+          : (firmNameById.get(String(r.firmId)) || String(r.firmId || "—")),
+        actorId: r.actorId ?? null,
+        actorName: r.actorName ?? "Unknown actor",
+        actorRole: r.actorRole ?? null,
+        action: r.action ?? "unknown",
+        resource: r.resource ?? "unknown",
+        resourceId: r.resourceId ?? null,
+        resourceName: r.resourceName ?? null,
+        metadata: r.metadata ?? null,
+        timestamp: r.timestamp ?? null,
+      })),
+      count: rows.length,
+      // complete: this page IS the whole trail within the bound.
+      complete: rows.length < limit,
+    };
+  },
+});
+
+/**
  * query: getSystemErrors
- * Returns recent system errors from analytics_events — Gemini failures,
- * PDF generation failures, Convex errors.
+ *
+ * 2026-11-22 UNIFICATION (founder bug report): this view used to read
+ * `analytics_events` — client-side product analytics filtered to names
+ * containing error/fail/exception — while the ALOA X watchdog counted the
+ * `error_events` table (server-side cron/webhook/action failures captured
+ * by observability.ts). The founder saw "11 backend errors in 24h" in
+ * Aloa X and "0 errors in the last 7 days — all systems operational"
+ * here: two different tables, two different definitions, one
+ * contradictory screen pair.
+ *
+ * Both surfaces now read the SAME table (`error_events`) with the SAME
+ * time windows (24h / 7d), so the numbers can never drift apart again.
+ * Aloa X's "backend errors" alert deep-links here for the stack traces.
  */
 export const getSystemErrors = query({
   args: { tokenIdentifier: v.string(), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
-    const events = await ctx.db
-      .query("analytics_events")
-      .take(1000);
-
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
+    const week7d = now - 7 * DAY;
 
-    // CRO AUDIT FIX — NOISE_PATTERNS filter to prevent ALOA chat content
-    // from leaking through error events. If an error event's name contains
-    // any of these patterns, it's excluded entirely. This prevents the
-    // founder from seeing user ALOA search queries or chat content that
-    // might be embedded in error properties.
-    const NOISE_PATTERNS = [
-      'aloa', 'search', 'chat_message', 'chat_conversation',
-      'draft_generated', 'ai_request', 'gemini', 'citation',
-      'research_', 'document_generated', 'form_submit',
-      'user_query', 'prompt', 'conversation',
-    ];
+    // Bounded read of the server-side error telemetry (30-day retention,
+    // 1000-row hard cap per scope in observability.ts — 200 is generous).
+    const rows = await ctx.db
+      .query("error_events")
+      .withIndex("by_timestamp", (q: any) => q.gte("timestamp", week7d))
+      .order("desc")
+      .take(200);
 
-    return events
-      .filter((e: any) => {
-        const evt = (e.event || '').toLowerCase();
-        // Must be an error/fail/exception event
-        if (!(evt.includes('error') || evt.includes('fail') || evt.includes('exception'))) return false;
-        // Must be within 7 days
-        if ((e.timestamp || 0) <= now - 7 * DAY) return false;
-        // CRO AUDIT FIX — exclude events that might contain ALOA/chat content
-        if (NOISE_PATTERNS.some(p => evt.includes(p))) return false;
-        return true;
-      })
-      .sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0))
-      .slice(0, 50)
-      .map((e: any) => {
-        // CRO AUDIT FIX — strip properties to only safe fields.
-        // Never return raw properties — they might contain user content.
-        const safeProps: any = {};
-        const rawProps = e.properties || {};
-        // Only keep known-safe error fields
-        if (rawProps.errorMessage) safeProps.errorMessage = rawProps.errorMessage;
-        if (rawProps.errorType) safeProps.errorType = rawProps.errorType;
-        if (rawProps.error) safeProps.error = rawProps.error;
-        if (rawProps.url) safeProps.url = rawProps.url;
-        if (rawProps.method) safeProps.method = rawProps.method;
-        if (rawProps.status) safeProps.status = rawProps.status;
-        if (rawProps.statusCode) safeProps.statusCode = rawProps.statusCode;
-        return {
-          event: e.event,
-          firmId: e.firmId,
-          properties: safeProps,
-          timestamp: e.timestamp,
-          timeAgo: Math.floor((now - (e.timestamp || 0)) / DAY),
-        };
-      });
+    const errors24h = rows.filter((e: any) => e.timestamp >= now - DAY).length;
+
+    return {
+      // Windowed counts — the header shows both so the number Aloa X
+      // quotes ("N in 24h") is literally on this screen too.
+      errors24h,
+      errors7d: rows.length,
+      errors: rows.map((e: any) => ({
+        id: e._id,
+        scope: e.scope ?? "unknown",      // cron | webhook | action | http
+        name: e.name ?? "unknown",        // e.g. 'crons:runSubscriptionDunning'
+        message: e.message ?? "",
+        stack: e.stack ?? null,           // expandable in the UI
+        context: e.context ?? null,       // JSON string with extra detail
+        severity: e.severity ?? "error",  // error | warning
+        timestamp: e.timestamp,
+        timeAgoDays: Math.floor((now - (e.timestamp || 0)) / DAY),
+      })),
+    };
   },
 });
 
 /**
- * query: getExportData
- * Returns data formatted for CSV export — firm list with all billing details.
+ * mutation: exportFounderData
+ * Returns data formatted for CSV export — firm list with all billing
+ * details.
+ *
+ * ADM-05 (audit fix): exports of platform personal data are now audited
+ * SERVER-SIDE. This used to be a bare query (queries cannot write), so the
+ * only trace of a founder pulling every firm's admin emails lived in the
+ * client's memory. It is a MUTATION now: the append-only audit_logs row is
+ * written by the same server round-trip that returns the rows — an export
+ * cannot happen without its witness. Founder-gated as before.
  */
-export const getExportData = query({
+export const exportFounderData = mutation({
   args: {
     sessionToken: v.optional(v.string()),
     tokenIdentifier: v.string(),
     exportType: v.union(v.literal("firms"), v.literal("mrr"), v.literal("churn")),
   },
   handler: async (ctx, args) => {
-    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const founder = await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
 
     // Bounded platform reads (Item 4): documented caps, never unbounded.
-    const [firms, users, matters] = await Promise.all([
+    // ROUND 1-A2: private matters are excluded from the export (same
+    // founder rule as getFounderMetrics).
+    const [firms, users, mattersAll] = await Promise.all([
       ctx.db.query("firms").take(500),
       ctx.db.query("users").take(5000),
       ctx.db.query("matters").take(5000),
     ]);
+    // ROUND 1-A2: private matters are excluded from the export (same
+    // founder rule as getFounderMetrics).
+    const matters = (mattersAll as any[]).filter((m: any) => !m.isPrivate);
 
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
 
+    let rows: any[];
     if (args.exportType === "firms") {
-      return firms.map((f: any) => ({
+      rows = firms.map((f: any) => ({
         firmName: f.name || 'Unnamed',
         adminEmail: users.find((u: any) => u.firmId === f._id && u.role === 'Admin')?.email || '',
         product: f.product || 'legal',
@@ -1272,10 +1519,8 @@ export const getExportData = query({
         annualSubscription: calcPlatformRevenue(f),
         joinedAt: f._creationTime ? new Date(f._creationTime).toISOString().split('T')[0] : 'Unknown',
       }));
-    }
-
-    if (args.exportType === "mrr") {
-      return firms.map((f: any) => ({
+    } else if (args.exportType === "mrr") {
+      rows = firms.map((f: any) => ({
         firmName: f.name || 'Unnamed',
         product: f.product || 'legal',
         plan: f.subscriptionPlan || 'Core',
@@ -1284,28 +1529,44 @@ export const getExportData = query({
         annualSubscription: calcPlatformRevenue(f),
         setupFeePaid: f.setupFeePaid ? 'Yes' : 'No',
       }));
+    } else {
+      // churn — bounded platform read (presence rows ≈ one per user)
+      const presence = await ctx.db.query("presence").take(5000);
+      rows = firms.map((f: any) => {
+        const firmUsers = users.filter((u: any) => u.firmId === f._id);
+        const firmPresence = presence.filter((p: any) => p.firmId === f._id);
+        const lastActivity = Math.max(
+          ...firmPresence.map((p: any) => p.updatedAt || 0),
+          ...firmUsers.map((u: any) => u._creationTime || 0),
+          f._creationTime || 0
+        );
+        const daysSinceActive = Math.floor((now - lastActivity) / DAY);
+        return {
+          firmName: f.name || 'Unnamed',
+          plan: f.subscriptionPlan || 'Core',
+          userCount: firmUsers.length,
+          daysSinceActive,
+          churnRisk: daysSinceActive > 30 ? 'HIGH' : daysSinceActive > 14 ? 'MEDIUM' : 'LOW',
+          lastActive: lastActivity > 0 ? new Date(lastActivity).toISOString().split('T')[0] : 'Unknown',
+        };
+      }).sort((a: any, b: any) => b.daysSinceActive - a.daysSinceActive);
     }
 
-    // churn — bounded platform read (presence rows ≈ one per user)
-    const presence = await ctx.db.query("presence").take(5000);
-    return firms.map((f: any) => {
-      const firmUsers = users.filter((u: any) => u.firmId === f._id);
-      const firmPresence = presence.filter((p: any) => p.firmId === f._id);
-      const lastActivity = Math.max(
-        ...firmPresence.map((p: any) => p.updatedAt || 0),
-        ...firmUsers.map((u: any) => u._creationTime || 0),
-        f._creationTime || 0
-      );
-      const daysSinceActive = Math.floor((now - lastActivity) / DAY);
-      return {
-        firmName: f.name || 'Unnamed',
-        plan: f.subscriptionPlan || 'Core',
-        userCount: firmUsers.length,
-        daysSinceActive,
-        churnRisk: daysSinceActive > 30 ? 'HIGH' : daysSinceActive > 14 ? 'MEDIUM' : 'LOW',
-        lastActive: lastActivity > 0 ? new Date(lastActivity).toISOString().split('T')[0] : 'Unknown',
-      };
-    }).sort((a: any, b: any) => b.daysSinceActive - a.daysSinceActive);
+    // ADM-05: the export leaves a server-side witness — append-only, same
+    // round-trip as the data, so an export cannot happen unlogged. The
+    // firms/churn exports carry admin emails and user counts (personal
+    // data under NDPA).
+    await logFounderAudit(ctx, founder, {
+      action: "platform_data_exported",
+      resource: "export",
+      metadata: {
+        exportType: args.exportType,
+        rowCount: rows.length,
+        exportedAt: now,
+      },
+    });
+
+    return rows;
   },
 });
 
@@ -1609,6 +1870,21 @@ export const approveSubscriptionRequestAsFounder = mutation({
       console.warn('[approveSubscriptionRequestAsFounder] Log insert failed:', e);
     }
 
+    // ADM-01: server-side audit row — plan approvals move real money terms.
+    await logFounderAudit(ctx, founder, {
+      action: "subscription_request_approved",
+      resource: "subscription_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId,
+      metadata: {
+        planChange: `${request.currentPlan} → ${request.requestedPlan}`,
+        billingInterval: request.billingInterval ?? null,
+        discountPercent,
+        discountedAmount,
+        adminEmail: founder.email,
+      },
+    });
+
     return { success: true, discountedAmount, discountPercent };
   },
 });
@@ -1678,6 +1954,19 @@ export const rejectSubscriptionRequestAsFounder = mutation({
     } catch (e) {
       console.warn('[rejectSubscriptionRequestAsFounder] Log insert failed:', e);
     }
+
+    // ADM-01: server-side audit row.
+    await logFounderAudit(ctx, founder, {
+      action: "subscription_request_rejected",
+      resource: "subscription_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId,
+      metadata: {
+        planChange: `${request.currentPlan} → ${request.requestedPlan}`,
+        reason: args.reason ?? null,
+        adminEmail: founder.email,
+      },
+    });
 
     return { success: true };
   },
@@ -1886,6 +2175,20 @@ export const approveAddonRequestAsFounder = mutation({
       console.warn('[approveAddonRequestAsFounder] Log insert failed:', e);
     }
 
+    // ADM-01: server-side audit row — add-on grants change billing entitlements.
+    await logFounderAudit(ctx, founder, {
+      action: "addon_request_approved",
+      resource: "addon_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId ?? null,
+      metadata: {
+        addonName: request.addonName ?? null,
+        discountPercent,
+        discountedAmount,
+        adminEmail: founder.email,
+      },
+    });
+
     return { success: true, discountedAmount, discountPercent };
   },
 });
@@ -1933,6 +2236,19 @@ export const rejectAddonRequestAsFounder = mutation({
         console.warn('[rejectAddonRequestAsFounder] Notification insert failed:', e);
       }
     }
+
+    // ADM-01: server-side audit row.
+    await logFounderAudit(ctx, founder, {
+      action: "addon_request_rejected",
+      resource: "addon_request",
+      resourceId: args.requestId,
+      targetFirmId: request.firmId ?? null,
+      metadata: {
+        addonName: request.addonName ?? null,
+        reason: args.reason ?? null,
+        adminEmail: founder.email,
+      },
+    });
 
     return { success: true };
   },

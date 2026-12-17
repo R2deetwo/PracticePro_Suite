@@ -33,7 +33,7 @@
  * tests/unit/roundV4DocumentIntegrity.test.ts.
  */
 
-export const MAX_DOC_FILE_SIZE = 10 * 1024 * 1024; // 10MB — matches the client-side gate
+export const MAX_DOC_FILE_SIZE = 15 * 1024 * 1024;
 export const MAX_FILE_NAME_LENGTH = 200;
 export const MAX_STORAGE_ID_LENGTH = 200;
 export const VERSIONS_CAP = 20;

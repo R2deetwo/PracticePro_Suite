@@ -1,40 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  ic_notification — small status-bar icon for ALL PracticePro notifications.
+  ic_notification — small status-bar / notification badge icon for ALL
+  PracticePro notifications (Admin APK and Main APK share this file).
 
-  WHY THIS FILE EXISTS (2026-09-14 round 2): every push and local
-  notification previously referenced icons that could NOT be resolved —
-  FCM sent icon:"ic_launcher" (a MIPMAP — the FCM field only resolves
-  res/drawable* resources), and @capacitor/local-notifications received
-  smallIcon:"ic_notification" which simply did not exist. Android then
-  silently fell back to the generic white-circle-with-'i' badge — the
-  exact "notification badge shows a circle with an 'i' instead of my
-  iconography" complaint.
+  2026-12-11 OWNER FIX: the previous glyph was a literal BELL ("universal
+  notification symbol") — the founder reported a generic bell in the
+  status bar and on the expanded notification's mini badge instead of the
+  PracticePro mark. This drawable now carries the REAL brand mark: the
+  "Top Block P" from public/logo.svg — three stacked blocks with the P
+  carved into the top block — scaled from the 64-unit logo grid into the
+  24dp notification-icon viewport (x0.375). The same paths drive
+  ic_launcher_foreground.xml, so the tray icon and the launcher icon are
+  now the same mark.
 
   REQUIREMENTS for a notification small icon (Android):
-  - MUST be an alpha-only / single-color (white) drawable — the system
-    tints it. Multi-color or photographic assets render as a grey blob.
+  - MUST be alpha-only — the system tints whatever it contains; colour is
+    ignored (multi-colour assets render as a grey blob). The depth here is
+    carried by ALPHA (top block 100%, middle 80%, bottom 60%) exactly like
+    the brand rendering, not by colour.
+  - The P letter and its counter hole are carved with fillType="evenOdd"
+    (block → P contour → counter contour: fill → hole → fill), because
+    VectorDrawable paths cannot "paint transparent" over earlier paths.
   - Referenced WITHOUT the resource-type prefix: FCM "ic_notification",
-    Capacitor smallIcon "ic_notification".
-  - Also wired as the FCM DEFAULT icon via AndroidManifest meta-data:
-    com.google.firebase.messaging.default_notification_icon — that covers
-    notification payloads that omit an explicit icon.
-
-  Glyph: a solid bell (universal "notification" symbol) on a rounded
-  squircle — matches the PracticePro brand mark at status-bar size.
+    Capacitor smallIcon "ic_notification", Java
+    getIdentifier("ic_notification", "drawable", packageName).
+  - Also wired as the FCM DEFAULT icon via AndroidManifest meta-data
+    (com.google.firebase.messaging.default_notification_icon) and shipped
+    as ic_stat_practicepro.xml — an identical vector under the classic
+    stat-name — so either resource name resolves to the same mark.
+  - A VECTOR (not per-density PNGs) is deliberate: one source of truth
+    that renders crisp at every density the system asks for, with no
+    per-density PNG drift.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="#FFFFFF">
-    <!-- Bell body -->
+    android:viewportHeight="24">
+
+    <!-- Top block (100% white) with the P letter carved transparent and
+         the P counter carved back to solid — the brand "Top Block P". -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2C10.9,2 10,2.9 10,4V4.29C7.12,5.14 5,7.82 5,11V17L3,19V20H21V19L19,17V11C19,7.82 16.88,5.14 14,4.29V4C14,2.9 13.1,2 12,2ZM12,6C14.21,6 16,7.79 16,10V17H8V10C8,7.79 9.79,6 12,6Z" />
-    <!-- Bell clapper -->
+        android:fillType="evenOdd"
+        android:pathData="M5.25,12.75 C5.25,13.1642 5.5858,13.5 6,13.5 H18 C18.4142,13.5 18.75,13.1642 18.75,12.75 V3.75 C18.75,3.3358 18.4142,3 18,3 H6 C5.5858,3 5.25,3.3358 5.25,3.75 V12.75 Z M7.5,4.5 V12.75 H9.75 V9.75 H14.25 C15.75,9.75 16.5,8.625 16.5,6.75 C16.5,4.875 15.75,3.75 14.25,3.75 H7.5 Z M9.75,6 H14.25 C14.8125,6 15,6.5625 15,6.75 C15,6.9375 14.8125,7.5 14.25,7.5 H9.75 V6 Z" />
+
+    <!-- Middle block (80% alpha — brand depth) -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M9.5,21C9.5,22.1 10.4,23 11.5,23H12.5C13.6,23 14.5,22.1 14.5,21H9.5Z" />
+        android:fillAlpha="0.8"
+        android:pathData="M4.5,16.5 C4.5,16.9142 4.8358,17.25 5.25,17.25 H18.75 C19.1642,17.25 19.5,16.9142 19.5,16.5 V14.25 C19.5,13.8358 19.1642,13.5 18.75,13.5 H5.25 C4.8358,13.5 4.5,13.8358 4.5,14.25 V16.5 Z" />
+
+    <!-- Bottom block (60% alpha — brand depth) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.6"
+        android:pathData="M3.75,20.25 C3.75,20.6642 4.0858,21 4.5,21 H19.5 C19.9142,21 20.25,20.6642 20.25,20.25 V18 C20.25,17.5858 19.9142,17.25 19.5,17.25 H4.5 C4.0858,17.25 3.75,17.5858 3.75,18 V20.25 Z" />
 </vector>

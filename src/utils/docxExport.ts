@@ -35,11 +35,29 @@
  */
 
 import { ooxmlSectionProperties } from './pageFormat';
+import {
+    decodeDataUrl,
+    drawingXml,
+    imageKindFromBytes,
+    imageKindFromMime,
+    imageToken,
+    imageTokenRegex,
+    probeDimensions,
+    sizeEmu,
+    type DocxImage,
+    type ImageKind,
+    type ImageRef,
+} from './docxImages';
+import { footnoteReferenceXml, footnotesXml, FOOTNOTE_STYLES_XML, type DocxFootnote } from './docxFootnotes';
 
 export interface DocxExportOptions {
   title?: string;
   author?: string;
   firmName?: string;
+  /** Tracked changes (rebuild Phase 5): 'keep' writes real Word revisions
+   *  (w:ins / w:del) so the reviewer accepts/rejects in Word; 'accept' and
+   *  'reject' flatten the revisions into clean text before export. */
+  trackedChanges?: 'keep' | 'accept' | 'reject';
 }
 
 // ─── XML helpers ────────────────────────────────────────────────────────────
@@ -81,6 +99,9 @@ interface ParaOptions {
   indentLeft?: number;    // twips
   quote?: boolean;
   pageBreakBefore?: boolean;
+  /** Paragraph justification — blueprint documents use right-aligned case
+   *  numbers, franking blocks and date lines (voice→draftpro pipeline). */
+  align?: 'left' | 'center' | 'right' | 'both';
 }
 
 function paraXml(runs: string[], opts: ParaOptions = {}): string {
@@ -90,6 +111,7 @@ function paraXml(runs: string[], opts: ParaOptions = {}): string {
   if (opts.numbering !== undefined) {
     pPrParts.push(`<w:numPr><w:ilvl w:val="${opts.ilvl ?? 0}"/><w:numId w:val="${opts.numbering}"/></w:numPr>`);
   }
+  if (opts.align) pPrParts.push(`<w:jc w:val="${opts.align}"/>`);
   if (opts.indentLeft || opts.quote) {
     pPrParts.push(`<w:ind w:left="${opts.indentLeft ?? 720}" w:hanging="0"/>`);
   }
@@ -97,6 +119,17 @@ function paraXml(runs: string[], opts: ParaOptions = {}): string {
   const pPr = pPrParts.length > 0 ? `<w:pPr>${pPrParts.join('')}</w:pPr>` : '';
   const body = runs.length > 0 ? runs.join('') : '';
   return `<w:p>${pPr}${body}</w:p>`;
+}
+
+/** Paragraph justification from a block element's inline style or
+ *  data-align attribute (the AST renderer emits both). */
+function paraAlign(el: HTMLElement): ParaOptions['align'] {
+  const attr = (el.getAttribute('data-align') || '').toLowerCase();
+  if (attr === 'center' || attr === 'right' || attr === 'left' || attr === 'both') return attr;
+  const style = (el.getAttribute('style') || '').toLowerCase();
+  const m = /text-align\s*:\s*(center|right|left|both|justify)/.exec(style);
+  if (!m) return undefined;
+  return m[1] === 'justify' ? 'both' : (m[1] as ParaOptions['align']);
 }
 
 // ─── List registry (each top-level list gets a fresh numId) ─────────────────
@@ -108,6 +141,68 @@ interface ListKind { kind: 'ul' | 'ol'; numId: number }
 interface ConvertState {
   paragraphs: string[];
   lists: ListKind[];      // numbering.xml is generated from this at the end
+  /** Real hyperlink relationships (rebuild Phase 4). */
+  links: DocxLink[];
+  /** Numeric w:id for the next w:ins / w:del revision (Word requires numbers). */
+  nextRevisionId: number;
+  /** True when the document carried tracked changes (w:ins / w:del emitted). */
+  hasTrackedChanges: boolean;
+  /** Images registered during conversion (resolved into media parts at package time). */
+  images: ImageRef[];
+  /** Footnotes in document order (rebuild Phase 5) → footnotes.xml. */
+  footnotes: DocxFootnote[];
+}
+
+/** Wrap runs in a Word revision envelope (rebuild Phase 5). Deleted runs use
+ *  <w:delText> instead of <w:t>, exactly as Word writes them. */
+function revisionXml(state: ConvertState, kind: 'insert' | 'delete', el: HTMLElement, inner: string[]): string {
+  const id = state.nextRevisionId++;
+  state.hasTrackedChanges = true;
+  const author = escapeXml(el.getAttribute('data-author') || 'DraftPro');
+  const date = escapeXml(el.getAttribute('data-date') || new Date().toISOString());
+  const body = inner.join('');
+  if (kind === 'delete') {
+    const deletedRuns = body.replace(/<w:t(\s|>)/g, '<w:delText$1').replace(/<\/w:t>/g, '</w:delText>');
+    return `<w:del w:id="${id}" w:author="${author}" w:date="${date}">${deletedRuns}</w:del>`;
+  }
+  return `<w:ins w:id="${id}" w:author="${author}" w:date="${date}">${body}</w:ins>`;
+}
+
+/**
+ * Flatten tracked changes in an HTML string (rebuild Phase 5): 'accept' keeps
+ * insertions and drops deletions; 'reject' drops insertions and keeps the
+ * original (deleted) text. Untracked markup is untouched.
+ */
+export function flattenTrackedHtml(html: string, mode: 'accept' | 'reject'): string {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  const drop = mode === 'accept' ? 'delete' : 'insert';
+  const unwrap = mode === 'accept' ? 'insert' : 'delete';
+  container.querySelectorAll(`span[data-track="${drop}"]`).forEach((el) => el.remove());
+  container.querySelectorAll(`span[data-track="${unwrap}"]`).forEach((el) => {
+    const parent = el.parentNode;
+    if (!parent) return;
+    while (el.firstChild) parent.insertBefore(el.firstChild, el);
+    parent.removeChild(el);
+  });
+  return container.innerHTML;
+}
+
+/** Hyperlink registry for the document being exported (real <w:hyperlink>
+ *  rels — rebuild Phase 4: links are no longer flattened to underlined
+ *  plain text). */
+interface DocxLink {
+    id: string;
+    url: string;
+}
+
+function registerLink(state: ConvertState, url: string): string {
+    if (!state.links) state.links = [];
+    const existing = state.links.find((l) => l.url === url);
+    if (existing) return existing.id;
+    const id = `rIdH${state.links.length + 1}`;
+    state.links.push({ id, url });
+    return id;
 }
 
 const MAX_LIST_DEPTH = 4;
@@ -122,6 +217,8 @@ function convertChildren(parent: Node, flags: RunFlags, state: ConvertState, lis
 }
 
 function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: { numId?: number; ilvl: number }): void {
+  // DraftPro review furniture (the hidden comments store) never reaches Word.
+  if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute('data-comments-store')) return;
   if (node.nodeType === Node.TEXT_NODE) {
     // Top-level bare text: wrap into a paragraph (loose text between blocks).
     const text = node.textContent ?? '';
@@ -138,9 +235,14 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
     case 'p':
     case 'div': {
       if (isPageBreak(el)) { emitPageBreak(state); return; }
+      // The Nigerian court-process party row (voice→draftpro pipeline): a
+      // name at the left margin, one dotted leader, the designation in the
+      // right-hand column — mapped to the construct real pleadings use in
+      // Word: a RIGHT TAB STOP with a DOT LEADER at the text width.
+      if (el.getAttribute('data-type') === 'party-row') { emitPartyRow(el, flags, state); return; }
       // divs with block children recurse; plain divs act as paragraphs.
       if (hasBlockChild(el)) { convertChildren(el, flags, state, listCtx); return; }
-      emitSimpleParagraph(el, flags, state, {});
+      emitSimpleParagraph(el, flags, state, { align: paraAlign(el) });
       return;
     }
     case 'h1':
@@ -149,9 +251,11 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
     case 'h4':
     case 'h5':
     case 'h6': {
+      // Rebuild Phase 4: h4-h6 export as their own Word styles (were all
+      // flattened into Heading3), each keepNext + outline-leveled.
       const level = Number(tag[1]);
-      const style = level <= 1 ? 'Heading1' : level === 2 ? 'Heading2' : 'Heading3';
-      const runs = collectInline(el, { ...flags, bold: true });
+      const style = `Heading${level}` as 'Heading1' | 'Heading2' | 'Heading3' | 'Heading4' | 'Heading5' | 'Heading6';
+      const runs = collectInline(el, { ...flags, bold: true }, state);
       state.paragraphs.push(paraXml(runs, { style }));
       return;
     }
@@ -172,10 +276,10 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
       return;
     }
     case 'table':
-      state.paragraphs.push(tableXml(el, flags));
+      state.paragraphs.push(tableXml(el, flags, state));
       return;
     case 'blockquote': {
-      const runs = collectInline(el, { ...flags, italic: true });
+      const runs = collectInline(el, { ...flags, italic: true }, state);
       state.paragraphs.push(paraXml(runs.length ? runs : [runXml('', {})], { quote: true, indentLeft: 720 }));
       return;
     }
@@ -212,7 +316,7 @@ function convertListItem(li: HTMLElement, flags: RunFlags, state: ConvertState, 
       if (isPageBreak(cel)) { emitPageBreak(state); return; }
       // A paragraph inside a list item: merge its inline content into this
       // item's text (single w:p per item keeps Word's list behaviour sane).
-      runs.push(...collectInline(cel, flags));
+      runs.push(...collectInline(cel, flags, state));
       return;
     }
     runs.push(...collectInline(cel, flags));
@@ -232,11 +336,11 @@ function convertListItem(li: HTMLElement, flags: RunFlags, state: ConvertState, 
 }
 
 /** Inline content of an element as runs (no paragraph emission). */
-function collectInline(parent: Node, flags: RunFlags): string[] {
+function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): string[] {
   const runs: string[] = [];
-  const walk = (node: Node, current: RunFlags) => {
+  const walk = (node: Node, current: RunFlags, out: string[]) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      runs.push(...splitRunsText(node.textContent ?? '', current));
+      out.push(...splitRunsText(node.textContent ?? '', current));
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -247,42 +351,112 @@ function collectInline(parent: Node, flags: RunFlags): string[] {
       case 'b': case 'strong': next.bold = true; break;
       case 'i': case 'em': next.italic = true; break;
       case 'u': next.underline = true; break;
-      case 'sup': next.superscript = true; break;
+      case 'sup':
+        if (el.getAttribute('data-type') === 'footnote' && state) {
+          // Rebuild Phase 5: real Word footnote (footnotes.xml + reference).
+          state.footnotes.push({ id: state.footnotes.length + 1, content: el.getAttribute('data-content') || '' });
+          out.push(footnoteReferenceXml(state.footnotes.length));
+          return;
+        }
+        next.superscript = true;
+        break;
       case 'sub': next.subscript = true; break;
       case 'br':
-        runs.push('<w:r><w:br/></w:r>');
+        out.push('<w:r><w:br/></w:r>');
         return;
-      case 'a':
-        next.underline = true; // link text kept as underlined plain text
-        break;
+      case 'a': {
+        // Rebuild Phase 4: links export as REAL Word hyperlinks
+        // (w:hyperlink + document.xml.rels). Internal anchors (#) stay as
+        // underlined text — honest, no dead relationships.
+        const href = el.getAttribute('href') || '';
+        const inner: string[] = [];
+        el.childNodes.forEach((child) => walk(child, { ...next, underline: true }, inner));
+        if (href && !href.startsWith('#') && state) {
+          const id = registerLink(state, href);
+          out.push(`<w:hyperlink r:id="${id}">${inner.join('')}</w:hyperlink>`);
+        } else {
+          out.push(...inner);
+        }
+        return;
+      }
       case 'span': {
         if (isLegalPlaceholder(el)) {
           const label = el.getAttribute('data-label') || 'PLACEHOLDER';
-          runs.push(runXml(`[${label}]`, { ...next, bold: true }));
+          out.push(runXml(`[${label}]`, { ...next, bold: true }));
+          return;
+        }
+        const track = el.getAttribute('data-track');
+        if ((track === 'insert' || track === 'delete') && state) {
+          // Tracked change → real Word revision (w:ins / w:del).
+          const inner: string[] = [];
+          el.childNodes.forEach((child) => walk(child, next, inner));
+          out.push(revisionXml(state, track, el, inner));
           return;
         }
         break; // plain span: transparent
       }
       case 'img':
-        // Images: DOCX image embedding needs media parts + rels; emit an
-        // honest bracketed note instead of silently dropping the image.
-        runs.push(runXml('[image]', next));
+        // Rebuild Phase 4 (fidelity): images are embedded as real media
+        // parts. Conversion registers the image and leaves a token run; the
+        // package step resolves the bytes (data URL or fetched) and swaps
+        // the token for a <w:drawing>. Unresolvable images keep the honest
+        // bracketed note.
+        if (state) {
+          const src = el.getAttribute('src') || '';
+          if (src) {
+            const id = `img${state.images.length + 1}`;
+            const width = parseFloat(el.getAttribute('width') || '');
+            const height = parseFloat(el.getAttribute('height') || '');
+            state.images.push({ id, src, width: Number.isFinite(width) ? width : undefined, height: Number.isFinite(height) ? height : undefined });
+            out.push(runXml(imageToken(id), next));
+            return;
+          }
+        }
+        out.push(runXml('[image]', next));
         return;
       default:
-        if (isPageBreak(el)) { runs.push('<w:r><w:br w:type="page"/></w:r>'); return; }
+        if (isPageBreak(el)) { out.push('<w:r><w:br w:type="page"/></w:r>'); return; }
         break;
     }
-    el.childNodes.forEach((child) => walk(child, next));
+    el.childNodes.forEach((child) => walk(child, next, out));
   };
-  walk(parent, flags);
+  walk(parent, flags, runs);
   return runs;
 }
 
 /** A plain paragraph (p / text-only div): one w:p with inline runs. */
 function emitSimpleParagraph(el: HTMLElement, flags: RunFlags, state: ConvertState, opts: ParaOptions): void {
   if (isPageBreak(el)) { emitPageBreak(state); return; }
-  const runs = collectInline(el, flags);
+  const runs = collectInline(el, flags, state);
   state.paragraphs.push(paraXml(runs, opts));
+}
+
+/** The party-row div (Nigerian court-process party line): exported as the
+ *  construct real pleadings use in Word — ONE paragraph with a RIGHT TAB
+ *  STOP at the text width carrying a DOT LEADER, so the designation lands
+ *  flush right (under the right-aligned case number) and the leader is
+ *  Word's own uniform dotted rule, exactly like the on-screen geometry. */
+function emitPartyRow(el: HTMLElement, flags: RunFlags, state: ConvertState): void {
+  // A4 (11906 twips) minus two 25mm margins (2 × 1417) = 9072 twips of text.
+  const TAB_POS = 9072;
+  const designation =
+    el.getAttribute('data-designation') || el.getAttribute('data-capacity') || '';
+  // The party NAME is the row's FIRST child span (the renderer emits
+  // name-span | leader-span | designation-span; collecting the whole div
+  // would duplicate the designation text).
+  const nameEl = el.firstElementChild as HTMLElement | null;
+  const nameRuns = nameEl ? collectInline(nameEl, flags, state) : collectInline(el, flags, state);
+  const parts: string[] = [];
+  parts.push('<w:p>');
+  parts.push(
+    `<w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${TAB_POS}"/></w:tabs>` +
+    '<w:spacing w:after="120"/></w:pPr>'
+  );
+  if (nameRuns.length) parts.push(...nameRuns);
+  parts.push('<w:r><w:tab/></w:r>');
+  if (designation) parts.push(runXml(designation, flags));
+  parts.push('</w:p>');
+  state.paragraphs.push(parts.join(''));
 }
 
 function emitPageBreak(state: ConvertState): void {
@@ -330,26 +504,126 @@ function allocateList(state: ConvertState, kind: 'ul' | 'ol'): number {
 }
 
 // ─── Tables ─────────────────────────────────────────────────────────────────
+//
+// Rebuild Phase 4 (fidelity): the previous exporter emitted every cell at an
+// equal fixed width with no merges, no header repetition and no shading.
+// Word now receives:
+//   - <w:gridSpan> for colspan and <w:vMerge> restart/continue for rowspan
+//     (rowspan continuations are emitted as empty continuation cells);
+//   - <w:tblHeader/> on a leading th row so LONG TABLES REPEAT THEIR HEADER
+//     on every page in Word;
+//   - column widths from <colgroup>/<col> when the editor produced them
+//     (TipTap resizable tables), falling back to equal widths;
+//   - cell background shading and per-cell text alignment.
 
-function tableXml(table: HTMLElement, flags: RunFlags): string {
-  const rows = Array.from(table.querySelectorAll('tr'));
+/** Table content width in twips (A4 25mm margins ≈ 9026 twips). */
+const TABLE_CONTENT_TWIPS = 9026;
+
+function parseColWidth(el: Element, fallback: number): number {
+  const style = el.getAttribute('style') || '';
+  let m = /width:\s*([\d.]+)\s*%/.exec(style);
+  if (m) return Math.max(120, Math.round((parseFloat(m[1]) / 100) * TABLE_CONTENT_TWIPS));
+  m = /width:\s*([\d.]+)\s*px/i.exec(style);
+  if (m) return Math.max(120, Math.round(parseFloat(m[1]) * 15)); // 96dpi → twips
+  const w = parseInt(el.getAttribute('width') || '', 10);
+  if (!Number.isNaN(w) && w > 0) return w > 100 ? w : Math.round((w / 100) * TABLE_CONTENT_TWIPS);
+  return fallback;
+}
+
+function cellShading(el: HTMLElement): string {
+  const bg =
+    el.style?.backgroundColor ||
+    el.getAttribute('bgcolor') ||
+    (/background-color:\s*(#[0-9a-fA-F]{3,6}|rgb\([^)]+\))/.exec(el.getAttribute('style') || '') || [])[1] ||
+    '';
+  if (!bg || bg === 'transparent') return '';
+  let hex = bg.trim();
+  const rgb = /rgb\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)\)/.exec(hex);
+  if (rgb) {
+    hex =
+      '#' +
+      [1, 2, 3]
+        .map((i) => parseInt(rgb[i], 10).toString(16).padStart(2, '0'))
+        .join('');
+  }
+  if (hex.startsWith('#')) hex = hex.slice(1);
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return '';
+  return `<w:shd w:val="clear" w:color="auto" w:fill="${hex.toUpperCase()}"/>`;
+}
+
+function tableXml(table: HTMLElement, flags: RunFlags, state: ConvertState): string {
+  const rows = Array.from(table.querySelectorAll(':scope > thead > tr, :scope > tbody > tr, :scope > tr'));
   if (rows.length === 0) return paraXml([runXml('', {})], {});
 
-  const colCount = Math.max(...rows.map((r) => r.querySelectorAll('td,th').length), 1);
-  const gridCols = Array.from({ length: colCount }, () => '<w:gridCol w:w="' + Math.floor(9026 / colCount) + '"/>').join('');
+  // Column grid: honour <colgroup>/<col> widths; else equal split.
+  const colEls = Array.from(table.querySelectorAll(':scope > colgroup > col, :scope > col'));
+  const colCount = Math.max(
+    ...rows.map((row) => {
+      let n = 0;
+      for (const c of Array.from((row as HTMLElement).querySelectorAll(':scope > td, :scope > th'))) {
+        n += Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 50);
+      }
+      return n;
+    }),
+    1,
+  );
+  const equal = Math.floor(TABLE_CONTENT_TWIPS / colCount);
+  const gridWidths =
+    colEls.length === colCount
+      ? colEls.map((c) => parseColWidth(c, equal))
+      : Array.from({ length: colCount }, () => equal);
 
-  const seen = new Set<HTMLElement>();
+  // Per-column rowspan continuation bookkeeping.
+  const activeRowspans: number[] = Array.from({ length: colCount }, () => 0);
+  const mergeCell = (width: number, val: 'restart' | 'continue') =>
+    `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/><w:vMerge w:val="${val}"/></w:tcPr><w:p/></w:tc>`;
+  const emptyCell = (width: number) =>
+    `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
+
   const bodyRows: string[] = [];
-  for (const row of rows) {
-    seen.add(row as HTMLElement);
-    const cells = Array.from((row as HTMLElement).querySelectorAll('td,th'));
-    const rowXml = cells.map((cell, idx) => {
-      const isHeader = cell.tagName.toLowerCase() === 'th' || idx === 0;
-      const runs = collectInline(cell, { ...flags, bold: isHeader });
-      return `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9026 / colCount)}" w:type="dxa"/></w:tcPr><w:p>${runs.join('') || ''}</w:p></w:tc>`;
-    }).join('');
-    bodyRows.push(`<w:tr>${rowXml}</w:tr>`);
-  }
+  rows.forEach((row, rowIdx) => {
+    const cells = Array.from((row as HTMLElement).querySelectorAll(':scope > td, :scope > th'));
+    const isHeaderRow = rowIdx === 0 && cells.length > 0 && cells[0].tagName.toLowerCase() === 'th';
+    // Repeat the leading header row on every page in Word.
+    const rowPr = isHeaderRow ? '<w:trPr><w:tblHeader/></w:trPr>' : '';
+    const parts: string[] = [];
+    let col = 0;
+
+    for (const cell of cells) {
+      // Skip columns still occupied by a rowspan continuation from above.
+      while (col < colCount && activeRowspans[col] > 0) {
+        parts.push(mergeCell(gridWidths[col], 'continue'));
+        activeRowspans[col] -= 1;
+        col += 1;
+      }
+      if (col >= colCount) break; // over-full row: Word repairs gracefully
+      const colspan = Math.max(1, Math.min(parseInt(cell.getAttribute('colspan') || '1', 10) || 1, colCount - col));
+      const rowspan = Math.max(1, Math.min(parseInt(cell.getAttribute('rowspan') || '1', 10) || 1, 200));
+      const width = gridWidths.slice(col, col + colspan).reduce((a, b) => a + b, 0);
+      const isHeader = cell.tagName.toLowerCase() === 'th';
+      const shd = cellShading(cell as HTMLElement);
+      const align = paraAlign(cell as HTMLElement);
+      const runs = collectInline(cell, { ...flags, bold: isHeader || flags.bold }, state);
+      const vMerge = rowspan > 1 ? '<w:vMerge w:val="restart"/>' : '';
+      parts.push(
+        `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ''}${shd}${vMerge}</w:tcPr>` +
+        `<w:p>${runs.join('') || (align ? '' : '')}</w:p></w:tc>`,
+      );
+      for (let c = col; c < col + colspan; c++) activeRowspans[c] = rowspan - 1;
+      col += colspan;
+    }
+    // Trailing columns occupied by continuations (or empty grid padding).
+    while (col < colCount) {
+      if (activeRowspans[col] > 0) {
+        parts.push(mergeCell(gridWidths[col], 'continue'));
+        activeRowspans[col] -= 1;
+      } else {
+        parts.push(emptyCell(gridWidths[col]));
+      }
+      col += 1;
+    }
+    bodyRows.push(`<w:tr>${rowPr}${parts.join('')}</w:tr>`);
+  });
 
   return [
     '<w:tbl>',
@@ -358,7 +632,7 @@ function tableXml(table: HTMLElement, flags: RunFlags): string {
     '<w:bottom w:val="single" w:sz="4" w:color="cccccc"/><w:right w:val="single" w:sz="4" w:color="cccccc"/>',
     '<w:insideH w:val="single" w:sz="4" w:color="cccccc"/><w:insideV w:val="single" w:sz="4" w:color="cccccc"/>',
     '</w:tblBorders></w:tblPr>',
-    `<w:tblGrid>${gridCols}</w:tblGrid>`,
+    `<w:tblGrid>${gridWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`,
     bodyRows.join(''),
     '</w:tbl>',
     paraXml([runXml('', {})], {}), // spacer paragraph after the table (Word requirement)
@@ -410,11 +684,26 @@ ${nums}
  * list numbering allocation, heading styles, page breaks, placeholders)
  * are assertable without building a ZIP.
  */
-export function convertHtmlToOoxml(html: string): { paragraphs: string[]; lists: { kind: 'ul' | 'ol'; numId: number }[] } {
+export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions, 'trackedChanges'> = {}): {
+  paragraphs: string[];
+  lists: { kind: 'ul' | 'ol'; numId: number }[];
+  /** Real hyperlink relationships registered during conversion (rebuild
+   *  Phase 4) — consumed by exportHtmlToDocxBlob when writing document rels. */
+  links: DocxLink[];
+  /** True when w:ins / w:del revisions were emitted (rebuild Phase 5). */
+  hasTrackedChanges: boolean;
+  /** Images registered for embedding (rebuild Phase 4 fidelity). */
+  images: ImageRef[];
+  /** Footnotes in document order (rebuild Phase 5). */
+  footnotes: DocxFootnote[];
+} {
   // Parse into a detached container so conversion never touches the live DOM.
+  const source = options.trackedChanges && options.trackedChanges !== 'keep'
+    ? flattenTrackedHtml(html, options.trackedChanges)
+    : html;
   const container = document.createElement('div');
-  container.innerHTML = html;
-  const state: ConvertState = { paragraphs: [], lists: [] };
+  container.innerHTML = source;
+  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false, images: [], footnotes: [] };
   convertChildren(container, {}, state);
   return state;
 }
@@ -426,19 +715,77 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
 
   // V4: conversion is extracted (convertHtmlToOoxml) so the DOCX engine is
   // unit-testable without building a ZIP.
-  const state = convertHtmlToOoxml(html);
+  const state = convertHtmlToOoxml(html, { trackedChanges: options.trackedChanges });
 
-  const bodyContent = state.paragraphs.join('\n    ') || '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>';
   const numbering = numberingXml(state.lists);
   const hasNumbering = numbering !== '';
+
+  // ─── Images: resolve bytes, build media parts, swap tokens for drawings ──
+  const resolvedImages: DocxImage[] = [];
+  for (const ref of state.images) {
+    let bytes: Uint8Array | null = null;
+    let kind: ImageKind | null = null;
+    if (/^data:/i.test(ref.src)) {
+      const decoded = decodeDataUrl(ref.src);
+      if (decoded) {
+        bytes = decoded.bytes;
+        kind = imageKindFromMime(decoded.mime) || imageKindFromBytes(decoded.bytes);
+      }
+    } else if (/^https?:/i.test(ref.src) && typeof fetch === 'function') {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+        const res = await fetch(ref.src, { signal: controller?.signal });
+        if (timer) clearTimeout(timer);
+        if (res.ok) {
+          bytes = new Uint8Array(await res.arrayBuffer());
+          kind = imageKindFromMime(res.headers.get('content-type') || '') || imageKindFromBytes(bytes);
+        }
+      } catch {
+        bytes = null; // offline / blocked → honest [image] note below
+      }
+    }
+    if (bytes && kind && bytes.length > 0) {
+      const natural = probeDimensions(bytes, kind);
+      const { cx, cy } = sizeEmu(ref, natural);
+      const n = resolvedImages.length + 1;
+      const ext = kind === 'jpeg' ? 'jpeg' : kind;
+      resolvedImages.push({
+        rid: `rIdImg${n}`,
+        part: `media/image${n}.${ext}`,
+        kind,
+        bytes,
+        contentType: `image/${ext}`,
+        widthPx: cx,
+        heightPx: cy,
+      });
+    }
+  }
+  let bodyContent = state.paragraphs.join('\n    ') || '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>';
+  state.images.forEach((ref, i) => {
+    const img = resolvedImages[i];
+    if (img) {
+      bodyContent = bodyContent.replace(imageTokenRegex(ref.id), drawingXml(img, 1000 + i));
+    } else {
+      bodyContent = bodyContent.replace(imageTokenRegex(ref.id), escapeXml('[image]'));
+    }
+  });
+  const imageRels = resolvedImages
+    .map((img) => `\n  <Relationship Id="${img.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${img.part}"/>`)
+    .join('');
+  const imageContentTypes = [...new Set(resolvedImages.map((img) => img.contentType))]
+    .map((ct) => `\n  <Default Extension="${ct.replace('image/', '')}" ContentType="${ct}"/>`)
+    .join('');
+  resolvedImages.forEach((img) => zip.folder('word')!.file(img.part, img.bytes as any));
 
   // ─── [Content_Types].xml ──────────────────────────────────────────
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>${imageContentTypes}
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${hasNumbering ? `
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${state.footnotes.length ? `
+  <Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>` : ''}${hasNumbering ? `
   <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>` : ''}
 </Types>`;
   zip.file('[Content_Types].xml', contentTypes);
@@ -454,7 +801,8 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
   // A4 + 25mm margins from the shared page contract (was US Letter).
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
   <w:body>
     ${bodyContent}
     ${ooxmlSectionProperties()}
@@ -463,15 +811,25 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
   zip.folder('word')!.file('document.xml', documentXml);
 
   // ─── word/_rels/document.xml.rels ─────────────────────────────────
+  const hyperlinkRels = (state.links || [])
+    .map(
+      (l) => `
+  <Relationship Id="${l.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(l.url)}" TargetMode="External"/>`,
+    )
+    .join('');
   const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${hasNumbering ? `
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>` : ''}
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>` : ''}${state.footnotes.length ? `
+  <Relationship Id="rIdFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>` : ''}${hyperlinkRels}${imageRels}
 </Relationships>`;
   zip.folder('word/_rels')!.file('document.xml.rels', docRels);
 
   if (hasNumbering) {
     zip.folder('word')!.file('numbering.xml', numbering);
+  }
+  if (state.footnotes.length > 0) {
+    zip.folder('word')!.file('footnotes.xml', footnotesXml(state.footnotes));
   }
 
   // ─── word/styles.xml — Times New Roman 12pt base + Heading1-3 ─────
@@ -543,6 +901,56 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
       <w:sz w:val="24"/>
     </w:rPr>
   </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading4">
+    <w:name w:val="heading 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="140" w:after="30"/>
+      <w:outlineLvl w:val="3"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
+      <w:b/>
+      <w:sz w:val="24"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading5">
+    <w:name w:val="heading 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="120" w:after="30"/>
+      <w:outlineLvl w:val="4"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
+      <w:b/>
+      <w:sz w:val="22"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading6">
+    <w:name w:val="heading 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="120" w:after="20"/>
+      <w:outlineLvl w:val="5"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
+      <w:b/>
+      <w:i/>
+      <w:sz w:val="22"/>
+    </w:rPr>
+  </w:style>
+  ${FOOTNOTE_STYLES_XML}
 </w:styles>`;
   zip.folder('word')!.file('styles.xml', styles);
 

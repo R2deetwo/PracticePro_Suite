@@ -36,7 +36,11 @@ import { requireStaffCaller, requirePortalCaller, assertSameFirm } from "./calle
 // Called by every query + mutation. Throws if the firm doesn't have access.
 // Mirrors the frontend gate in useFeatures.ts → canUseEstateCommunity.
 // ════════════════════════════════════════════════════════════════════════
-async function hasEstateCommunityAccess(ctx: any, firmId: string): Promise<boolean> {
+// COMMAND CENTRE PHASE 2 (estate-ops audit §7.3, 2026-12-17): exported so
+// estateOperations.getEstateOpsOverview can soft-check the SAME entitlement
+// this module enforces (pending booking counts are only meaningful for
+// entitled firms). Behavior of the local callers is unchanged.
+export async function hasEstateCommunityAccess(ctx: any, firmId: string): Promise<boolean> {
   let firm: any = await ctx.db
     .query("firms")
     .filter((q: any) => q.eq(q.field("id"), firmId))
@@ -118,6 +122,9 @@ export const createAmenity = mutation({
     firmId: v.string(),
     sessionToken: v.optional(v.string()),
     name: v.string(),
+    // COMMAND CENTRE PHASE 2 (audit §7.4): optional estate binding. Absent
+    // = firm-wide amenity (legacy semantics).
+    propertyId: v.optional(v.string()),
     description: v.optional(v.string()),
     location: v.optional(v.string()),
     slotDurationMinutes: v.number(),
@@ -132,9 +139,18 @@ export const createAmenity = mutation({
     const auth = await requireEstateAdmin(ctx, args.userEmail, args.sessionToken);
     await requireEstateCommunityAccess(ctx, auth.firmId);
     const firmId = auth.firmId || args.firmId;
+    // COMMAND CENTRE PHASE 2: when an estate is named, it must be the firm's
+    // own — same binding rule every estate-scoped writer enforces.
+    if (args.propertyId) {
+      const estate: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+      if (!estate || String(estate.firmId) !== String(firmId)) {
+        throw new Error("Not authorized: that estate belongs to another firm.");
+      }
+    }
     const now = Date.now();
     return await ctx.db.insert("estate_amenities", {
       firmId,
+      propertyId: args.propertyId,
       name: args.name,
       description: args.description,
       location: args.location,
@@ -156,6 +172,8 @@ export const updateAmenity = mutation({
     amenityId: v.id("estate_amenities"),
     sessionToken: v.optional(v.string()),
     name: v.optional(v.string()),
+    // COMMAND CENTRE PHASE 2 (audit §7.4): optional estate binding on edit.
+    propertyId: v.optional(v.string()),
     description: v.optional(v.string()),
     location: v.optional(v.string()),
     slotDurationMinutes: v.optional(v.number()),
@@ -173,6 +191,16 @@ export const updateAmenity = mutation({
     const amenity = await ctx.db.get(args.amenityId);
     if (!amenity) throw new Error("Amenity not found");
     if (amenity.firmId !== auth.firmId) throw new Error("Not authorized");
+    // COMMAND CENTRE PHASE 2: an estate binding may only name the firm's own
+    // estate (absent arg = leave the stored binding untouched).
+    if (args.propertyId !== undefined) {
+      if (args.propertyId !== null && args.propertyId !== "") {
+        const estate: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+        if (!estate || String(estate.firmId) !== String(auth.firmId)) {
+          throw new Error("Not authorized: that estate belongs to another firm.");
+        }
+      }
+    }
     const { amenityId, userEmail, sessionToken: _st, ...updates } = args;
     const cleanUpdates: Record<string, any> = { updatedAt: Date.now() };
     for (const [k, v] of Object.entries(updates)) {
@@ -250,7 +278,10 @@ export const createBooking = mutation({
       amenityId: args.amenityId,
       residentUserId: auth.userId,
       residentName: auth.user?.name || "Resident",
-      propertyId: undefined,
+      // COMMAND CENTRE PHASE 2 (audit §7.2 C): estate slicing starts with the
+      // AMENITY's own binding — an estate-scoped amenity stamps its estate on
+      // the booking; a firm-wide amenity stays undefined (legacy semantics).
+      propertyId: (amenity as any).propertyId ?? undefined,
       unitId: undefined,
       bookingDate: args.bookingDate,
       slotStart: args.slotStart,
@@ -705,7 +736,9 @@ export const createBookingAsResident = mutation({
       amenityId: args.amenityId,
       residentUserId: user._id,
       residentName: (user as any).name || "Resident",
-      propertyId: undefined,
+      // COMMAND CENTRE PHASE 2 (audit §7.2 C): same estate stamp as the staff
+      // path — the amenity's binding, never a caller-supplied value.
+      propertyId: (amenity as any).propertyId ?? undefined,
       unitId: undefined,
       bookingDate: args.bookingDate,
       slotStart: args.slotStart,

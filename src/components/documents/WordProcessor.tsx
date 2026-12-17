@@ -4,7 +4,11 @@ import { useLocation } from 'react-router-dom';
 import { DraftProEditor, SaveControl } from './tiptap/DraftProEditor';
 import { ChevronLeftIcon as BackIcon, CheckIcon as SaveIcon } from '../../constants';
 import { useCoreState } from '../../contexts/CoreContext';
-import { draftSessionKey, loadDraftSession, saveDraftSession, clearDraftSession } from '../../utils/draftSession';
+import { draftSessionKey, loadDraftSession, saveDraftSession, clearDraftSession, resolveDraftSessionContent } from '../../utils/draftSession';
+import { useQuery } from 'convex/react';
+import { api } from '../../../convex/_generated/api';
+import { useAuth } from '../../contexts/AuthContext';
+import type { DraftBundle } from '../../legal/drafting/types';
 import { registerDraftTab } from '../../utils/draftTabs';
 import { readHashContext } from '../../utils/tabNavigation';
 import { getAndClearPendingDraft } from '../../utils/draftContentStore';
@@ -18,7 +22,8 @@ function extractCtx(result: ReturnType<typeof readHashContext>): Record<string, 
 }
 
 export const WordProcessor: React.FC = () => {
-    const { currentHistoryEntry, openModal, goBack, modal: activeModal } = useUI();
+    const { currentHistoryEntry, openModal, goBack, modal: activeModal, addToast } = useUI();
+    const { bearerToken } = useAuth();
     const location = useLocation();
     const { coreState } = useCoreState();
 
@@ -31,6 +36,10 @@ export const WordProcessor: React.FC = () => {
     const [sessionKey, setSessionKey] = useState('');
     const [resolvedCitations, setResolvedCitations] = useState<any[] | undefined>(undefined);
     const [resolvedMatterId, setResolvedMatterId] = useState<string | undefined>(undefined);
+    // VOICE → DRAFTPRO PIPELINE: the assembled bundle carried by the draft
+    // session (owner spec 2026-11-19, §7) — enables tabs, placeholder
+    // navigation and AST-first exports in the editor.
+    const [resolvedDraftBundle, setResolvedDraftBundle] = useState<DraftBundle | undefined>(undefined);
     // "Save & Close" (2026-09-23): armed by handleSaveForClose, consumed when
     // the save-to-vault modal (newDocument) finishes — by SAVE or CANCEL — so
     // the editor closes right after the user completes the save flow instead
@@ -49,6 +58,30 @@ export const WordProcessor: React.FC = () => {
     const lastSaveCommittedRef = useRef(false);
 
     const firmId = coreState.firmDetails?.id || '';
+
+    // Rebuild audit B-8 (§15.3): the vault row of the document this session
+    // edits, so a stale localStorage session can never resurrect over a newer
+    // repository save. Only SESSION-sourced content is ever replaced — content
+    // handed over by the carrier (ALOA / hash / memory) always wins.
+    const contentSourceRef = useRef<'context' | 'session' | 'vault' | 'none'>('none');
+    const [sessionKeyForGuard, setSessionKeyForGuard] = useState<string | null>(null);
+    const vaultQuery = useQuery(
+        api.myFunctions.getDocumentContent,
+        resolvedDocumentId && firmId
+            ? { documentId: resolvedDocumentId, firmId, sessionToken: (bearerToken ?? undefined) }
+            : 'skip',
+    );
+    useEffect(() => {
+        if (!vaultQuery || !firmId || !sessionKeyForGuard || contentSourceRef.current !== 'session') return;
+        const stored = loadDraftSession(firmId, sessionKeyForGuard);
+        const resolution = resolveDraftSessionContent({ stored, vault: { content: (vaultQuery as any).content ?? null, updatedAt: (vaultQuery as any).updatedAt ?? null } });
+        if (resolution.staleSession) {
+            contentSourceRef.current = 'vault';
+            setInitialContent(resolution.content);
+            setIsSaved(true);
+            addToast('A newer version of this document was saved to the repository — showing the saved version.', { type: 'info' });
+        }
+    }, [vaultQuery, firmId, sessionKeyForGuard, addToast]);
 
     useEffect(() => {
         // FIX 4: Canonical carrier read order:
@@ -85,9 +118,13 @@ export const WordProcessor: React.FC = () => {
         });
         setSessionKey(key);
 
-        // 4. localStorage draft session (recovery path)
+        // 4. localStorage draft session (recovery path). Carrier content
+        //    (ALOA / hash / memory) wins; a stored session is kept unless the
+        //    repository holds a NEWER save of the same document (guard above).
         const stored = firmId ? loadDraftSession(firmId, key) : null;
         const content = ctx.draftContent || stored?.content || '';
+        contentSourceRef.current = ctx.draftContent ? 'context' : stored?.content ? 'session' : 'none';
+        setSessionKeyForGuard(key.startsWith('draft:doc:') ? key : null);
         if (content) {
             setInitialContent(content);
             setIsSaved(false);
@@ -127,6 +164,7 @@ export const WordProcessor: React.FC = () => {
         // FIX 5b: citations — read from hash context → memory → localStorage
         const cites = ctx.citations || hashCtx.citations || stored?.citations || undefined;
         setResolvedCitations(cites);
+        setResolvedDraftBundle(stored?.draftBundle || undefined);
     }, [location.state, location.search, currentHistoryEntry, firmId]);
 
     // ─── Register with the tab manager (desktop only) ────────────────────
@@ -348,6 +386,7 @@ export const WordProcessor: React.FC = () => {
                     onSaveAndClose={handleSaveForClose}
                     linkedMatterId={resolvedMatterId}
                     citations={resolvedCitations ? { citations: resolvedCitations } : undefined}
+                    draftBundle={resolvedDraftBundle || null}
                 />
             </div>
         </div>

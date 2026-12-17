@@ -1,0 +1,127 @@
+/**
+ * Workspace app registry contract tests (Round 2).
+ *
+ * The launcher must respect the same product, role and plan gates as the
+ * Classic Sidebar — an Atrium-only firm must never see legal modules, and
+ * a Vega-only firm below Pro must see Financials as locked rather than
+ * hidden (the Sidebar's existing behaviour).
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  WORKSPACE_APPS,
+  appForView,
+  resolveWorkspaceApps,
+  searchWorkspaceApps,
+  AppVisibilityInput,
+} from '../../src/workspace/appRegistry';
+
+const BASE: AppVisibilityInput = {
+  isLegal: true,
+  hasPropertyFeatures: true,
+  canViewBilling: true,
+  canViewArchive: true,
+  canUseAdvancedBilling: true,
+  canUseReportGenerator: true,
+  isHighTier: true,
+  showAloaX: true,
+};
+
+const ids = (input: Partial<AppVisibilityInput>) =>
+  resolveWorkspaceApps({ ...BASE, ...input }).filter((app) => !app.hidden).map((app) => app.id);
+
+describe('workspace app registry', () => {
+  it('has unique ids and a unique launch view per app', () => {
+    const idSet = new Set(WORKSPACE_APPS.map((app) => app.id));
+    expect(idSet.size).toBe(WORKSPACE_APPS.length);
+    const viewSet = new Set(WORKSPACE_APPS.map((app) => app.view));
+    expect(viewSet.size).toBe(WORKSPACE_APPS.length);
+  });
+
+  it('shows every app to a Komplete firm with full entitlements', () => {
+    expect(ids({})).toContain('matters');
+    expect(ids({})).toContain('properties');
+    expect(ids({})).toContain('indexer');
+    expect(ids({}).length).toBe(WORKSPACE_APPS.length);
+  });
+
+  it('hides legal apps for a pure Atrium firm', () => {
+    const visible = ids({ isLegal: false });
+    expect(visible).not.toContain('matters');
+    expect(visible).not.toContain('documents');
+    expect(visible).not.toContain('research');
+    expect(visible).toContain('properties');
+    expect(visible).toContain('operations');
+  });
+
+  it('hides property apps for a pure Vega firm', () => {
+    const visible = ids({ hasPropertyFeatures: false });
+    expect(visible).not.toContain('properties');
+    expect(visible).not.toContain('operations');
+    expect(visible).toContain('matters');
+  });
+
+  it('hides Financials and Analytics when the role cannot view billing', () => {
+    const visible = ids({ canViewBilling: false });
+    expect(visible).not.toContain('billing');
+    expect(visible).not.toContain('reporting');
+  });
+
+  it('locks Financials for a Vega-only firm below Pro (never hides it)', () => {
+    const resolved = resolveWorkspaceApps({
+      ...BASE,
+      hasPropertyFeatures: false,
+      canUseAdvancedBilling: false,
+    });
+    const billing = resolved.find((app) => app.id === 'billing');
+    expect(billing?.hidden).toBe(false);
+    expect(billing?.locked).toBe(true);
+  });
+
+  it('never locks Financials for a property-capable firm', () => {
+    const resolved = resolveWorkspaceApps({
+      ...BASE,
+      hasPropertyFeatures: true,
+      canUseAdvancedBilling: false,
+    });
+    const billing = resolved.find((app) => app.id === 'billing');
+    expect(billing?.locked).toBe(false);
+  });
+
+  it('locks Analytics when the report generator is not entitled', () => {
+    const resolved = resolveWorkspaceApps({ ...BASE, canUseReportGenerator: false });
+    const reporting = resolved.find((app) => app.id === 'reporting');
+    expect(reporting?.hidden).toBe(false);
+    expect(reporting?.locked).toBe(true);
+  });
+
+  it('hides Archive when the role cannot view it', () => {
+    expect(ids({ canViewArchive: false })).not.toContain('archive');
+  });
+
+  it('hides ALOA-X unless the tier and the explicit opt-in both allow it', () => {
+    expect(ids({ isHighTier: false })).not.toContain('indexer');
+    expect(ids({ showAloaX: false })).not.toContain('indexer');
+    expect(ids({}).length).toBe(WORKSPACE_APPS.length);
+  });
+
+  it('maps detail views to their parent app', () => {
+    expect(appForView('matterDetail')?.id).toBe('matters');
+    expect(appForView('propertyDetail')?.id).toBe('properties');
+    expect(appForView('contactDetail')?.id).toBe('contacts');
+    expect(appForView('invoiceDetail')?.id).toBe('billing');
+    expect(appForView('documentDetail')?.id).toBe('documents');
+  });
+
+  it('returns undefined for views the launcher does not own', () => {
+    expect(appForView('editor')).toBeUndefined();
+    expect(appForView('quickCapture')).toBeUndefined();
+  });
+
+  it('searches label, description and keywords case-insensitively', () => {
+    const resolved = resolveWorkspaceApps(BASE);
+    expect(searchWorkspaceApps(resolved, 'invoice').map((a) => a.id)).toContain('billing');
+    expect(searchWorkspaceApps(resolved, 'CASE LAW').map((a) => a.id)).toContain('research');
+    expect(searchWorkspaceApps(resolved, 'zzz')).toHaveLength(0);
+    expect(searchWorkspaceApps(resolved, '   ')).toHaveLength(resolved.length);
+  });
+});

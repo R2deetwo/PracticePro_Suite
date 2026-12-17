@@ -10,6 +10,7 @@ import { useExecutionState } from '../../contexts/ExecutionContext';
 import { useFinanceState } from '../../contexts/FinanceContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { formatNaira, formatLargeNumber } from '../../utils/formatting';
+import Tooltip from '../Tooltip';
 import StatCard from '../StatCard';
 import TaxDisclaimer from './TaxDisclaimer';
 import NairaSymbol from '../NairaSymbol';
@@ -30,20 +31,22 @@ const RevenueVelocityChart: React.FC<{ data: { month: string; value: number }[] 
     return (
         <div className="h-64 flex gap-2 sm:gap-4 pt-8 pb-2">
             {data.map((item, index) => (
-                <div key={index} className="flex-1 flex flex-col items-center gap-2 group relative h-full">
-                    <div className="relative w-full bg-slate-100 dark:bg-zinc-700/50 rounded-t-lg flex items-end overflow-hidden flex-grow">
-                        <div
-                            className="w-full bg-primary-500 dark:bg-primary-600 group-hover:bg-primary-400 transition-all duration-700 ease-out rounded-t-lg relative"
-                            style={{ height: `${(item.value / maxValue) * 100}%` }}
-                        >
-                            {/* Shine effect */}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <div key={index} className="flex-1 flex flex-col items-center gap-2 h-full">
+                    {/* Tooltip — the shared viewport-safe primitive (2026-12-01
+                        anti-clipping sweep): portal-rendered + measured +
+                        clamped, so the first/last bar amounts never clip past
+                        the card edge. */}
+                    <Tooltip text={`₦${formatLargeNumber(item.value)}`}>
+                        <div className="relative w-full bg-slate-100 dark:bg-zinc-700/50 rounded-t-lg flex items-end overflow-hidden flex-grow">
+                            <div
+                                className="w-full bg-primary-500 dark:bg-primary-600 group-hover:bg-primary-400 transition-all duration-700 ease-out rounded-t-lg relative"
+                                style={{ height: `${(item.value / maxValue) * 100}%` }}
+                            >
+                                {/* Shine effect */}
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            </div>
                         </div>
-                    </div>
-                    {/* Tooltip */}
-                    <div className="absolute top-0 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-2xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-20 shadow-lg pointer-events-none">
-                        <NairaSymbol />{formatLargeNumber(item.value)}
-                    </div>
+                    </Tooltip>
                     <span className="text-2xs sm:text-xs text-slate-500 dark:text-zinc-400 font-medium truncate w-full text-center">{item.month}</span>
                 </div>
             ))}

@@ -33,10 +33,16 @@ const read = (...p: string[]) => readFileSync(join(__dirname, '..', '..', ...p),
 describe('R73 runtime: the ribbon canvas frame cap (HeroRibbons.tsx)', () => {
     const comp = read('src', 'components', 'HeroRibbons.tsx');
 
-    it('paints at most once per 33ms while ticking every rAF, accumulating skipped time', () => {
-        expect(comp).toContain('const FRAME_MIN_MS = 33');
-        expect(comp).toContain('acc += dt');
-        expect(comp).toContain('t += acc');
+    it('R82 (the glide pass): paints every rAF at tier 0 — the fixed frame cap is gone', () => {
+        // the fixed 100ms throttle (FRAME_MIN_MS) made 1px hairlines step
+        // at ~10 fps — strobing. Quality is now a TIER chosen by
+        // measurement (src/lib/ribbonPacer.ts): under load the pacer sheds
+        // pixels and lines first and only at the last tier caps the rate
+        // at ~30 fps. Time always advances (`t += dt`), painted or not, so
+        // motion never stops or jumps.
+        expect(comp).not.toContain('FRAME_MIN_MS');
+        expect(comp).toContain('createPacer(0)');
+        expect(comp).toContain('t += dt');
         // the rAF still reschedules every frame (resume/pause timing unchanged)
         expect(comp).toContain('raf = requestAnimationFrame(tick);');
     });
@@ -65,8 +71,8 @@ describe('R73 runtime: the shared seam pass (MarqueeSection.tsx)', () => {
         expect(sec).toContain('seamJobs.delete(job);');
     });
 
-    it('the R72 docked marquee strip is untouched (h-12, hairline, navy)', () => {
-        expect(sec).toContain('relative h-12 overflow-hidden border-t border-white/10 bg-[#050B18]');
+    it('the R72 docked marquee strip is docked (h-12, hairline, the hero ground — 2026-12-12: ivory)', () => {
+        expect(sec).toContain('relative h-12 overflow-hidden border-t border-[#11181C]/10 bg-[#F7F8F6]');
     });
 });
 
@@ -175,13 +181,12 @@ describe('R73 load: heavy libraries load on first use', () => {
 
     it('the AI SDK (@google/genai) is not statically imported by any entry-reachable module', () => {
         // entry-reachable set: geminiService + IngestionAgent + useResearch +
-        // audioUtils + the tax agent (all reached from App's static graph).
+        // audioUtils (all reached from App's static graph).
         // `import type` lines are fine — they erase at build time.
         const valueImport = /^\s*import\s+(?!type\s)[^;'\"]*from\s*["']@google\/genai["']/m;
         for (const f of [
             ['src', 'services', 'geminiService.ts'],
             ['src', 'agents', 'IngestionAgent.ts'],
-            ['src', 'agents', 'NigerianTaxComplianceAgent.ts'],
             ['src', 'hooks', 'useResearch.ts'],
             ['src', 'utils', 'audioUtils.ts'],
         ]) {

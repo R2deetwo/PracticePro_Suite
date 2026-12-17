@@ -77,23 +77,81 @@ export function isPushRegistered(): boolean {
 }
 
 /**
- * ensureNotificationChannels — Creates the four Android notification
- * channels WITHOUT requesting permission first (channel creation is always
+ * ensureNotificationChannels — Creates the Android notification channels
+ * WITHOUT requesting permission first (channel creation is always
  * allowed; only DISPLAYING notifications needs permission on Android 13+).
  *
  * This must run before FCM registration: background FCM pushes target the
- * channel ids the server derives (practicepro-messages / -tasks / -signups
- * / -general), and Android 8+ SILENTLY DROPS any notification posted to a
- * channel that doesn't exist yet.
+ * channel ids the server derives (practicepro-messages / -reminders /
+ * -tasks / -signups / -watchdog / -general), and Android 8+ SILENTLY
+ * DROPS any notification posted to a channel that doesn't exist yet.
  *
- * Idempotent: re-creating an existing channel is a no-op.
+ * Idempotent: re-creating an existing channel is a no-op FOR SOUND AND
+ * IMPORTANCE (both freeze on first creation — the user's choices win);
+ * the NAME and DESCRIPTION below ARE refreshed on re-create, so renaming
+ * a category here updates the phone's settings screen on next boot.
+ *
+ * OWNER REQUEST (2026-12-11): per-category sound selection. The four
+ * user-facing categories are Messages / Court & Diary Reminders / Tasks
+ * & Obligations / General Alerts — each its own channel so the user can
+ * give each a different sound in Android's per-channel settings
+ * (Settings → Notification Sounds deep-links there; see
+ * src/plugins/notificationChannels.ts).
  */
 export async function ensureNotificationChannels(): Promise<void> {
     if (!Capacitor.isNativePlatform()) return;
     try {
+        // ── UNIFIED PASS (2026-12-15): the four semantic categories, each
+        // importance 4 (HIGH) so Android allows custom sounds + heads-up.
+        // These carry all new traffic; the legacy practicepro-* channels
+        // below keep existing (idempotent creation) so in-flight pushes
+        // from before the cutover still land instead of being dropped.
+        await LocalNotifications.createChannel({
+            id: 'team_messages',
+            name: 'Team Messages',
+            description: 'Team DMs and internal mentions',
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1, // PUBLIC
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        await LocalNotifications.createChannel({
+            id: 'client_resident',
+            name: 'Clients & Residents',
+            description: "Clients' and residents' portal messages and SentryPass requests",
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        await LocalNotifications.createChannel({
+            id: 'matters_deadlines',
+            name: 'Matters & Deadlines',
+            description: 'Court hearings, deadlines and tasks',
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        await LocalNotifications.createChannel({
+            id: 'system_general',
+            name: 'General & System Alerts',
+            description: 'General and system alerts',
+            importance: 4, // HIGH — Android only allows custom sounds on HIGH-importance channels
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
+        // ── LEGACY CHANNELS (pre-2026-12-15 routing) — kept alive so any
+        // push dispatched before the cutover still posts instead of being
+        // silently dropped by Android 8+. No new traffic routes here.
         await LocalNotifications.createChannel({
             id: 'practicepro-messages',
-            name: 'Messages',
+            name: 'Messages (legacy)',
             description: 'New messages from clients, residents, and team members',
             importance: 5, // MAX — sound + heads-up + vibration
             visibility: 1, // PUBLIC
@@ -101,9 +159,21 @@ export async function ensureNotificationChannels(): Promise<void> {
             vibration: true,
         });
 
+        // 2026-12-11: court dates and diary/event reminders get their own
+        // channel — a hearing deserves a different sound from a chore.
+        await LocalNotifications.createChannel({
+            id: 'practicepro-reminders',
+            name: 'Court & Diary Reminders',
+            description: 'Court dates, hearings, and calendar/diary event reminders',
+            importance: 4, // HIGH — sound + heads-up + vibration
+            visibility: 1,
+            sound: isSoundEnabled() ? 'notification.wav' : undefined,
+            vibration: true,
+        });
+
         await LocalNotifications.createChannel({
             id: 'practicepro-tasks',
-            name: 'Tasks & Deadlines',
+            name: 'Tasks & Obligations',
             description: 'Task assignments, deadline reminders, and overdue alerts',
             importance: 4, // HIGH — sound + heads-up + vibration
             visibility: 1,
@@ -127,9 +197,9 @@ export async function ensureNotificationChannels(): Promise<void> {
 
         await LocalNotifications.createChannel({
             id: 'practicepro-general',
-            name: 'General Notifications',
+            name: 'General Alerts',
             description: 'Other PracticePro notifications',
-            importance: 3, // HIGH — default
+            importance: 3, // DEFAULT — sound, no heads-up
             visibility: 1,
             sound: isSoundEnabled() ? 'notification.wav' : undefined,
             vibration: true,
@@ -221,35 +291,56 @@ export async function registerForNotifications(): Promise<boolean> {
 
 /**
  * Determine which notification channel to use based on the notification type.
- * Mirrors channelForType() in convex/pushNotificationsNode.ts — keep in sync.
+ * Mirrors channelForType() in convex/pushNotificationsNode.ts and
+ * channelForType() in PracticeProMessagingService.java — keep in sync.
  * (2026-09-14: chat_message / portal_* types added; task_assignment moved to
  * the TASKS channel where it belongs — it was previously miscategorized onto
  * the messages channel. Round 2: growth events (signups/leads/subscriptions)
- * and support-thread feedback_* types added.)
+ * and support-thread feedback_* types added. 2026-12-11: court/diary
+ * reminder types moved to their own practicepro-reminders channel.)
  */
-function getChannelForType(type?: string): string {
-    // Growth events (founder watchlist)
+export function getChannelForType(type?: string): string {
+    // ── UNIFIED PASS (2026-12-15): the four semantic categories. Kept in
+    // sync with channelForType() in convex/pushNotificationsNode.ts and
+    // channelForType() in PracticeProMessagingService.java + the
+    // ANDROID_SOUND_CATEGORIES card in NotificationSettings.tsx
+    // (tests/unit/notificationChannelsParity.test.ts pins the parity).
+    // Team DMs & internal mentions.
+    if (
+        type === 'chat_message' || type === 'message' || type === 'team_mention' ||
+        type === 'internal_mention' || type === 'automation_digest'
+    ) return 'team_messages';
+    // Clients' & residents' portal messages + SentryPass requests +
+    // resident-facing maintenance lifecycle.
+    if (
+        type === 'portal_reply' || type === 'portal_message' || type === 'portal_new_message' ||
+        type === 'incoming_message' || type === 'portal_maintenance_ticket' ||
+        type === 'portal_service_request' || type === 'maintenance_status' ||
+        type === 'sentry_pass_request' || type === 'visitor_arrival' || type === 'security'
+    ) return 'client_resident';
+    // Court hearings, deadlines & tasks.
+    if (
+        type === 'court_reminder' || type === 'event_reminder' ||
+        type === 'calendar_reminder' || type === 'court_date' ||
+        type === 'diary_reminder' || type === 'task' || type === 'task_assignment' ||
+        type === 'deadline' || type === 'overdue'
+    ) return 'matters_deadlines';
+    // Aloa X watchdog + founder security alerts (2026-11-19) — stays its own
+    // founder-console channel, importance MAX, above the four user categories.
+    if (
+        type === 'alox_alert' || type === 'alox_resolved' || type === 'alox_test' ||
+        type === 'founder_login' || type === 'founder_login_failed' ||
+        type === 'founder_login_locked'
+    ) return 'practicepro-watchdog';
+    // Growth events (founder watchlist) — founder-console channel.
     if (
         type === 'new_signup' || type === 'signup' || type === 'new_org' ||
         type === 'new_firm' || type === 'sales_lead' || type === 'addon_request' ||
         type === 'subscription' || type === 'subscription_payment' ||
         type === 'trial_started'
     ) return 'practicepro-signups';
-    if (
-        type === 'message' || type === 'chat_message' || type === 'portal_reply' ||
-        type === 'portal_message' || type === 'portal_new_message' ||
-        type === 'incoming_message' || type === 'feedback_user_reply' ||
-        type === 'feedback_reply' || type === 'feedback_new' ||
-        type === 'feedback_issue' || type === 'feedback_auto_reply' ||
-        // Automation digest (2026-09-14) — matches server channelForType.
-        type === 'automation_digest'
-    ) return 'practicepro-messages';
-    if (
-        type === 'task' || type === 'task_assignment' || type === 'deadline' ||
-        type === 'overdue' || type === 'portal_maintenance_ticket' ||
-        type === 'portal_service_request' || type === 'maintenance_status'
-    ) return 'practicepro-tasks';
-    return 'practicepro-general';
+    // Everything else — general & system alerts.
+    return 'system_general';
 }
 
 // ─── Smart grouping (2026-09-14) ─────────────────────────────────────────────
@@ -306,12 +397,16 @@ export async function showLocalNotification(opts: {
     body: string;
     id?: number;
     type?: string;
+    /** Explicit channel override — used by the Settings → Notification
+     *  Sounds previews, which must land on the EXACT channel the user is
+     *  previewing (not whatever getChannelForType would derive). */
+    channelId?: string;
     extraData?: Record<string, any>;
 }): Promise<void> {
     if (!Capacitor.isNativePlatform()) return;
 
     try {
-        const channelId = getChannelForType(opts.type);
+        const channelId = opts.channelId || getChannelForType(opts.type);
         // Smart grouping: stable id per conversation so re-displays REPLACE the
         // tray row instead of stacking (see block comment above). Non-conversation
         // notifications keep unique Date.now() ids.

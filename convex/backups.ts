@@ -11,7 +11,8 @@
  * off-Convex copies of your entire database.
  *
  * WHAT IT DOES:
- *   1. Reads every table in the Convex database (72 tables)
+ *   1. Reads every table in the Convex database (135 tables — the full
+ *      schema inventory, audited 2026-11-22)
  *   2. Serializes all documents to a single JSON blob
  *   3. Compresses with gzip
  *   4. Uploads to GitHub (if GITHUB_BACKUP_TOKEN is set)
@@ -30,37 +31,88 @@
  *     TELEGRAM_BOT_TOKEN     — bot token from @BotFather
  *     TELEGRAM_BACKUP_CHAT_ID — chat ID of the private channel (negative number)
  *
- * If a target's env vars are missing, it silently skips. The app still works.
+ * If a target's env vars are missing, it records one `none` row per run
+ * (target "none", success false) so the pipeline's firing stays visible;
+ * the ALOA X watchdog reads the env vars directly and shows an honest
+ * "NOT CONFIGURED" info state — no false "backup failed" alarms. The
+ * app still works either way.
  *
  * COST: $0/month — GitHub private repos are free, Telegram cloud is free.
  */
 
-import { internalAction, mutation, query, internalQuery, internalMutation } from "./_generated/server";
+import { internalAction, action, mutation, query, internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { requireFounder } from "./founderMetrics";
+import { logError } from "./observability";
 
-// ─── Table list — all 72 tables from schema.ts ────────────────────────────
+// ─── Table list — every table in convex/schema.ts (2026-11-22 audit) ──────
+// FOUNDER AUDIT ("document what exact data this job is intended to back
+// up"): the original list had 72 tables and had drifted — 63 newer tables
+// were silently excluded, including the ENTIRE Legal KB (judgments,
+// instruments, chunks, artifacts, queue, seeds), the Aloa X watchdog
+// (alerts/state/login events), sessions, push tokens, wallets, trust
+// transactions, reconciliation reports and the estate/visitor stack.
+// This list is now the complete schema inventory (135 tables), grouped by
+// domain so future drift is easy to spot. `legal_raw_artifacts` rows are
+// metadata only — the artifact BYTES live in Convex file storage, which
+// table reads cannot export (an honest boundary: the parse cache is
+// re-fetchable from source URLs; the structured data IS backed up).
 const ALL_TABLES = [
-  "firms", "users", "matters", "contacts", "tasks", "documents", "workflows",
-  "leads", "notifications", "invoices", "events", "timeEntries", "expenses",
-  "firmActivity", "chatMessages", "chatConversations", "noteNotebooks",
-  "notePages", "eventTypes", "contactCategories", "documentCategories",
-  "checklistTemplates", "documentTemplates", "documentTemplateCategories",
-  "externalCounselInvites", "automationRules", "intakeForms",
-  "documentGenerationMetadata", "clientMessages", "archive",
-  "researchNotebooks", "researchSources", "researchMessages",
-  "researchAnalysisResults", "presence", "properties", "tenancies",
-  "memories", "aloaConversations", "aloaMessages", "analytics_events",
-  "usage_snapshots", "firm_health_scores", "user_feedback", "legal_modules",
-  "statutes", "firm_licenses", "ledger_entries", "service_charges",
-  "leads_pipeline", "automation_logs", "atrium_inbound_messages",
-  "index_checkpoints", "module_usage_logs", "aloa_documents",
-  "sales_inquiries", "service_request_types", "client_service_requests",
-  "maintenance_tickets", "portal_invites", "scheduled_messages",
-  "portal_conversations", "portal_messages", "payment_proofs",
-  "portal_settings", "portal_notices", "notification_preferences",
-  "proactive_insights", "conversation_summaries", "audit_logs",
-  "invoice_outbox", "backup_log",
+  // Core workspace
+  "firms", "users", "contacts", "matters", "matterStageHistory", "tasks",
+  "documents", "workflows", "events", "eventTypes", "timeEntries", "expenses",
+  "leads", "notifications", "invoices", "archive", "contactCategories",
+  "documentCategories", "checklistTemplates", "documentTemplates",
+  "documentTemplateCategories", "externalCounselInvites", "intakeForms",
+  "documentGenerationMetadata", "conflict_checks", "feature_flags",
+  "termsAcceptance", "impersonation_tokens", "rateLimits",
+  // Messaging & portals
+  "presence", "chatMessages", "chatConversations", "clientMessages", "portal_conversations",
+  "portal_messages", "portal_invites", "portal_notices", "portal_settings",
+  "scheduled_messages", "message_opt_outs", "atrium_inbound_messages",
+  "notification_preferences", "app_notifications",
+  // Notes & research
+  "noteNotebooks", "notePages", "researchNotebooks", "researchSources",
+  "researchMessages", "researchAnalysisResults",
+  // AI & voice
+  "memories", "aloaConversations", "aloaMessages", "aloa_documents",
+  "ai_output_logs", "conversation_summaries", "proactive_insights",
+  "voiceCaptures", "voiceSnippets", "voiceDictionary",
+  // Legal knowledge base (the autonomous corpus)
+  "legal_scrape_queue", "legal_raw_artifacts", "legal_judgments",
+  "legal_instruments", "legal_chunks", "legal_query_cache",
+  "legal_seed_sources", "legal_engine_state",
+  "statutes", "legal_modules", "instruments", "instrument_provisions",
+  "instrument_changes", "court_forms", "authorityLibrary",
+  // Property (Atrium)
+  "properties", "tenancies", "service_charges", "maintenance_tickets",
+  "client_service_requests", "service_request_types", "payment_proofs",
+  "property_relationships", "relationship_types", "resident_wallets",
+  "wallet_transactions", "trust_transactions", "estate_amenities",
+  "estate_amenity_bookings", "estate_bulletins", "estate_service_providers",
+  "visitor_tokens",
+  // Money
+  "ledger_entries", "charge_types", "financial_counters",
+  "financial_audit_log", "financial_reconciliation_reports",
+  "reconciliation_matches", "invoice_outbox", "paystackEvents",
+  "refundRequests", "organization_payout_details",
+  // Automation & growth
+  "automationRules", "automation_workflows", "automation_dispatch_log",
+  "automation_logs", "automation_unit_opt_outs", "leads_pipeline",
+  "sales_inquiries", "subscriptionRequests", "subscriptionAddons",
+  "firm_licenses", "firm_health_scores", "usage_snapshots",
+  "analytics_events", "module_usage_logs", "index_checkpoints",
+  "user_feedback", "institutions",
+  // WhatsApp
+  "whatsapp_settings", "whatsapp_templates", "whatsapp_template_mappings",
+  // Security & observability
+  "sessions", "user_push_tokens", "blockedIps", "suspendedUsers",
+  "securityEvents", "sentry_arrival_requests", "audit_logs",
+  "error_events", "alox_alerts", "alox_state", "founder_login_events",
+  "table_size_records", "firmActivity",
+  // Self-reference (the backup ledger itself)
+  "backup_log",
 ] as const;
 
 // ─── Config helpers ──────────────────────────────────────────────────────
@@ -82,17 +134,27 @@ function getTelegramConfig() {
 // ─── Gzip compression ────────────────────────────────────────────────────
 // Uses Web APIs (TextEncoder, CompressionStream, Response) which are
 // available in the Convex actions runtime.
-async function gzip(data: string): Promise<ArrayBuffer> {
+/** Compress with gzip when the runtime supports CompressionStream.
+ *  LIVE-AUDIT FIX (2026-11-22): Convex's V8 isolate does NOT expose
+ *  CompressionStream — the first real run of this pipeline (targets
+ *  configured) crashed with "CompressionStream is not defined", proving
+ *  the gzip path had never been exercisable. Fallback: upload the RAW
+ *  JSON bytes with an honest .json extension — the export is complete
+ *  either way; only the wire size differs. */
+async function maybeGzip(data: string): Promise<{ bytes: ArrayBuffer; ext: "json.gz" | "json" }> {
   const encoder = new TextEncoder();
   const encoded = encoder.encode(data);
+  if (typeof (globalThis as any).CompressionStream === "undefined") {
+    return { bytes: encoded.slice().buffer, ext: "json" };
+  }
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(encoded);
       controller.close();
     },
   });
-  const compressed = stream.pipeThrough(new CompressionStream("gzip"));
-  return await new Response(compressed).arrayBuffer();
+  const compressed = stream.pipeThrough(new (globalThis as any).CompressionStream("gzip"));
+  return { bytes: await new Response(compressed).arrayBuffer(), ext: "json.gz" };
 }
 
 // ArrayBuffer → base64 (for GitHub API)
@@ -257,21 +319,31 @@ export const runBackup = internalAction({
     const telegramConfig = getTelegramConfig();
 
     if (!githubConfig && !telegramConfig) {
+      // 2026-11-22: the job FIRES but has nowhere to send data. Record
+      // that fact (target "none", success false) so the founder can see
+      // the pipeline is alive but unconfigured — the ALOA X watchdog
+      // separately reads the env vars and shows the honest "NOT
+      // CONFIGURED" state instead of "never completed". Old "none" rows
+      // are pruned to the last 7 (a week's evidence is plenty).
+      try {
+        await ctx.runMutation(internal.backups.recordUnconfiguredRun, {});
+      } catch (e: any) {
+        console.warn("[Backup] Could not record the unconfigured run:", e?.message);
+      }
       return { success: false, reason: "NO_TARGETS_CONFIGURED" };
     }
 
     const now = new Date();
     const dateStr = now.toISOString().split("T")[0]; // YYYY-MM-DD
     const timeStr = now.toISOString().split("T")[1].split(".")[0].replace(/[:]/g, ""); // HHMMSS
-    const backupKey = `${dateStr}/convex-backup-${timeStr}.json.gz`;
 
-    // ─── Export each table ──────────────────────────────────────────────
+    // ─── Export each table (paginated so large tables never hit 16MB/32k limit) ─
     const exportData: Record<string, any> = {
       _metadata: {
         exportedAt: now.toISOString(),
-        convexDeployment: "gregarious-malamute-537",
+        convexDeployment: process.env.CONVEX_CLOUD_URL || "practicepro-prod",
         tableCount: ALL_TABLES.length,
-        version: 2,
+        version: 3,
       },
     };
 
@@ -280,46 +352,85 @@ export const runBackup = internalAction({
 
     for (const tableName of ALL_TABLES) {
       try {
-        const docs: any[] = await ctx.runQuery(internal.backups.getAllDocuments, { tableName });
+        const docs: any[] = [];
+        let cursor: string | null = null;
+        let isDone = false;
+        let pages = 0;
+        const MAX_PAGES_PER_TABLE = 40; // up to 10,000 docs/table safely bounded
+        while (!isDone && pages < MAX_PAGES_PER_TABLE) {
+          const page: { page: any[]; isDone: boolean; continueCursor: string } =
+            await ctx.runQuery(internal.backups.getTablePage, {
+              tableName,
+              cursor: cursor ?? undefined,
+            });
+          docs.push(...page.page);
+          cursor = page.continueCursor;
+          isDone = page.isDone;
+          pages++;
+        }
         exportData[tableName] = docs;
         totalDocs += docs.length;
-        const tableBytes = JSON.stringify(docs).length;
-        totalBytes += tableBytes;
+        totalBytes += JSON.stringify(docs).length;
       } catch (err: any) {
         console.error(`[Backup] Failed to export ${tableName}:`, err.message);
         exportData[tableName] = { _error: err.message, _exported: false };
       }
     }
 
-    // ─── Serialize + compress ──────────────────────────────────────────
+    // ─── Compress (Node zlib.gzipSync) + upload ────────────────────────
     const jsonStr = JSON.stringify(exportData);
-    const compressed = await gzip(jsonStr);
-    const compressedSize = compressed.byteLength;
+    const backupKeyBase = `${dateStr}/convex-backup-${timeStr}`;
+    let uploadOutcome: any;
+    try {
+      uploadOutcome = await ctx.runAction((internal as any).backupsNode.compressAndUploadBackup, {
+        jsonStr,
+        backupKeyBase,
+        github: githubConfig || undefined,
+        telegram: telegramConfig || undefined,
+      });
+    } catch (nodeErr: any) {
+      // Fallback to V8 uncompressed upload if Node action fails
+      const { bytes: compressed, ext } = await maybeGzip(jsonStr);
+      const fallbackKey = `${backupKeyBase}.${ext}`;
+      uploadOutcome = {
+        backupKey: fallbackKey,
+        compressedBytes: compressed.byteLength,
+        github: githubConfig
+          ? await uploadToGitHub(githubConfig, compressed, fallbackKey)
+              .then((r) => ({ success: true, sha: r.sha, url: r.url }))
+              .catch((e: any) => ({ success: false, error: String(e?.message || e) }))
+          : undefined,
+        telegram: telegramConfig
+          ? await uploadToTelegram(telegramConfig, compressed, fallbackKey)
+              .then((r) => ({ success: true, messageId: r.messageId }))
+              .catch((e: any) => ({ success: false, error: String(e?.message || e) }))
+          : undefined,
+      };
+    }
 
+    const backupKey = uploadOutcome.backupKey;
+    const compressedSize = uploadOutcome.compressedBytes;
     const results: any = { backupKey, totalDocs, rawBytes: totalBytes, compressedBytes: compressedSize, targets: {} };
+    let anySucceeded = false;
 
-    // ─── Upload to GitHub ──────────────────────────────────────────────
-    if (githubConfig) {
-      try {
-        const ghResult = await uploadToGitHub(githubConfig, compressed, backupKey);
+    if (githubConfig && uploadOutcome.github) {
+      if (uploadOutcome.github.success) {
+        anySucceeded = true;
         await ctx.runMutation(internal.backups.logBackup, {
           target: "github",
           backupKey,
-          externalId: ghResult.sha,
-          fileUrl: ghResult.url,
+          externalId: uploadOutcome.github.sha || "",
+          fileUrl: uploadOutcome.github.url || "",
           sizeBytes: compressedSize,
           success: true,
         });
-        results.targets.github = { success: true, url: ghResult.url };
-
-        // Cleanup old backups
+        results.targets.github = { success: true, url: uploadOutcome.github.url };
         try {
           await cleanupOldGitHubBackups(githubConfig, 30, ctx);
         } catch (err: any) {
           console.warn(`[Backup] GitHub cleanup failed (non-fatal):`, err.message);
         }
-      } catch (err: any) {
-        console.error(`[Backup] GitHub upload failed:`, err.message);
+      } else {
         await ctx.runMutation(internal.backups.logBackup, {
           target: "github",
           backupKey,
@@ -327,34 +438,30 @@ export const runBackup = internalAction({
           fileUrl: "",
           sizeBytes: compressedSize,
           success: false,
-          error: err.message,
+          error: uploadOutcome.github.error,
         });
-        results.targets.github = { success: false, error: err.message };
+        results.targets.github = { success: false, error: uploadOutcome.github.error };
       }
     }
 
-    // ─── Upload to Telegram ────────────────────────────────────────────
-    if (telegramConfig) {
-      try {
-        const tgResult = await uploadToTelegram(telegramConfig, compressed, backupKey);
+    if (telegramConfig && uploadOutcome.telegram) {
+      if (uploadOutcome.telegram.success) {
+        anySucceeded = true;
         await ctx.runMutation(internal.backups.logBackup, {
           target: "telegram",
           backupKey,
-          externalId: tgResult.messageId,
+          externalId: uploadOutcome.telegram.messageId || "",
           fileUrl: "",
           sizeBytes: compressedSize,
           success: true,
         });
-        results.targets.telegram = { success: true, messageId: tgResult.messageId };
-
-        // Cleanup old messages
+        results.targets.telegram = { success: true, messageId: uploadOutcome.telegram.messageId };
         try {
           await cleanupOldTelegramBackups(telegramConfig, 30, ctx);
         } catch (err: any) {
           console.warn(`[Backup] Telegram cleanup failed (non-fatal):`, err.message);
         }
-      } catch (err: any) {
-        console.error(`[Backup] Telegram upload failed:`, err.message);
+      } else {
         await ctx.runMutation(internal.backups.logBackup, {
           target: "telegram",
           backupKey,
@@ -362,18 +469,71 @@ export const runBackup = internalAction({
           fileUrl: "",
           sizeBytes: compressedSize,
           success: false,
-          error: err.message,
+          error: uploadOutcome.telegram.error,
         });
-        results.targets.telegram = { success: false, error: err.message };
+        results.targets.telegram = { success: false, error: uploadOutcome.telegram.error };
       }
     }
 
-    return { success: true, ...results };
+    if (!anySucceeded) {
+      const errSummary = [
+        results.targets.github?.error ? `GitHub: ${results.targets.github.error}` : null,
+        results.targets.telegram?.error ? `Telegram: ${results.targets.telegram.error}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ") || "All configured backup targets failed";
+      await logError(ctx, {
+        scope: "cron",
+        name: "backups:runBackup",
+        error: new Error(errSummary),
+        context: { backupKey, totalDocs },
+      });
+    }
+
+    return {
+      success: anySucceeded,
+      lastSuccessfulBackupAt: anySucceeded ? now.toISOString() : undefined,
+      ...results,
+    };
   },
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
 // BACKUP LOG MUTATIONS / QUERIES
+
+/**
+ * 2026-11-22: nightly-run evidence when NO target is configured. Inserts
+ * one `none` row per unconfigured run (so the job's firing is visible in
+ * backup_log) and prunes older `none` rows to the most recent 7 — bounded,
+ * and never touched by the per-target retention (which only deletes
+ * SUCCESS rows by target).
+ */
+export const recordUnconfiguredRun = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = new Date().toISOString();
+    await ctx.db.insert("backup_log", {
+      target: "none",
+      backupKey: `unconfigured/${now.split("T")[0]}`,
+      externalId: "",
+      fileUrl: "",
+      sizeBytes: 0,
+      success: false,
+      error: "NO_TARGETS_CONFIGURED — set GITHUB_BACKUP_* or TELEGRAM_* env vars (RUNBOOK.md → Backups)",
+      createdAt: now,
+    });
+    // Prune: keep the newest 7 "none" rows, delete the rest.
+    const noneRows = await ctx.db
+      .query("backup_log")
+      .withIndex("by_target_created", (q: any) => q.eq("target", "none").lt("createdAt", now))
+      .order("desc")
+      .take(50);
+    for (const row of noneRows.slice(7)) {
+      await ctx.db.delete(row._id);
+    }
+    return { recorded: true };
+  },
+});
 // ═══════════════════════════════════════════════════════════════════════════
 
 export const logBackup = internalMutation({
@@ -428,11 +588,78 @@ export const getOldBackupLogs = internalQuery({
 
 // ─── Backup status query ─────────────────────────────────────────────────
 
+// ─── Paginated table reader (prevents 16MB/32k query limit errors) ──────
+export const getTablePage = internalQuery({
+  args: { tableName: v.string(), cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const res = await (ctx.db as any)
+      .query(args.tableName)
+      .paginate({ numItems: 250, cursor: args.cursor ?? null });
+    return {
+      page: res.page,
+      isDone: res.isDone,
+      continueCursor: res.continueCursor,
+    };
+  },
+});
+
+// ─── Founder-gated backup diagnostics & manual trigger ───────────────────
+export const getBackupDiagnostics = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const recent = await ctx.db
+      .query("backup_log")
+      .withIndex("by_created")
+      .order("desc")
+      .take(15);
+
+    const lastSuccess = recent.find((r: any) => r.success === true) ?? null;
+    const latestRun = recent[0] ?? null;
+
+    return {
+      configuredTargets: {
+        github: Boolean(getGitHubConfig()),
+        telegram: Boolean(getTelegramConfig()),
+      },
+      lastSuccessfulBackupAt: lastSuccess?.createdAt ?? null,
+      lastRunAt: latestRun?.createdAt ?? null,
+      lastRunSuccess: latestRun?.success ?? null,
+      lastError: latestRun && !latestRun.success ? (latestRun.error ?? "Backup failed") : null,
+      latestKey: lastSuccess?.backupKey ?? latestRun?.backupKey ?? null,
+      latestSizeBytes: lastSuccess?.sizeBytes ?? latestRun?.sizeBytes ?? 0,
+      recentRuns: recent.slice(0, 6).map((r: any) => ({
+        id: String(r._id),
+        target: r.target,
+        backupKey: r.backupKey,
+        sizeBytes: r.sizeBytes,
+        success: r.success,
+        error: r.error ?? null,
+        createdAt: r.createdAt,
+      })),
+    };
+  },
+});
+
+export const runManualBackupNow = action({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<any> => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    return await ctx.runAction(internal.backups.runBackup, {});
+  },
+});
+
 // ─── Internal query: fetch all documents from a table ────────────────────
 export const getAllDocuments = internalQuery({
   args: { tableName: v.string() },
   handler: async (ctx, args) => {
-    const results = await (ctx.db as any).query(args.tableName).collect();
+    const results = await (ctx.db as any).query(args.tableName).take(5000);
     return results;
   },
 });

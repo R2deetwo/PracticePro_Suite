@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { readCachedAppState, writeAppStateCache } from '../utils/offlineBoot';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { uploadBlobToConvex, surfaceUploadError } from '../utils/convexUpload';
+import { downloadPortabilityZip, downloadEntityCsv, getPortabilityEntity } from '../utils/dataPortabilityExport';
 
 // Domain Hooks
 import { useMatters } from '../hooks/useMatters';
@@ -43,14 +44,24 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // session's optimistic entries. The new session-gated feed fills the
     // gap. Local optimistic rows (client uuids) are kept until the feed
     // carries the same event (matched on action+targetId+timestamp).
+    //
+    // PART 4 (2026-11-25, the fresh-user race): the query used to fire on
+    // `currentUser?.email` ALONE — a just-verified user has an email but
+    // NO firm yet (the workspace is created in the OnboardingWizard), so
+    // matterLifecycle:getFirmActivityFeed → requireFirmUser → settleFirmUser
+    // threw "User account not found or not associated with an active firm.",
+    // the [CONVEX Q(...)] transport prefix got it misclassified as a
+    // connection error, and the app showed "Connection interrupted /
+    // Reconnecting... (Attempt 2/5)" right after OTP verification. The
+    // gate now mirrors shouldLoadFirmData: a firm must EXIST and the user
+    // must be a non-portal firm-side user before ANY firm-scoped query
+    // leaves the client. Unsettled accounts route to onboarding instead.
+    const isDemoForFeed = currentUser?.email === 'demo@practicepro.ng';
+    const isPortalUserForFeed = currentUser?.role === 'Client' || currentUser?.role === 'Tenant';
+    const shouldLoadFirmActivityFeed = !!currentUser?.firmId && !isDemoForFeed && !isPortalUserForFeed;
     const firmActivityFeed = useQuery(
         (api as any).matterLifecycle.getFirmActivityFeed,
-        // V7 (demo-mode leak): the demo user is a client-side fixture — it
-        // has no server session, so this firm-scoped query could only ever
-        // come back "Unauthenticated", crash through ConvexErrorBoundary
-        // and retire the whole demo session. Skipped for demo like every
-        // other firm-scoped query below (shouldLoadFirmData / isDemo).
-        currentUser?.email && currentUser.email !== 'demo@practicepro.ng'
+        shouldLoadFirmActivityFeed && currentUser?.email
             ? { userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined), limit: 100 }
             : 'skip'
     );
@@ -209,9 +220,16 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 throw new Error("Session not loaded: cannot perform updateItem without authenticated userEmail.");
             }
             const tableKey = table as keyof AppState;
+            // ROUND 22 FIX (found by the inline-edit QA): `i._id === item._id`
+            // used to match EVERY row when BOTH sides were undefined (rows
+            // without a server _id — the demo fixtures, offline-created rows),
+            // so one failed partial update corrupted the WHOLE table (the
+            // optimistic merge patched every row; the revert replaced every
+            // row with the first match). Undefined now never matches — a
+            // legitimate id/_id match is unaffected.
             const matchesItem = (i: any) =>
                 i.id === item.id ||
-                i._id === item._id ||
+                (i._id && item._id && i._id === item._id) ||
                 (i._id && i._id === item.id) ||
                 (item._id && i.id === item._id);
             const previousItem = (appStateRef.current[tableKey] as any[]).find(matchesItem);
@@ -507,6 +525,18 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             await baseActions.updateItem('documents', { id: documentId, ...analysis, analysisState: 'complete' }, 'Document Analysis');
             addToast("Analysis complete.", { type: 'success' });
         } catch (e) {
+            // STATUS HONESTY (retry contract): a failed run used to only
+            // toast — the row stayed analysisState 'pending' forever, spinning
+            // in every subscriber, and the retry affordances (DocumentDetail
+            // View's "Retry ALDIA Analysis", the batch uploader's retry pill),
+            // which key off 'failed', never appeared. The failure is now
+            // written to the record itself with the same patch mechanism as
+            // the success path. Best-effort: if the patch itself fails, keep
+            // the "Analysis failed." toast and the handler's never-throws
+            // contract instead of surfacing a second error.
+            try {
+                await baseActions.updateItem('documents', { id: documentId, analysisState: 'failed' }, 'Document Analysis');
+            } catch { /* the Convex subscription reconciles when connectivity returns */ }
             addToast("Analysis failed.", { type: 'error' });
         }
     }, [appState.documents, baseActions, addToast]);
@@ -515,7 +545,10 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         const promises = items.map(item => baseActions.addItem('tasks', {
             title: item.text, status: 'todo', matterId, stage,
             createdAt: new Date().toISOString(),
-            isSharedWithClient: shareWithClient
+            // SCHEMA FIX (Workflow Intelligence 2026-12-17): the tasks table
+            // declares `isSharedWithPortal` — `isSharedWithClient` was a
+            // silent no-op that made the "Share with Client" checkbox lie.
+            isSharedWithPortal: shareWithClient
         }, 'Task'));
         await Promise.all(promises);
         if (saveAsTemplate) {
@@ -613,8 +646,19 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 addToast('Workflow not found.', { type: 'error' });
                 return;
             }
-            const existing = Array.isArray(wf.subCategories) ? wf.subCategories : [];
-            void baseActions.updateItem('workflows', { id: wf.id, subCategories: [...existing, subCategory] }, 'Workflow');
+            // SHAPE FIX (Workflow Intelligence 2026-12-17): workflows
+            // .subCategories is a Record keyed by sub-category name (that is
+            // the shape WorkflowForm and WorkflowBuilderView both read). The
+            // old handler appended to an ARRAY — a dead-but-armed writer that
+            // would have corrupted the shape had it ever been wired.
+            const existing: Record<string, any> = (!wf.subCategories || Array.isArray(wf.subCategories) || typeof wf.subCategories !== 'object')
+                ? {} : { ...wf.subCategories };
+            const key = String(subCategory?.name || subCategory?.key || '').trim();
+            if (!key) {
+                addToast('Sub-category needs a name.', { type: 'error' });
+                return;
+            }
+            void baseActions.updateItem('workflows', { id: wf.id, subCategories: { ...existing, [key]: subCategory } }, 'Workflow');
         },
         // ─── V4 (V-DOC-3): the remaining cast-hidden members ────────────
         // Real implementations where a safe, honest one exists; honest
@@ -739,41 +783,36 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         restoreFromLocalBackup: async () => addToast('Local backup restore is not yet available. Contact support if you need to recover data.', { type: 'warning' }),
         handleRestoreBackup: async (_key: string) => addToast('Backup restore is not yet available. Contact support if you need to recover data.', { type: 'warning' }),
         handleExportData: async () => {
-            // Real data export — generates a JSON file and triggers download
+            // DATA PORTABILITY (owner brief 2026-12-15): raw .json dumps are
+            // useless to lawyers — the full-workspace export is now a .zip of
+            // categorized CSV spreadsheets (UTF-8 BOM, Excel/Sheets ready)
+            // plus a plain-text README.txt manifest. Single-category exports
+            // land in handleExportCategory below.
             try {
                 const state = appStateRef.current as any;
-                const exportData: Record<string, any> = {
-                    _exportInfo: {
-                        exportedAt: new Date().toISOString(),
-                        firmId: currentUser?.firmId || 'unknown',
-                        exportedBy: currentUser?.email || 'unknown',
-                        version: '1.0',
-                    },
-                };
-                // Export all array-based tables
-                const tablesToExport = [
-                    'matters', 'contacts', 'tasks', 'documents', 'events',
-                    'invoices', 'timeEntries', 'expenses', 'noteNotebooks',
-                    'notePages', 'researchNotebooks', 'researchSources',
-                    'workflows', 'checklistTemplates', 'properties',
-                ];
-                for (const table of tablesToExport) {
-                    if (state[table]) {
-                        exportData[table] = state[table];
-                    }
-                }
-                const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `practicepro-export-${new Date().toISOString().split('T')[0]}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                addToast('Data export downloaded successfully.', { type: 'success' });
+                const filename = await downloadPortabilityZip(state, {
+                    firmName: state.firmDetails?.name,
+                    firmId: currentUser?.firmId || 'unknown',
+                    product: state.firmDetails?.product,
+                    exportedBy: currentUser?.email || 'unknown',
+                });
+                addToast(`${filename} downloaded — categorized CSV spreadsheets for Excel/Sheets.`, { type: 'success' });
             } catch (e: any) {
                 console.error('[handleExportData] Export failed:', e);
+                addToast(`Export failed: ${e.message || 'Unknown error'}`, { type: 'error' });
+            }
+        },
+        handleExportCategory: async (category: string) => {
+            // Single-category export: one clean .csv (matters.csv,
+            // contacts.csv, invoices.csv, …) — not a JSON dump.
+            try {
+                const state = appStateRef.current as any;
+                const rows = state[category] || [];
+                downloadEntityCsv(category, rows);
+                const def = getPortabilityEntity(category);
+                addToast(`${def?.file || 'export.csv'} downloaded (${rows.length} row${rows.length === 1 ? '' : 's'}).`, { type: 'success' });
+            } catch (e: any) {
+                console.error('[handleExportCategory] Export failed:', e);
                 addToast(`Export failed: ${e.message || 'Unknown error'}`, { type: 'error' });
             }
         },
@@ -823,6 +862,9 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         },
         handleInviteExternalCounsel: async (_invite: any) => addToast('External counsel invitations are not yet available. This feature is on our roadmap.', { type: 'info' }),
         handleUpdatePageContent: async (id: string, title: string, content: string) => baseActions.updateItem('notePages', { id, title, content }, 'Page'),
+        // PRACTICE NOTES (2026-12-17): tag / pin / section metadata — the
+        // generic updateItem preserves the offline queue + optimistic merge.
+        handleUpdatePageMeta: async (id: string, patch: Record<string, any>) => baseActions.updateItem('notePages', { id, ...patch }, 'Page'),
         handleDeleteNotebook: async (id: string, name: string) => baseActions.deleteItem('noteNotebooks', id, name),
         handleRestoreItem: async (item: any) => {
             // Fix: the archive table stores 'itemType' and 'originalData', not 'type' and 'data'.
@@ -1043,9 +1085,16 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
         // Phase A: metadata arrives — unlock UI immediately
         if (firmMetadata && !isDataLoaded) {
+            // ROUND 1-A3: the metadata payload carries its own overflow
+            // marker (probe = take(cap + 1)); surface it immediately so
+            // truncation is visible BEFORE Phase B lands. It is a marker,
+            // never AppState data — skip it in the merge loop below.
+            const metaOverflow = (firmMetadata as any).overflowTables;
+            if (Array.isArray(metaOverflow)) setOverflowTables(metaOverflow);
             setAppState(prev => {
                 const newState = { ...prev };
                 for (const [key, value] of Object.entries(firmMetadata as any)) {
+                    if (key === 'overflowTables') continue; // marker, not data
                     if (Array.isArray(value) && Array.isArray(prev[key as keyof AppState])) {
                         (newState as any)[key] = value.map((item: any) => ({
                             ...item,

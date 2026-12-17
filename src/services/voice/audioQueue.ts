@@ -31,6 +31,15 @@ import {
   type CaptureKind,
   type OutputMode,
 } from "./voiceCaptureService";
+// Vox Session Capture (Mode B, owner spec 2026-11-22) rides the SAME
+// offline queue: kind "session" uploads route to the voxSessions backend
+// (diarized transcription + session finalize) instead of the quick-capture
+// pipeline. The never-lose-a-recording guarantee carries over unchanged.
+import {
+  uploadVoxSegment,
+  finalizeVoxSession,
+  type VoxSessionType,
+} from "./voxSessionService";
 
 // ─── IndexedDB schema ──────────────────────────────────────────────────────
 
@@ -65,10 +74,27 @@ export interface QueuedCapture {
   totalDurationMs?: number;
   eventTypeNames?: string[];
   shorthandText?: string;
+  /** Conversation mode (multi-speaker diarization, 2026-11-20). */
+  multiSpeaker?: boolean;
+  /** Session-mode context (owner spec 2026-11-22): rides the queue row so
+   *  an OFFLINE finalize still carries the session's title/type/matter. */
+  sessionMeta?: {
+    title?: string;
+    sessionType?: VoxSessionType;
+    matterId?: string;
+    captureSource?: "mic" | "system_audio" | "upload";
+    retentionDays?: number;
+  };
   finalizeAttempts: number;
   finalizeNextAttemptAt: number;
   status: "pending" | "uploading" | "transcribing" | "ready" | "failed";
   finalizeError?: string;
+  /** PHASE V (audit §153): high-water mark of CONFIRMED uploads, patched on
+   *  every successful segment upload. Uploaded segments are deleted from the
+   *  queue, so a cleanly-uploaded orphan capture otherwise leaves NO local
+   *  evidence of what landed — this field is what the orphan sweep recovers
+   *  the transcript from. */
+  uploadedProgress?: { maxIndex: number; maxEndMs: number };
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -169,6 +195,61 @@ export function segmentKey(clientLocalId: string, segmentIndex: number): string 
   return `${clientLocalId}:${segmentIndex}`;
 }
 
+// ─── PHASE V (ALOA audit §153, 2026-12-17): the orphan-finalize sweep ────────
+// The audit: if the browser/WebView dies mid-recording (lock screen, call,
+// battery — the normal courtroom condition), closeCapture never runs, the
+// capture row keeps segmentCount unset, and the old finalize condition
+// (`expectedCount > 0`) can never be satisfied — the capture is stuck
+// `recording` forever on the server with no path to recover the
+// transcript from the uploaded audio.
+//
+// THE SWEEP RULE (pure, tested): a capture is an ORPHAN when
+//   • it was never closed (no closeCapture), and
+//   • it predates THIS app session — a capture created by the current
+//     live page is, by definition, still in the user's hands (a live tab
+//     may be deliberately paused mid-capture), and
+//   • at least one segment exists, and
+//   • no segment is still pending (everything recorded is uploaded or
+//     dead-lettered).
+// The sweep then synthesises the close the dead browser never sent:
+// segmentCount = the highest segment index + 1, and totalDurationMs from
+// the segment offsets — the honest "complete as recorded" recovery, never
+// more than what actually uploaded.
+const APP_SESSION_STARTED_AT = Date.now();
+
+export interface OrphanSweepDecision {
+  segmentCount: number;
+  totalDurationMs: number;
+}
+
+export function orphanSweepDecision(
+  cap: QueuedCapture,
+  segments: QueuedSegment[],
+  now: number,
+  appSessionStartedAt: number = APP_SESSION_STARTED_AT,
+): OrphanSweepDecision | null {
+  if (cap.closed) return null;
+  if (cap.segmentCount != null) return null; // a close arrived once — not an orphan
+  if (cap.createdAt >= appSessionStartedAt) return null; // this session's live capture
+  if (segments.some((s) => s.status === "pending")) return null; // still uploading
+  void now;
+  // The evidence set: the uploaded high-water mark on the capture row (the
+  // only trace of segments that uploaded cleanly — they are deleted from the
+  // queue on success) plus any dead-lettered survivors still on the row.
+  const progress = cap.uploadedProgress ?? { maxIndex: -1, maxEndMs: 0 };
+  let maxIndex = progress.maxIndex;
+  let maxEndMs = progress.maxEndMs;
+  for (const seg of segments) {
+    if (seg.segmentIndex > maxIndex) maxIndex = seg.segmentIndex;
+    if (typeof seg.endMs === "number" && seg.endMs > maxEndMs) maxEndMs = seg.endMs;
+  }
+  if (maxIndex < 0) return null; // nothing ever landed — nothing to recover
+  return {
+    segmentCount: maxIndex + 1,
+    totalDurationMs: Math.max(maxEndMs, 500),
+  };
+}
+
 // ─── Sync events ───────────────────────────────────────────────────────────
 
 export interface VoiceSyncEvent {
@@ -199,6 +280,27 @@ export class VoiceSyncManager {
   private listeners = new Set<Listener>();
   private intervalId: number | null = null;
   private uploadTarget: string | null = null;
+  // ── PURGE GUARD (owner spec 2026-11-20: deleted notes must never
+  // reappear). purgeCapture deletes the IndexedDB rows, but an upload that
+  // was ALREADY in flight for the same capture resolves afterwards and used
+  // to putCapture()/finalize the capture straight back — resurrecting the
+  // note the user just deleted. Every stage of the drain loop now checks
+  // this set first. Bounded: entries drop off once the set grows past 200.
+  private purgedCaptures = new Set<string>();
+
+  private isPurged(clientLocalId: string): boolean {
+    return this.purgedCaptures.has(clientLocalId);
+  }
+
+  private markPurged(clientLocalId: string): void {
+    this.purgedCaptures.add(clientLocalId);
+    if (this.purgedCaptures.size > 200) {
+      // Drop the oldest half — a set this size means a mass cleanup, and
+      // any in-flight work for those ids has long finished.
+      const keep = Array.from(this.purgedCaptures).slice(-100);
+      this.purgedCaptures = new Set(keep);
+    }
+  }
 
   /** Subscribe to queue events. Returns an unsubscribe function. */
   subscribe(listener: Listener): () => void {
@@ -235,6 +337,16 @@ export class VoiceSyncManager {
     outputMode: OutputMode;
     startedAt: number;
     eventTypeNames?: string[];
+    /** Conversation mode (multi-speaker diarization, 2026-11-20). */
+    multiSpeaker?: boolean;
+    /** Session-mode context (owner spec 2026-11-22). */
+    sessionMeta?: {
+      title?: string;
+      sessionType?: VoxSessionType;
+      matterId?: string;
+      captureSource?: "mic" | "system_audio" | "upload";
+      retentionDays?: number;
+    };
   }): Promise<void> {
     const existing = await getCapture(meta.clientLocalId).catch(() => undefined);
     await putCapture({
@@ -248,6 +360,8 @@ export class VoiceSyncManager {
       totalDurationMs: existing?.totalDurationMs,
       eventTypeNames: meta.eventTypeNames ?? existing?.eventTypeNames,
       shorthandText: existing?.shorthandText ?? "",
+      multiSpeaker: meta.multiSpeaker ?? existing?.multiSpeaker,
+      sessionMeta: meta.sessionMeta ?? existing?.sessionMeta,
       finalizeAttempts: existing?.finalizeAttempts ?? 0,
       finalizeNextAttemptAt: existing?.finalizeNextAttemptAt ?? 0,
       status: existing?.status ?? "pending",
@@ -311,9 +425,38 @@ export class VoiceSyncManager {
 
   /** Drop a capture's queue records (e.g., user discards the session). */
   async purgeCapture(clientLocalId: string): Promise<void> {
+    // Mark FIRST so an in-flight upload/finalize for this capture abandons
+    // its post-flight bookkeeping instead of resurrecting the local row.
+    this.markPurged(clientLocalId);
     const segs = await getSegmentsForCapture(clientLocalId).catch(() => [] as QueuedSegment[]);
     for (const s of segs) await deleteSegment(s.key).catch(() => undefined);
     await deleteCaptureRow(clientLocalId).catch(() => undefined);
+    this.emit({ type: "status" });
+  }
+
+  /**
+   * Cancel an "Add More" (append) round: drop ONLY the segments recorded in
+   * this round (segmentIndex >= fromIndex) and the queue row it recreated,
+   * leaving the ORIGINAL capture untouched on the backend.
+   *
+   * The local queue row for an append round is recreated by ensureCapture
+   * (the previous round's row is deleted after it finalized), and its only
+   * pending segments are the new round's — so once those are dropped the
+   * row is safe to delete. Segments that already reached the backend before
+   * the cancel cannot be un-sent; they stay dormant on the capture row and
+   * surface if a later append round finalizes (audio is never destroyed).
+   */
+  async cancelAppendRound(clientLocalId: string, fromIndex: number): Promise<void> {
+    const segs = await getSegmentsForCapture(clientLocalId).catch(() => [] as QueuedSegment[]);
+    for (const s of segs) {
+      if (s.segmentIndex >= fromIndex) {
+        await deleteSegment(s.key).catch(() => undefined);
+      }
+    }
+    const remaining = await getSegmentsForCapture(clientLocalId).catch(() => [] as QueuedSegment[]);
+    if (remaining.every((s) => s.status !== "pending")) {
+      await deleteCaptureRow(clientLocalId).catch(() => undefined);
+    }
     this.emit({ type: "status" });
   }
 
@@ -385,33 +528,78 @@ export class VoiceSyncManager {
   }
 
   private async drainCapture(cap: QueuedCapture): Promise<void> {
+    // Purged while queued/in flight — nothing left to do for this capture.
+    if (this.isPurged(cap.clientLocalId)) return;
     const segs = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
     const pending = segs.filter((s) => s.status === "pending");
 
     for (const seg of pending) {
       if (seg.nextAttemptAt > Date.now()) continue; // backoff not elapsed
+      if (this.isPurged(cap.clientLocalId)) return; // deleted mid-flight
       this.uploadTarget = cap.clientLocalId;
       this.emit({ type: "upload-started", clientLocalId: cap.clientLocalId, segmentIndex: seg.segmentIndex });
       try {
-        const uploaded = await uploadSegment({
-          clientLocalId: cap.clientLocalId,
-          kind: cap.kind,
-          outputMode: cap.outputMode,
-          segmentIndex: seg.segmentIndex,
-          segmentCount: cap.segmentCount,
-          blob: seg.blob,
-          startMs: seg.startMs,
-          endMs: seg.endMs,
-          startedAt: cap.startedAt,
-        });
+        // SESSION-MODE ROUTING (owner spec 2026-11-22): kind "session"
+        // uploads go to the voxSessions backend (always diarized, session
+        // context attached) — everything else stays on the quick-capture
+        // pipeline. Same queue, same backoff, same never-lose-a-recording
+        // guarantee.
+        const uploaded =
+          cap.kind === "session"
+            ? await uploadVoxSegment({
+                clientLocalId: cap.clientLocalId,
+                segmentIndex: seg.segmentIndex,
+                blob: seg.blob,
+                startMs: seg.startMs,
+                endMs: seg.endMs,
+                startedAt: cap.startedAt,
+                title: cap.sessionMeta?.title,
+                sessionType: cap.sessionMeta?.sessionType,
+                captureSource: cap.sessionMeta?.captureSource,
+                matterId: cap.sessionMeta?.matterId,
+                retentionDays: cap.sessionMeta?.retentionDays,
+              })
+            : await uploadSegment({
+                clientLocalId: cap.clientLocalId,
+                kind: cap.kind,
+                outputMode: cap.outputMode,
+                segmentIndex: seg.segmentIndex,
+                segmentCount: cap.segmentCount,
+                blob: seg.blob,
+                startMs: seg.startMs,
+                endMs: seg.endMs,
+                startedAt: cap.startedAt,
+                multiSpeaker: cap.multiSpeaker,
+              });
+        if (this.isPurged(cap.clientLocalId)) return; // deleted while uploading
+        // PHASE V (audit §153): persist the high-water mark BEFORE deleting
+        // the uploaded segment — the orphan sweep's only evidence for a
+        // capture whose browser died before closeCapture.
+        const progress = cap.uploadedProgress ?? { maxIndex: -1, maxEndMs: 0 };
+        if (seg.segmentIndex > progress.maxIndex || seg.endMs > progress.maxEndMs) {
+          cap = {
+            ...cap,
+            uploadedProgress: {
+              maxIndex: Math.max(progress.maxIndex, seg.segmentIndex),
+              maxEndMs: Math.max(progress.maxEndMs, typeof seg.endMs === "number" ? seg.endMs : 0),
+            },
+          };
+          await putCapture(cap).catch(() => undefined);
+        }
         await deleteSegment(seg.key).catch(() => undefined);
         this.emit({
           type: "segment-uploaded",
           clientLocalId: cap.clientLocalId,
           segmentIndex: seg.segmentIndex,
-          verbatimSoFar: uploaded?.verbatimSoFar,
+          // Quick captures report verbatimSoFar; sessions report
+          // transcriptSoFar (this segment's words) — one event shape.
+          verbatimSoFar:
+            (uploaded as any)?.verbatimSoFar ?? (uploaded as any)?.transcriptSoFar,
         });
       } catch (err: any) {
+        // Purged mid-flight: the server refused a deleted capture (or the
+        // local rows are gone) — abandon without bookkeeping.
+        if (this.isPurged(cap.clientLocalId)) return;
         const msg = String(err?.message || err || "upload failed");
         if (isRetryableError(err)) {
           // Network hiccup / rate limit — back off this segment, stop this
@@ -424,44 +612,102 @@ export class VoiceSyncManager {
           }).catch(() => undefined);
           return; // keep ordering — do not skip ahead in this capture
         }
-        // Permanent (auth lost / payload rejected): dead-letter THIS segment.
+        // Permanent (auth lost / payload rejected / capture deleted):
+        // dead-letter THIS segment.
         await putSegment({ ...seg, status: "dead", lastError: msg }).catch(() => undefined);
         this.emit({ type: "dead", clientLocalId: cap.clientLocalId, segmentIndex: seg.segmentIndex, error: msg });
       }
     }
 
     // Finalize closed captures once every segment is uploaded or dead.
+    // (2026-11-18 fix: dead-lettered segments used to keep remaining.length
+    // > 0 forever, silently blocking finalize for the whole capture — now
+    // only PENDING segments can block it, and dead ones are cleaned up.)
     const remaining = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
     const stillPending = remaining.some((s) => s.status === "pending");
+
+    // PHASE V (audit §153): the orphan sweep — a capture whose browser died
+    // before closeCapture (predates this app session, nothing pending)
+    // gets its close synthesised from the segments that actually landed,
+    // then flows into the SAME finalize below.
+    const sweep = orphanSweepDecision(cap, remaining, Date.now());
+    if (sweep) {
+      await putCapture({
+        ...cap,
+        closed: true,
+        segmentCount: sweep.segmentCount,
+        totalDurationMs: cap.totalDurationMs ?? sweep.totalDurationMs,
+        status: "uploading",
+      }).catch(() => undefined);
+      this.emit({ type: "status" });
+      cap = { ...cap, closed: true, segmentCount: sweep.segmentCount, totalDurationMs: cap.totalDurationMs ?? sweep.totalDurationMs };
+    }
+
     const expectedCount = cap.segmentCount ?? 0;
-    const done = remaining.length === 0 && expectedCount > 0;
-    if (!stillPending && done && cap.status !== "ready") {
+    const done = !stillPending && expectedCount > 0;
+    if (!stillPending && done && cap.status !== "ready" && !this.isPurged(cap.clientLocalId)) {
       await this.finalizeCapture(cap);
     }
   }
 
   private async finalizeCapture(cap: QueuedCapture): Promise<void> {
     if (cap.finalizeNextAttemptAt > Date.now()) return;
+    if (this.isPurged(cap.clientLocalId)) return;
     try {
       await putCapture({ ...cap, status: "transcribing" });
-      const result = await finalizeCapture({
-        clientLocalId: cap.clientLocalId,
-        shorthandText: cap.shorthandText || undefined,
-        eventTypeNames: cap.eventTypeNames,
-        totalDurationMs: cap.totalDurationMs,
-      });
+      if (cap.kind === "session") {
+        // Session finalize: speaker reconcile + file note / action items /
+        // issue map synthesis + the Ask Vox search chunks.
+        await finalizeVoxSession({
+          clientLocalId: cap.clientLocalId,
+          totalDurationMs: cap.totalDurationMs,
+          title: cap.sessionMeta?.title,
+          sessionType: cap.sessionMeta?.sessionType,
+          matterId: cap.sessionMeta?.matterId,
+        });
+      } else {
+        await finalizeCapture({
+          clientLocalId: cap.clientLocalId,
+          shorthandText: cap.shorthandText || undefined,
+          eventTypeNames: cap.eventTypeNames,
+          totalDurationMs: cap.totalDurationMs,
+          multiSpeaker: cap.multiSpeaker,
+        });
+      }
+      if (this.isPurged(cap.clientLocalId)) return; // deleted while finalizing
       const fresh = (await getCapture(cap.clientLocalId).catch(() => undefined)) ?? cap;
       await putCapture({ ...fresh, status: "ready", finalizeError: undefined });
       this.emit({ type: "ready", clientLocalId: cap.clientLocalId });
       // Queue cleanup: the capture record has served its purpose once the
       // backend holds the full state. Keep recent rows for the pending
-      // strip only when something is still pending.
-      await deleteCaptureRow(cap.clientLocalId).catch(() => undefined);
-      void result;
+      // strip only when something is still pending. Dead-lettered segments
+      // (permanent failures) are swept here too — they can never upload.
+      const segs = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
+      for (const s of segs) {
+        if (s.status === "dead") await deleteSegment(s.key).catch(() => undefined);
+      }
+      const rest = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
+      if (rest.length === 0) {
+        await deleteCaptureRow(cap.clientLocalId).catch(() => undefined);
+      }
     } catch (err: any) {
       const msg = String(err?.message || err || "finalize failed");
       const attempts = (cap.finalizeAttempts ?? 0) + 1;
+      // Retry cap (2026-11-20): a capture the server deleted (the no-speech
+      // guard, a user delete from another device) or persistently rejected
+      // must not retry forever — after 5 attempts the capture is closed out
+      // and its local rows are swept.
+      const giveUp =
+        attempts >= 5 ||
+        /no speech was detected/i.test(msg) ||
+        /capture not found/i.test(msg) ||
+        /session not found/i.test(msg);
       const fresh = (await getCapture(cap.clientLocalId).catch(() => undefined)) ?? cap;
+      if (giveUp) {
+        await purgeQueueRecords(cap.clientLocalId);
+        this.emit({ type: "finalize-error", clientLocalId: cap.clientLocalId, error: msg });
+        return;
+      }
       await putCapture({
         ...fresh,
         finalizeAttempts: attempts,
@@ -472,6 +718,13 @@ export class VoiceSyncManager {
       this.emit({ type: "finalize-error", clientLocalId: cap.clientLocalId, error: msg });
     }
   }
+}
+
+/** Sweep every local queue record for a capture (segments + the row). */
+async function purgeQueueRecords(clientLocalId: string): Promise<void> {
+  const segs = await getSegmentsForCapture(clientLocalId).catch(() => [] as QueuedSegment[]);
+  for (const s of segs) await deleteSegment(s.key).catch(() => undefined);
+  await deleteCaptureRow(clientLocalId).catch(() => undefined);
 }
 
 /** App-wide singleton. */

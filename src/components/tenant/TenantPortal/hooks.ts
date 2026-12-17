@@ -75,8 +75,12 @@ export function useSentryPassRequest(opts: {
     try {
       const residentName = tenantInfo?.tenantName || currentUser?.name || 'Resident';
       const propertyName = tenantInfo?.primaryPropertyName || tenantInfo?.properties?.[0]?.name || 'my property';
-      const unitName = tenantInfo?.primaryUnitName || tenantInfo?.units?.[0]?.name || '';
-      const unitLabel = unitName ? `Unit ${unitName} at ${propertyName}` : propertyName;
+      const propertyAddress = tenantInfo?.primaryPropertyAddress || tenantInfo?.properties?.[0]?.address || '';
+      const unitName = tenantInfo?.primaryUnitName || tenantInfo?.units?.[0]?.name || tenantInfo?.units?.[0]?.unitName || '';
+      const propertyAndAddress = propertyAddress && propertyAddress.toLowerCase() !== propertyName.toLowerCase()
+        ? `${propertyName} (${propertyAddress})`
+        : (propertyAddress || propertyName);
+      const unitLabel = unitName ? `Unit ${unitName}, ${propertyAndAddress}` : propertyAndAddress;
       await sendPortalMessage({
         firmId: effectiveFirmId,
         senderId: userId,
@@ -84,9 +88,13 @@ export function useSentryPassRequest(opts: {
         senderEmail: currentUser?.email,
         senderRole: 'Tenant',
         subject: 'Sentry Pass Enablement Request',
-        content: `Hello,\n\nI would like to request that the Sentry Pass be enabled for ${unitLabel}. This will allow me to generate 6-digit access codes for my visitors, contractors, and delivery personnel.\n\nPlease enable this feature in Portal Access Settings at your earliest convenience.\n\nThank you,\n${residentName}${unitName ? ` (Unit ${unitName})` : ''}`,
+        content: `Hello, I would like to request that Sentry Pass be enabled for ${unitLabel}. This will allow me to generate 6-digit access codes for my visitors, contractors, and delivery personnel.\n\nPlease enable this feature in Portal Access Settings at your earliest convenience.\n\nThank you,\n${residentName}${unitName ? ` (Unit ${unitName})` : ''}`,
         propertyId: tenantInfo?.primaryPropertyId || tenantInfo?.properties?.[0]?.id || undefined,
         unitId: tenantInfo?.primaryUnitId || tenantInfo?.units?.[0]?.id || undefined,
+        requestActionType: 'sentry_pass_enable',
+        requestUnitName: unitName || undefined,
+        requestPropertyName: propertyName || undefined,
+        requestPropertyAddress: propertyAddress || undefined,
         sessionToken: bearerToken ?? undefined,
       });
       addToast('Request sent to your property manager. They will enable Sentry Pass from Portal Access Settings.', { type: 'success' });

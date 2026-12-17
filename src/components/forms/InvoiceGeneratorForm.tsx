@@ -35,7 +35,7 @@ export const InvoiceGeneratorForm: React.FC<InvoiceGeneratorFormProps> = ({ matt
 
     const defaultAccount = bankAccounts?.find(acc => acc.isDefault) || bankAccounts?.[0];
     const [paymentAccountId, setPaymentAccountId] = useState<string>(defaultAccount?.id || '');
-    const [applyVat, setApplyVat] = useState(true);
+    const [applyVat, setApplyVat] = useState(false);
     // UX-04 (double-submit guard): a second click during the awaited
     // generation created duplicate invoices — the button disables itself.
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -43,7 +43,9 @@ export const InvoiceGeneratorForm: React.FC<InvoiceGeneratorFormProps> = ({ matt
     // ─── V2 TAX CONTRACT (V-FIN-15): percentages at the boundary; the firm
     //    setting (legacy fraction storage) is normalized once, here. The
     //    pre-V2 fraction multiplication billed a firm that saved 7.5 at 750%.
-    const vatRatePct = normalizeTaxRate(coreState.firmDetails.taxSettings?.vatRate);
+    const configuredVatRate = coreState.firmDetails.taxSettings?.vatRate;
+    const hasVatRate = typeof configuredVatRate === 'number';
+    const vatRatePct = normalizeTaxRate(configuredVatRate, 0);
     const vatPercentage = vatRatePct.toFixed(1);
 
     const fixedFeeItem = useMemo(() => {
@@ -267,8 +269,8 @@ export const InvoiceGeneratorForm: React.FC<InvoiceGeneratorFormProps> = ({ matt
                 </div>
                 <div className="flex justify-between w-full max-w-xs items-center">
                     <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-400 cursor-pointer">
-                        <input autoComplete="off" data-lpignore="true"  type="checkbox" checked={applyVat} onChange={e => setApplyVat(e.target.checked)} className="rounded border-dim-300 text-primary-600 dark:text-primary-300 focus:ring-primary-500" />
-                        Apply VAT ({vatPercentage}%)
+                        <input autoComplete="off" data-lpignore="true" type="checkbox" checked={applyVat} disabled={!hasVatRate} onChange={e => setApplyVat(e.target.checked)} className="rounded border-dim-300 text-primary-600 dark:text-primary-300 focus:ring-primary-500 disabled:opacity-40" />
+                        {hasVatRate ? `Apply VAT (${vatPercentage}%)` : 'No VAT rate configured; no default is assumed'}
                     </label>
                     <span className="font-semibold"><NairaSymbol />{formatNaira(taxAmount)}</span>
                 </div>

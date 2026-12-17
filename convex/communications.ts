@@ -4,6 +4,16 @@ import { logError } from "./observability";
 import { api, internal } from "./_generated/api";
 import { requireFirmUser } from "./authHelpers";
 import { resolveCaller, assertSameFirm } from "./callerAuth";
+import { buildAutomatedWhatsAppSuffix, portalCtaForMessageType, emailCtaButton } from "./emailBranding";
+import { normaliseNgPhone, formatNgPhoneE164 } from "./ngPhone";
+import { userWhatsAppNumber } from "./reminderChannels";
+// GATEWAY SELECTION (2026-12-13, owner request: "cut out Chakra"): direct
+// Meta (Cloud API) via META_WA_* env vars OR the legacy Chakra plugin —
+// one resolver, one URL builder, identical payload contract both ways.
+import { resolveWhatsAppProvider, whatsappMessagesUrl, whatsappProviderLabel } from "./whatsappProvider";
+// ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the 24h session
+// window rule (pure) + the skip/fallback log writers.
+import { isWithin24hWindow } from "./whatsappOptIn";
 
 // Chakra's WhatsApp plan-upgrade billing page — the action link surfaced in
 // admin UI whenever the gateway returns the 402 billing gate (Task 37 live
@@ -18,6 +28,8 @@ export const CHAKRA_WHATSAPP_BILLING_URL =
 // (crons, schedulers, portal flows, the retry dispatcher) can reach it
 // directly. This wrapper is kept for the established
 // internal.communications.sendWhatsAppInternal convention.
+// 2026-11-24: automated free-form sends through this wrapper carry the
+// attribution suffix (see sendWhatsAppCore's `automated` flag).
 export const sendWhatsAppInternal = internalAction({
   args: {
     to: v.string(),
@@ -26,6 +38,12 @@ export const sendWhatsAppInternal = internalAction({
     templateName: v.optional(v.string()),
     templateVars: v.optional(v.array(v.string())),
     templateLanguage: v.optional(v.string()),
+    // Attribution (2026-11-24): free-form sends through the AUTOMATED path
+    // carry the "— Automated notice … via PracticePro (link)" suffix. The
+    // public gate passes false (a user's own compose stays clean); the
+    // server-side callers (crons, portals dispatch, visitor passes,
+    // scheduler sends) omit it and default to automated=true.
+    automated: v.optional(v.boolean()),
     // Template retry configuration (mirrors sendWhatsApp's public args) —
     // lets cron-driven automation use the window-fallback too.
     fallback: v.optional(v.object({
@@ -39,12 +57,26 @@ export const sendWhatsAppInternal = internalAction({
         firmName: v.optional(v.string()),
         dueDate: v.optional(v.string()),
         messageText: v.optional(v.string()),
+        // ── VMS visitor-pass fields (2026-11-24 gap set) — passed by
+        // the visitorManagement fallback so the visitor_pass template
+        // renders from real visit data.
+        visitorName: v.optional(v.string()),
+        estateName: v.optional(v.string()),
+        tokenCode: v.optional(v.string()),
+        visitDate: v.optional(v.string()),
+        validUntil: v.optional(v.string()),
+        // ── ROUND 53 — the matter title for vega_court_update (the
+        // "update on your matter {{2}}" slot); event reminders carry the
+        // event title in messageText.
+        matterTitle: v.optional(v.string()),
       })),
     })),
     retryTemplateLocales: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ success: boolean; simulated?: boolean; error?: string; errorClass?: string; messageId?: string; usedTemplate?: boolean }> => {
-    return await ctx.runAction(internal.communications.sendWhatsAppCore, args);
+    // AUTOMATED wrapper — free-form sends carry the attribution suffix
+    // (an explicit `automated: false` from a caller still opts out).
+    return await ctx.runAction(internal.communications.sendWhatsAppCore, { ...args, automated: args.automated ?? true });
   },
 });
 
@@ -113,6 +145,18 @@ export const sendWhatsApp = action({
         firmName: v.optional(v.string()),
         dueDate: v.optional(v.string()),
         messageText: v.optional(v.string()),
+        // ── VMS visitor-pass fields (2026-11-24 gap set) — the
+        // visitorManagement fallback passes these so the visitor_pass
+        // template renders from real visit data.
+        visitorName: v.optional(v.string()),
+        estateName: v.optional(v.string()),
+        tokenCode: v.optional(v.string()),
+        visitDate: v.optional(v.string()),
+        validUntil: v.optional(v.string()),
+        // ── ROUND 53 — the matter title for vega_court_update (the
+        // "update on your matter {{2}}" slot); event reminders carry the
+        // event title in messageText.
+        matterTitle: v.optional(v.string()),
       })),
     })),
     retryTemplateLocales: v.optional(v.boolean()),
@@ -131,11 +175,67 @@ export const sendWhatsApp = action({
     if (!allowed) {
       return { success: false, simulated: false, errorClass: "rate_limited", error: "Rate limit exceeded (30 WhatsApp messages/minute). Please try again shortly." };
     }
-    return await ctx.runAction(internal.communications.sendWhatsAppCore, coreArgs);
+    // MANUAL compose (a staff member's own message) — never carries the
+    // automated attribution suffix. Direct core callers (crons, portals,
+    // visitor passes, scheduler sends) default to automated=true.
+    return await ctx.runAction(internal.communications.sendWhatsAppCore, { ...coreArgs, automated: false });
   },
 });
 
-// ─── Email: Brevo (formerly Sendinblue) ─────────────────────────────────────
+// ─── ROUND 53: SEND TEST WHATSAPP (Settings → Notifications) ───────────
+// The owner-facing delivery test behind the "Send Test WhatsApp" button:
+// proves the caller's own saved number + the gateway + (outside the 24h
+// reply window) the firm's mapped template all work — no matter, no
+// recipient, no composer needed. Caller-verified (bearer session),
+// rate-limited (30/min — same envelope as the sendWhatsApp gate), and it
+// charges the SAME WhatsApp quota any send does (the point is testing the
+// real path, not a dry run).
+export const sendTestWhatsApp = action({
+  args: {
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ success: boolean; simulated?: boolean; error?: string; errorClass?: string; messageId?: string; usedTemplate?: boolean }> => {
+    const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    const firmId = (caller as any).firmId;
+    if (!firmId) {
+      return { success: false, error: "Missing firm context — please sign in again and retry." };
+    }
+    const number = userWhatsAppNumber(caller);
+    if (!number) {
+      return {
+        success: false,
+        error: "No WhatsApp number on your profile yet — save one in Settings → Profile (WhatsApp Number), then test it here.",
+      };
+    }
+    const allowed = await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
+      key: `comms-whatsapp:${String(caller._id)}`,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!allowed) {
+      return { success: false, simulated: false, errorClass: "rate_limited", error: "Rate limit exceeded (30 WhatsApp messages/minute). Please try again shortly." };
+    }
+    // Free-form first (delivers inside the 24h reply window); on the
+    // window rejection the core retries with the firm's mapped
+    // delivery_test template (the vega_delivery_test def — auto-mapped by
+    // the daily sync once Meta approves it). The returned error carries
+    // the provider's own explanation either way.
+    const result: any = await ctx.runAction(internal.communications.sendWhatsAppCore, {
+      to: number,
+      messageText: `This is a test message from your PracticePro workspace — it confirms WhatsApp delivery to ${formatNgPhoneE164(number) || number}.`,
+      firmId,
+      automated: false,
+      fallback: {
+        messageType: "delivery_test",
+        templateVarsData: { tenantName: caller.name || "there" },
+      },
+    });
+    return result;
+  },
+});
+
+// ─── Email: Brevo (formerly Sendinblue) ────────────────────────────────────────
 // ROUND A (C6): renamed to the INTERNAL core — the public sendEmail gate
 // (auth + firm binding + rate limit) is defined above and delegates here.
 export const sendEmailCore = internalAction({
@@ -145,6 +245,12 @@ export const sendEmailCore = internalAction({
     subject: v.string(),
     htmlContent: v.string(),
     firmId: v.string(),
+    // CARBON COPY (owner report 2026-12-08: "i did not see any email"): the
+    // automated WhatsApp→email fallback delivered only to the CLIENT
+    // contact's email on file — which can be a system-generated address
+    // nobody checks — so the owner never saw a proof. Automated fallbacks
+    // now CC the firm's owner/admin email so a visible copy always lands.
+    cc: v.optional(v.string()),
     // SENDER IDENTITY (user feedback 2026-09-08: "the email name did not
     // show the name of the firm"). The display name shown in the
     // recipient's inbox now defaults to the SENDING FIRM's name — the
@@ -205,8 +311,24 @@ export const sendEmailCore = internalAction({
     }
 
     try {
-      const replyTo = args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
-        ? [{ email: String(args.replyTo).trim() }]
+      // BREVO replyTo SHAPE FIX (owner report 2026-12-16: Brevo API error
+      // (400) {"code":"invalid_parameter","message":"replyTo is not valid"}):
+      // Brevo's v3/smtp/email schema types `replyTo` as a SINGLE OBJECT
+      // { email, name } — NOT the array shape that `to`/`cc`/`bcc` use. The
+      // array here made Brevo reject EVERY send that carried a reply-to,
+      // silently killing the email channel. It is now only included when the
+      // caller's address is a well-formed email (regex-validated) and always
+      // as the object shape Brevo expects; otherwise the field is omitted
+      // entirely and Brevo defaults replies to the verified sender address.
+      const replyToObject =
+        args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
+          ? {
+              email: String(args.replyTo).trim(),
+              name: (args.senderName || "PracticePro").toString().slice(0, 90),
+            }
+          : undefined;
+      const cc = args.cc && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.cc).trim())
+        ? [{ email: String(args.cc).trim() }]
         : undefined;
       const response = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
@@ -221,7 +343,8 @@ export const sendEmailCore = internalAction({
             email: process.env.BREVO_SENDER_EMAIL || "practiceprosystems@gmail.com",
           },
           to: [{ email: String(args.to).trim(), name: (args.toName || args.to).toString().slice(0, 90) }],
-          ...(replyTo ? { replyTo } : {}),
+          ...(cc ? { cc } : {}),
+          ...(replyToObject ? { replyTo: replyToObject } : {}),
           subject: args.subject,
           htmlContent: args.htmlContent,
           ...(args.attachment
@@ -262,6 +385,131 @@ export const sendEmailCore = internalAction({
 //   CHAKRA_PHONE_NUMBER_ID  — Found in Chakra Chat → WhatsApp setup → gear icon
 //   CHAKRA_WA_API_VERSION   — e.g. "v19.0" (default used if not set)
 //
+/** The firm's display name for automated-message footers (best-effort). */
+export const getFirmNameInternal = internalQuery({
+  args: { firmId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    return firm?.name ? String(firm.name) : null;
+  },
+});
+
+/** The firm's product ('legal' | 'property' | 'unified' | null) — the
+ *  login-modal theme key + branding for INTERNAL-staff email CTAs (the
+ *  "Log In" deep link needs to know which product-scoped login to open). */
+export const getFirmProductInternal = internalQuery({
+  args: { firmId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    return firm?.product ? String(firm.product) : null;
+  },
+});
+
+/** OWNER-VISIBILITY (owner report 2026-12-08): the address the automated
+ *  WhatsApp→email fallback CCs so the OWNER always receives a visible copy.
+ *  Resolution order: the firm record's createdBy when it holds an email →
+ *  the firm's owner-role user → the first admin → any staff email.
+ *  Best-effort: a null result simply skips the CC. */
+export const resolveAutomatedFallbackCc = internalQuery({
+  args: { firmId: v.string() },
+  handler: async (ctx, args): Promise<{ ccEmail: string | null; source: string | null }> => {
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    const createdByEmail = String(firm?.createdBy || firm?.created_by || "").trim();
+    if (createdByEmail && EMAIL_RE.test(createdByEmail)) {
+      return { ccEmail: createdByEmail, source: "firm.createdBy" };
+    }
+    const users: any[] = await ctx.db
+      .query("users")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+      .take(60);
+    const withEmail = users.filter((u: any) => u.email && EMAIL_RE.test(String(u.email)));
+    const pick = (roles: string[]) =>
+      withEmail.find((u: any) => roles.includes(String(u.role || "").toLowerCase()));
+    const owner = pick(["owner", "founder"]);
+    if (owner) return { ccEmail: owner.email, source: `user.role=${owner.role}` };
+    const admin = pick(["admin", "administrator", "lawyer"]);
+    if (admin) return { ccEmail: admin.email, source: `user.role=${admin.role}` };
+    if (withEmail.length > 0) return { ccEmail: withEmail[0].email, source: "first-staff-user" };
+    return { ccEmail: null, source: null };
+  },
+});
+
+// ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the skip log
+// writer. A message that was never sent (recipient opted out / 24h window
+// closed with no approved template / no email for the fallback) is recorded
+// in Messages → Sent as a 'skipped' row with the reason + the fallback
+// channel that carried it — never a silent non-event.
+const WHATSAPP_SKIP_TEXT: Record<string, string> = {
+  recipient_opted_out: "The recipient opted out of WhatsApp messages (STOP / UNSUBSCRIBE). No message was sent — respect the opt-out.",
+  outside_24h_window: "The 24-hour WhatsApp session window is closed (no inbound reply within 24h) and free-form sends are barred outside it.",
+  no_approved_template: "No approved WhatsApp template was available to reach this recipient outside the 24-hour window.",
+  no_email_for_fallback: "The WhatsApp send failed and no email address was on record to fall back to.",
+};
+
+export const logWhatsAppSkip = internalMutation({
+  args: {
+    firmId: v.string(),
+    to: v.string(),
+    messagePreview: v.optional(v.string()),
+    skipReason: v.string(),
+    fallbackChannel: v.optional(v.string()),
+    fallbackSent: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("automation_logs", {
+      firmId: args.firmId,
+      messageType: "custom",
+      channel: "whatsapp",
+      recipient: args.to,
+      messagePreview: args.messagePreview?.slice(0, 120),
+      direction: "outbound",
+      sentAt: Date.now(),
+      status: "skipped",
+      skipReason: args.skipReason,
+      errorClass: args.skipReason,
+      errorMessage: WHATSAPP_SKIP_TEXT[args.skipReason] ?? args.skipReason,
+      fallbackChannel: args.fallbackChannel,
+      triggeredBy: args.fallbackSent ? "whatsapp-pipeline+brevo-fallback" : "whatsapp-pipeline",
+    });
+  },
+});
+
+// ── ROUND 54: the Brevo email fallback's own log row (channel 'email').
+export const logWhatsAppEmailFallback = internalMutation({
+  args: {
+    firmId: v.string(),
+    to: v.string(),
+    toEmail: v.string(),
+    messagePreview: v.optional(v.string()),
+    sent: v.boolean(),
+    messageId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    // OWNER-VISIBILITY CC (owner report 2026-12-08): the firm email that
+    // also received the fallback copy — recorded so the audit trail shows
+    // exactly who saw what.
+    ccEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("automation_logs", {
+      firmId: args.firmId,
+      messageType: "custom",
+      channel: "email",
+      recipient: args.toEmail,
+      messagePreview: (args.messagePreview || "").slice(0, 120) || `WhatsApp fallback (to ${args.to})`,
+      direction: "outbound",
+      sentAt: Date.now(),
+      status: args.sent ? "sent" : "failed",
+      senderName: "WhatsApp Fallback",
+      messageId: args.messageId,
+      ccEmail: args.ccEmail,
+      errorMessage: args.error,
+      errorClass: args.sent ? undefined : "brevo_fallback_failed",
+      triggeredBy: "brevo-fallback",
+    });
+  },
+});
+
 export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core (was the public sendWhatsApp). The public gate (auth + firm binding + rate limit) is defined above and delegates here.
   args: {
     to: v.string(),           // Recipient phone number in international format: +2348012345678
@@ -300,11 +548,49 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
         firmName: v.optional(v.string()),
         dueDate: v.optional(v.string()),
         messageText: v.optional(v.string()),
+        // ── 2026-11-24 payment-slot fields (owner directive: bank details
+        // carry the firm's OWN default account). Callers rarely pass
+        // these — when a mapped template's varOrder needs bank fields,
+        // the send path resolves them from the firm's Settings →
+        // Financial Configuration default account below.
+        bankName: v.optional(v.string()),
+        accountName: v.optional(v.string()),
+        accountNumber: v.optional(v.string()),
+        paymentKind: v.optional(v.string()),   // "rent" / "service charge" / "invoice"
+        daysOverdue: v.optional(v.string()),   // "{{n}} days overdue" slot
+        // ── VMS visitor-pass fields (2026-11-24 gap set) — the visitor
+        // flow calls sendWhatsAppCore directly with these; the template
+        // retry renders them in the labeled slot order.
+        visitorName: v.optional(v.string()),
+        estateName: v.optional(v.string()),
+        tokenCode: v.optional(v.string()),
+        visitDate: v.optional(v.string()),
+        validUntil: v.optional(v.string()),
+        // ── ROUND 53 — the matter title for vega_court_update (the
+        // "update on your matter {{2}}" slot); event reminders carry the
+        // event title in messageText.
+        matterTitle: v.optional(v.string()),
       })),
     })),
     // When a template-first send fails with a name+locale lookup miss,
     // automatically retry the other common English locales (default true).
     retryTemplateLocales: v.optional(v.boolean()),
+    // EMAIL E2E TEST (owner spec 2026-12-08): when set, the Brevo email
+    // fallback goes to THIS address instead of the contact record's email
+    // on file. Test-only — lets the round54 live test point the full
+    // WhatsApp→skip→email-fallback pipeline at a Woosh test inbox
+    // (pp-vega-e2e-*@woosh.dpdns.org) so delivery is provable end-to-end.
+    // Never set by production callers; the contact record stays the source
+    // of truth for real sends.
+    emailOverride: v.optional(v.string()),
+    // Attribution (2026-11-24, owner directive "include a subtle, clean link
+    // back to the workspace so recipients see how it was sent"): when true
+    // (the DEFAULT — cron/scheduler/portal/VMS callers omit it), free-form
+    // sends carry the "— Automated notice … via PracticePro (link)" suffix.
+    // The public sendWhatsApp gate passes false (manual compose). Template
+    // sends can NEVER carry appended text (Meta requires the exact approved
+    // body) — the suffix applies to the free-form attempt only.
+    automated: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ success: boolean; simulated?: boolean; error?: string; errorClass?: string; messageId?: string; usedTemplate?: boolean }> => {
     // Check and increment quota — type explicitly to avoid circular inference
@@ -321,17 +607,21 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       };
     }
 
-    const TOKEN     = process.env.CHAKRA_ACCESS_TOKEN;
-    const PLUGIN_ID = process.env.CHAKRA_PLUGIN_ID;
-    const PHONE_ID  = process.env.CHAKRA_PHONE_NUMBER_ID;
-    const WA_VER    = process.env.CHAKRA_WA_API_VERSION || "v19.0";
-
-    if (!TOKEN || !PLUGIN_ID || !PHONE_ID) {
-      const missing = [!TOKEN && "CHAKRA_ACCESS_TOKEN", !PLUGIN_ID && "CHAKRA_PLUGIN_ID", !PHONE_ID && "CHAKRA_PHONE_NUMBER_ID"].filter(Boolean).join(", ");
+    // ── GATEWAY SELECTION (2026-12-13, owner request: "cut out Chakra") ──
+    // Direct Meta (WhatsApp Cloud API) when META_WA_ACCESS_TOKEN +
+    // META_WA_PHONE_NUMBER_ID are set — no Chakra account, no Chakra
+    // subscription, no Chakra 402 "upgrade to a paid plan" gate; Meta
+    // bills per conversation directly. Chakra vars otherwise. The payload
+    // contract is identical (Chakra's plugin API passes the Cloud API shape
+    // through), so every downstream path — template retries, the 24h
+    // window, the Brevo fallback, the error classification — is unchanged.
+    const WA_CREDS = resolveWhatsAppProvider();
+    if ("error" in WA_CREDS) {
       // Return error instead of throwing — throwing crashes the calling action
       // (e.g. createPortalInvite) even after the invite record is already created.
-      return { success: false, simulated: true, errorClass: "not_configured", error: `WhatsApp not configured. Missing: ${missing}.` };
+      return { success: false, simulated: true, errorClass: "not_configured", error: WA_CREDS.error };
     }
+    const TOKEN = WA_CREDS.token;
 
     // Normalise phone to E.164 digits (no "+") for Meta's API.
     // Handles the shapes actually stored in the DB: "+234801...", "234801...",
@@ -346,9 +636,129 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
       };
     }
 
-    // Raw Chakra send — one helper used by the first attempt AND every
+
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the opt-out gate
+    // + the 24h session window, resolved BEFORE any gateway call. A doomed
+    // free-form send is never attempted — the skip is logged to Messages →
+    // Sent and the Brevo email fallback carries the message instead.
+    const waState: {
+      contactEmail?: string | null;
+      contactName?: string | null;
+      userEmail?: string | null;
+      lastInboundAtMs?: number | null;
+      optedOut?: boolean;
+    } | null = await ctx
+      .runQuery(internal.whatsappOptIn.resolveWhatsAppWindowState, {
+        phone: normalised,
+        // The SENDER's firm enables the compound by_firm_contact seek on
+        // the opt-out ledger (a contactKey-only seek on that index throws).
+        firmId: args.firmId,
+      })
+      .catch(() => null);
+
+    // The Brevo email fallback (ROUND 54): used when the WhatsApp send is
+    // skipped or fails and the recipient's email is on record. NEVER used
+    // for an opted-out recipient — a STOP is a STOP.
+    const attemptBrevoFallback = async (): Promise<
+      { sent: boolean; messageId?: string; reason?: string } | undefined
+    > => {
+      // EMAIL E2E TEST (owner spec 2026-12-08): the emailOverride arg
+      // redirects the fallback to a test inbox (see the args comment above).
+      const email = args.emailOverride?.trim() || waState?.contactEmail || waState?.userEmail || null;
+      const nameHint = waState?.contactName || undefined;
+      // OWNER-VISIBILITY CC (owner report 2026-12-08): every automated
+      // fallback email also lands in the firm's owner/admin inbox — the
+      // client record's email on file may be a placeholder nobody checks.
+      const ccInfo = await ctx
+        .runQuery(internal.communications.resolveAutomatedFallbackCc, { firmId: args.firmId })
+        .catch(() => null);
+      const ccEmail = ccInfo?.ccEmail && ccInfo.ccEmail !== email ? ccInfo.ccEmail : undefined;
+      if (!email) {
+        await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+          firmId: args.firmId,
+          to: normalised,
+          messagePreview: args.messageText,
+          skipReason: "no_email_for_fallback",
+        }).catch(() => undefined);
+        return { sent: false, reason: "no_email_for_fallback" };
+      }
+      const subject = args.fallback?.messageType
+        ? `PracticePro ${String(args.fallback.messageType).replace(/_/g, " ")}`
+        : "PracticePro message";
+      // 2026-12-13 (owner spec): the WhatsApp→email fallback wears the
+      // branded automated shell (firm letterhead + automated notice +
+      // unsubscribe footer via emailBranding) and, for resident/client
+      // message types, a "Go to Portal" CTA deep-linked to the portal
+      // login with the recipient's email prefilled — never the bare
+      // unbranded <p> paragraphs it used to be, and never the marketing
+      // landing page.
+      const portalCta = portalCtaForMessageType(args.fallback?.messageType, email);
+      const html = [
+        `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">`,
+        ...(args.messageText || "").split(/\n+/).filter(Boolean).map((line) => `<p style="color:#1f2937;font-size:15px;line-height:1.7;margin:0 0 12px;">${line}</p>`),
+        portalCta ? emailCtaButton(portalCta.url, portalCta.label) : "",
+        `<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:11px;line-height:1.7;color:#94a3b8;">`,
+        `<div>This is an automated message sent via PracticePro. If it reached you in error, please disregard it.</div>`,
+        `<div style="margin-top:4px;">Powered by <span style="font-weight:600;color:#64748b;">PracticePro Systems</span></div>`,
+        `</div>`,
+        `</div>`,
+      ].join("") || "<p>(no message body)</p>";
+      let sent = false;
+      let messageId: string | undefined;
+      let error: string | undefined;
+      try {
+        const res: any = await ctx.runAction(internal.communications.sendEmailCore, {
+          to: email,
+          toName: nameHint,
+          subject,
+          htmlContent: html,
+          firmId: args.firmId,
+          ...(ccEmail ? { cc: ccEmail } : {}),
+        });
+        sent = Boolean(res?.success);
+        messageId = res?.messageId;
+        error = res?.error;
+      } catch (e: any) {
+        error = e?.message || String(e);
+      }
+      await ctx.runMutation(internal.communications.logWhatsAppEmailFallback, {
+        firmId: args.firmId,
+        to: normalised,
+        toEmail: email,
+        messagePreview: args.messageText,
+        sent,
+        messageId,
+        error,
+        ...(ccEmail ? { ccEmail } : {}),
+      }).catch(() => undefined);
+      return sent ? { sent: true, messageId } : { sent: false, reason: error || "brevo_fallback_failed" };
+    };
+
+    // (a) OPT-OUT GATE: STOP/UNSUBSCRIBE on the number (the state machine in
+    // convex/whatsappOptIn.ts) or the message_opt_outs ledger. No message is
+    // sent and NO email fallback fires — the opt-out is respected.
+    if (waState?.optedOut) {
+      await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+        firmId: args.firmId,
+        to: normalised,
+        messagePreview: args.messageText,
+        skipReason: "recipient_opted_out",
+      }).catch(() => undefined);
+      return {
+        success: false,
+        simulated: false,
+        skipped: true,
+        skipReason: "recipient_opted_out",
+        errorClass: "recipient_opted_out",
+        error: WHATSAPP_SKIP_TEXT.recipient_opted_out,
+      } as any;
+    }
+
+    // Raw gateway send — one helper used by the first attempt AND every
     // retry (template/locale) so quota is charged once per logical message.
-    const url = `https://api.chakrahq.com/v1/ext/plugin/whatsapp/${PLUGIN_ID}/api/${WA_VER}/${PHONE_ID}/messages`;
+    // The URL is the resolved provider's /messages endpoint (Meta Graph or
+    // Chakra's pass-through of the same).
+    const url = whatsappMessagesUrl(WA_CREDS);
     const doSend = async (payload: any): Promise<{
       ok: boolean; httpStatus: number; data: any; raw: string;
       error?: string; errorClass?: string; messageId?: string;
@@ -362,9 +772,9 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           },
           body: JSON.stringify(payload),
         });
-        // Parse defensively: Chakra sometimes returns non-JSON bodies (HTML
-        // error pages, empty bodies on 502s). response.json() would THROW on
-        // those and hide the HTTP status.
+        // Parse defensively: the gateway sometimes returns non-JSON bodies
+        // (HTML error pages, empty bodies on 502s). response.json() would THROW
+        // on those and hide the HTTP status.
         const raw = await response.text();
         let data: any = null;
         try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
@@ -372,23 +782,24 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           const parsed = extractWaError(data);
           const errText = parsed ?? (raw && raw.length > 0 ? raw.slice(0, 300) : null);
           await logError(ctx, {
-            scope: "messaging", name: "communications:whatsapp:chakraApiError",
-            error: new Error(`Chakra API error (HTTP ${response.status})`),
+            scope: "messaging", name: `communications:whatsapp:${WA_CREDS.provider}ApiError`,
+            error: new Error(`${whatsappProviderLabel(WA_CREDS)} API error (HTTP ${response.status})`),
             severity: "warning",
             context: { status: response.status, body: raw.slice(0, 500) },
           });
           // 402 is Chakra's billing gate (template sends disabled on the
           // current plan) — classify it so the admin UI can show the upgrade
-          // banner and disabled send instead of a cryptic raw error.
+          // banner and disabled send instead of a cryptic raw error. (Direct
+          // Meta never returns 402 — the classification is simply inert there.)
           const errorClass = classifyWhatsAppError(errText, response.status);
           return {
             ok: false, httpStatus: response.status, data, raw,
             errorClass,
             error: explainWhatsAppError(errText, response.status) ??
-              `Chakra/WhatsApp gateway error (HTTP ${response.status})${errText ? `: ${errText}` : " — empty response body"}`,
+              `${whatsappProviderLabel(WA_CREDS)} gateway error (HTTP ${response.status})${errText ? `: ${errText}` : " — empty response body"}`,
           };
         }
-        // STRICT success verification: a 200 from Chakra is NOT proof of
+        // STRICT success verification: a 200 from the gateway is NOT proof of
         // delivery. Meta's contract returns messages[0].id for every accepted
         // send; anything else is a failure so logs never claim a phantom send.
         const messageId = data?.messages?.[0]?.id;
@@ -396,7 +807,7 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
           const parsed = extractWaError(data);
           await logError(ctx, {
             scope: "messaging", name: "communications:whatsapp:noMessageId",
-            error: new Error("Chakra 200 but no Meta message id — treating as failure"),
+            error: new Error("Gateway 200 but no Meta message id — treating as failure"),
             severity: "warning",
             context: { body: raw.slice(0, 500) },
           });
@@ -485,28 +896,90 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
     }
 
     // ── SEND PATH 2: free-form first, template fallback on window errors ─
-    const free = await doSend({
-      messaging_product: "whatsapp",
-      to: normalised,
-      type: "text",
-      text: { preview_url: false, body: args.messageText },
-    });
+    // Automated free-form sends carry the attribution suffix (2026-11-24):
+    // "— Automated notice from <firm> via PracticePro (link)". Best-effort
+    // firm-name lookup — a failed lookup still suffixes without the name.
+    // The raw messageText stays untouched for the template retry below
+    // (a template body is Meta-fixed and must never carry appended text).
+    // ROUND 54 (WhatsApp pipeline): the 24h window is checked BEFORE the
+    // free-form attempt — a recipient who hasn't replied within 24h can
+    // never be free-form messaged, so the doomed gateway call is skipped
+    // entirely, the skip is recorded in Messages → Sent, and the mapped
+    // template (or the Brevo email fallback) carries the message.
+    const windowOpen = isWithin24hWindow(waState?.lastInboundAtMs ?? null);
+    const freeFormBlocked = !args.templateName && !windowOpen;
+    const isAutomated = args.automated !== false;
+    let freeFormBody = args.messageText;
+    if (isAutomated) {
+      let firmName: string | null = null;
+      try {
+        firmName = await ctx.runQuery(
+          internal.communications.getFirmNameInternal,
+          { firmId: args.firmId },
+        );
+      } catch (e: any) {
+        await logError(ctx, {
+          scope: "messaging", name: "communications:whatsapp:firmNameLookup",
+          error: e, severity: "warning", firmId: args.firmId,
+        });
+      }
+      freeFormBody = `${args.messageText}${buildAutomatedWhatsAppSuffix(firmName)}`;
+    }
+    // ROUND 54: the free-form attempt is SKIPPED when the 24h window is
+    // closed — Meta would reject it with 131047 anyway, so the doomed gateway
+    // call is never made. `free` becomes a synthetic window-class failure so
+    // the template retry (and then the Brevo fallback) flow unchanged.
+    const free = freeFormBlocked
+      ? ({ ok: false, httpStatus: 0, data: null, raw: "", errorClass: "outside_24h_window", error: WHATSAPP_SKIP_TEXT.outside_24h_window } as Awaited<ReturnType<typeof doSend>>)
+      : await doSend({
+          messaging_product: "whatsapp",
+          to: normalised,
+          type: "text",
+          text: { preview_url: false, body: freeFormBody },
+        });
     if (free.ok) {
       const out = { success: true, simulated: false, messageId: free.messageId };
       await recordHealth(out);
       return out;
     }
 
-    // Window-class failure (resident hasn't replied in 24h) + a mapping for
-    // this message type → retry with the firm's approved template. THIS is
-    // the branch that makes automated reminders actually deliverable.
-    if (args.fallback && isWhatsAppWindowError(free.error)) {
+    // Window-class failure (resident hasn't replied in 24h — or the ROUND 54
+    // pre-check blocked the attempt) + a mapping for this message type →
+    // retry with the firm's approved template. THIS is the branch that makes
+    // automated reminders actually deliverable.
+    if (args.fallback && (isWhatsAppWindowError(free.error) || free.errorClass === "outside_24h_window")) {
       const mapping = await resolveFirmTemplateMapping(ctx, args.firmId, args.fallback.messageType);
       if (mapping) {
-        const vars = buildTemplateVarsForOrder(
-          mapping.varOrder,
-          args.fallback.templateVarsData ?? { messageText: args.messageText }
-        );
+        // ── 2026-11-24: BANK DETAILS CARRY THE FIRM'S OWN DEFAULT ACCOUNT.
+        // When the mapped template's varOrder includes bank slots (inferred
+        // from the template body's "Bank:/Account Name:/Account Number:"
+        // labels) and the caller didn't supply them, resolve the firm's
+        // default account (Settings → Financial Configuration; isDefault
+        // first, then the first listed account). When the firm has NOT set
+        // any account, buildTemplateVarsForOrder's honest "contact the
+        // office" copy fills the slots — a fake number never goes out.
+        const varData: any = args.fallback.templateVarsData ?? { messageText: args.messageText };
+        const needsBank = (mapping.varOrder || []).some((f) =>
+          f === "bankName" || f === "accountName" || f === "accountNumber");
+        if (needsBank && !varData.bankName && !varData.accountNumber) {
+          try {
+            const bank = await ctx.runQuery(
+              internal.whatsappTemplates.getFirmDefaultBankAccountInternal,
+              { firmId: args.firmId },
+            );
+            if (bank) {
+              varData.bankName = varData.bankName || bank.bankName;
+              varData.accountName = varData.accountName || bank.accountName;
+              varData.accountNumber = varData.accountNumber || bank.accountNumber;
+            }
+          } catch (e: any) {
+            await logError(ctx, {
+              scope: "messaging", name: "communications:whatsapp:bankLookup",
+              error: e, severity: "warning", firmId: args.firmId,
+            });
+          }
+        }
+        const vars = buildTemplateVarsForOrder(mapping.varOrder, varData);
         const langs = [mapping.templateLanguage || "en", "en", "en_US", "en_GB"]
           .filter((l, i, a) => a.indexOf(l) === i);
         let last: Awaited<ReturnType<typeof doSend>> | null = null;
@@ -524,21 +997,65 @@ export const sendWhatsAppCore = internalAction({ // ROUND A (C6): internal core 
         }
         // Template retry failed — report the template error (the more
         // actionable one) but keep the original window explanation.
+        // ROUND 54 (WhatsApp pipeline): the Brevo email fallback carries
+        // the message when the template path can't — logged in Messages →
+        // Sent with the skip reason + the fallback channel.
+        const fallbackEmail = await attemptBrevoFallback();
         const out = {
           success: false, simulated: false, usedTemplate: true,
           error: last?.error
             ? `${last.error} (free-form was rejected: ${free.error})`
             : free.error,
           errorClass: last?.errorClass ?? free.errorClass,
+          skipped: freeFormBlocked,
+          skipReason: freeFormBlocked ? "no_approved_template" : undefined,
+          fallbackEmail,
         };
         await recordHealth(out);
+        if (fallbackEmail?.sent) {
+          await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+            firmId: args.firmId,
+            to: normalised,
+            messagePreview: args.messageText,
+            skipReason: freeFormBlocked ? "no_approved_template" : "outside_24h_window",
+            fallbackChannel: "email",
+            fallbackSent: true,
+          }).catch(() => undefined);
+        }
         return out;
       }
     }
 
-    const out = { success: false, simulated: false, error: free.error, errorClass: free.errorClass };
-    await recordHealth(out);
-    return out;
+    // No mapped template (or no fallback requested) — the ROUND 54 email
+    // fallback is the LAST resort: the WhatsApp skip/failure row + the
+    // fallback's own email row land in Messages → Sent together.
+    {
+      const fallbackEmail = await attemptBrevoFallback();
+      const skipReason = freeFormBlocked
+        ? "outside_24h_window"
+        : (free.errorClass ?? "send_failed");
+      if (freeFormBlocked) {
+        await ctx.runMutation(internal.communications.logWhatsAppSkip, {
+          firmId: args.firmId,
+          to: normalised,
+          messagePreview: args.messageText,
+          skipReason,
+          fallbackChannel: fallbackEmail?.sent ? "email" : undefined,
+          fallbackSent: fallbackEmail?.sent,
+        }).catch(() => undefined);
+      }
+      const out = freeFormBlocked
+        ? {
+            success: false, simulated: false,
+            error: WHATSAPP_SKIP_TEXT.outside_24h_window,
+            errorClass: "outside_24h_window",
+            skipped: true, skipReason,
+            fallbackEmail,
+          }
+        : { success: false, simulated: false, error: free.error, errorClass: free.errorClass, fallbackEmail };
+      await recordHealth(out);
+      return out;
+    }
   },
 });
 
@@ -580,13 +1097,22 @@ async function resolveFirmTemplateMapping(
  * Build ordered template variable values from a varOrder + recipient data.
  * Mirrors buildVarsForOrder in src/utils/deliveryErrors.ts (the Convex
  * bundle can't import client modules — duplicated deliberately).
+ *
+ * 2026-11-24 payment slots: bank fields default to honest "contact the
+ * office" copy when the firm has no default account — NEVER a fabricated
+ * account number. paymentKind defaults to "payment" (reads correctly in
+ * "your {{paymentKind}} of NGN …"), daysOverdue to "several".
  */
 export function buildTemplateVarsForOrder(
   order: string[] | undefined | null,
   r: {
     tenantName?: string; amount?: number; totalPayable?: number;
     serviceCharge?: number; address?: string; firmName?: string;
-    dueDate?: string; messageText?: string;
+    dueDate?: string; messageText?: string; matterTitle?: string;
+    bankName?: string; accountName?: string; accountNumber?: string;
+    paymentKind?: string; daysOverdue?: string;
+    visitorName?: string; estateName?: string; tokenCode?: string;
+    visitDate?: string; validUntil?: string;
   }
 ): string[] {
   const naira = (n?: number) => `₦${(n || 0).toLocaleString("en-NG")}`;
@@ -601,13 +1127,38 @@ export function buildTemplateVarsForOrder(
   return order.map((f) => {
     switch (f) {
       case "tenantName": return r.tenantName || "Resident";
-      case "amount": return (r.amount || 0).toLocaleString("en-NG");
+      case "amount":
+        // A service-charge alert carries its figure in serviceCharge (and
+        // a receipt in totalPayable) — the "amount" slot must never
+        // render 0 when one of those is present.
+        if (r.amount != null) return r.amount.toLocaleString("en-NG");
+        if (r.totalPayable != null) return r.totalPayable.toLocaleString("en-NG");
+        if (r.serviceCharge != null) return r.serviceCharge.toLocaleString("en-NG");
+        return "0";
       case "totalPayable": return r.totalPayable != null ? r.totalPayable.toLocaleString("en-NG") : naira(r.amount);
       case "serviceCharge": return (r.serviceCharge || 0).toLocaleString("en-NG");
       case "address": return r.address || "your unit";
       case "firmName": return r.firmName || "Management";
       case "dueDate": return r.dueDate || "the due date";
       case "messageText": return r.messageText || "";
+      // ── ROUND 53: the matter title — vega_court_update's second slot
+      // ("an update on your matter {{2}}").
+      case "matterTitle": return r.matterTitle || "your matter";
+      // ── payment slots (bank details = the firm's default account; the
+      // "contact the office" copy is the unset-account fallback).
+      case "bankName": return r.bankName || "Not yet set";
+      case "accountName": return r.accountName || "Please contact the office";
+      case "accountNumber": return r.accountNumber || "for transfer details";
+      case "paymentKind": return r.paymentKind || "payment";
+      case "daysOverdue": return r.daysOverdue || "several";
+      // ── VMS visitor-pass fields (2026-11-24 gap set) — defaults read
+      // naturally inside the template's labeled lines; a missing code is
+      // stated honestly, never a fabricated one.
+      case "visitorName": return r.visitorName || "Visitor";
+      case "estateName": return r.estateName || "the estate";
+      case "tokenCode": return r.tokenCode || "issued at the gate";
+      case "visitDate": return r.visitDate || "the visit date";
+      case "validUntil": return r.validUntil || "the end of the day";
       default: return String(f);
     }
   });
@@ -617,25 +1168,17 @@ export function buildTemplateVarsForOrder(
 
 /**
  * Normalise a phone number to E.164 digits without "+" (Meta Cloud API form).
- * Nigeria-first: local numbers (leading 0, 10-11 digits) get the 234 country
- * code prefixed. Already-international numbers pass through unchanged.
+ * TASK 94 (2026-11-25): now delegates to the canonical Nigerian normaliser
+ * in ./ngPhone (one rule set for the whole Sentry Pass / WhatsApp chain).
+ * Handles every real-world shape: "+234801…", "234801…", "0801234…",
+ * "801234…" (local NG), "0201234…" (02x local), AND the double-prefix
+ * mistakes ("0234801…", "2340801…", "00234801…") which are repaired
+ * rather than re-prefixed — "234" is never appended twice.
  * Returns null when the input can't be a valid phone number.
  */
 export function normalisePhoneForMeta(raw: string): string | null {
-  if (!raw) return null;
-  let digits = String(raw).replace(/\D/g, "");
-  if (!digits) return null;
-  // Local Nigerian format: strip leading zeros ("08012345678" → "8012345678")
-  digits = digits.replace(/^0+/, "");
-  if (!digits) return null;
-  // Already carries a country code we recognise as plausible:
-  //   "2348012345678" (NG), or any 12+ digit international form (e.g. 44…, 1…)
-  if (digits.startsWith("234") && digits.length >= 12) return digits;
-  if (digits.length >= 12) return digits;
-  // Local NG number without country code ("8012345678") — 10 digits
-  if (digits.length >= 10 && digits.length <= 11) return `234${digits}`;
-  // Anything else is not a number Meta will accept
-  return null;
+  const e164 = normaliseNgPhone(raw);
+  return e164 || null;
 }
 
 /**

@@ -22,10 +22,12 @@ export const AtriumSentryPass: React.FC = () => {
         >
             <div className="container mx-auto px-4 sm:px-6 max-w-7xl">
                 <div className="grid lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-                    {/* Left — the photograph, framed warm */}
+                    {/* Left — the photograph, framed warm; the frame stays
+                        fixed and the photograph steps 1.02 inside it on
+                        hover (the motion layer) */}
                     <div className="lg:col-span-7 order-first">
-                        <div className="relative">
-                            <div className="rounded-2xl overflow-hidden shadow-elevation-2 border border-white/60">
+                        <div className="relative mb-6 md:mb-8">
+                            <div className="at-zoom rounded-2xl overflow-hidden shadow-elevation-2 border border-white/60">
                                 <img
                                     src={`/assets/landing/atrium-gatehouse.jpg?v=${buildSha}`}
                                     alt="An estate gatehouse at a Nigerian residential community — the security terminal where visitor passes are verified"
@@ -56,14 +58,11 @@ export const AtriumSentryPass: React.FC = () => {
                                 </p>
                             </div>
                         </div>
-                        <p className="font-mono text-2xs tracking-wider text-slate-500 mt-12 md:mt-10">
-                            SENTRY PASS — GATEHOUSE VERIFICATION, WITH OFFLINE FALLBACK
-                        </p>
                     </div>
 
                     {/* Right — framing copy (feature copy kept verbatim) */}
                     <div className="lg:col-span-5">
-                        <p className="text-2xs font-bold uppercase tracking-[0.3em] text-atrium-emerald mb-5">
+                        <p className="at-kicker mb-5">
                             Sentry Pass
                         </p>
                         <h2
@@ -71,7 +70,7 @@ export const AtriumSentryPass: React.FC = () => {
                             className="font-display text-3xl md:text-4xl font-bold tracking-tight leading-[1.15] mb-6"
                             style={{ color: 'var(--color-ink)' }}
                         >
-                            Every visitor, <span className="text-atrium-emerald">expected</span>.
+                            Every visitor, <span className="at-ruled">expected</span>.
                         </h2>
                         <p className="text-base md:text-lg leading-[1.7] text-slate-600 mb-8">
                             Generate 6-digit visitor access codes for guests, contractors, and delivery

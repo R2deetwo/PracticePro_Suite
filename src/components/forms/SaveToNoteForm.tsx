@@ -16,9 +16,25 @@ import { acquireMicStream, releaseMicStream } from '../../services/voice/micStre
 // dedicated backend transcription service (Whisper → Gemini chain) instead
 // of the direct geminiService path.
 import { transcribeBatch } from '../../services/voice/voiceCaptureService';
-import { convertBlobToWav } from '../../utils/webmToWav';
+import { convertBlobToWav, extractWebmInitSegment, buildBatchBlob, WebmInitSplit } from '../../utils/webmToWav';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { Button } from '../ui';
+
+// HANG FIX (2026-12-15, owner brief): a dead-but-"online" socket (the
+// half-open case DataProvider's offline queue cannot see) can leave the
+// awaited Convex mutation pending forever, which pinned the submit button
+// on a saving state with no recovery and no re-enable. Race the write:
+// past SAVE_TIMEOUT_MS we reject, the standard save error surfaces, and the
+// handleSubmit finally block re-enables the form so the user can retry.
+const SAVE_TIMEOUT_MS = 20_000;
+const withSaveTimeout = <T,>(p: Promise<T>): Promise<T> =>
+    Promise.race([
+        p,
+        new Promise<T>((_, reject) => {
+            setTimeout(() => reject(new Error('save-timeout')), SAVE_TIMEOUT_MS);
+        }),
+    ]);
 interface SaveToNoteFormProps {
     initialContent: string;
     onClose: () => void;
@@ -88,6 +104,15 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
     // boundaries (no duplicated or dropped words at the seams). Reset at the
     // start of each recording session.
     const lastTranscriptTailRef = useRef('');
+    // WebM init segment (2026-11-25): MediaRecorder timeslices carry the
+    // header only in chunk 1 — later Cluster-only batches are undecodable
+    // without the init prepended (see webmToWav.ts header note).
+    const initSegmentRef = useRef<Blob | null>(null);
+    const initSplitPromiseRef = useRef<Promise<WebmInitSplit | null> | null>(null);
+    const chunkedModeRef = useRef<boolean | null>(null); // false = non-WebM → whole-take mode
+    // True once any periodic drain landed words — suppresses the false
+    // "too short"/"No speech detected" toasts on the final drain.
+    const appendedAnyRef = useRef(false);
 
     // Sync refs for event handlers
     useEffect(() => {
@@ -128,7 +153,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
             setTranscriptionStatus('processing');
             try {
                 const mimeType = activeMimeTypeRef.current;
-                const combinedBlob = new Blob(blobs, { type: mimeType });
+                const combinedBlob = buildBatchBlob(initSegmentRef.current, blobs, mimeType);
 
                 // Convert WebM to WAV before sending to Gemini.
                 // Gemini's inline-data API does NOT support audio/webm —
@@ -158,6 +183,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                 });
 
                 if (transcription && transcription.trim()) {
+                    appendedAnyRef.current = true;
                     // APPEND to existing content (don't overwrite).
                     // This is the key fix — previously each periodic transcription
                     // call replaced the entire content, losing all prior text.
@@ -234,10 +260,36 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                 audioChunksRef.current = [];
                 // A1: fresh session — no continuation from a previous recording
                 lastTranscriptTailRef.current = '';
+                initSegmentRef.current = null;
+                initSplitPromiseRef.current = null;
+                chunkedModeRef.current = null;
+                appendedAnyRef.current = false;
 
                 recorder.ondataavailable = (event) => {
-                    if (event.data.size > 0) {
-                        audioChunksRef.current.push(event.data);
+                    if (event.data.size === 0) return;
+                    audioChunksRef.current.push(event.data);
+                    // FIRST chunk: split once into init segment + Cluster tail;
+                    // later batches are re-headed with the init (webmToWav.ts).
+                    if (!initSplitPromiseRef.current) {
+                        initSplitPromiseRef.current = extractWebmInitSegment(event.data)
+                            .then((split) => {
+                                if (split) {
+                                    initSegmentRef.current = split.initSegment;
+                                    chunkedModeRef.current = true;
+                                    if (split.remainder) {
+                                        audioChunksRef.current = [split.remainder, ...audioChunksRef.current.slice(1)];
+                                    } else {
+                                        audioChunksRef.current = audioChunksRef.current.slice(1);
+                                    }
+                                } else {
+                                    chunkedModeRef.current = false;
+                                }
+                                return split;
+                            })
+                            .catch(() => {
+                                chunkedModeRef.current = false;
+                                return null;
+                            });
                     }
                 };
 
@@ -253,20 +305,30 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                     // Android AudioRecord release and locks the next take).
                     releaseMicStream();
 
-                    const totalSize = finalChunks.reduce((s, b) => s + b.size, 0);
-                    if (totalSize < 500) {
-                        addToast("Recording was too short. Hold the mic button and speak for at least 2 seconds.", { type: 'info' });
-                        setTranscriptionStatus('idle');
-                        return;
-                    }
+                    const finalize = async () => {
+                        // The first-chunk split must settle before the final
+                        // batch is assembled (same reason as the periodic tick).
+                        try { await initSplitPromiseRef.current; } catch { /* fallback set */ }
+                        const totalSize = finalChunks.reduce((s, b) => s + b.size, 0);
+                        const appendedBefore = appendedAnyRef.current;
+                        if (totalSize < 500) {
+                            // A take that already streamed its words is NOT
+                            // "too short" — never nag after partial transcription.
+                            if (!appendedBefore) {
+                                addToast("Recording was too short. Hold the mic button and speak for at least 2 seconds.", { type: 'info' });
+                            }
+                            setTranscriptionStatus('idle');
+                            return;
+                        }
 
-                    // Process final chunks — don't check isProcessingTranscriptionRef,
-                    // just run it. The periodic interval has been cleared by now.
-                    processTranscription(finalChunks).then((text) => {
-                        if (!text) {
+                        // Process final chunks — don't check isProcessingTranscriptionRef,
+                        // just run it. The periodic interval has been cleared by now.
+                        const text = await processTranscription(finalChunks);
+                        if (!text && !appendedBefore) {
                             addToast("No speech detected in the recording. Try speaking louder or closer to the microphone.", { type: 'info' });
                         }
-                    });
+                    };
+                    void finalize();
                 };
 
                 // Start recording
@@ -278,9 +340,13 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                 // race on contentRef and clobber each other's text.
                 transcriptionIntervalRef.current = setInterval(async () => {
                     if (isProcessingTranscriptionRef.current) return; // Skip if still processing
+                    // Non-WebM recorders (Safari mp4 etc.) have no init segment —
+                    // keep accumulating; the whole take transcribes once at stop.
+                    if (chunkedModeRef.current === false) return;
                     if (mediaRecorderRef.current?.state === 'recording' && audioChunksRef.current.length > 0) {
                         isProcessingTranscriptionRef.current = true;
                         try {
+                            await initSplitPromiseRef.current;
                             const chunksToProcess = audioChunksRef.current;
                             audioChunksRef.current = [];
                             await processTranscription(chunksToProcess);
@@ -441,7 +507,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                     updatedAt: new Date().toISOString()
                 };
                 try {
-                    const savedNb = await addItem('noteNotebooks', newNb as any, newNb.name);
+                    const savedNb = await withSaveTimeout(addItem('noteNotebooks', newNb as any, newNb.name));
                     notebookId = savedNb.id;
                 } catch (e) {
                      addToast("Failed to create notebook", {type: 'error'});
@@ -485,11 +551,11 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                     updatedAt: new Date().toISOString(),
                     type: (destinationType === 'matter' || destinationType === 'property') ? noteType : 'user'
                 };
-                await updateItem('notePages', updatedNote, updatedNote.title);
+                await withSaveTimeout(updateItem('notePages', updatedNote, updatedNote.title));
                 addToast("Note successfully updated.", { type: 'success' });
             } else {
-                await addItem('notePages', notePage as any, notePage.title);
-                addToast(noteType === 'endorsement' ? "Endorsement integrated." : "Note successfully archived.", { type: 'success' });
+                await withSaveTimeout(addItem('notePages', notePage as any, notePage.title));
+                addToast(noteType === 'endorsement' ? "Endorsement integrated." : "Note saved.", { type: 'success' });
             }
             handleClose();
         } catch (error) {
@@ -607,20 +673,24 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                             </div>
 
                             <div className="flex justify-center">
-                                <button
-                                    type="button"
-                                    onClick={handleToggleRecording}
-                                    className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
-                                >
-                                    {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
-                                    {isRecording && transcriptionStatus === 'listening' && (
-                                        <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-25" />
-                                    )}
-                                </button>
+                                {/* embeddedMode: mic is hidden — Aloa Vox is the
+                                    unified voice surface when inside ALOA Chat */}
+                                {!embeddedMode && (
+                                    <button
+                                        type="button"
+                                        onClick={handleToggleRecording}
+                                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
+                                    >
+                                        {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
+                                        {isRecording && transcriptionStatus === 'listening' && (
+                                            <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-25" />
+                                        )}
+                                    </button>
+                                )}
                             </div>
 
                             <div className="flex justify-end">
-                                <button
+                                <Button
                                     type="button"
                                     onClick={() => {
                                         if (!content.trim() && !interimTranscript.trim()) {
@@ -630,10 +700,12 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                                         if (isRecording) setIsRecording(false);
                                         setViewMode('target');
                                     }}
-                                    className="px-6 sm:px-8 py-3 sm:py-2.5 bg-primary-600 text-white rounded-[16px] sm:rounded-[20px] font-bold text-sm shadow-sm shadow-primary-600/20 hover:bg-primary-700 transition-all active:scale-95"
+                                    variant="primary"
+                                    activePress
+                                    className="px-6 py-3 font-bold text-sm"
                                 >
                                     Save
-                                </button>
+                                </Button>
                             </div>
                         </div>
                     </footer>
@@ -647,7 +719,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                         <div className="flex items-center justify-between mb-8">
                             <div>
                                 <h3 className="text-2xl font-bold text-slate-900 dark:text-zinc-100 italic tracking-tight">SAVE NOTE</h3>
-                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Archive to your firm library</p>
+                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Save to your firm library</p>
                             </div>
                             <button onClick={() => setViewMode('compose')} className="p-3 bg-slate-100 dark:bg-zinc-800 rounded-full text-slate-500 hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">
                                 <DismissIcon className="w-5 h-5" />
@@ -762,13 +834,21 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                             </div>
 
                             <div className="pt-6">
-                                <button
+                                {/* MODERNIZED CTA (2026-12-15): ui/Button primary
+                                    with a real loading state — the old hand-rolled
+                                    button could spin on "Archiving…" forever (see
+                                    withSaveTimeout above) and showed no spinner. */}
+                                <Button
                                     onClick={handleSubmit}
-                                    disabled={isSubmitting}
-                                    className="w-full py-5 bg-primary-600 text-white rounded-[24px] font-black text-sm uppercase tracking-[4px] shadow-2xl hover:bg-primary-700 transition-all active:scale-95 flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    loading={isSubmitting}
+                                    activePress
+                                    fullWidth
+                                    variant="primary"
+                                    size="lg"
+                                    className="py-5 uppercase tracking-[4px] rounded-[24px]"
                                 >
-                                    {isSubmitting ? 'Archiving…' : 'Archive Note'}
-                                </button>
+                                    {isSubmitting ? 'Saving…' : 'Save Note'}
+                                </Button>
                                 <button
                                     onClick={() => setViewMode('compose')}
                                     className="w-full mt-4 py-4 text-slate-400 font-bold text-2xs uppercase tracking-widest hover:text-slate-600 dark:hover:text-zinc-300 transition-colors"

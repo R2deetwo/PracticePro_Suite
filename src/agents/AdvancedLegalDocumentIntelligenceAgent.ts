@@ -1,40 +1,25 @@
 
 import { GoogleGenAI, Type, Schema } from "@google/genai";
-import { Document, RiskAnalysis, ExtractedMetadata, FileDetails, DataProtectionAnalysis, RpcStatus } from '../types';
-import { getGeminiApiKey, stripPII, stripPIIWithReport, toPersistablePiiReport, AI_CONFIG } from '../utils/aiUtils';
+import { AldiaFullReport, AldiaTransmissionDisclosure, FileDetails, ProcessAnalysis } from '../types';
+import { getGeminiApiKey, stripPIIWithReport, toPersistablePiiReport, AI_CONFIG } from '../utils/aiUtils';
 
 // --- Types for the Orchestrator ---
 
-export interface AldiaTransmissionDisclosure {
-  /** 'file' — the document FILE was transmitted to the provider for analysis
-   * (not redactable); 'text' — extracted/redacted TEXT was transmitted. */
-  mode: 'file' | 'text';
-  provider: string;
-  /** True only for text-mode analyses (PII redacted before transmission). */
-  piiRedactedInTransmission: boolean;
-  note: string;
-}
+export type { AldiaFullReport, AldiaTransmissionDisclosure, ProcessAnalysis } from '../types';
 
-export interface AldiaFullReport {
-  summary: string;
-  riskAnalysis: RiskAnalysis;
-  extractedMetadata: ExtractedMetadata;
-  dataProtection: DataProtectionAnalysis;
-  rpcReview: RpcStatus;
-  /** V1-D: masked display records only — original values are NEVER
-   * persisted with the report (they exist solely in the in-memory scan). */
-  piiStripped?: { type: string; masked: string; replacement: string }[];
-  piiTotalStripped?: number;
-  /** V1-D (AI privacy truth): what actually left this client for the AI
-   * provider, in plain language. File-mode analyses transmit the document
-   * itself; the UI must never claim otherwise. */
-  transmission?: AldiaTransmissionDisclosure;
-}
-
-interface AnalyzableDocument {
+export interface AnalyzableDocument {
   title: string;
   content?: string;
   file?: FileDetails;
+}
+
+export interface ProcessPosture {
+  originatingProcess?: string;
+  /** 2026-12-12 (the four-chunk Applications & Orders brief): the
+   * instrument label the user RECORDED on an Applications & Orders row
+   * ('Motion on Notice', 'Order', 'Ruling', …) — the filed-process
+   * analysis mandate below fires on it. */
+  filedProcess?: string;
 }
 
 // --- Schemas ---
@@ -113,20 +98,99 @@ const analysisSchema: Schema = {
         }
       },
       required: ['overallRiskLevel', 'identifiedPii', 'findings']
-    }
+    },
+    processAnalysis: {
+      type: Type.OBJECT,
+      properties: {
+        detectedProcessType: {
+          type: Type.STRING,
+          enum: ['writ_of_summons', 'originating_summons', 'matrimonial_petition', 'charge_sheet', 'notice_of_appeal', 'application', 'order', 'ruling', 'judgment', 'other'],
+        },
+        suitOrChargeNumber: { type: Type.STRING },
+        courtAndDivision: { type: Type.STRING },
+        presidingJudgeOrMagistrate: { type: Type.STRING },
+        parties: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              role: { type: Type.STRING, description: 'claimant/plaintiff, defendant, petitioner, respondent, prosecution, accused, etc.' },
+            },
+            required: ['name', 'role'],
+          },
+        },
+        keyDates: {
+          type: Type.OBJECT,
+          properties: {
+            filingDate: { type: Type.STRING, description: 'YYYY-MM-DD or null' },
+            returnDate: { type: Type.STRING, description: 'YYYY-MM-DD or null' },
+            hearingDate: { type: Type.STRING, description: 'YYYY-MM-DD or null' },
+            arraignmentDate: { type: Type.STRING, description: 'YYYY-MM-DD or null' },
+            serviceDate: { type: Type.STRING, description: 'YYYY-MM-DD or null' },
+          },
+        },
+        coreClaimsOrCountsSummary: { type: Type.STRING, description: 'Claims (civil) or counts/charges (criminal) in 2-4 sentences.' },
+        jurisdictionFlags: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              issue: { type: Type.STRING },
+              basis: { type: Type.STRING },
+              severity: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
+            },
+            required: ['issue', 'basis', 'severity'],
+          },
+        },
+        recommendedNextSteps: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              action: { type: Type.STRING },
+              rationale: { type: Type.STRING },
+              deadline: { type: Type.STRING, description: 'YYYY-MM-DD or null' },
+            },
+            required: ['action', 'rationale'],
+          },
+        },
+      },
+      required: ['detectedProcessType', 'suitOrChargeNumber', 'courtAndDivision', 'parties', 'coreClaimsOrCountsSummary', 'jurisdictionFlags', 'recommendedNextSteps'],
+    },
   },
   required: ['summary', 'riskAnalysis', 'extractedMetadata', 'dataProtection']
 };
 
-const getSystemPrompt = (isProperty?: boolean) => `You are ALDIA (${isProperty ? 'Advanced Legal Document Intelligence Agent' : 'Advanced Legal Document Intelligence Agent'}), the Orchestrator for PracticePro Nigeria.
+const getSystemPrompt = (isProperty?: boolean, posture?: ProcessPosture) => `You are ALDIA (Advanced Legal Document Intelligence Agent), the Orchestrator for PracticePro Nigeria.
 Your role is to coordinate a multi-agent analysis of the provided ${isProperty ? 'property' : 'legal'} document.
 
 You must emulate the output of three distinct sub-agents:
 
-1. **The Analyst (Core):** Extract metadata (Parties, Dates, Governing Law) and write an Executive Summary. 
-   - IMPORTANT: If the document contains opposing counsel or opposing party contact information (name, firm, phone, email, address), extract it in the opposingCounselInfo field.
+1. **The Analyst (Core):** Extract metadata (Parties, Dates, Governing Law) and write an Executive Summary.
+   - If the document contains opposing counsel or opposing party contact information, extract it in the opposingCounselInfo field.
 2. **The Risk Auditor:** Analyze clauses for Legal, Commercial, and Compliance risks. Assign scores (1-10).
 3. **The Privacy Shield:** Scan specifically for Nigerian PII (NIN, BVN, Phone Numbers) and assess compliance with the Nigeria Data Protection Act (NDPA).
+
+${posture?.originatingProcess ? `
+ADDITIONAL MANDATE — Originating Process analysis. The user identified this instrument as **${posture.originatingProcess}**. Populate processAnalysis and tailor jurisdictionFlags and recommendedNextSteps to the visible instrument and applicable Nigerian procedure.
+
+- Writ of Summons / civil and land claims: assess commencement, jurisdiction and venue as issues for counsel to verify; consider defence and preliminary-objection sequencing, response steps, and whether interim injunctive relief warrants review.
+- Originating Summons: identify the question and relief sought, affidavit posture, and appearance/response steps.
+- Matrimonial petition: identify jurisdictional facts, pleaded grounds and reliefs (including custody, maintenance, or property division); outline answer/cross-petition steps.
+- Charge Sheet: extract counts and particulars, identify court-jurisdiction issues for counsel to verify, and summarize arraignment, plea, bail, and immediate defence steps.
+- Notice of Appeal: identify the decision, appellate court and record/filing steps apparent from the document.
+- Other: tailor key issues and immediate steps to the instrument.
+
+Do not give a definitive jurisdiction ruling, invent statutory or procedural deadlines, or guarantee outcomes. Treat flags as preliminary issue-spotting for a Nigerian lawyer to verify against current authoritative sources; if the document does not establish a fact or rule, say it is unknown or unverifiable. Recommendations require human review and approval.` : ''}
+${posture?.filedProcess ? `
+ADDITIONAL MANDATE — Filed-process analysis (Applications & Orders). The user recorded this instrument on a live matter as **${posture.filedProcess}**. Populate processAnalysis for the filed process:
+
+- **Classify what the document actually is** — an application/motion, an order, a ruling, a judgment, or another court process — in detectedProcessType. If it differs from the recorded label, say so plainly in coreClaimsOrCountsSummary; the record's own label always wins in the UI.
+- **Extract the court and division, the suit/charge number, the parties with their roles, and the KEY DATES the document states** — the filing/order date, the return or hearing date, and any response or compliance window it states (keyDates).
+- **Assess the response timing** in recommendedNextSteps: the steps the document calls for — a counter-affidavit, a reply, a written address, an objection, compliance with an order — each with the deadline the document itself states or implies (deadline: 'YYYY-MM-DD' or null). Flag the timeline clearly; NEVER invent a rule citation, a deadline arithmetic, or a date the document does not state.
+
+Do not give a definitive jurisdiction ruling, invent statutory or procedural deadlines, or guarantee outcomes. Treat flags as preliminary issue-spotting for a Nigerian lawyer to verify against current authoritative sources; if the document does not establish a fact or rule, say it is unknown or unverifiable. Recommendations require human review and approval.` : ''}
 
 Output strict JSON.`;
 
@@ -145,7 +209,8 @@ const getFilePart = async (file: FileDetails): Promise<any> => {
 
   // Manual override for common issues
   if (ext === 'pdf') mimeType = 'application/pdf';
-  if (['png', 'jpg', 'jpeg'].includes(ext || '')) mimeType = 'image/jpeg';
+  if (ext === 'png') mimeType = 'image/png';
+  if (['jpg', 'jpeg'].includes(ext || '')) mimeType = 'image/jpeg';
 
   // UNSUPPORTED TYPES CHECK
   // Gemini Vision/PDF capability specifically supports: PDF, PNG, JPEG, WEBP, HEIC.
@@ -179,7 +244,8 @@ const getFilePart = async (file: FileDetails): Promise<any> => {
  */
 export const analyzeDocument = async (
   document: AnalyzableDocument,
-  isProperty?: boolean
+  isProperty?: boolean,
+  posture?: ProcessPosture
 ): Promise<AldiaFullReport> => {
   try {
     const apiKey = getGeminiApiKey();
@@ -191,7 +257,7 @@ export const analyzeDocument = async (
     const model = AI_CONFIG.gemini.defaultModel;
 
     const parts: any[] = [];
-    parts.push({ text: getSystemPrompt(isProperty) });
+    parts.push({ text: getSystemPrompt(isProperty, posture) });
 
     // ─── PII Stripping with Report ────────────────────────────────────
     // Strip PII from the document content before sending to Google's AI.
@@ -301,3 +367,21 @@ export const analyzeDocument = async (
     throw new Error(error.message || "Analysis failed. Please check the document format and try again.");
   }
 };
+
+export const analyzeOriginatingProcess = (
+  document: AnalyzableDocument,
+  processType: string
+): Promise<AldiaFullReport> => analyzeDocument(document, false, { originatingProcess: processType });
+
+/**
+ * 2026-12-12 (the four-chunk Applications & Orders brief): the analysis a
+ * document uploaded onto an Applications & Orders record runs — the
+ * filed-process posture. The mandate: classify the document (application /
+ * order / ruling / judgment), extract the key dates it states, and assess
+ * the response timing (counter-affidavit, reply, compliance) with the
+ * deadlines the document itself states — flagged clearly, never invented.
+ */
+export const analyzeFiledProcess = (
+  document: AnalyzableDocument,
+  instrument: string
+): Promise<AldiaFullReport> => analyzeDocument(document, false, { filedProcess: instrument });

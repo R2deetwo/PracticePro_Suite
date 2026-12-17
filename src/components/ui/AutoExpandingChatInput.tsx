@@ -48,6 +48,10 @@ export interface AutoExpandingChatInputProps {
     showVoiceButton?: boolean;
     /** Callback when a voice note is recorded (receives the audio blob) */
     onVoiceRecorded?: (blob: Blob, duration: number) => void;
+    /** ROUND 42: compact control rendered at the head of the input row —
+     *  the context-aware Vox trigger (dictation + reformat) mounts here
+     *  without crowding the composer. Rendered only when non-null. */
+    leadingSlot?: React.ReactNode;
 }
 
 const LINE_HEIGHT_REM = 1.25;
@@ -75,6 +79,7 @@ export const AutoExpandingChatInput: React.FC<AutoExpandingChatInputProps> = ({
     onAttachClick,
     showVoiceButton = false,
     onVoiceRecorded,
+    leadingSlot,
 }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const [isRecording, setIsRecording] = useState(false);
@@ -272,6 +277,18 @@ export const AutoExpandingChatInput: React.FC<AutoExpandingChatInputProps> = ({
                 </div>
             )}
             <div className="flex items-end gap-2">
+                {/* ROUND 42: leading Vox slot — the compact dictation trigger
+                    sits before the attach button, inside the composer.
+                    Owner polish round (2026-12-16): the slot is mounted in a
+                    fixed-height centered box so the mic button shares the
+                    EXACT 40px baseline of the attach/send buttons — the bare
+                    trigger (32px tall) used to sit low and squat next to
+                    them. */}
+                {leadingSlot && (
+                    <div className="flex h-10 flex-shrink-0 items-center justify-center">
+                        {leadingSlot}
+                    </div>
+                )}
                 {/* Attachment button — styled to match Send button */}
                 {onAttachClick && (
                     <button
@@ -323,15 +340,25 @@ export const AutoExpandingChatInput: React.FC<AutoExpandingChatInputProps> = ({
                     clipped/overflowed ("big 'send' squeezed into the send
                     button"). Now: icon-only by default (40px square, matching
                     the attach/voice buttons); when a caller explicitly needs a
-                    label the button widens to fit instead of clipping. */}
+                    label the button widens to fit instead of clipping.
+                    Owner polish round (2026-12-16): the button is CIRCULAR
+                    (rounded-full — matches the avatar/status-pill geometry)
+                    and the icon is normalized into a fixed 20px box — callers
+                    that passed a bare <SendIcon /> used to render the SVG at
+                    its intrinsic 300×150 size, blowing out and clipping inside
+                    the circle. */}
                 <button
                     type="button"
                     onClick={handleSendClick}
                     disabled={disabled || sendDisabled}
                     aria-label={sendAriaLabel || (sendLabel ? `${sendLabel}` : 'Send message')}
-                    className={`flex-shrink-0 ${sendLabel ? 'px-3 min-w-10 h-10' : 'w-10 h-10'} bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-all duration-150 active:scale-[0.98] text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${sendButtonClassName}`}
+                    className={`flex-shrink-0 ${sendLabel ? 'px-3 min-w-10 h-10' : 'w-10 h-10'} bg-primary-600 text-white rounded-full hover:bg-primary-700 transition-all duration-150 active:scale-[0.98] text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${sendButtonClassName}`}
                 >
-                    {sendIcon || (
+                    {sendIcon ? (
+                        <span className="flex h-5 w-5 items-center justify-center [&>svg]:h-5 [&>svg]:w-5" aria-hidden="true">
+                            {sendIcon}
+                        </span>
+                    ) : (
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
                         </svg>

@@ -1,11 +1,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { invoiceTotalAmount } from '../../utils/invoiceFinancials';
-import { useMutation } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { Contact, Matter, ModalType, AppMode, User, MatterType, Property, ContactType } from '../../types';
 import { useHighlight } from '../../hooks/useHighlight';
 import { useAuth } from '../../contexts/AuthContext';
+import { whatsappShareUrl } from '../../utils/whatsappShare';
+// ROUND 54 (WhatsApp pipeline): ui/ primitives (ADR-0004 — no raw buttons).
+import { Button } from '../ui';
 import { PlusIcon, EditIcon, TrashIcon, LinkIcon, OfficeBuildingIcon, ChevronRightIcon } from '../../constants';
 import { ExpandablePropertyGroup } from '../sentry/ExpandablePropertyGroup';
 // ROUND E (Wave E2): the consolidated resident profile for contact-linked residents.
@@ -32,9 +35,9 @@ interface ContactDetailViewProps {
 }
 
 const DetailItem: React.FC<{ label: string, value: React.ReactNode }> = ({ label, value }) => (
-  <div>
+  <div className="min-w-0 overflow-hidden">
     <p className="text-xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">{label}</p>
-    <p className="mt-1 text-sm font-medium text-slate-900 dark:text-white">{value}</p>
+    <p className="mt-1 text-sm font-medium text-slate-900 dark:text-white break-words">{value}</p>
   </div>
 );
 
@@ -165,7 +168,8 @@ const ContactMessagesTab: React.FC<{
     contact: Contact;
     matters: Matter[];
     navigateTo: (view: any, id?: string | null, context?: any) => void;
-}> = ({ contact, matters, navigateTo }) => {
+    portalActive: boolean;
+}> = ({ contact, matters, navigateTo, portalActive }) => {
     const { coreState } = useCoreState();
     // FIX: clientMessages lives in MatterContext (matterState.clientMessages),
     // NOT CoreState. Reading `(coreState as any).clientMessages` always
@@ -181,8 +185,12 @@ const ContactMessagesTab: React.FC<{
         .sort((a: any, b: any) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
 
     const handleMessageContact = () => {
-        // Preferred channel resolution: WhatsApp if valid phone exists, otherwise Email
-        const channel = contact.phone ? 'whatsapp' : 'email';
+        // Preferred channel resolution (owner brief 2026-12-16 §1): a client
+        // with an ACTIVE portal account — or one who has already messaged
+        // through the portal — composes on the PORTAL channel by default
+        // (free, in-thread, lands in their portal inbox). WhatsApp/email
+        // remain the defaults for contacts without portal presence.
+        const channel = portalActive || contactMessages.length > 0 ? 'portal' : (contact.phone ? 'whatsapp' : 'email');
         navigateTo('messaging', null, {
             initialTab: 'inbox',
             contactId: contact.id,
@@ -281,6 +289,119 @@ const ContactMessagesTab: React.FC<{
     );
 };
 
+// ─── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline): the one-click ─────
+// WhatsApp opt-in / start-chat row. Opt-in stamps the record (whatsappOptIn +
+// whatsappOptInAt), lifts any STOP opt-out ledger row, and — when the firm's
+// welcome_optin_handshake template is APPROVED — sends the handshake message;
+// unapproved never sends (the reason is surfaced). Start Chat opens the wa.me
+// thread. Opt-out (explicit) lands the ledger row every gate honours.
+const WhatsAppOptInRow: React.FC<{ contact: Contact }> = ({ contact }) => {
+  const { currentUser, bearerToken } = useAuth();
+  const { addToast } = useUI();
+  const optInMutation = useMutation(api.whatsappOptIn.setContactWhatsAppOptIn);
+  const handshakeMutation = useAction(api.whatsappOptIn.sendWhatsAppOptInHandshake);
+  const [busy, setBusy] = useState<'in' | 'out' | null>(null);
+  const authArgs = currentUser?.email && bearerToken
+    ? { sessionToken: bearerToken, userEmail: currentUser.email }
+    : null;
+  const record = contact as Contact & {
+    whatsappOptIn?: boolean | null;
+    whatsappOptInAt?: string | null;
+    whatsappNumber?: string | null;
+  };
+  const optedIn = record.whatsappOptIn === true;
+  const optedOut = record.whatsappOptIn === false;
+  const chatNumber = record.whatsappNumber || contact.phone;
+
+  const handleOptIn = async () => {
+    if (!authArgs) { addToast('Sign in to opt this record in.', { type: 'error' }); return; }
+    setBusy('in');
+    try {
+      await optInMutation({ ...authArgs, contactId: (contact as any).id || (contact as any)._id, optIn: true });
+      const hs = await handshakeMutation({ ...authArgs, contactId: (contact as any).id || (contact as any)._id }).catch((e: any) => ({ sent: false, reason: e?.message }));
+      addToast(
+        hs?.sent
+          ? 'WhatsApp opt-in recorded — the welcome handshake was sent.'
+          : `WhatsApp opt-in recorded.${hs?.reason ? ` Handshake not sent: ${hs.reason}` : ''}`,
+        { type: hs?.sent ? 'success' : 'info', duration: 7000 },
+      );
+    } catch (e: any) {
+      addToast(e?.message || 'Could not record the opt-in.', { type: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleOptOut = async () => {
+    if (!authArgs) { addToast('Sign in to opt this record out.', { type: 'error' }); return; }
+    setBusy('out');
+    try {
+      await optInMutation({ ...authArgs, contactId: (contact as any).id || (contact as any)._id, optIn: false });
+      addToast('Opted out of WhatsApp — reminders will use the email fallback instead.', { type: 'success' });
+    } catch (e: any) {
+      addToast(e?.message || 'Could not record the opt-out.', { type: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-800/30 p-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
+            WhatsApp
+            <span className={`text-2xs font-black uppercase px-1.5 py-0.5 rounded ${
+              optedIn ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+              : optedOut ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
+              : 'bg-slate-400/20 text-slate-500'}`}>
+              {optedIn ? 'Opted in' : optedOut ? 'Opted out' : 'Not opted in'}
+            </span>
+          </p>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+            {optedIn && record.whatsappOptInAt
+              ? `Opted in ${new Date(record.whatsappOptInAt).toLocaleDateString('en-GB')}`
+              : 'STOP replies opt out automatically; START opts back in.'}
+            {record.whatsappNumber ? ` · ${record.whatsappNumber}` : ''}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {chatNumber ? (
+            <a
+              href={whatsappShareUrl(chatNumber, `Hello ${contact.name || ''}, this is a message from your firm regarding your matter.`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+              title="Open this WhatsApp thread"
+            >
+              Start Chat
+            </a>
+          ) : null}
+          {!optedIn ? (
+            <Button
+              variant="bare"
+              disabled={busy !== null || !chatNumber}
+              onClick={() => void handleOptIn()}
+              className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+            >
+              {busy === 'in' ? 'Opting in…' : 'WhatsApp Opt-In'}
+            </Button>
+          ) : (
+            <Button
+              variant="bare"
+              disabled={busy !== null}
+              onClick={() => void handleOptOut()}
+              className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-300 dark:hover:bg-zinc-600 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+            >
+              {busy === 'out' ? 'Opting out…' : 'Opt Out'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId, onGoBack, openModal, isPane }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   useHighlight(containerRef, 'contactDetail');
@@ -332,6 +453,31 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
   const { hasLegalFeatures } = useProduct();
   const invitePortalType: 'client' | 'resident' = hasLegalFeatures ? 'client' : 'resident';
   const [showInviteForm, setShowInviteForm] = useState(false);
+  // ── PORTAL STATE (owner brief 2026-12-16 §1): has THIS contact already
+  // accepted/activated their portal account? Two sources agree:
+  //   • contact.userId — stamped by the invite-acceptance flow
+  //     (setupPortalPassword → linkPortalUserToContact);
+  //   • an 'accepted' portal invite matching their email (the same source
+  //     Settings → Portal Access uses for its "Active" badge).
+  // When either holds, the "Invite to Portal" button hides and an active
+  // portal status indicator takes its place.
+  const portalFirmId = (coreState.firmDetails as any)?.id || (currentUser as any)?.firmId || '';
+  const portalInvites = useQuery(
+    api.portals.getPortalInvitesByFirm,
+    portalFirmId && bearerToken
+      ? { firmId: portalFirmId, sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email || undefined }
+      : 'skip'
+  ) as any[] | undefined;
+  const contactEmailLower = String(contact?.email || '').toLowerCase().trim();
+  const hasActivePortalAccount = Boolean(
+    (contact as any)?.userId ||
+    (contactEmailLower &&
+      (portalInvites || []).some(
+        (inv: any) =>
+          String(inv.inviteeEmail || '').toLowerCase().trim() === contactEmailLower &&
+          inv.status === 'accepted'
+      ))
+  );
   const showPropertiesTab = hasPropertyFeatures || hasRealEstateMatters || allProperties.length > 0;
 
   // Reset active tab if the current tab's render condition becomes false
@@ -489,14 +635,40 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
                 </div>
             );
         case 'messages':
-            return <ContactMessagesTab contact={contact} matters={matters} navigateTo={navigateTo} />;
+            return <ContactMessagesTab contact={contact} matters={matters} navigateTo={navigateTo} portalActive={hasActivePortalAccount} />;
         case 'overview':
         default:
              return (
-                <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-sm border border-slate-200 dark:border-zinc-700 p-6">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-y-6 gap-x-8">
-                        <DetailItem label="Email" value={<a href={`mailto:${contact.email}`} className="text-primary-600 hover:underline">{contact.email}</a>} />
-                        <DetailItem label="Phone" value={contact.phone || 'N/A'} />
+                <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-sm border border-slate-200 dark:border-zinc-700 p-6 overflow-hidden">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-y-4 gap-x-6">
+                        {/* ROUND 54 (owner fix 2026-12-07): the overview card's
+                            EMAIL/PHONE columns used to collide — a long email
+                            pushed past its column and rode over the Phone
+                            value. Every column now carries min-w-0 + the
+                            card overflow-hidden, values break (emails
+                            break-all, everything else break-words), and the
+                            full value rides along as a title tooltip. */}
+                        <div className="min-w-0 overflow-hidden">
+                            <p className="text-xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Email</p>
+                            <p className="mt-1 text-sm font-medium text-slate-900 dark:text-white break-all" title={contact.email || undefined}>
+                                {contact.email ? (
+                                    <a href={`mailto:${contact.email}`} title={contact.email} className="text-primary-600 hover:underline break-all">{contact.email}</a>
+                                ) : 'N/A'}
+                            </p>
+                        </div>
+                        <div className="min-w-0 overflow-hidden">
+                            <p className="text-xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Phone</p>
+                            <p className="mt-1 text-sm font-medium text-slate-900 dark:text-white break-words" title={contact.phone || undefined}>{contact.phone || 'N/A'}</p>
+                        </div>
+                        {/* ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline):
+                            the one-click WhatsApp opt-in / Start Chat row on the
+                            CLIENT record. Opt-in stamps the record, lifts any
+                            STOP opt-out and (when the firm's welcome template is
+                            approved) sends the handshake; Start Chat opens the
+                            wa.me thread in one tap. */}
+                        <div className="col-span-full">
+                            <WhatsAppOptInRow contact={contact} />
+                        </div>
                         <DetailItem label="Category" value={<span className="px-2 py-0.5 bg-slate-100 dark:bg-zinc-700 rounded text-xs font-semibold">{contact.category}</span>} />
                         <div className="col-span-full">
                              <DetailItem label="Address" value={<div className="whitespace-pre-wrap">{contact.address || 'N/A'}</div>} />
@@ -570,10 +742,13 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
             <button
                 onClick={() => {
                     // Navigate to Messages with this contact pre-selected.
-                    // Channel resolution: WhatsApp if valid phone exists,
+                    // Channel resolution (owner brief 2026-12-16 §1): an
+                    // ACTIVE portal account composes on the Portal channel
+                    // by default (free, in-thread, lands in their portal
+                    // inbox); otherwise WhatsApp if a valid phone exists,
                     // otherwise Email. If NEITHER exists, the Message modal
                     // will handle showing an empty-state.
-                    const channel = contact.phone ? 'whatsapp' : 'email';
+                    const channel = hasActivePortalAccount ? 'portal' : (contact.phone ? 'whatsapp' : 'email');
                     navigateTo('messaging', null, {
                         initialTab: 'inbox',
                         contactId: contact.id,
@@ -588,14 +763,28 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
                 Message
             </button>
-            <button
-                onClick={() => setShowInviteForm(v => !v)}
-                className="px-3 py-1.5 bg-white dark:bg-zinc-700 border border-primary-500/60 text-primary-600 dark:text-primary-400 rounded-lg text-xs font-bold hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-colors shadow-sm flex items-center gap-1.5"
-                title={`Invite ${contact.name} to the ${invitePortalType === 'client' ? 'client' : 'resident'} portal`}
-            >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
-                {showInviteForm ? 'Close Invite' : 'Invite to Portal'}
-            </button>
+            {/* ── PORTAL STATE (owner brief 2026-12-16 §1): once the contact
+                has ACCEPTED/activated their portal account, "Invite to
+                Portal" is replaced by a green active-portal indicator —
+                re-inviting an activated account is a dead end. */}
+            {hasActivePortalAccount ? (
+                <span
+                    className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    title={`${contact.name} has an active ${invitePortalType === 'client' ? 'client' : 'resident'} portal account — they already sign in with their own password`}
+                >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    Portal Active
+                </span>
+            ) : (
+                <button
+                    onClick={() => setShowInviteForm(v => !v)}
+                    className="px-3 py-1.5 bg-white dark:bg-zinc-700 border border-primary-500/60 text-primary-600 dark:text-primary-400 rounded-lg text-xs font-bold hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-colors shadow-sm flex items-center gap-1.5"
+                    title={`Invite ${contact.name} to the ${invitePortalType === 'client' ? 'client' : 'resident'} portal`}
+                >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                    {showInviteForm ? 'Close Invite' : 'Invite to Portal'}
+                </button>
+            )}
             <button
                 onClick={() => openModal('editContact', contact.id)}
                 className="px-3 py-1.5 bg-primary-600 border border-primary-600 text-white rounded-lg text-xs font-bold hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-1.5"

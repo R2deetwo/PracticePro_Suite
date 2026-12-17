@@ -9,7 +9,7 @@
       style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.quilljs.com https://cdn.jsdelivr.net;
       font-src 'self' https://fonts.gstatic.com;
       img-src 'self' data: blob: https://*.convex.cloud https://i.pravatar.cc https://randomuser.me https://ui-avatars.com;
-      connect-src 'self' blob: data: https://*.convex.cloud wss://*.convex.cloud https://generativelanguage.googleapis.com https://api.openai.com https://api.paystack.co https://api.flutterwave.com https://api.resend.com;
+      connect-src 'self' blob: data: https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://generativelanguage.googleapis.com https://api.openai.com https://api.paystack.co https://api.resend.com;
       worker-src 'self' blob:;
       frame-src 'self' blob: data:;
       object-src 'self' blob: data:;
@@ -20,9 +20,22 @@
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='14 8 36 28'%3E%3Cpath d='M14 34C14 35.1046 14.8954 36 16 36H48C49.1046 36 50 35.1046 50 34V10C50 8.89543 49.1046 8 48 8H16C14.8954 8 14 8.89543 14 10V34Z' fill='%2316A34A'/%3E%3Cpath d='M20 12V34H26V26H38C42 26 44 23 44 18C44 13 42 10 38 10H20Z' fill='white'/%3E%3Cpath d='M26 16H38C39.5 16 40 17.5 40 18C40 18.5 39.5 20 38 20H26V16Z' fill='%2316A34A'/%3E%3C/svg%3E"
     type="image/svg+xml" />
 
+  <!-- MOBILE/APK AUDIT (2026-11-28): maximum-scale locked to 1.0 and
+       user-scalable=no — pinch-zoom inside the Android WebView (a) made
+       every page horizontally scrollable past the right edge once the
+       user zoomed, (b) fought the ALOA long-press (a zoom gesture right
+       where the user holds the button) and (c) broke the 100dvh flex
+       shells on notch devices. viewport-fit=cover + safe-area insets are
+       handled by the app's own pt-safe/pb-safe layer. -->
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover, interactive-widget=resizes-content" />
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="mobile-web-app-capable" content="yes">
+  <!-- PWA install (2026-12-13): the base PracticePro manifest. Chromium
+       fires beforeinstallprompt off this + the icons; the app swaps the
+       href per resolved product/portal context at runtime (see
+       src/components/InstallPromptCard.tsx) so what the user installs
+       carries the right name and mark. -->
+  <link rel="manifest" href="/manifest.webmanifest" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="PracticePro">
@@ -44,14 +57,21 @@
   <meta property="og:title" content="PracticePro Systems — Build Systems That Help Scale Your Business" />
   <meta property="og:description" content="PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Two products: Vega for law firms and Atrium for property managers. Client builds: Kozy Care. From Lagos, for businesses anywhere." />
   <meta property="og:site_name" content="PracticePro Systems" />
-  <meta property="og:image" content="/assets/landing/og-brand.png" />
+  <!-- R76 (2026-11-24, WhatsApp share audit): og:image and og:url are now
+       ABSOLUTE on the live production origin — WhatsApp's crawler does not
+       reliably resolve RELATIVE og:image URLs, so a relative path silently
+       killed the link preview in group chats. practicepro.ng does not
+       resolve (NXDOMAIN); the deploy origin is the honest canonical URL
+       until the brand domain is bought and pointed. -->
+  <meta property="og:url" content="https://practice-pro-vega.vercel.app/" />
+  <meta property="og:image" content="https://practice-pro-vega.vercel.app/assets/landing/og-brand.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="PracticePro Systems — build systems that help scale your business" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="PracticePro Systems — Build Systems That Help Scale Your Business" />
   <meta name="twitter:description" content="We build systems that help scale your business — two products (Vega for law firms, Atrium for property managers), client commissions (Kozy Care), and custom systems for your business." />
-  <meta name="twitter:image" content="/assets/landing/og-brand.png" />
+  <meta name="twitter:image" content="https://practice-pro-vega.vercel.app/assets/landing/og-brand.png" />
   <meta name="twitter:image:alt" content="PracticePro Systems — build systems that help scale your business" />
   <meta name="robots" content="index, follow" />
   <meta name="author" content="PracticePro Systems Limited" />
@@ -74,10 +94,10 @@
     "@graph": [
       {
         "@type": "Organization",
-        "@id": "https://practicepro.ng/#organization",
+        "@id": "https://practice-pro-vega.vercel.app/#organization",
         "name": "PracticePro Systems Limited",
-        "url": "https://practicepro.ng",
-        "logo": "https://practicepro.ng/logo.svg",
+        "url": "https://practice-pro-vega.vercel.app",
+        "logo": "https://practice-pro-vega.vercel.app/assets/landing/og-brand.png",
         "description": "PracticePro Systems Limited designs, builds and runs dedicated operating systems for businesses — its own products (PracticePro Vega, PracticePro Atrium), custom client commissions (Kozy Care), and systems built to order around a client's operations.",
         "address": {
           "@type": "PostalAddress",
@@ -87,7 +107,7 @@
         "contactPoint": {
           "@type": "ContactPoint",
           "contactType": "customer support",
-          "email": "dpo@practicepro.ng"
+          "email": "practiceprosystems@gmail.com"
         }
       },
       {
@@ -96,8 +116,8 @@
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "Web, Android",
         "description": "Legal practice operating system for Nigerian law firms — case management, AI-assisted drafting with ALOA, court-rule-aware calendaring, and billing.",
-        "url": "https://practicepro.ng/vega",
-        "publisher": { "@id": "https://practicepro.ng/#organization" }
+        "url": "https://practice-pro-vega.vercel.app/vega",
+        "publisher": { "@id": "https://practice-pro-vega.vercel.app/#organization" }
       },
       {
         "@type": "SoftwareApplication",
@@ -105,8 +125,8 @@
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "Web, Android",
         "description": "Property management operating system for Nigerian portfolios — rent and service-charge collection, residents' portal, maintenance workflows, and revenue intelligence with ARIA.",
-        "url": "https://practicepro.ng/atrium",
-        "publisher": { "@id": "https://practicepro.ng/#organization" }
+        "url": "https://practice-pro-vega.vercel.app/atrium",
+        "publisher": { "@id": "https://practice-pro-vega.vercel.app/#organization" }
       }
     ]
   }
@@ -220,15 +240,17 @@
     }
 
     /* ─── PP boot overlay (index.html) ─────────────────────────────────
-       Brand green + white P + spinner, shown from first HTML paint until
-       React commits. Mirrors the native splash so the boot is ONE
-       continuous branded phase: green native splash → green HTML loader
-       → in-app cinematic. */
+       OWNER BRIEF 2026-11-25 (Splash Sequence): BLACK + white P +
+       spinner, shown from first HTML paint until React commits. The boot
+       chain is now black-first (black native splash → black plugin →
+       black HTML loader → the in-app cinematic's Black → Amber → Green)
+       so the standard launch has ZERO bright-green flash before the main
+       transition begins. */
     #pp-boot-overlay {
       position: fixed;
       inset: 0;
       z-index: 2147483647;
-      background: #16A34A;
+      background: #000000;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -444,7 +466,9 @@
        Android devices: brand green + the P mark + a live spinner says
        "loading" for the entire pre-app phase, seamlessly continuing the
        native splash (same green, same mark — scripts/generate-splash-assets.py).
-       Pure HTML/CSS — zero JavaScript. -->
+       HTML/CSS only; the gate script right below decides — per visit —
+       whether the visitor should ever see it (session boot) or not
+       (landing page / logged out). -->
   <div id="pp-boot-overlay" aria-hidden="true">
     <svg width="72" height="56" viewBox="14 8 36 28" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M14 34C14 35.1046 14.8954 36 16 36H48C49.1046 36 50 35.1046 50 34V10C50 8.89543 49.1046 8 48 8H16C14.8954 8 14 8.89543 14 10V34Z" fill="rgba(255,255,255,0.16)"/>
@@ -454,6 +478,42 @@
     <div class="pp-boot-spinner" role="status" aria-label="Loading"></div>
     <p class="pp-boot-label">Starting</p>
   </div>
+  <script>
+    // SPLASH DISCIPLINE (owner direction 2026-11-20): the splash — this
+    // green loader included — belongs to the LOGIN sequence only (native
+    // splash → this loader → the in-app cinematic → the app). It must
+    // NEVER appear for a visitor opening the landing page, for a
+    // logged-out user landing on the marketing site, or on logout
+    // redirects. This runs synchronously BEFORE any module script, so
+    // for those visitors the overlay is gone before the first paint —
+    // the page paints directly, no splash frame ever flashes.
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        // DraftPro tabs (?draftKey=) skip ALL splash — dedicated editor tab.
+        if (params.get('draftKey')) {
+          var d = document.getElementById('pp-boot-overlay');
+          if (d) d.remove();
+          return;
+        }
+        // A saved session means the APP is booting (session restore =
+        // logging in): keep the overlay — it bridges into the splash
+        // cinematic. No session = a visitor: landing/login pages paint
+        // directly.
+        var hasSession =
+          localStorage.getItem('practicepro_user_session') ||
+          sessionStorage.getItem('practicepro_user_session') ||
+          localStorage.getItem('practicepro_portal_session') ||
+          sessionStorage.getItem('practicepro_portal_session') ||
+          localStorage.getItem('practicepro_portal_type') ||
+          sessionStorage.getItem('practicepro_portal_type');
+        if (!hasSession) {
+          var el = document.getElementById('pp-boot-overlay');
+          if (el) el.remove();
+        }
+      } catch (e) { /* storage unavailable — keep the default overlay */ }
+    })();
+  </script>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
   <script>

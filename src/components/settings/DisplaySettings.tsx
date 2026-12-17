@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { Theme, FontSize, User } from '../../types';
 import { SunIcon, MoonIcon, FontSizeIcon, DesktopComputerIcon, ZapIcon } from '../../constants';
@@ -7,40 +6,26 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAccentTheme } from '../../contexts/AccentThemeContext';
 import { ACCENT_THEME_OPTIONS } from '../../utils/accentTheme';
 import { Button } from '../ui';
+import { Select } from '../ui';
+import { getCalendarDayStartHour, setCalendarDayStartHour, DAY_START_HOUR_EVENT, DAY_START_HOUR_OPTIONS, dayStartHourLabel } from '../../utils/calendarPrefs';
 import { useCoreState } from '../../contexts/CoreContext';
-import { useDataActions } from '../../contexts/DataContext';
-import { haptics } from '../../utils/haptics';
-import { notificationManager } from '../../utils/notifications';
 import { getStartupViewPreference, setStartupViewPreference, type StartupViewPreference } from '../../utils/startupViewPreference';
+import { useProduct } from '../../contexts/ProductContext';
+
+// HAPTICS & SOUNDS + VOX & VOICE (Pass 2, §3): both blocks were
+// removed from this panel — Display is now a clean Preferences surface
+// (Appearance, Accent colour, Font size, Startup view, Calendar day
+// start). The haptic/notification-sound toggles moved to Settings →
+// Notifications → Reminders & Device Notifications; the Vox guidance
+// lives in the Help Center's voice guide (and in Vox's own ⚙ menu) — not
+// inside display preferences.
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; id?: string, className?: string }> = ({ title, children, id, className }) => (
-    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md p-6 ${className || ''}`}>
+    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md p-4 sm:p-5 ${className || ''}`}>
         <div className="relative z-10">
-            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">{title}</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">{title}</h3>
             {children}
         </div>
-    </div>
-);
-
-const Toggle: React.FC<{
-    label: string;
-    description: string;
-    isChecked: boolean;
-    onToggle: () => void;
-}> = ({ label, description, isChecked, onToggle }) => (
-    <div>
-        <div className="flex justify-between items-center">
-            <label className="text-slate-800 dark:text-white font-medium">{label}</label>
-            <div
-                role="switch"
-                aria-checked={isChecked}
-                onClick={onToggle}
-                className={`${isChecked ? 'bg-primary-600' : 'bg-slate-300 dark:bg-zinc-600'} relative inline-flex items-center h-6 rounded-full w-11 transition-colors cursor-pointer`}
-            >
-                <span className={`${isChecked ? 'translate-x-6' : 'translate-x-1'} inline-block w-4 h-4 transform bg-white dark:bg-zinc-900 rounded-full transition-transform`} />
-            </div>
-        </div>
-        <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1">{description}</p>
     </div>
 );
 
@@ -127,7 +112,7 @@ const ThemePicker: React.FC<{ theme: Theme; setTheme: (t: Theme) => void }> = ({
             <button
                 type="button"
                 onClick={() => setIsOpen(!isOpen)}
-                className="w-full h-11 px-4 py-2.5 rounded-md border transition-all duration-200 flex items-center justify-between cursor-pointer bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-700/80 hover:border-emerald-500/50 text-slate-800 dark:text-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full h-11 px-4 py-2.5 rounded-md border transition-all duration-200 flex items-center justify-between cursor-pointer bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-700/80 hover:border-primary-500/50 text-slate-800 dark:text-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500/30"
             >
                 <span className="flex items-center gap-2.5 min-w-0">
                     <span
@@ -168,8 +153,8 @@ const ThemePicker: React.FC<{ theme: Theme; setTheme: (t: Theme) => void }> = ({
                                         }}
                                         className={`w-full px-3 py-2 flex items-center justify-between rounded-lg transition-colors cursor-pointer text-left ${
                                             isActive
-                                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                                : 'hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 text-slate-700 dark:text-slate-200'
+                                                ? 'bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                                                : 'hover:bg-primary-500/10 hover:text-primary-700 dark:hover:text-primary-300 text-slate-700 dark:text-slate-200'
                                         }`}
                                     >
                                         <span className="flex items-center gap-2.5 min-w-0">
@@ -180,7 +165,7 @@ const ThemePicker: React.FC<{ theme: Theme; setTheme: (t: Theme) => void }> = ({
                                             <span className="text-sm font-medium truncate">{opt.label}</span>
                                         </span>
                                         {isActive && (
-                                            <svg className="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                                            <svg className="w-4 h-4 text-primary-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                                                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                                             </svg>
                                         )}
@@ -205,55 +190,116 @@ interface DisplaySettingsProps {
     className?: string;
 }
 
-// ─── AccentPicker (R52) ──────────────────────────────────────────
+// ─── AccentPicker (R52; Pass 2 §3 compact dropdown) ────────────────
 // The product accent (primary colour) controller: Auto follows the
 // active product (Komplete → green, Vega → legal copper, Atrium →
 // jade); an explicit pick LOCKS the palette across every route. The
 // choice persists per-account (localStorage) and applies instantly —
 // sidebar active states, buttons, FAB, selection borders all re-tint
 // because they read the same --color-primary-* ramp.
+//
+// PASS 2 §3: the wide stacked radio-card block is now a COMPACT
+// DROPDOWN (same popover pattern as the Theme picker above) — one
+// closed trigger with the active swatch, a grouped list of options,
+// checkmark on the active one, click-outside/ESC to close. Radiogroup
+// semantics preserved.
 const AccentPicker: React.FC = () => {
     const { preference, setPreference, resolved } = useAccentTheme();
+    const [isOpen, setIsOpen] = useState(false);
+    const ref = React.useRef<HTMLDivElement>(null);
+
+    // Close on click outside
+    useEffect(() => {
+        if (!isOpen) return;
+        const handler = (e: MouseEvent) => {
+            if (ref.current && !ref.current.contains(e.target as Node)) setIsOpen(false);
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, [isOpen]);
+
+    // Close on ESC
+    useEffect(() => {
+        if (!isOpen) return;
+        const handler = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsOpen(false);
+        };
+        document.addEventListener('keydown', handler);
+        return () => document.removeEventListener('keydown', handler);
+    }, [isOpen]);
+
+    const activeOption = ACCENT_THEME_OPTIONS.find((o) => o.value === preference) || ACCENT_THEME_OPTIONS[0];
+
     return (
-        <div id="accent-preference" role="radiogroup" aria-label="Accent colour">
-            <div className="space-y-2">
-                {ACCENT_THEME_OPTIONS.map((opt) => {
-                    const isActive = preference === opt.value;
-                    return (
-                        <Button
-                            key={opt.value}
-                            variant="bare"
-                            role="radio"
-                            aria-checked={isActive}
-                            onClick={() => setPreference(opt.value)}
-                            className={`w-full px-3 py-2.5 flex items-center justify-between rounded-lg border transition-colors cursor-pointer text-left ${
-                                isActive
-                                    ? 'bg-primary-50 dark:bg-primary-950/30 border-primary-300 dark:border-primary-700'
-                                    : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-700/80 hover:border-primary-300 dark:hover:border-primary-700'
-                            }`}
-                        >
-                            <span className="flex items-center gap-3 min-w-0">
-                                <span
-                                    className="w-6 h-6 rounded-full border border-slate-300 dark:border-slate-600 flex-shrink-0 shadow-sm"
-                                    style={{ background: opt.swatch }}
-                                />
-                                <span className="min-w-0">
-                                    <span className="block text-sm font-semibold text-slate-800 dark:text-white truncate">{opt.label}</span>
-                                    <span className="block text-xs text-slate-500 dark:text-zinc-400 truncate">{opt.description}</span>
+        <div id="accent-preference" className="relative max-w-md" ref={ref}>
+            <button
+                type="button"
+                role="radiogroup"
+                aria-label="Accent colour"
+                onClick={() => setIsOpen(!isOpen)}
+                aria-expanded={isOpen}
+                className="w-full h-11 px-4 py-2.5 rounded-md border transition-all duration-200 flex items-center justify-between cursor-pointer bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-700/80 hover:border-primary-500/50 text-slate-800 dark:text-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+            >
+                <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                        className="w-5 h-5 rounded-full border border-slate-300 dark:border-slate-600 flex-shrink-0 shadow-sm"
+                        style={{ background: activeOption.swatch }}
+                    />
+                    <span className="text-sm font-medium truncate">{activeOption.label}</span>
+                </span>
+                <svg
+                    className={`w-4 h-4 text-slate-400 transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+                >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+
+            {isOpen && (
+                <div
+                    className="absolute top-full left-0 right-0 mt-2 p-2 rounded-lg shadow-2xl border backdrop-blur-md z-50 bg-white dark:bg-slate-900/95 border-slate-200 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 animate-in fade-in-0 zoom-in-95 duration-150 max-h-[320px] overflow-y-auto custom-scrollbar"
+                >
+                    {ACCENT_THEME_OPTIONS.map((opt) => {
+                        const isActive = preference === opt.value;
+                        return (
+                            <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={isActive}
+                                onClick={() => {
+                                    setPreference(opt.value);
+                                    setIsOpen(false);
+                                }}
+                                className={`w-full px-3 py-2 flex items-center justify-between rounded-lg transition-colors cursor-pointer text-left ${
+                                    isActive
+                                        ? 'bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                                        : 'hover:bg-primary-500/10 hover:text-primary-700 dark:hover:text-primary-300 text-slate-700 dark:text-slate-200'
+                                }`}
+                            >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                        className="w-5 h-5 rounded-full border border-slate-300 dark:border-slate-600 flex-shrink-0 shadow-sm"
+                                        style={{ background: opt.swatch }}
+                                    />
+                                    <span className="min-w-0">
+                                        <span className="block text-sm font-medium truncate">{opt.label}</span>
+                                        <span className="block text-xs text-slate-500 dark:text-zinc-400 truncate">{opt.description}</span>
+                                    </span>
                                 </span>
-                            </span>
-                            {isActive && (
-                                <svg className="w-4 h-4 text-primary-600 dark:text-primary-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                                </svg>
-                            )}
-                        </Button>
-                    );
-                })}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-3">
+                                {isActive && (
+                                    <svg className="w-4 h-4 text-primary-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2">
                 {preference === 'auto'
-                    ? `Auto — currently following your active product (${resolved === 'komplete' ? 'Komplete green' : resolved === 'vega' ? 'Vega legal copper' : 'Atrium jade'}).`
+                    ? `Auto — currently following your active product (${resolved === 'atrium' ? 'Atrium jade' : 'Vega blue'}).`
                     : 'Locked — this palette applies to every screen until you change it.'}
             </p>
         </div>
@@ -261,16 +307,29 @@ const AccentPicker: React.FC = () => {
 };
 
 /* ── StartupViewPicker ────────────────────────────────────────────────────
-   Quick Capture Mode landing preference (owner spec, 2026-11-18). Uses the
-   ui/Button primitive (ADR-0004 — no new raw form elements). */
+   Where the app opens on launch (owner addendum 2026-11-18: "Default to
+   Full Office Dashboard First"). Everyone starts on the Full Office
+   dashboard; the Vox opt-in applies to MOBILE launches only.
+   Uses the ui/Button primitive (ADR-0004 — no new raw form elements).
+
+   PASS 2 §3 (plain-language options): exactly TWO choices on legal
+   products — Full Office (default, every device) and ALOA Vox (phones
+   only). The old third Full-Office-for-legacy-stores option was retired:
+   a stored legacy value behaves identically to 'office' (and highlights
+   the Full Office card), so surfacing it as a separate choice only
+   confused people. No jargon — each option says plainly what happens,
+   on which device. */
 const STARTUP_VIEW_OPTIONS: { value: StartupViewPreference; label: string; hint: string }[] = [
-    { value: 'auto', label: 'Auto', hint: 'Quick Capture on phones · Full Office on desktop' },
-    { value: 'capture', label: 'Quick Capture', hint: 'Always open on the capture screen' },
-    { value: 'office', label: 'Full Office', hint: 'Always open the full workspace' },
+    { value: 'office', label: 'Full Office', hint: 'Default — the full workspace opens on every device' },
+    { value: 'capture', label: 'ALOA Vox (Mobile)', hint: 'Phones open the ALOA Vox voice capture screen; desktop keeps the full workspace' },
 ];
 
 const StartupViewPicker: React.FC = () => {
     const { currentUser } = useAuth();
+    // PRODUCT BOUNDARY (Atrium isolation): the ALOA Vox launch preference is
+    // a legal-practice surface — the capture option (and its explanation)
+    // never render for pure Atrium workspaces. Vega/Komplete unchanged.
+    const { hasLegalFeatures } = useProduct();
     const [preference, setPreference] = useState<StartupViewPreference>(() =>
         getStartupViewPreference(currentUser?.id)
     );
@@ -279,29 +338,86 @@ const StartupViewPicker: React.FC = () => {
         setPreference(getStartupViewPreference(currentUser?.id));
     }, [currentUser?.id]);
 
+    const options = hasLegalFeatures
+        ? STARTUP_VIEW_OPTIONS
+        : STARTUP_VIEW_OPTIONS.filter((o) => o.value !== 'capture');
+
     return (
         <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {STARTUP_VIEW_OPTIONS.map((opt) => (
-                    <Button
-                        key={opt.value}
-                        variant={preference === opt.value ? 'primary' : 'outline'}
-                        size="md"
-                        minTouchTarget
-                        onClick={() => {
-                            setPreference(opt.value);
-                            setStartupViewPreference(currentUser?.id, opt.value);
-                        }}
-                        className="!flex-col !gap-0.5 !h-auto !py-3"
-                    >
-                        <span className="text-sm font-semibold">{opt.label}</span>
-                        <span className="text-2xs font-normal opacity-70 leading-tight text-center">{opt.hint}</span>
-                    </Button>
-                ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {options.map((opt) => {
+                    // Stored 'auto' (legacy) behaves exactly like 'office' —
+                    // highlight the Full Office card for it; picking Full
+                    // Office writes the modern 'office' value.
+                    const isActive =
+                        preference === opt.value ||
+                        (preference === 'auto' && opt.value === 'office');
+                    return (
+                        <Button
+                            key={opt.value}
+                            variant={isActive ? 'primary' : 'outline'}
+                            size="md"
+                            minTouchTarget
+                            onClick={() => {
+                                setPreference(opt.value);
+                                setStartupViewPreference(currentUser?.id, opt.value);
+                            }}
+                            className="!flex-col !gap-0.5 !h-auto !py-3"
+                        >
+                            <span className="text-sm font-semibold">{opt.label}</span>
+                            <span className="text-2xs font-normal opacity-70 leading-tight text-center">{opt.hint}</span>
+                        </Button>
+                    );
+                })}
             </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Applies the next time you open the app. Desktop screens keep the full workspace
-                unless you explicitly choose Quick Capture.
+                {hasLegalFeatures ? (
+                    <>
+                    Applies the next time you open the app. ALOA Vox applies to phones
+                    only — your desktop and the web app always open the full workspace.
+                    You can also flip this from the “Start in ALOA Vox on mobile” switch
+                    inside ALOA Vox itself.
+                    </>
+                ) : (
+                    'Applies the next time you open the app — phones and desktop both start in the full workspace.'
+                )}
+            </p>
+        </div>
+    );
+};
+
+/** ROUND 37 (owner spec 2026-11-30): the Calendar "Day starts at" setting.
+ *  localStorage-backed (per-device), synced with the week toolbar's copy of
+ *  the same control via DAY_START_HOUR_EVENT. */
+const CalendarDayStartSetting: React.FC = () => {
+    const [hour, setHour] = useState<number>(() => getCalendarDayStartHour());
+
+    React.useEffect(() => {
+        const on = (event: Event) => {
+            setHour((event as CustomEvent).detail?.hour ?? getCalendarDayStartHour());
+        };
+        window.addEventListener(DAY_START_HOUR_EVENT, on);
+        return () => window.removeEventListener(DAY_START_HOUR_EVENT, on);
+    }, []);
+
+    return (
+        <div className="space-y-3">
+            <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-2">Day starts at</label>
+                <div className="max-w-[220px]">
+                    <Select
+                        aria-label="Day starts at"
+                        value={String(hour)}
+                        onChange={(e) => setHour(setCalendarDayStartHour(Number((e.target as HTMLSelectElement).value)))}
+                        options={DAY_START_HOUR_OPTIONS.map((h) => ({ value: String(h), label: dayStartHourLabel(h) }))}
+                    />
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                The Calendar week and day views open at this hour instead of midnight —
+                no scrolling through the empty overnight band to reach your morning
+                fixtures. The full 24-hour grid stays available; scroll up any time.
+                You can also change it from the Calendar's week toolbar.
             </p>
         </div>
     );
@@ -309,16 +425,7 @@ const StartupViewPicker: React.FC = () => {
 
 const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, className }) => {
     const { fontSize, setFontSize } = useUI();
-    const { currentUser, updateCurrentUser } = useAuth();
-    const { updateItem } = useDataActions();
-    // Re-render trigger for haptics/sound toggles (they read from localStorage)
-    const [hapticsToggle, setHapticsToggle] = useState(0);
-
-    const handleToggleFlashes = () => {
-        if (!currentUser) return;
-        const newVal = !(currentUser.enableLiveFlashes ?? true);
-        updateCurrentUser({ enableLiveFlashes: newVal });
-    };
+    const { currentUser } = useAuth();
 
     return (
         <>
@@ -376,64 +483,39 @@ const DisplaySettings: React.FC<DisplaySettingsProps> = ({ theme, setTheme, clas
                             </div>
                         </div>
 
-                        <div className="pt-4 border-t border-slate-200 dark:border-zinc-700">
-                            <Toggle
-                                label="Live Update Flashes"
-                                description="Visually flash interface elements (counters, cards) when data updates in real-time."
-                                isChecked={currentUser?.enableLiveFlashes ?? true}
-                                onToggle={handleToggleFlashes}
-                            />
-                        </div>
+                        {/* SET-13: the "Live Update Flashes" toggle was removed.
+                            The visual-flash system it described was never built —
+                            nothing in the app consumed `enableLiveFlashes`, so the
+                            control was dead UI that silently did nothing. If a real
+                            flash layer ships later, restore the toggle alongside it. */}
                     </div>
                 </div>
             </SettingsCard>
 
             {/* ─── Startup View ────────────────────────────────────────────
-                Quick Capture Mode (owner spec, 2026-11-18): phones can land
-                on the lightweight capture screen instead of the full office
-                dashboard. 'Auto' = Quick Capture on phones, full office on
-                desktop. Per-account, localStorage (instant boot read). */}
+                Owner addendum 2026-11-18: everyone opens the Full Office
+                dashboard first. Vox is an explicit, per-account
+                opt-in for mobile launches (localStorage, instant boot read).
+                The same preference is toggled in Vox's header. */}
             <SettingsCard title="Startup View" className={className}>
                 <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">
-                    Choose where the app opens. On phones, Quick Capture Mode gives you the
-                    record button and ask bar immediately — no heavy dashboard first.
+                    Choose where the app opens. By default everyone lands on the full
+                    workspace — flip on Vox if you want the record button
+                    first on your phone.
                 </p>
                 <StartupViewPicker />
             </SettingsCard>
 
-            {/* ─── Haptics & Sounds ────────────────────────────────────────
-                Mobile-only settings for haptic feedback (vibration on button
-                taps) and notification sounds. These are no-ops on web. */}
-            <SettingsCard title="Haptics & Sounds" className={className}>
-                <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">
-                    Customise physical feedback and sounds on your mobile device.
-                    These settings only apply when using the PracticePro mobile app.
-                </p>
-                <div className="space-y-4">
-                    <Toggle
-                        label="Haptic Feedback"
-                        description="Vibrate lightly when you tap buttons, change tabs, or submit forms. Helps the app feel responsive."
-                        isChecked={haptics.isEnabled()}
-                        onToggle={() => {
-                            const newVal = !haptics.isEnabled();
-                            haptics.setEnabled(newVal);
-                            if (newVal) haptics.light(); // test tap
-                            // Force re-render
-                            setHapticsToggle(v => v + 1);
-                        }}
-                    />
-                    <Toggle
-                        label="Notification Sounds"
-                        description="Play a sound when you receive a new notification. Disable for silent operation."
-                        isChecked={notificationManager.isSoundEnabled()}
-                        onToggle={() => {
-                            const newVal = !notificationManager.isSoundEnabled();
-                            notificationManager.setSoundEnabled(newVal);
-                            setHapticsToggle(v => v + 1);
-                        }}
-                    />
-                </div>
+            {/* ─── Calendar (ROUND 37, 2026-11-30) ───────────────────────
+                The week/day time-grid opens at the user's day-start hour
+                (default 6 AM) instead of midnight. The same control also
+                lives in the week toolbar; both write the same preference
+                and stay in sync via the DAY_START_HOUR_EVENT. */}
+            <SettingsCard title="Calendar" className={className}>
+                <CalendarDayStartSetting />
             </SettingsCard>
+
+
         </>
     );
 };

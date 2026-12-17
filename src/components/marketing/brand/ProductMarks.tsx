@@ -163,20 +163,22 @@ export const AtriumMark: React.FC<MarkProps> = ({ className = 'h-7 w-7', title }
 };
 
 /** Komplete — the Twin Coins (R28, owner direction: "there should be a
- *  favicon for complete"). Komplete is Vega and Atrium on one workspace, so
- *  its mark IS the two product coins together — the burnt-orange Vega disc
- *  and the emerald Atrium disc, overlapping — and where they overlap, a
- *  fused lens (the shared workspace). The pair read at 16px by mass alone;
- *  no voids (they would clog at coin-overlap scale). Deep-ink ground with
- *  an indigo hairline — Komplete's own accent — tying the mark to the
- *  PracticePro company register.
+ *  favicon for complete"; Unified Pass 2026-12-15 recolor). Komplete is
+ *  Vega and Atrium on one workspace, so its mark IS the two product coins
+ *  together — the Atrium disc in its warm amber-orange and the Vega disc
+ *  in its deep navy / royal blue, overlapping — and where they overlap, a
+ *  blended lens (the two registers mixing — the shared workspace). The
+ *  pair read at 16px by mass alone; no voids (they would clog at
+ *  coin-overlap scale). Deep-ink ground with an indigo hairline —
+ *  Komplete's own accent — tying the mark to the PracticePro company
+ *  register.
  *
  *  CARRYING RESOLVED HEX, NOT TOKENS — deliberately. The Komplete register
- *  references the RETIRED burnt-orange Vega coin (R60 retired orange from
- *  the *Vega* register, and the R60 pin rightly bans that value from
+ *  is brand-mark-only (the amber and the royal blue never re-enter the
+ *  shared token file — R60 pin bans the komplete coin values from
  *  index.css); the committed brand asset public/brand/komplete/favicon.svg
  *  carries the same colours as raw hex. This mark mirrors that asset
- *  exactly — the static-asset precedent — so the orange never re-enters
+ *  exactly — the static-asset precedent — so the coin values stay out of
  *  the shared token file. (Brand Clarity Pass, Phase 1: the splash
  *  end-card and any future in-app Komplete surface need the component.) */
 export const KompleteMark: React.FC<MarkProps> = ({ className = 'h-7 w-7', title }) => {
@@ -195,13 +197,23 @@ export const KompleteMark: React.FC<MarkProps> = ({ className = 'h-7 w-7', title
                     <stop offset="0" stopColor="#101A30" />
                     <stop offset="1" stopColor="#070D18" />
                 </linearGradient>
-                <linearGradient id={`kcv${uid}`} x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stopColor="#E07A3F" />
-                    <stop offset="1" stopColor="#F3A66A" />
-                </linearGradient>
+                {/* Unified Pass (2026-12-15): LEFT coin = Atrium's warm
+                    amber-orange (#F59E0B → #D97706), RIGHT coin = Vega's
+                    deep navy / royal blue (#2563EB → #1E3A8A), and the
+                    overlap lens blends the two edge registers through their
+                    true 50/50 mix. */}
                 <linearGradient id={`kca${uid}`} x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stopColor="#0C7A57" />
-                    <stop offset="1" stopColor="#053D2C" />
+                    <stop offset="0" stopColor="#F59E0B" />
+                    <stop offset="1" stopColor="#D97706" />
+                </linearGradient>
+                <linearGradient id={`kcv${uid}`} x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stopColor="#2563EB" />
+                    <stop offset="1" stopColor="#1E3A8A" />
+                </linearGradient>
+                <linearGradient id={`kcl${uid}`} x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stopColor="#D97706" />
+                    <stop offset="0.5" stopColor="#7C5948" />
+                    <stop offset="1" stopColor="#1E3A8A" />
                 </linearGradient>
             </defs>
             {/* The deep-ink tile with the indigo hairline — Komplete's own
@@ -214,14 +226,15 @@ export const KompleteMark: React.FC<MarkProps> = ({ className = 'h-7 w-7', title
                 strokeOpacity="0.5"
                 strokeWidth="1.5"
             />
-            {/* The Vega coin (left) */}
-            <circle cx="18.5" cy="24.5" r="10.5" fill={`url(#kcv${uid})`} />
-            {/* The Atrium coin (right) */}
-            <circle cx="29.5" cy="24.5" r="10.5" fill={`url(#kca${uid})`} />
-            {/* The fused lens where the two coins overlap — the one workspace */}
+            {/* The Atrium coin (left) — warm amber-orange */}
+            <circle cx="18.5" cy="24.5" r="10.5" fill={`url(#kca${uid})`} />
+            {/* The Vega coin (right) — deep navy / royal blue */}
+            <circle cx="29.5" cy="24.5" r="10.5" fill={`url(#kcv${uid})`} />
+            {/* The fused lens where the two coins overlap — amber into
+                royal blue through their true blend (the one workspace) */}
             <path
                 d="M24 15.56 A10.5 10.5 0 0 1 24 33.44 A10.5 10.5 0 0 1 24 15.56 Z"
-                fill="#3D5A3A"
+                fill={`url(#kcl${uid})`}
             />
         </svg>
     );

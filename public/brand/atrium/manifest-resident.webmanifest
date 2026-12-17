@@ -1,0 +1,17 @@
+{
+  "id": "/portal/tenant/",
+  "name": "Residents' Portal | Atrium",
+  "short_name": "Residents' Portal",
+  "description": "Your tenancy at a glance — rent and service-charge invoices, receipts, maintenance requests, visitor passes and estate notices.",
+  "start_url": "/portal/tenant/login",
+  "scope": "/portal/tenant",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#059669",
+  "icons": [
+    { "src": "/brand/atrium/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/atrium/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/atrium/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/brand/atrium/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { View, Theme, Notification, UserRole } from '../types';
-import { SearchIcon, SunIcon, MoonIcon, BellIcon, LogoutIcon, PracticeProLogoWithText, DesktopComputerIcon, Logo, RevertIcon, ChatAltIcon, PencilSquareIcon, LockClosedIcon } from '../constants';
+import { SearchIcon, SunIcon, MoonIcon, BellIcon, LogoutIcon, DesktopComputerIcon, RevertIcon, ChatAltIcon, PencilSquareIcon, LockClosedIcon, MicrophoneIcon } from '../constants';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Capacitor } from '@capacitor/core';
@@ -12,9 +12,21 @@ import { useMatterState } from '../contexts/MatterContext';
 import { useDataActions } from '../contexts/DataContext';
 import { getInitials, getUserColor, timeAgo } from '../utils/colorUtils';
 import { usePermissions } from '../hooks/usePermissions';
+import { useFeatures } from '../hooks/useFeatures';
+// CHUNK 5 (owner spec 2026-12-08): the account menu rides the shared ui/Menu
+// primitive — compact, collision-clamped, one item grammar, destructive row
+// separated by a clean divider.
+import { Menu, MenuItem, MenuSeparator } from './ui';
 import ConnectionStatus from './auth/ConnectionStatus';
 import { PresenceAvatars } from './ui/PresenceAvatars';
 import { useProduct } from '../contexts/ProductContext';
+import { useAloa } from '../contexts/AloaProvider';
+import { useHapticFeedback } from '../hooks/useHapticFeedback';
+import { Button } from './ui/Button';
+import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
+// REMINDERS & NOTIFICATION CENTER (owner direction 2026-11-22): quick actions
+// on reminder notifications — Open · Snooze · Done.
+import { snoozeReminder, DEFAULT_SNOOZE_MINUTES } from '../utils/reminderEngine';
 
 import { Z_CLASS } from '../overlays/constants';
 interface HeaderProps {
@@ -32,6 +44,12 @@ const FCM_PUSHED_TYPES = new Set([
     'portal_new_message', 'incoming_message', 'feedback_user_reply',
     'feedback_reply', 'feedback_new', 'feedback_issue', 'feedback_auto_reply',
     'automation_digest',
+    // JOIN-REQUEST LADDER (owner brief 2026-12-10): joinFirm now dispatches a
+    // REAL FCM push to admins at request time — the tray row is owned by the
+    // native service. Without this entry the watcher below ALSO posted a
+    // local row for the bell notification, and the admin's phone showed the
+    // join request TWICE.
+    'team_join_request',
 ]);
 
 const getNotificationStyle = (type: string = 'info') => {
@@ -39,6 +57,9 @@ const getNotificationStyle = (type: string = 'info') => {
         case 'success': return { icon: <div className="w-2 h-2 bg-green-500 rounded-full" />, color: 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800' };
         case 'alert': return { icon: <div className="w-2 h-2 bg-red-500 rounded-full" />, color: 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800' };
         case 'message': return { icon: <ChatAltIcon className="w-3 h-3 text-blue-500" />, color: 'bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800' };
+        // JOIN-REQUEST LADDER (owner brief 2026-12-10): a positive,
+        // people-shaped event — style it as success, not generic info.
+        case 'team_join_request': return { icon: <div className="w-2 h-2 bg-green-500 rounded-full" />, color: 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800' };
         default: return { icon: <div className="w-2 h-2 bg-blue-500 rounded-full" />, color: 'bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800' };
     }
 };
@@ -46,6 +67,7 @@ const getNotificationStyle = (type: string = 'info') => {
 const Header: React.FC = React.memo(() => {
     const isNativePlatform = Capacitor.isNativePlatform();
     const { theme, setTheme, navigateTo, goBack, goForward, canGoBack, canGoForward, setMobileSearchOpen, openModal, toggleCommandPalette, toggleSidebarRetraction, activePeers, addToast, setIsSessionLocked } = useUI();
+    const { mode, setMode } = useWorkspaceMode();
     const { currentUser, logout, isImpersonating, revertToOriginalUser, bearerToken } = useAuth();
     const { coreState, isDataLoaded } = useCoreState();
     const { matterState } = useMatterState();
@@ -55,12 +77,28 @@ const Header: React.FC = React.memo(() => {
     const { clientMessages } = matterState;
     const permissions = usePermissions();
     const { isProperty, hasPropertyFeatures } = useProduct();
+    // QUICK CAPTURE one-tap launch (owner addendum 2026-11-18): opens the
+    // ALOA panel directly in Quick Capture mode — same unified home as the
+    // mic button inside ALOA chat and the Dashboard capture card.
+    const { openPanel: openAloaPanel } = useAloa();
+    const openAloaCapture = React.useCallback(() => openAloaPanel('capture'), [openAloaPanel]);
+    const { light: hapticLight } = useHapticFeedback();
+    // Default snooze interval for the quick action (per-user preference).
+    const defaultSnoozeMinutes = (currentUser?.notificationSettings as any)?.defaultSnoozeMinutes || DEFAULT_SNOOZE_MINUTES;
+    // VOX ENTITLEMENT (owner spec 2026-11-20): drives the mic's Free-tier
+    // lock dot — see the mic button render below.
+    const { canUseVox: voxEnabled } = useFeatures();
 
     const [isNotificationsOpen, setNotificationsOpen] = useState(false);
-    const [notifTab, setNotifTab] = useState<'platform' | 'firm'>('platform');
+    // OWNER BRIEF 2026-11-25 (Bell tab order & labels): 'firm' is the DEFAULT
+    // active tab and renders FIRST in the popover (the firm's own traffic is
+    // what a practitioner opens the bell for); 'platform' is second. Labels
+    // shortened to "Firm" / "Platform" — no redundant "Notices" suffix.
+    const [notifTab, setNotifTab] = useState<'firm' | 'platform'>('firm');
     const notificationsRef = useRef<HTMLDivElement>(null);
     const [isUserMenuOpen, setUserMenuOpen] = React.useState(false);
     const userMenuRef = React.useRef<HTMLDivElement>(null);
+    const accountMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
     const seenIdsRef = useRef<Set<string>>(new Set());
 
     // ─── App Notifications (APK updates, system alerts) ────────────────────
@@ -277,12 +315,18 @@ const Header: React.FC = React.memo(() => {
 
 
     useEffect(() => {
+        // Outside-click dismissal for the NOTIFICATIONS panel only — it renders
+        // INLINE inside notificationsRef, so a containment check is valid.
+        // The ACCOUNT menu is NOT closed here: it rides the shared ui/Menu
+        // primitive, whose panel is PORTALED to document.body — outside this
+        // ref. A mousedown on a portal item used to hit this clause, unmount
+        // the menu before the click event dispatched, and swallow My Profile /
+        // Settings / Lock Workspace / Sign out (menu closed, action never ran).
+        // Menu owns its own outside-mousedown + Escape dismissal, so the
+        // account menu needs no second, racing handler here.
         const handleClickOutside = (event: MouseEvent) => {
             if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
                 setNotificationsOpen(false);
-            }
-            if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
-                setUserMenuOpen(false);
             }
         };
         document.addEventListener("mousedown", handleClickOutside);
@@ -341,7 +385,7 @@ const Header: React.FC = React.memo(() => {
     if (!currentUser) return null;
 
     return (
-        <header className="z-40 flex-shrink-0 glass border-b border-slate-200/50 dark:border-zinc-700/50 h-16 flex items-center justify-between px-4 sticky top-0">
+        <header data-layoutdbg="app-header" className="z-40 flex-shrink-0 glass border-b border-slate-200/50 dark:border-zinc-700/50 h-14 md:h-16 flex items-center justify-between px-2 sm:px-4 sticky top-0">
             {/* Impersonation Banner — uses isImpersonating (synchronous) rather than
                 originalUser (async query) so the banner is always visible during
                 impersonation, even if the admin's DB record is still loading or
@@ -356,7 +400,11 @@ const Header: React.FC = React.memo(() => {
             )}
 
             <div className="flex items-center">
-                {/* Mobile: Back/Forward navigation buttons */}
+                {/* Mobile: back + forward (owner direction 2026-11-29: BOTH
+                    nav arrows on phones — forward enables after a back,
+                    mirroring the desktop pair; the earlier forward-hidden
+                    "dead slot" made the header look like it was missing a
+                    control). */}
                 <div className="md:hidden flex items-center -ml-1">
                     {/* SPEC COMPLIANCE — Icon Button Hover Centering:
                         strict flex-center container, p-0, explicit w-9 h-9.
@@ -366,7 +414,7 @@ const Header: React.FC = React.memo(() => {
                     <button
                         onClick={goBack}
                         disabled={!canGoBack}
-                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-300 dark:text-zinc-600'}`}
+                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}
                         aria-label="Go back"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
@@ -374,31 +422,37 @@ const Header: React.FC = React.memo(() => {
                     <button
                         onClick={goForward}
                         disabled={!canGoForward}
-                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-300 dark:text-zinc-600'}`}
+                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}
                         aria-label="Go forward"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
                     </button>
                 </div>
 
-                <div className="md:hidden mr-2">
-                    <Logo className="h-8 w-8 text-primary-500" />
-                </div>
+                {/* The mobile top bar is CLEAN (owner direction
+                    2026-11-20): the PracticePro "P" logo is gone from the
+                    phone header — "let's just have the clean app". Product
+                    identity comes from the features themselves, not a logo
+                    tile. Desktop keeps its own chrome below. */}
 
                 <div className="hidden md:flex items-center space-x-1">
                     <button onClick={toggleSidebarRetraction} aria-label="Toggle sidebar" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
                     </button>
-                    <button onClick={goBack} disabled={!canGoBack} aria-label="Go back" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
+                    {/* PAIR-VISIBILITY FIX: `disabled:opacity-30` rendered the
+                        forward arrow at ~30% on white — effectively invisible, so
+                        the pair looked like a lone back button. Disabled is now
+                        color-based (slate-400), matching the mobile pair. */}
+                    <button onClick={goBack} disabled={!canGoBack} aria-label="Go back" className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}>
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>
                     </button>
-                    <button onClick={goForward} disabled={!canGoForward} aria-label="Go forward" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
+                    <button onClick={goForward} disabled={!canGoForward} aria-label="Go forward" className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}>
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"></path></svg>
                     </button>
                 </div>
             </div>
 
-            <div className="flex items-center gap-3 sm:gap-4">
+            <div className="flex items-center gap-1.5 sm:gap-4">
                 <div className="relative hidden lg:block mr-2">
                     <button
                         onClick={toggleCommandPalette}
@@ -420,6 +474,53 @@ const Header: React.FC = React.memo(() => {
                         <SearchIcon className="w-5 h-5" />
                     </button>
                 </div>
+
+                {/* QUICK CAPTURE (owner addendum 2026-11-18): a prominent,
+                    always-visible mic button in the top navigation bar —
+                    "jump straight into recording in 1 tap from anywhere".
+                    Opens the ALOA panel directly in Quick Capture mode
+                    (voice, dictation and AI share one unified home).
+                    Built on the ui/Button primitive (ADR-0004) with the
+                    'bare' variant for the one-off emerald look.
+                    MOBILE AUDIT (2026-11-28): DESKTOP-ONLY now. Phones had
+                    THREE voice doors (this mic, the Home card, the ALOA
+                    FAB) — the mic duplicated the FAB's long-press Vox
+                    shortcut on every screen, and together with the search,
+                    status, theme, bell and account controls it squeezed the
+                    account avatar off the right edge of a 360px viewport.
+                    Mobile keeps ONE door: the ALOA FAB (tap = ALOA,
+                    press-and-hold = ALOA Vox + auto-record).
+                    VOX ENTITLEMENT (owner spec 2026-11-20; Pro-target since
+                    2026-11-23): Free- and Growth-tier users still see the
+                    mic (discoverability) with a subtle lock dot — tapping it
+                    opens Vox, where the upgrade card explains what they get
+                    on Pro. */}
+                {/* PRODUCT BOUNDARY (Atrium isolation): the mic opens ALOA Vox
+                    (legal voice capture). Pure Atrium workspaces get no mic —
+                    their single assistant door is the ARIA FAB. Vega and
+                    Komplete are unchanged. */}
+                {!isProperty && (
+                <div className="relative hidden md:flex">
+                    <Button
+                        variant="bare"
+                        size="md"
+                        iconOnly
+                        icon={MicrophoneIcon}
+                        aria-label="ALOA Vox — start recording"
+                        title="ALOA Vox — dictate a note, task or question"
+                        className="rounded-lg bg-primary-600 text-white hover:bg-primary-700 active:bg-primary-800 transition-colors shadow-sm"
+                        onClick={() => {
+                            hapticLight();
+                            openAloaCapture();
+                        }}
+                    />
+                    {!voxEnabled && (
+                        <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-white border-2 border-primary-600 flex items-center justify-center" aria-hidden>
+                            <LockClosedIcon className="w-1.5 h-1.5 text-primary-600" />
+                        </span>
+                    )}
+                </div>
+                )}
 
                 {/* R61 — the demo Vega|Atrium product switcher is RETIRED.
                     Owner direction: it made no sense in the workspace captures
@@ -495,24 +596,10 @@ const Header: React.FC = React.memo(() => {
                                 </div>
                             </div>
 
-                            {/* Tab switcher — Platform Notices | Firm Notices (System merged into Platform) */}
+                            {/* Tab switcher — Firm | Platform (owner brief
+                                2026-11-25: Firm first + default, short labels;
+                                System merged into Platform). */}
                             <div className="flex border-b border-slate-100 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900">
-                                <button
-                                    onClick={() => setNotifTab('platform')}
-                                    className={`flex-1 py-3 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
-                                        notifTab === 'platform'
-                                            ? 'text-primary-600 dark:text-primary-400 border-primary-500'
-                                            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200 border-transparent'
-                                    }`}
-                                >
-                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84a3 3 0 100-5.68 3 3 0 000 5.68zM7.51 7.34a6 6 0 018.98 0M4.66 4.49a10 10 0 0114.69 0M2.81 1.64a15 15 0 0118.38 0" />
-                                    </svg>
-                                    Platform Notices
-                                    {aggregatedNotifications.filter(n => (n as any)._isBroadcast && !n.isRead).length > 0 && (
-                                        <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
-                                    )}
-                                </button>
                                 <button
                                     onClick={() => setNotifTab('firm')}
                                     className={`flex-1 py-3 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
@@ -524,8 +611,24 @@ const Header: React.FC = React.memo(() => {
                                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                                     </svg>
-                                    Firm Notices
+                                    Firm
                                     {aggregatedNotifications.filter(n => !(n as any)._isBroadcast && !n.isRead).length > 0 && (
+                                        <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+                                    )}
+                                </button>
+                                <button
+                                    onClick={() => setNotifTab('platform')}
+                                    className={`flex-1 py-3 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
+                                        notifTab === 'platform'
+                                            ? 'text-primary-600 dark:text-primary-400 border-primary-500'
+                                            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200 border-transparent'
+                                    }`}
+                                >
+                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84a3 3 0 100-5.68 3 3 0 000 5.68zM7.51 7.34a6 6 0 018.98 0M4.66 4.49a10 10 0 0114.69 0M2.81 1.64a15 15 0 0118.38 0" />
+                                    </svg>
+                                    Platform
+                                    {aggregatedNotifications.filter(n => (n as any)._isBroadcast && !n.isRead).length > 0 && (
                                         <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
                                     )}
                                 </button>
@@ -534,10 +637,17 @@ const Header: React.FC = React.memo(() => {
                             <div className="flex-1 overflow-y-auto custom-scrollbar">
                                 {(() => {
                                     // ─── Platform / Firm tabs (existing notification logic) ───────
+                                    // STRICT SURFACE ISOLATION: never render Aloa X platform ops alerts inside
+                                    // tenant workspaces (Vega, Atrium, Komplete).
+                                    const tenantVisibleNotifications = aggregatedNotifications.filter(n => {
+                                        const t = String((n as any).type || '');
+                                        const v = String((n as any).link?.view || '');
+                                        return !t.startsWith('alox_') && t !== 'founder_login' && v !== 'aloax';
+                                    });
                                     // Filter notifications by the selected tab
                                     const tabNotifications = notifTab === 'platform'
-                                        ? aggregatedNotifications.filter(n => (n as any)._isBroadcast)
-                                        : aggregatedNotifications.filter(n => !(n as any)._isBroadcast);
+                                        ? tenantVisibleNotifications.filter(n => (n as any)._isBroadcast)
+                                        : tenantVisibleNotifications.filter(n => !(n as any)._isBroadcast);
 
                                     // Platform tab also shows app/system notifications (APK updates etc.)
                                     const showAppNotifs = notifTab === 'platform' && appNotifications && appNotifications.length > 0;
@@ -607,8 +717,9 @@ const Header: React.FC = React.memo(() => {
                                                         className={`group relative p-4 hover:bg-slate-50 dark:hover:bg-zinc-700/50 flex gap-4 transition-colors ${!notification.isRead ? 'bg-primary-50/30 dark:bg-primary-900/10' : ''}`}
                                                     >
                                                         <div className="mt-1 flex-shrink-0">{style.icon}</div>
+                                                        <div className="flex-grow min-w-0 flex flex-col">
                                                         <div
-                                                            className="flex-grow cursor-pointer"
+                                                            className="cursor-pointer"
                                                             onClick={() => {
                                                                 if (notification.link) {
                                                                     navigateTo(notification.link.view, notification.link.id, notification.link.context);
@@ -621,6 +732,74 @@ const Header: React.FC = React.memo(() => {
                                                                 {notification.title ? `${notification.title}: ` : ''}{notification.message}
                                                             </p>
                                                             <p className="text-2xs font-medium text-slate-400">{timeAgo(notification.timestampStr)}</p>
+                                                        </div>
+                                                        {/* ── QUICK ACTIONS (reminders) ──────────────────────────
+                                                            Reminder notifications (type 'event_reminder', created by
+                                                            useReminderEngine) carry quick actions so a one-off reminder
+                                                            is never silently missed: Open the item, Snooze it back into
+                                                            the queue, or Mark done / dismiss it. */}
+                                                        {String(notification.type || '') === 'event_reminder' && (
+                                                            <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                                                                <Button
+                                                                    variant="bare"
+                                                                    onClick={(e) => { e.stopPropagation(); if (notification.link) { navigateTo(notification.link.view, notification.link.id, notification.link.context); setNotificationsOpen(false); if (!notification.isRead) handleMarkNotificationsRead([String(notification._id || notification.id || '')]); } }}
+                                                                    className="px-2 py-1 text-2xs font-bold rounded-md bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 hover:bg-primary-100 dark:hover:bg-primary-900/50 transition-colors"
+                                                                >
+                                                                    Open
+                                                                </Button>
+                                                                <Button
+                                                                    variant="bare"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        snoozeReminder({
+                                                                            minutes: defaultSnoozeMinutes,
+                                                                            title: notification.title || 'Reminder',
+                                                                            message: notification.message,
+                                                                            link: notification.link,
+                                                                            occurrenceKey: notification.link?.context?.occurrenceKey,
+                                                                        });
+                                                                        actions.handleDismissNotification(String(notification._id || notification.id || ''));
+                                                                        hapticLight();
+                                                                        addToast(`Snoozed for ${defaultSnoozeMinutes} minutes.`, { type: 'info' });
+                                                                    }}
+                                                                    className="px-2 py-1 text-2xs font-bold rounded-md bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors"
+                                                                >
+                                                                    Snooze {defaultSnoozeMinutes}m
+                                                                </Button>
+                                                                <Button
+                                                                    variant="bare"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        snoozeReminder({
+                                                                            minutes: 60,
+                                                                            title: notification.title || 'Reminder',
+                                                                            message: notification.message,
+                                                                            link: notification.link,
+                                                                            occurrenceKey: notification.link?.context?.occurrenceKey,
+                                                                        });
+                                                                        actions.handleDismissNotification(String(notification._id || notification.id || ''));
+                                                                        hapticLight();
+                                                                        addToast('Snoozed for 1 hour.', { type: 'info' });
+                                                                    }}
+                                                                    className="px-2 py-1 text-2xs font-bold rounded-md bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors"
+                                                                >
+                                                                    1h
+                                                                </Button>
+                                                                <Button
+                                                                    variant="bare"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        if (!notification.isRead) handleMarkNotificationsRead([String(notification._id || notification.id || '')]);
+                                                                        actions.handleDismissNotification(String(notification._id || notification.id || ''));
+                                                                        hapticLight();
+                                                                        addToast('Marked done.', { type: 'success' });
+                                                                    }}
+                                                                    className="px-2 py-1 text-2xs font-bold rounded-md bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+                                                                >
+                                                                    Done
+                                                                </Button>
+                                                            </div>
+                                                        )}
                                                         </div>
                                                         <button
                                                             onClick={(e) => {
@@ -653,7 +832,7 @@ const Header: React.FC = React.memo(() => {
                                                                     actions.handleDismissNotification(notifId);
                                                                 }
                                                             }}
-                                                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 absolute top-2 right-2 p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-600 transition-all"
+                                                            className="absolute top-2 right-2 p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-600 transition-all"
                                                             title="Delete"
                                                         >
                                                             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
@@ -674,70 +853,102 @@ const Header: React.FC = React.memo(() => {
                     )}
                 </div>
 
-                {/* Active Peers Display - MOVED HERE */}
-                <div className="flex items-center px-1">
+                {/* Active Peers Display - MOVED HERE.
+                    ANDROID HEADER GUARD (owner brief 2026-11-24): the strip is
+                    a min-w-0 + overflow-hidden flex slot so it can never push
+                    the user menu or search off the narrow mobile viewport;
+                    the moniker + "+N" chip inside are shrink-0. */}
+                <div className="flex items-center min-w-0 overflow-hidden px-1">
                     <PresenceAvatars activePeers={activePeers} currentUser={currentUser} />
                 </div>
 
-                <div className="relative flex items-center gap-2 sm:gap-3 pl-2 sm:pl-3 ml-1 border-l border-slate-200 dark:border-zinc-700" ref={userMenuRef}>
+                {/* ACCOUNT TRIGGER (2026-11-28 mobile audit): shrink-0 — the
+                    avatar and its dropdown are the one control that must
+                    NEVER be clipped off the right edge (settings + sign-out
+                    live here). The PresenceAvatars strip above is the
+                    min-w-0/overflow-hidden shock absorber; this block is
+                    rigid. */}
+                <div className="relative flex items-center gap-2 sm:gap-3 pl-2 sm:pl-3 ml-1 border-l border-slate-200 dark:border-zinc-700 shrink-0" ref={userMenuRef}>
                     <div className="hidden lg:block text-right">
                         <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{displayUserName}</p>
                         <p className="text-2xs text-slate-500 dark:text-zinc-500 uppercase">{currentUser.role}</p>
                     </div>
                     <button
+                        ref={accountMenuTriggerRef}
                         onClick={toggleUserMenu}
-                        className="relative focus:outline-none"
+                        className="relative focus:outline-none touch-target rounded-full"
                         aria-label="User menu"
+                        aria-haspopup="menu"
+                        aria-expanded={isUserMenuOpen}
                     >
                         <div className={`h-8 w-8 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm ${getUserColor(displayUserName)} ring-2 ring-transparent hover:ring-slate-200 dark:hover:ring-zinc-600 transition-all`}>
                             {getInitials(displayUserName)}
                         </div>
                     </button>
 
-                    {isUserMenuOpen && (
-                        <div className={`absolute right-0 top-full mt-2 w-48 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 ${Z_CLASS.panelRaise} overflow-hidden animate-fade-in-up`}>
-                            <div className="py-1">
-                                {/* CRO AUDIT FIX — all menu items now have matching icons
-                                    for visual consistency. Previously only Lock Workspace
-                                    and Sign out had icons; My Profile and Settings had none. */}
-                                <button onClick={() => { navigateTo('settings', null, { settingsTargetId: 'my-profile' }); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700 flex items-center gap-2.5">
-                                    <svg className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                    </svg>
-                                    My Profile
-                                </button>
-                                <button onClick={() => { navigateTo('settings'); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700 flex items-center gap-2.5">
-                                    <svg className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 010 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.241.437-.613.43-.992a7.723 7.723 0 010-.255c.007-.378-.138-.75-.43-.991l-1.004-.827a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28z" />
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    </svg>
-                                    Settings
-                                </button>
-                                {currentUser.email === 'demo@practicepro.ng' ? (
-                                    <button onClick={() => { openModal('signup'); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 flex items-center gap-2.5 font-bold">
-                                        <svg className="w-3.5 h-3.5 text-primary-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                                        </svg>
-                                        Sign Up (Exit Demo)
-                                    </button>
-                                ) : (
-                                    <button onClick={() => { setIsSessionLocked(true); setUserMenuOpen(false); }} className="w-full text-left px-4 py-2 text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-700 flex items-center gap-2.5">
-                                        <LockClosedIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" /> Lock Workspace
-                                    </button>
-                                )}
-                            </div>
-                            <div className="border-t border-slate-100 dark:border-zinc-700 py-1">
-                                <button onClick={() => {
-                                    // Sign out directly — no browser confirm dialog.
-                                    // The user menu already provides context (Sign Out button).
-                                    logout();
-                                    setUserMenuOpen(false);
-                                }} className="w-full text-left px-4 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2.5">
-                                    <LogoutIcon className="w-3.5 h-3.5 flex-shrink-0" /> {currentUser.email === 'demo@practicepro.ng' ? 'Exit Demo' : 'Sign out'}
-                                </button>
-                            </div>
-                        </div>
-                    )}
+                    {/* Account menu — ui/Menu primitive (CHUNK 5) */}
+                    <Menu
+                        anchorRef={accountMenuTriggerRef}
+                        open={isUserMenuOpen}
+                        onClose={() => setUserMenuOpen(false)}
+                        align="end"
+                        minWidth={220}
+                        maxWidth={280}
+                        ariaLabel="Account menu"
+                    >
+                        {/* CRO AUDIT FIX — all menu items carry matching 16px icons
+                            for visual consistency. */}
+                        <MenuItem
+                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>}
+                            onClick={() => { navigateTo('settings', null, { settingsTargetId: 'my-profile' }); setUserMenuOpen(false); }}
+                        >
+                            My Profile
+                        </MenuItem>
+                        <MenuItem
+                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" /></svg>}
+                            onClick={() => {
+                                setMode(mode === 'modern' ? 'classic' : 'modern');
+                                setUserMenuOpen(false);
+                            }}
+                        >
+                            {mode === 'modern' ? 'Switch to Classic workspace' : 'Switch to Modern workspace'}
+                        </MenuItem>
+                        <MenuItem
+                            icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 010 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.241.437-.613.43-.992a7.723 7.723 0 010-.255c.007-.378-.138-.75-.43-.991l-1.004-.827a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>}
+                            onClick={() => { navigateTo('settings'); setUserMenuOpen(false); }}
+                        >
+                            Settings
+                        </MenuItem>
+                        {currentUser.email === 'demo@practicepro.ng' ? (
+                            <MenuItem
+                                icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>}
+                                onClick={() => { openModal('signup'); setUserMenuOpen(false); }}
+                                className="text-primary-600 dark:text-primary-400 font-bold"
+                            >
+                                Sign Up (Exit Demo)
+                            </MenuItem>
+                        ) : (
+                            <MenuItem
+                                icon={<LockClosedIcon />}
+                                onClick={() => { setIsSessionLocked(true); setUserMenuOpen(false); }}
+                            >
+                                Lock Workspace
+                            </MenuItem>
+                        )}
+                        <MenuSeparator />
+                        <MenuItem
+                            icon={<LogoutIcon />}
+                            danger
+                            onClick={() => {
+                                // Sign out directly — no browser confirm dialog.
+                                // The user menu already provides context (Sign Out button).
+                                logout();
+                                setUserMenuOpen(false);
+                            }}
+                        >
+                            {currentUser.email === 'demo@practicepro.ng' ? 'Exit Demo' : 'Sign out'}
+                        </MenuItem>
+                    </Menu>
                 </div>
             </div>
         </header>

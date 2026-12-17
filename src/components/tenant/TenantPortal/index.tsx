@@ -21,7 +21,7 @@ import { VisitorPortal } from '../../portal/VisitorPortal';
 import EstateCommunityResidentView from '../EstateCommunityResidentView';
 import NairaSymbol from '../../NairaSymbol';
 import { Receipt as ReceiptIcon, Home as HomeIcon } from 'lucide-react';
-import { BellIcon, VisitorIcon, DownloadIcon, DocumentIcon, HelpCircleIcon } from '../../../constants';
+import { BellIcon, VisitorIcon, DownloadIcon, DocumentIcon, HelpCircleIcon, UsersIcon } from '../../../constants';
 import { type TabId, ChatIcon, WrenchIcon, TabErrorBoundary } from './shared';
 import { VisitorDisabledState } from './VisitorDisabledState';
 import { usePortalTheme, useSentryPassRequest, useWalletFundingVerify, usePortalSelfHealing, usePortalBadges } from './hooks';
@@ -37,6 +37,7 @@ import { MessagesTab } from './MessagesTab';
 import { PaymentsTab } from './PaymentsTab';
 import { DocumentsTab } from './DocumentsTab';
 import { HelpAndSupportTab } from './HelpAndSupportTab';
+import { DirectoryTab } from './DirectoryTab';
 
 const TenantPortal: React.FC = () => {
   const { currentUser, bearerToken, isImpersonating, revertToOriginalUser, logout } = useAuth();
@@ -48,7 +49,7 @@ const TenantPortal: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const hash = window.location.hash.replace('#', '');
-    if (['dashboard', 'notices', 'ledger', 'receipts', 'maintenance', 'messages', 'payments', 'documents', 'visitors', 'community'].includes(hash)) return hash as TabId;
+    if (['dashboard', 'notices', 'directory', 'ledger', 'receipts', 'maintenance', 'messages', 'payments', 'documents', 'visitors', 'community'].includes(hash)) return hash as TabId;
     return 'dashboard';
   });
   // SIMPLIFY FIX: state for the mobile bottom-nav "More" sheet (previously the
@@ -141,12 +142,16 @@ const TenantPortal: React.FC = () => {
 
   const tabs: { id: TabId; label: string; icon: React.ReactNode; badge?: number; disabled?: boolean }[] = [
     { id: 'dashboard', label: 'Home', icon: <HomeIcon className="w-4 h-4" /> },
+    // ESTATE DIRECTORY (2026-12-16, owner brief §2): who to contact and for
+    // what — the roles the firm published, with one-tap call/WhatsApp.
+    { id: 'directory', label: 'Directory', icon: <UsersIcon className="w-4 h-4" /> },
     { id: 'notices', label: 'Notices', icon: <BellIcon className="w-4 h-4" />, badge: unreadNoticesCount || undefined },
     // VISITORS TAB — always visible. Sentry Pass is AND-gated:
-    //   1. Firm-level: portalSettings.vmsEnabled
-    //   2. Property-level: tenantInfo.primaryPropertyVmsEnabled (defaults true)
-    // When either is off, the tab shows a "Feature Not Yet Active" message.
-    { id: 'visitors', label: 'Visitors', icon: <VisitorIcon className="w-4 h-4" />, disabled: !portalSettings?.vmsEnabled || !(tenantInfo?.primaryPropertyVmsEnabled ?? true) },
+    //   1. Firm-level capability: portalSettings.vmsCapability (founder approval, 2026-11-27)
+    //   2. Firm-level operational toggle: portalSettings.vmsEnabled
+    //   3. Property-level: tenantInfo.primaryPropertyVmsEnabled (defaults true)
+    // When any is off, the tab shows a "Feature Not Yet Active" message.
+    { id: 'visitors', label: 'Visitors', icon: <VisitorIcon className="w-4 h-4" />, disabled: !portalSettings?.vmsEnabled || !(portalSettings?.vmsCapability ?? false) || !(tenantInfo?.primaryPropertyVmsEnabled ?? true) },
     { id: 'ledger', label: 'Ledger', icon: <ReceiptIcon className="w-4 h-4" /> },
     { id: 'receipts', label: 'Receipts', icon: <DownloadIcon className="w-4 h-4" /> },
     { id: 'maintenance', label: 'Maintenance', icon: <WrenchIcon className="w-4 h-4" />, badge: openMaintenanceCount || undefined },
@@ -197,14 +202,28 @@ const TenantPortal: React.FC = () => {
           <>
             {activeTab === 'dashboard' && <TabErrorBoundary tabName="Dashboard"><DashboardTab tenantInfo={tenantInfo} onNavigate={handleTabChange} userId={userId} effectiveFirmId={effectiveFirmId} email={email} /></TabErrorBoundary>}
             {activeTab === 'notices' && <TabErrorBoundary tabName="Notices"><NoticesTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} /></TabErrorBoundary>}
+            {/* ESTATE DIRECTORY (owner brief §2): the roles the firm published
+                for THIS resident's estate. The backend enforces residency and
+                projects only the public role block — never notes or records. */}
+            {activeTab === 'directory' && <TabErrorBoundary tabName="Directory"><DirectoryTab effectiveFirmId={effectiveFirmId} propertyId={tenantInfo?.primaryPropertyId || tenantInfo?.properties?.[0]?.id || ''} sessionToken={bearerToken ?? undefined} email={email} /></TabErrorBoundary>}
             {activeTab === 'ledger' && <TabErrorBoundary tabName="Ledger"><LedgerTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} /></TabErrorBoundary>}
             {activeTab === 'receipts' && <TabErrorBoundary tabName="Receipts"><ReceiptsTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} addToast={addToast} /></TabErrorBoundary>}
             {activeTab === 'maintenance' && <TabErrorBoundary tabName="Maintenance"><MaintenanceTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} addToast={addToast} /></TabErrorBoundary>}
             {activeTab === 'messages' && <TabErrorBoundary tabName="Messages"><MessagesTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} portalSettings={portalSettings} addToast={addToast} /></TabErrorBoundary>}
             {activeTab === 'payments' && <TabErrorBoundary tabName="Payments"><PaymentsTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} addToast={addToast} /></TabErrorBoundary>}
             {activeTab === 'documents' && <TabErrorBoundary tabName="Documents"><DocumentsTab tenantInfo={tenantInfo} effectiveFirmId={effectiveFirmId} addToast={addToast} /></TabErrorBoundary>}
-            {activeTab === 'visitors' && <TabErrorBoundary tabName="Visitors">
-              {(portalSettings?.vmsEnabled && (tenantInfo?.primaryPropertyVmsEnabled ?? true)) ? (
+            {activeTab === 'visitors' && <TabErrorBoundary tabName="Visitors" entitlementFallback={
+              /* CRASH FIX: getResidentTokens throws VMS_ADDON_REQUIRED /
+                 VMS_TRIAL_EXPIRED etc. when the entitlement add-on is missing
+                 or lapsed — render the graceful disabled state (with the
+                 request-to-enable path) instead of the crash screen. */
+              <VisitorDisabledState onRequestEnable={handleRequestVmsEnable} isRequesting={isRequestingVms} entitlementNote="Sentry Pass access isn't active on your workspace yet. It was either just enabled (it can take a moment to propagate) or the access window has lapsed — use the button below to reach your property manager." />
+            }>
+              {/* VMS ENTITLEMENT (2026-11-27): the firm-level capability
+                  (portalSettings.vmsCapability — founder approval) is
+                  AND-gated with the operational toggle
+                  (portalSettings.vmsEnabled) and the property-level switch. */}
+              {(portalSettings?.vmsEnabled && (portalSettings?.vmsCapability ?? false) && (tenantInfo?.primaryPropertyVmsEnabled ?? true)) ? (
                 <VisitorPortal firmId={effectiveFirmId} propertyId={tenantInfo?.primaryPropertyId || tenantInfo?.properties?.[0]?.id || ''} propertyName={tenantInfo?.primaryPropertyName || tenantInfo?.properties?.[0]?.name} propertyAddress={tenantInfo?.primaryPropertyAddress || tenantInfo?.properties?.[0]?.address} unitId={tenantInfo?.primaryUnitId || tenantInfo?.units?.[0]?.id} unitName={tenantInfo?.primaryUnitName || tenantInfo?.units?.[0]?.name} residentName={tenantInfo?.tenantName} />
               ) : (
                 <VisitorDisabledState onRequestEnable={handleRequestVmsEnable} isRequesting={isRequestingVms} />
@@ -232,6 +251,13 @@ const TenantPortal: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Subtle company attribution — Unified Pass (2026-12-15): the
+          Residents' Portal is branded Atrium; PracticePro stays only as
+          this quiet line at the bottom of the content flow. */}
+      <footer className="flex-shrink-0 py-3 text-center border-t border-slate-100 dark:border-zinc-800/50">
+        <p className="text-3xs text-slate-400 dark:text-zinc-500">Powered by PracticePro</p>
+      </footer>
 
       <PortalBottomNav
         tabs={tabs}

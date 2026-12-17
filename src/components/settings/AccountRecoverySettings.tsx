@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useUI } from '../../contexts/UIContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { SearchIcon, TrashIcon, CheckCircleIcon, ShieldCheckIcon } from '../../constants';
 import { translateError } from '../../utils/errorTranslator';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -10,15 +11,22 @@ import { useConfirm } from '../ui/ConfirmDialog';
 const AccountRecoverySettings: React.FC = () => {
     const { addToast } = useUI();
     const { confirm, ConfirmDialog } = useConfirm();
+    // SET-07 (2026-12-10): every call now carries the bearer session — these
+    // mutations are session-resolved server-side (requireAdmin), and this tab
+    // previously sent NO token at all, so every button here failed in
+    // production with "Unauthenticated: a verified session is required".
+    const { currentUser, bearerToken } = useAuth();
+    const sessionArgs = { userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) };
     const [searchEmail, setSearchEmail] = useState('');
     const [debouncedEmail, setDebouncedEmail] = useState('');
     
-    // Fetch matching users
-    const users = useQuery(api.myFunctions.adminSearchUsersByEmail, debouncedEmail ? { email: debouncedEmail } : 'skip');
+    // Fetch matching users (server projects NDPA-minimal fields — no password
+    // hash, no token identifier — and gates on Admin)
+    const users = useQuery(api.myFunctions.adminSearchUsersByEmail, debouncedEmail ? { email: debouncedEmail, ...sessionArgs } : 'skip');
     
     const adminDeleteUser = useMutation(api.myFunctions.adminDeleteUser);
     const adminForceVerify = useMutation(api.myFunctions.adminForceVerify);
-    const updateUserSecurity = useMutation(api.myFunctions.updateUserSecurity);
+    const adminDisableUserMfa = useMutation(api.myFunctions.adminDisableUserMfa);
 
     React.useEffect(() => {
         const timer = setTimeout(() => {
@@ -37,7 +45,7 @@ const AccountRecoverySettings: React.FC = () => {
         });
         if (!ok) return;
         try {
-            await adminDeleteUser({ userId: userId as any });
+            await adminDeleteUser({ userId: userId as any, ...sessionArgs });
             addToast('User deleted successfully.', { type: 'success' });
         } catch (e: any) {
             addToast(translateError(e), { type: 'error' });
@@ -53,7 +61,7 @@ const AccountRecoverySettings: React.FC = () => {
         });
         if (!ok) return;
         try {
-            await adminForceVerify({ userId: userId as any });
+            await adminForceVerify({ userId: userId as any, ...sessionArgs });
             addToast('User verified successfully.', { type: 'success' });
         } catch (e: any) {
             addToast(translateError(e), { type: 'error' });
@@ -69,7 +77,10 @@ const AccountRecoverySettings: React.FC = () => {
         });
         if (!ok) return;
         try {
-            await updateUserSecurity({ userId: userId as any, isMfaEnabled: false });
+            // SET-01: the admin recovery path is its own session-resolved,
+            // same-firm, audited mutation — no longer the old self-service
+            // mutation that accepted any caller-supplied userId.
+            await adminDisableUserMfa({ userId: userId as any, ...sessionArgs });
             addToast('2FA disabled for this user. They can now log in with just their password.', { type: 'success' });
         } catch (e: any) {
             addToast(translateError(e), { type: 'error' });
@@ -82,7 +93,7 @@ const AccountRecoverySettings: React.FC = () => {
                 <div>
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                         <ShieldCheckIcon className="w-5 h-5 text-indigo-500" />
-                        Account Recovery Tool
+                        User Record Tools
                     </h3>
                     <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
                         Find and resolve stuck or duplicate user accounts.
@@ -131,7 +142,7 @@ const AccountRecoverySettings: React.FC = () => {
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 text-xs text-slate-500 dark:text-slate-400 mt-2">
                                         <div><strong>Email:</strong> {user.email}</div>
-                                        <div><strong>Token ID:</strong> <span className="font-mono text-2xs">{user.tokenIdentifier}</span></div>
+                                        <div><strong>Role:</strong> <span className="capitalize">{user.role || '—'}</span></div>
                                         <div><strong>Firm ID:</strong> {user.firmId || <span className="text-red-400">None</span>}</div>
                                         <div><strong>Created:</strong> {new Date(user._creationTime).toLocaleDateString("en-GB")}</div>
                                     </div>

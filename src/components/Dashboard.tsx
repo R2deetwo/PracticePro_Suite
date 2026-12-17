@@ -17,8 +17,11 @@ import { useProduct } from '../contexts/ProductContext';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { checklistProgressPct } from './GettingStartedChecklist';
-import { LockClosedIcon, PlusIcon, CloudArrowUpIcon } from '../constants';
+import { LockClosedIcon } from '../constants';
 import { Skeleton } from './ui/Skeleton';
+// MEMBER WELCOME (2026-12-10): the two member-welcome buttons ride the
+// ui/Button primitive per ADR-0004 (the raw-element count is ratcheted).
+import { Button } from './ui/Button';
 import { computeAtriumVirtualEvents } from '../utils/calendarUtils';
 import {
     activeMattersCount as activeMattersCountOf,
@@ -32,6 +35,13 @@ import CompleteSetupBanner from './CompleteSetupBanner';
 import ErrorBoundary from './ErrorBoundary';
 // CRO AUDIT Track B — B8: trial nudge engine (in-app milestone banners).
 import TrialNudgeBanner from './TrialNudgeBanner';
+// (2026-11-28 mobile audit) The dismissible ALOA Vox card imports (ui/Button,
+// voxUsageTracking, useAloa, useHapticFeedback, useIsMobile) were RETIRED with
+// the card — the ALOA FAB's long-press (tap = ALOA, hold = ALOA Vox + record)
+// is now the ONE voice entry point from Home.
+// 2026-11-25 audit response (banner fatigue): one attention slot for the
+// onboarding banners — pure grammar in src/utils/bannerCoalescing.ts.
+import { pickAttentionBanner } from '../utils/bannerCoalescing';
 
 
 
@@ -56,19 +66,22 @@ const FirstRunWelcome: React.FC<{
     // R13 mobile audit: compact paddings/text on <sm, larger dismiss touch
     // target, relaxed list leading — the banner was designed desktop-first
     // and looked cramped/unbalanced on 360-414px phones.
-    <div className="bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 border-2 border-primary-200 dark:border-primary-800 rounded-2xl p-4 sm:p-6 mb-4 sm:mb-6 animate-fade-in shadow-lg shadow-primary-500/5">
+    // SPACING (2026-11-27): mb-4 sm:mb-6 removed — the dashboard content
+    // container is a space-y-* flex column, which already spaces every
+    // banner; the local mb stacked on top of it and doubled the gap.
+    <div className="bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 border-2 border-primary-200 dark:border-primary-800 rounded-2xl p-4 sm:p-6 animate-fade-in shadow-lg shadow-primary-500/5">
       <div className="flex items-start justify-between gap-2 sm:gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
             <div className="w-7 h-7 sm:w-8 sm:h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm font-black flex-shrink-0">
               {firstName?.[0]?.toUpperCase() || 'P'}
             </div>
-            <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {productName}</span>
+            <span className="text-2xs sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {productName}</span>
           </div>
           <h3 className="text-base sm:text-xl font-black text-slate-900 dark:text-white mb-2 leading-snug sm:leading-tight text-balance">
             Welcome, {firstName}! Here's how to get started in 60 seconds:
           </h3>
-          <ol className="space-y-1.5 sm:space-y-1.5 text-[13px] sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
+          <ol className="space-y-1.5 sm:space-y-1.5 text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
             {productName === 'Atrium' ? (
               <>
                 <li><span className="font-bold text-primary-600">1.</span> Add your first property (name, address, units).</li>
@@ -112,16 +125,94 @@ const FirstRunWelcome: React.FC<{
 };
 
 
-const TierAccessBanner: React.FC<{ plan: SubscriptionPlan, onUpgrade: () => void }> = ({ plan, onUpgrade }) => (
-    <div className="bg-slate-100 dark:bg-zinc-800 border-l-4 border-slate-500 rounded-r-lg p-3 sm:p-4 mb-4 sm:mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-fade-in">
+// MEMBER WELCOME (owner brief 2026-12-10: "there should be some message to
+// the user who has joined a firm to encourage them to check out the help
+// center to understand how to use the app... they will not get the benefit of
+// doing the getting started thing that the firm owner/admin has had. of
+// course still keep it within the expected permissions").
+//
+// Who sees this: NON-admin staff members (Lawyer / Paralegal / External
+// Counsel) of an existing workspace — the people who JOIN via an invite code
+// or a colleague's link instead of creating the firm. They never walked the
+// owner's Getting Started checklist (bank account, billing rates, portal
+// setup — admin-only actions), so showing them owner setup surfaces would be
+// dead ends against their permission set. This card replaces those surfaces
+// with what actually helps them: the Help Center + the guided tour.
+// Dismissible per workspace for the session (same pattern as FirstRunWelcome).
+const MemberWelcome: React.FC<{
+  firstName: string;
+  firmName: string;
+  productName: 'Vega' | 'Atrium' | 'Komplete' | string;
+  onOpenHelp: () => void;
+  onDismiss: () => void;
+}> = ({ firstName, firmName, productName, onOpenHelp, onDismiss }) => {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+
+  const noun = productName === 'Atrium' ? 'properties, tenants and payments'
+             : productName === 'Vega' ? 'matters, documents and billing'
+             : 'records, documents and billing';
+
+  return (
+    <div className="bg-gradient-to-r from-primary-50 via-white to-primary-50 dark:from-primary-900/20 dark:via-zinc-800 dark:to-primary-900/20 border-2 border-primary-200 dark:border-primary-800 rounded-2xl p-4 sm:p-6 animate-fade-in shadow-lg shadow-primary-500/5">
+      <div className="flex items-start justify-between gap-2 sm:gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm font-black flex-shrink-0">
+              {firstName?.[0]?.toUpperCase() || 'W'}
+            </div>
+            <span className="text-2xs sm:text-xs font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 truncate">Welcome to {firmName}</span>
+          </div>
+          <h3 className="text-base sm:text-xl font-black text-slate-900 dark:text-white mb-2 leading-snug sm:leading-tight text-balance">
+            Welcome aboard, {firstName}! Your workspace is ready — start with the Help Center.
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed">
+            Your firm admin has already set up the workspace, so there's no setup checklist for
+            you — that part belongs to the firm owner. Everything you need day-to-day lives in
+            the app already: work with {noun} within your role's permissions, and learn the
+            ropes in the Help Center (short guides on every module — matters, documents,
+            messaging, billing and more). Prefer a walkthrough? Run the guided tour anytime
+            from Settings → Help.
+          </p>
+        </div>
+        <Button
+          variant="bare"
+          onClick={onDismiss}
+          className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors flex-shrink-0 -m-1 sm:m-0 p-2.5 sm:p-1 rounded-lg touch-target"
+          aria-label="Dismiss welcome"
+        >
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </Button>
+      </div>
+      <Button
+        variant="bare"
+        onClick={() => { onOpenHelp(); onDismiss(); }}
+        className="mt-3 sm:mt-4 w-full sm:w-auto min-h-[44px] px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white font-black text-xs sm:text-sm uppercase tracking-widest sm:tracking-wide-label rounded-lg sm:rounded-lg shadow-lg shadow-primary-600/20 transition-all hover:-translate-y-0.5 active:scale-95"
+      >
+        Open the Help Center
+      </Button>
+    </div>
+  );
+};
+
+
+const TierAccessBanner: React.FC<{ plan: SubscriptionPlan, onUpgrade: () => void, teamSize?: number }> = ({ plan, onUpgrade, teamSize }) => (
+    // SPACING (2026-11-27): mb-4 sm:mb-6 removed — space-y-* on the content
+    // container already provides the inter-child rhythm; a local mb doubled it.
+    // APP-12 (2026-12-10 audit): the banner now says what is true — the firm's
+    // OWN data stays visible below (read-only); only team collaboration is
+    // paused. Growth (5 seats) is named before Pro, matching the tier matrix.
+    <div className="bg-slate-100 dark:bg-zinc-800 border-l-4 border-slate-500 rounded-r-lg p-3 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-fade-in">
         <div className="flex gap-3 min-w-0">
             <div className="p-2 bg-slate-200 dark:bg-zinc-700 rounded-full h-fit mt-0 sm:mt-1 flex-shrink-0">
                 <LockClosedIcon className="w-5 h-5 text-slate-500 dark:text-zinc-400" />
             </div>
             <div className="min-w-0">
-                <h4 className="font-bold text-slate-800 dark:text-white text-sm sm:text-base">Team Access Paused</h4>
+                <h4 className="font-bold text-slate-800 dark:text-white text-sm sm:text-base">Team Collaboration Paused</h4>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">
-                    Your firm has moved to the <strong>{plan}</strong> plan. Upgrade to <strong>Pro</strong> to restore full team collaboration.
+                    Your firm is on the <strong>{plan}</strong> plan{typeof teamSize === 'number' && teamSize > 1 ? <> with <strong>{teamSize} team members</strong></> : null}. Your data remains visible below — read-only. Upgrade to <strong>Growth</strong> (up to 5 seats) or <strong>Pro</strong> (unlimited) to restore full team collaboration.
                 </p>
             </div>
         </div>
@@ -144,6 +235,8 @@ const Dashboard: React.FC = () => {
     const { currentUser } = useAuth();
     const { navigateTo, openModal, setHighlightTarget } = useUI();
     const { isLegal, isUnified, isProperty, hasPropertyFeatures } = useProduct();
+    // Unified (Komplete) dashboard tab switch — Legal Matters vs Real Estate
+    // (the two halves of a combined practice) for the left-column widget.
     const [activeUnifiedTab, setActiveUnifiedTab] = useState<'matters' | 'properties'>('matters');
     
     // De-structure state
@@ -232,6 +325,15 @@ const Dashboard: React.FC = () => {
         setWelcomeDismissed(true);
         try { sessionStorage.setItem(`practicepro_welcome_dismissed_${coreState?.firmDetails?.id || 'x'}`, '1'); } catch { /* noop */ }
     };
+    // MEMBER WELCOME dismissal (owner brief 2026-12-10) — same per-firm
+    // session persistence as FirstRunWelcome so tab switches don't nag.
+    const [memberWelcomeDismissed, setMemberWelcomeDismissed] = useState(() => {
+        try { return sessionStorage.getItem(`practicepro_member_welcome_dismissed_${coreState?.firmDetails?.id || 'x'}`) === '1'; } catch { return false; }
+    });
+    const dismissMemberWelcome = () => {
+        setMemberWelcomeDismissed(true);
+        try { sessionStorage.setItem(`practicepro_member_welcome_dismissed_${coreState?.firmDetails?.id || 'x'}`, '1'); } catch { /* noop */ }
+    };
 
     // UX-56: ONE progress number shared with the sidebar checklist widget, so
     // the banner stack can deduplicate against it (checklist OR banner, never
@@ -244,12 +346,29 @@ const Dashboard: React.FC = () => {
     const checklistProgress = checklistProgressPct(setupChecklist, isProperty, isUnified);
     const welcomeSuppressedByProgress = (checklistProgress ?? 0) >= 50;
 
+    // GETTING-STARTED ROLE GATE (owner brief 2026-12-10: "what happens when a
+    // firm is created and the admin has not done any of the things on the
+    // getting started — should new users go through this process as well, or
+    // should it be skipped for the new users?"). DECISION: the Getting
+    // Started surfaces are FIRM-SETUP tools — bank account, billing rates,
+    // portal invites, team management — which are admin-only actions anyway.
+    // Invited members (Lawyer / Paralegal / External Counsel) skip them
+    // entirely and get the MemberWelcome card + the app tour instead. Only
+    // Admin/Founder see FirstRunWelcome, the auto-opened create modal, the
+    // sidebar checklist and the CompleteSetupBanner.
+    const isSetupOwner = currentUser?.role === UserRole.Admin || currentUser?.role === UserRole.Founder;
+    const isStaffMember = !!currentUser && !isSetupOwner &&
+        currentUser.role !== UserRole.Client && currentUser.role !== UserRole.Tenant &&
+        currentUser.role !== UserRole.Pending;
+
     useEffect(() => {
         // Only auto-open the create modal if:
         //   1. Data is loaded (not still fetching)
         //   2. User has zero records (first run)
         //   3. We haven't already auto-opened in this session
-        if (isDataLoaded && !hasAnyRecords && !sessionStorage.getItem('practicepro_autoopen_create')) {
+        //   4. The user is a setup owner (Admin/Founder) — members are never
+        //      ambushed with the owner's first-record modal (role gate above).
+        if (isDataLoaded && isSetupOwner && !hasAnyRecords && !sessionStorage.getItem('practicepro_autoopen_create')) {
             sessionStorage.setItem('practicepro_autoopen_create', '1');
             // Small delay to let the dashboard settle
             const t = setTimeout(() => {
@@ -261,13 +380,26 @@ const Dashboard: React.FC = () => {
             }, 800);
             return () => clearTimeout(t);
         }
-    }, [isDataLoaded, hasAnyRecords, hasPropertyFeatures, isLegal, openModal]);
+    }, [isDataLoaded, hasAnyRecords, hasPropertyFeatures, isLegal, openModal, isSetupOwner]);
 
     if (!currentUser) return null; // Avoid crash before auth is ready
 
+    // 2026-11-25 audit response (banner fatigue): CompleteSetupBanner and
+    // TrialNudgeBanner share ONE attention slot — setup wins (finishing
+    // onboarding is the activation driver); the nudge returns on its next
+    // milestone day once setup completes. TierAccessBanner (plan state) and
+    // BroadcastBanner (founder comms) keep their own lanes on purpose.
+    const attentionSlot = pickAttentionBanner({
+        // ROLE GATE: the setup banner is admin-only (member role gate above) —
+        // members go through banner coalescing with setup permanently off, so
+        // the slot degrades to trial/informational nudges only.
+        setup: isSetupOwner && hasAnyRecords && setupChecklist?.dismissed === true,
+        trial: hasAnyRecords,
+    });
+
     return (
         <div className="h-full overflow-y-auto custom-scrollbar scroll-smooth-ios bg-slate-50 dark:bg-zinc-900">
-            <header className="sticky top-0 z-30 glass py-3 sm:py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-0 pt-safe">
+            <header className="sticky top-0 z-30 glass py-3 sm:py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-0">
                 <div className="min-w-0">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight truncate">Overview</h2>
                     <p className="text-2xs sm:text-xs font-medium text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
@@ -278,7 +410,7 @@ const Dashboard: React.FC = () => {
 
             <div className="max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 animate-fade-in pb-24 md:pb-8">
                 {/* Downgrade Banner */}
-                {isDowngradedState && <TierAccessBanner plan={plan} onUpgrade={handleUpgrade} />}
+                {isDowngradedState && <TierAccessBanner plan={plan} onUpgrade={handleUpgrade} teamSize={internalUsers.length} />}
 
                 {/* CRO AUDIT Track C — C3: First-run welcome banner
                     SIMPLIFY FIX: the welcome banner is KEPT for zero-record firms
@@ -287,7 +419,7 @@ const Dashboard: React.FC = () => {
                     suppressed while records are zero (see below). A new user now
                     sees: welcome banner + auto-opened create modal + the sidebar
                     Getting Started checklist, instead of 4 competing banners. */}
-                {!welcomeDismissed && !welcomeSuppressedByProgress && (
+                {!welcomeDismissed && !welcomeSuppressedByProgress && isSetupOwner && (
                   <FirstRunWelcome
                     firstName={currentUser.name?.split(' ')[0] || 'User'}
                     productName={productNameStr}
@@ -297,6 +429,20 @@ const Dashboard: React.FC = () => {
                       else openModal('newMatter');
                     }}
                     onDismiss={dismissWelcome}
+                  />
+                )}
+
+                {/* MEMBER WELCOME (owner brief 2026-12-10): joined members
+                    (non-admin staff) get THIS instead of the owner setup
+                    surfaces — a Help Center nudge, permission-aware. See the
+                    MemberWelcome component above for the rationale. */}
+                {!memberWelcomeDismissed && isStaffMember && (
+                  <MemberWelcome
+                    firstName={currentUser.name?.split(' ')[0] || 'there'}
+                    firmName={coreState?.firmDetails?.name || 'the workspace'}
+                    productName={productNameStr}
+                    onOpenHelp={() => navigateTo('help')}
+                    onDismiss={dismissMemberWelcome}
                   />
                 )}
 
@@ -327,9 +473,12 @@ const Dashboard: React.FC = () => {
                     checklist has been dismissed — checklist OR banner, never both.
                     While the checklist widget is live it is the single onboarding
                     surface; once the user dismisses it, the banner takes over the
-                    remaining steps. */}
+                    remaining steps.
+                    2026-11-25: the setup banner occupies the shared attention
+                    slot — it suppresses the trial nudge for the day (banner
+                    coalescing; see pickAttentionBanner). */}
                 <ErrorBoundary fallback={null}>
-                    {hasAnyRecords && setupChecklist?.dismissed === true && <CompleteSetupBanner />}
+                    {attentionSlot === 'setup' && <CompleteSetupBanner />}
                 </ErrorBoundary>
 
                 {/* CRO AUDIT Track B — B8: trial nudge engine (in-app milestone banners).
@@ -337,44 +486,69 @@ const Dashboard: React.FC = () => {
                     Dismissible per-day via localStorage.
                     SIMPLIFY FIX: suppressed while the firm has zero records —
                     Day 0's message ("Add your first property or matter") duplicates
-                    the auto-opened create modal and the welcome flow. */}
+                    the auto-opened create modal and the welcome flow.
+                    2026-11-25: the nudge defers to the setup banner through the
+                    shared attention slot (banner coalescing). */}
                 <ErrorBoundary fallback={null}>
-                    {hasAnyRecords && <TrialNudgeBanner />}
+                    {attentionSlot === 'trial' && <TrialNudgeBanner />}
                 </ErrorBoundary>
 
-                <div className="grid grid-cols-1 gap-4 sm:gap-8">
-                    {isLoading ? (
-                        <div className="w-full max-w-xl mx-auto">
-                            <Skeleton height={32} width="100%" className="rounded-full" />
-                        </div>
-                    ) : aiEnabled && (
-                        <div className="w-full max-w-2xl mx-auto">
-                            <DailyFocusView currentUser={currentUser} />
-                        </div>
-                    )}
-                </div>
+                {/* ALOA VOX CARD RETIRED (2026-11-28 mobile audit): Home had
+                    THREE duplicate voice entry points — the rectangular
+                    "ALOA Vox — 1 tap to record" card, the top-bar mic and
+                    the ALOA FAB. The card is GONE; the top-bar mic is
+                    desktop-only now. ONE mobile door remains: the ALOA FAB —
+                    tap it to open ALOA, press-and-hold it to jump straight
+                    into ALOA Vox with recording already running (Help →
+                    ALOA Vox & Voice Guide documents the shortcut). */}
+
+                {/* DailyFocus strip — rendered ONLY when it has content
+                    (loading skeleton or an AI-enabled focus card). The old
+                    unconditional wrapper put a zero-height empty grid into
+                    every desktop layout, which (a) added its own space-y
+                    margin and (b) made the stats row a later sibling, so
+                    the header→cards gap doubled. SPACING (2026-11-27). */}
+                {(isLoading || aiEnabled) && (
+                    <div className="grid grid-cols-1 gap-4 sm:gap-8">
+                        {isLoading ? (
+                            <div className="w-full max-w-xl mx-auto">
+                                <Skeleton height={32} width="100%" className="rounded-full" />
+                            </div>
+                        ) : (
+                            <div className="w-full max-w-2xl mx-auto">
+                                <DailyFocusView currentUser={currentUser} />
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* Stats Row */}
                 <div className="flex-shrink-0">
+                    {/* APP-12 (2026-12-10 audit): the firm's own figures are never
+                        zeroed in a downgrade — the banner above explains the
+                        collaboration restriction, the data below stays honest. */}
                     <StatsWidget
-                        activeMattersCount={isDowngradedState ? 0 : activeMattersCount}
-                        overdueTasksCount={isDowngradedState ? 0 : overdueTasksCount}
-                        outstandingRevenue={isDowngradedState ? 0 : outstandingRevenue}
-                        contactsCount={isDowngradedState ? 0 : safeContacts.length}
-                        propertyCount={isDowngradedState ? 0 : propertyCount}
-                        managedUnits={isDowngradedState ? 0 : managedUnits}
-                        propertyRevenue={isDowngradedState ? 0 : outstandingRentLedger}
-                        activeLeasesCount={isDowngradedState ? 0 : activeLeasesCount}
-                        occupancyRate={isDowngradedState ? 0 : occupancyRate}
+                        activeMattersCount={activeMattersCount}
+                        overdueTasksCount={overdueTasksCount}
+                        outstandingRevenue={outstandingRevenue}
+                        contactsCount={safeContacts.length}
+                        propertyCount={propertyCount}
+                        managedUnits={managedUnits}
+                        propertyRevenue={outstandingRentLedger}
+                        activeLeasesCount={activeLeasesCount}
+                        occupancyRate={occupancyRate}
                         navigateTo={navigateTo}
                         isLoading={isLoading}
                         currentUser={currentUser}
                     />
                 </div>
 
-                {/* Main Content Grid */}
-                {!isDowngradedState ? (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 pb-20 md:pb-4">
+                {/* Main Content Grid — APP-12 (2026-12-10 audit): the widget
+                    grid renders in EVERY plan state; a downgraded firm sees
+                    its own data read-only (the banner above names the
+                    restriction) instead of the old "Data Hidden" wall, which
+                    read like data loss. */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 pb-20 md:pb-4">
                         {/* Column 1: Recent Matters / Properties */}
                         <div className="lg:col-span-1 h-auto min-h-[20rem] sm:min-h-[24rem] lg:h-[28rem] flex flex-col gap-2">
                             {isUnified && (
@@ -449,13 +623,6 @@ const Dashboard: React.FC = () => {
                             />
                         </div>
                     </div>
-                ) : (
-                    <div className="flex flex-col items-center justify-center py-20 text-center opacity-50">
-                        <LockClosedIcon className="w-16 h-16 text-slate-300 dark:text-zinc-700 mb-4" />
-                        <h3 className="text-xl font-bold text-slate-700 dark:text-zinc-300">Data Hidden</h3>
-                        <p className="max-w-md text-slate-500">Your dashboard data is currently hidden due to plan restrictions. It will reappear once you upgrade.</p>
-                    </div>
-                )}
             </div>
         </div>
     );

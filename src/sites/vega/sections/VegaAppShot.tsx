@@ -1,16 +1,16 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui';
 import { CollabPresence } from './CollabPresence';
 import { ExpandHint } from './AppShotLightbox';
 
 /**
- * VegaAppShot — a REAL screenshot of the shipping app, framed in the
+ * VegaAppShot — a REAL screenshot of the live app, framed in the
  * page's light sheet chrome (R38).
  *
  * Owner direction (R28, kept): "The images do not look like what the app
  * looks like — let us use stuff from the app so we are not showing false
- * images." The captures are live from the product; each states what it
- * is in the mono caption; nothing is staged. R38: the old deep-shadow
+ * images." The captures are live from the product; the exhibit's chip
+ * label names it; nothing is staged. R38: the old deep-shadow
  * "paper under a desk lamp" chrome (built for the dark register) is
  * replaced by a quiet CREAM SHEET on the ivory ground — one hairline, a
  * soft warm shadow, generous padding. The capture is the exhibit; the
@@ -30,6 +30,12 @@ import { ExpandHint } from './AppShotLightbox';
  *      lightbox. The stack overlay sits ABOVE the expand hit-area
  *      (z-20 vs z-10) so presence clicks never open the lightbox.
  *
+ * R78 — the presence overlay is KEYED BY SRC and gated on the image's
+ *   own load event: when the host section swaps exhibits, the roster
+ *   closes (state resets) and the stack fades back in only once the
+ *   new capture has painted — the badges never linger or float over a
+ *   swapped/loading preview (the owner's report).
+ *
  * The image wrapper declares container-type: inline-size so the presence
  * overlay's cqw units track the capture at any render width.
  *
@@ -40,8 +46,6 @@ export const VegaAppShot: React.FC<{
     /** Absolute path under /assets/landing/ */
     src: string;
     alt: string;
-    /** Mono caption under the sheet — states WHAT was captured. */
-    caption: string;
     className?: string;
     /** R69: render the team-presence overlay (default true; false for
      *  captures without the standard app header, e.g. the editor). */
@@ -52,7 +56,13 @@ export const VegaAppShot: React.FC<{
     label?: string;
     /** R69: signup hand-off for the presence menu's demo note. */
     onSignup?: () => void;
-}> = ({ src, alt, caption, className = '', collab = true, onExpand, label, onSignup }) => (
+}> = ({ src, alt, className = '', collab = true, onExpand, label, onSignup }) => {
+    // R78: the presence overlay mounts per-exhibit (keyed by src) and
+    // only after the image paints — swapping exhibits closes any open
+    // roster and never shows the stack over an unloaded frame.
+    const [imgLoaded, setImgLoaded] = useState(false);
+    useEffect(() => { setImgLoaded(false); }, [src]);
+    return (
     <figure className={className}>
         <div className="vg-shot">
             <div
@@ -66,9 +76,14 @@ export const VegaAppShot: React.FC<{
                     decoding="async"
                     width={1440}
                     height={900}
+                    onLoad={() => setImgLoaded(true)}
                     className="vg-shot__img"
                 />
-                {collab && <CollabPresence onSignup={onSignup} />}
+                {collab && imgLoaded && (
+                    <div key={`collab-${src}`} className="absolute inset-0 animate-fade-in">
+                        <CollabPresence onSignup={onSignup} />
+                    </div>
+                )}
                 {onExpand && (
                     <>
                         <Button
@@ -82,6 +97,7 @@ export const VegaAppShot: React.FC<{
                 )}
             </div>
         </div>
-        <figcaption className="font-mono text-2xs tracking-widest text-slate-600 mt-4">{caption}</figcaption>
+        <figcaption className="sr-only">{alt}</figcaption>
     </figure>
-);
+    );
+};

@@ -110,6 +110,10 @@ describe("stripAuthFields — the NDPA projection", () => {
     failedLoginAttempts: 1,
     lockedUntil: null,
     passwordHash: "legacy-hash",
+    // 2026-11-20 leak regression: getUser shipped these to the client on
+    // every poll until they joined AUTH_STRIP_FIELDS.
+    geminiApiKey: "AIza-syBYOkey009",
+    portalAccessToken: "pt_live_capabilitytoken",
   };
 
   it("removes every auth-only field", () => {
@@ -144,6 +148,17 @@ describe("stripAuthFields — the NDPA projection", () => {
     expect(safe.lockedUntil).toBeUndefined();
     expect(safe.verificationCode).toBeUndefined();    // → reset OTP dead
   });
+
+  it("a projected record never carries the BYO Gemini key or the portal capability token (2026-11-20 leak)", () => {
+    const safe: Record<string, any> = stripAuthFields(record);
+    // getUser shipped both on every poll; the key is only readable via the
+    // session-gated getUserApiKey, the token only via ensurePortalAccessToken.
+    expect(safe.geminiApiKey).toBeUndefined();
+    expect(safe.portalAccessToken).toBeUndefined();
+    // The real key surfaces stay session-gated in the source contract.
+    expect(myFunctionsSrc).toContain("export const getUserApiKey = query(");
+    expect(portalsSrc).toContain("export const ensurePortalAccessToken = mutation(");
+  });
 });
 
 describe("SOURCE CONTRACT — auth flows must read the RAW record", () => {
@@ -159,11 +174,44 @@ describe("SOURCE CONTRACT — auth flows must read the RAW record", () => {
     expect(src).not.toContain("internalQuery(");
   });
 
-  it("verifyLogin fetches via internal getUserForAuth, not the projected getUser", () => {
+  it("verifyLogin resolves RAW records via findUserMatches (portal-first classification), never the projected getUser", () => {
     const src = functionSrc(myFunctionsSrc, "verifyLogin");
-    expect(src).toContain("internal.myFunctions.getUserForAuth");
+    // 2026-12-13 portal-isolation round: verifyLogin calls findUserMatches
+    // directly — the SAME raw-record resolver getUserForAuth delegates to —
+    // and classifies portal/staff records inline (portal-first in every
+    // login mode). Same Task-21 invariant, stronger resolution.
+    expect(src).toContain("findUserMatches");
     // The exact regression this suite guards against:
     expect(src).not.toContain("api.myFunctions.getUser");
+  });
+
+  it("verifyLogin: portal-first resolution + portalRedirect routing (2026-12-13 portal-isolation round)", () => {
+    const src = functionSrc(myFunctionsSrc, "verifyLogin");
+    // The portal record is the DEFAULT in every login mode — never the
+    // older staff twin of a duplicated email.
+    expect(src).toContain("const portalRecord = pool.find(isPortalRole) || null;");
+    // The REVERSE GUARD is retired: a Resident/Client logging in through
+    // the MAIN entry flow is ROUTED into their portal, not rejected.
+    expect(src).not.toContain("Please log in through the portal:");
+    // The success result carries the client-side routing flag.
+    expect(src).toContain("portalRedirect");
+    // The ambiguous-password disambiguator (staff-hood proof) exists.
+    expect(src).toContain("AMBIGUOUS DISEMBIGUATION");
+  });
+
+  it("startImpersonationSession resolves targets by email (Settings 'Log In As' rewire) and endImpersonationSession audits the exit", () => {
+    const start = functionSrc(myFunctionsSrc, "startImpersonationSession");
+    // The invite rows carry emails, not Convex ids — email resolution is
+    // what un-broke the Settings impersonation button.
+    expect(start).toContain("targetEmail: v.optional(v.string())");
+    expect(start).toContain("findUserMatches");
+    // Portal-only targets, same-firm guard, admin-only caller, audit row.
+    expect(start).toContain("Impersonation is available to firm administrators only.");
+    expect(start).toContain("impersonation_started");
+    // The EXIT half of the audit trail (owner spec 2026-12-13).
+    const end = functionSrc(myFunctionsSrc, "endImpersonationSession");
+    expect(end).toContain("requireStaffCaller");
+    expect(end).toContain("impersonation_ended");
   });
 
   it("resetPassword fetches via internal getUserForAuth (fixes the OTP reset path)", () => {

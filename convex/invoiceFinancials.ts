@@ -17,15 +17,15 @@
  * …and the generate-from-matter path dropped VAT to zero entirely because it
  * required a `tax.applicable` flag the generating form never sent (V-FIN-2).
  *
- * normalizeTaxRate() reconciles ALL of it:
- *   • undefined/NaN        → the firm default (Nigerian VAT, 7.5%)
+ * normalizeTaxRate() reconciles legacy storage shapes:
+ *   • undefined/NaN        → caller fallback (0 by default; no statutory rate)
  *   • 0                    → 0 (EXPLICIT zero-rating — never defaulted away;
  *                             a zero-rated invoice keeps taxRate: 0, which is
  *                             a different financial statement from "not
  *                             taxable": the seller may still reclaim input VAT
  *                             on zero-rated output)
  *   • 0 < rate < 1         → legacy FRACTION storage (0.075) → ×100
- *   • rate ≥ 1             → percentage as-is (7.5, 10)
+ *   • rate ≥ 1             → percentage as-is
  *   • negative             → rejected (an invalid rate must fail loudly, not
  *                             silently bill -3%)
  *
@@ -62,13 +62,11 @@
 
 // ─── Tax-rate normalisation (THE contract boundary) ─────────────────────────
 
-/** Nigerian VAT (VAT Act, Finance Act 2020). The default when a firm has no
- *  explicit setting — matches the pre-V2 fallback in useFinance.ts. */
-export const DEFAULT_VAT_RATE_PCT = 7.5;
+/** No statutory VAT rate is assumed when a firm has no explicit setting. */
+export const DEFAULT_VAT_RATE_PCT = 0;
 
-/** Nigerian WHT on professional/legal services (Companies Income Tax Act s.80).
- *  The default when an invoice applies withholding without an explicit rate. */
-export const DEFAULT_WHT_RATE_PCT = 10;
+/** No statutory WHT rate is assumed when a firm has no explicit setting. */
+export const DEFAULT_WHT_RATE_PCT = 0;
 
 /**
  * Normalise ANY historical rate representation to a percentage.
@@ -101,7 +99,10 @@ function toKobo(naira: number): number {
 
 function sumKobo(nairaAmounts: number[]): number {
   let kobo = 0;
-  for (const n of nairaAmounts) kobo += toKobo(n);
+  for (const n of nairaAmounts) {
+    kobo += toKobo(n);
+    if (!Number.isSafeInteger(kobo)) throw new Error("Invoice subtotal exceeds the safe integer range in kobo.");
+  }
   return kobo;
 }
 
@@ -195,16 +196,33 @@ export function computeInvoiceTotals(
   const subTotalKobo = lineItemsSubTotalKobo(lineItems);
   const taxApplicable = tax.applicable === true;
   const taxRate = taxApplicable ? normalizeTaxRate(tax.ratePct, DEFAULT_VAT_RATE_PCT) : 0;
-  // Integer kobo, banker-safe: tax = round(subTotal × rate%) — the last kobo
-  // is rounded once, here, and nowhere else.
-  const taxKobo = taxApplicable ? Math.round((subTotalKobo * taxRate) / 100) : 0;
+  const taxRateBasisPoints = Math.round(taxRate * 100);
+  if (!Number.isFinite(taxRateBasisPoints) || !Number.isSafeInteger(taxRateBasisPoints) || taxRateBasisPoints < 0) {
+    throw new Error("VAT rate must be a non-negative percentage with up to two decimal places.");
+  }
+  const taxKoboBig = taxApplicable
+    ? (BigInt(subTotalKobo) * BigInt(taxRateBasisPoints) + 5_000n) / 10_000n
+    : 0n;
+  if (taxKoboBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Calculated VAT exceeds the safe integer range in kobo.");
+  const taxKobo = Number(taxKoboBig);
 
   const whtApplicable = wht.applicable === true;
   const whtRate = whtApplicable ? normalizeTaxRate(wht.ratePct, DEFAULT_WHT_RATE_PCT) : 0;
-  const whtKobo = whtApplicable ? Math.round((subTotalKobo * whtRate) / 100) : 0;
+  const whtRateBasisPoints = Math.round(whtRate * 100);
+  if (!Number.isFinite(whtRateBasisPoints) || !Number.isSafeInteger(whtRateBasisPoints) || whtRateBasisPoints < 0) {
+    throw new Error("Withholding rate must be a non-negative percentage with up to two decimal places.");
+  }
+  const whtKoboBig = whtApplicable
+    ? (BigInt(subTotalKobo) * BigInt(whtRateBasisPoints) + 5_000n) / 10_000n
+    : 0n;
+  if (whtKoboBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Calculated withholding exceeds the safe integer range in kobo.");
+  const whtKobo = Number(whtKoboBig);
 
   const totalKobo = subTotalKobo + taxKobo;
   const netKobo = totalKobo - whtKobo;
+  if (!Number.isSafeInteger(totalKobo) || !Number.isSafeInteger(netKobo)) {
+    throw new Error("Invoice total exceeds the safe integer range in kobo.");
+  }
 
   return {
     subTotal: koboToNairaFloor(subTotalKobo),

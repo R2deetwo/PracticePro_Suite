@@ -63,15 +63,30 @@ const ROLE_TERMS_VERSIONS: Record<string, string> = {
 };
 
 /**
+ * SET-11 (2026-12-10): the ONE source of the "version a role must currently
+ * have accepted". A role's expected version is its per-role bump if one is
+ * declared, else the global TERMS_VERSION. Consumers:
+ *   - App.tsx compares the SERVER acceptance record against this (the old
+ *     code accepted "any record exists", which made per-role bumps no-ops —
+ *     a stale portal-v1 record permanently satisfied a portal-v2 prompt);
+ *   - TermsAcceptance/Sigup write exactly what this returns.
+ */
+export function expectedTermsVersionFor(roleContext: string): string {
+    return ROLE_TERMS_VERSIONS[roleContext] || TERMS_VERSION;
+}
+
+/**
  * Resolve the user's role context for terms acceptance.
  * Portal users (Tenant/Client) → 'portal_user'.
- * Firm Founder role → 'founder' (if @practicepro.ng) or 'admin'.
+ * Firm Founder role → 'founder' (if @practicepro.ng or the owner's real
+ * founder inbox) or 'admin'.
  * Other roles → lowercase role name.
  */
 function resolveRoleContext(user: any): string {
     if (!user) return 'unknown';
     const email = (user.email || '').toLowerCase();
-    if (email.endsWith('@practicepro.ng')) return 'founder';
+    // 2026-11-24: the owner's real founder inbox also resolves to 'founder'.
+    if (email.endsWith('@practicepro.ng') || email === 'practiceprosystems@gmail.com') return 'founder';
     const role = (user.role || '').toLowerCase();
     if (role === 'client' || role === 'tenant') return 'portal_user';
     if (role === 'founder') return 'admin';

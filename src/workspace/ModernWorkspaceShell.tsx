@@ -1,0 +1,372 @@
+/**
+ * ModernWorkspaceShell — the Modern presentation layer.
+ *
+ * Layout:
+ *   [icon rail]  [existing Header]
+ *                [workspace tab bar]
+ *                [the same view content Classic renders]
+ *
+ * The shell owns navigation chrome only. It does NOT remount, wrap or
+ * duplicate any product view: `children` is the exact content node the
+ * Classic shell renders, so Convex subscriptions, lazy chunks and view
+ * state behave identically in both modes (guardrails 2, 3, 5).
+ *
+ * Round 3: the tab strip carries RECORD tabs (a matter, property, contact,
+ * document or invoice detail gets its own tab, separate from its app's
+ * list tab). The descriptor is derived from the current navigation here;
+ * record titles are resolved by the caller (`resolveRecordTitle`) with
+ * graceful fallbacks until record data hydrates — the tab model refreshes
+ * titles on every navigation pass.
+ *
+ * Round 6: the shell is responsive. `md`+ keeps the icon rail; phones get
+ * a fixed h-14 bottom app bar (launcher + up to four pinned/recent app
+ * slots) with the EXACT geometry the Classic BottomNav contract reserves,
+ * so the shared content node's mobile bottom padding stays pixel-exact.
+ * No second shell, no duplicated views — one component, CSS-selected chrome.
+ */
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { LayoutGrid, ChevronDown } from 'lucide-react';
+import { useUI } from '../contexts/UIContext';
+import { useCoreState } from '../contexts/CoreContext';
+import { useProduct } from '../contexts/ProductContext';
+import type { View } from '../types';
+import { formatFirmLegalName } from '../utils/professionalIdentity';
+import {
+  appForView,
+  ResolvedWorkspaceApp,
+  WorkspaceAppId,
+} from './appRegistry';
+import { AppLauncher } from './AppLauncher';
+import { APP_ICONS } from './appIcons';
+import { RecordSummaryPane, type RecordSummary } from './SplitViewPane';
+import { LAUNCHER_OPEN_EVENT } from './workspaceMode';
+import { Z_CLASS } from '../overlays/constants';
+import { loadSplitRatio, saveSplitRatio } from './workspacePreferences';
+import { WorkspaceTabBar } from './WorkspaceTabBar';
+import { useWorkspaceTabs } from './useWorkspaceTabs';
+import { buildTabDescriptor, WorkspaceTab } from './tabMapping';
+import {
+  loadPinnedApps,
+  loadRecentApps,
+  pushRecentApp,
+  savePinnedApps,
+  saveRecentApps,
+} from './workspacePreferences';
+
+interface ModernWorkspaceShellProps {
+  children: React.ReactNode;
+  apps: ResolvedWorkspaceApp[];
+  currentView: View;
+  /** The selected record id (detail views) — drives record tabs. */
+  selectedId?: string | null;
+  navigateTo: (view: View, id?: string | null, context?: any) => void;
+  currentUser: any;
+  contactsLabel: string;
+  /** Resolve a record title for the tab strip (falls back to the app label). */
+  resolveRecordTitle?: (appId: WorkspaceAppId, recordId: string) => string | undefined;
+  /** Read-only record summary for the Round 4 compare pane (existing subscriptions only). */
+  describeRecord?: (appId: WorkspaceAppId, recordId: string) => RecordSummary | null;
+  /** The existing Header, rendered above the tab bar. */
+  header?: React.ReactNode;
+}
+
+export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
+  children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, describeRecord, header,
+}) => {
+  const { openModal } = useUI();
+  const { coreState } = useCoreState();
+  const { isProperty } = useProduct();
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState<WorkspaceAppId[]>(() => loadPinnedApps(currentUser?.id));
+  const [recentIds, setRecentIds] = useState<WorkspaceAppId[]>(() => loadRecentApps(currentUser?.id));
+  // Round 4: split compare pane (open/closed is session state; the ratio persists).
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitRatio, setSplitRatioState] = useState<number>(() => loadSplitRatio(currentUser?.id));
+
+  // Hidden apps never reach the rail, the tab strip or the launcher.
+  const visibleApps = useMemo(() => apps.filter((app) => !app.hidden), [apps]);
+  const activeApp = appForView(currentView);
+
+  const labelOverrides = useMemo<Partial<Record<WorkspaceAppId, string>>>(() => ({ contacts: contactsLabel }), [contactsLabel]);
+
+  // ── Current navigation → tab descriptor ─────────────────────────────
+  const currentTab = useMemo<WorkspaceTab | null>(() => {
+    if (!activeApp) return null;
+    const isRecord = !!selectedId &&
+      (currentView === 'matterDetail' || currentView === 'contactDetail' ||
+       currentView === 'documentDetail' || currentView === 'propertyDetail' ||
+       currentView === 'invoiceDetail');
+    const recordId = isRecord ? String(selectedId) : null;
+    const fallbackTitle = labelOverrides[activeApp.id] ?? activeApp.label;
+    const title = recordId && resolveRecordTitle
+      ? (resolveRecordTitle(activeApp.id, recordId) ?? fallbackTitle)
+      : fallbackTitle;
+    return buildTabDescriptor(activeApp, currentView, recordId ? selectedId : null, title);
+  }, [activeApp, currentView, selectedId, resolveRecordTitle, labelOverrides]);
+
+  const navigateToTab = useCallback((tab: WorkspaceTab) => {
+    navigateTo(tab.view, tab.recordId ?? null);
+  }, [navigateTo]);
+
+  // Round 5: the command palette can open the launcher.
+  useEffect(() => {
+    const open = () => setLauncherOpen(true);
+    window.addEventListener(LAUNCHER_OPEN_EVENT, open);
+    return () => window.removeEventListener(LAUNCHER_OPEN_EVENT, open);
+  }, []);
+
+  const {
+    tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen,
+  } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab });
+  // ── Split compare pane (Round 4) ───────────────────────────────────
+  // The pane previews the most recent RECORD tab that is NOT the active
+  // one — navigate a record and the pane follows to the other one, so
+  // 'Swap' is a true A/B exchange with no extra state to keep in sync.
+  const paneTarget = useMemo<WorkspaceTab | null>(() => {
+    if (!splitOpen) return null;
+    const activeKey = currentTab?.key ?? null;
+    for (let i = tabs.length - 1; i >= 0; i--) {
+      const candidate = tabs[i];
+      if (candidate.recordId && candidate.key !== activeKey) return candidate;
+    }
+    return null;
+  }, [splitOpen, tabs, currentTab?.key]);
+
+  const paneSummary = useMemo<RecordSummary | null>(() => {
+    if (!paneTarget?.recordId) return null;
+    return describeRecord?.(paneTarget.appId, paneTarget.recordId)
+      ?? { title: paneTarget.title, appLabel: paneTarget.title, rows: [] };
+  }, [paneTarget, describeRecord]);
+
+  useEffect(() => {
+    if (!splitOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSplitOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [splitOpen]);
+
+
+  // Recent apps follow navigation (one source of truth for launcher + tabs).
+  useEffect(() => {
+    const appId = activeApp?.id;
+    if (!appId) return;
+    setRecentIds((prev) => {
+      const next = pushRecentApp(prev, appId);
+      if (next === prev) return prev;
+      saveRecentApps(currentUser?.id, next);
+      return next;
+    });
+  }, [activeApp?.id, currentUser?.id]);
+
+  // Re-read per-user preferences when the account changes.
+  useEffect(() => {
+    setPinnedIds(loadPinnedApps(currentUser?.id));
+    setRecentIds(loadRecentApps(currentUser?.id));
+  }, [currentUser?.id]);
+
+  const handleOpenApp = (app: ResolvedWorkspaceApp) => {
+    setLauncherOpen(false);
+    if (app.locked) {
+      openModal('upgradePlan');
+      return;
+    }
+    navigateTo(app.view, null);
+  };
+
+  const handleTogglePinApp = (id: WorkspaceAppId) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((existing) => existing !== id) : [...prev, id];
+      savePinnedApps(currentUser?.id, next);
+      return next;
+    });
+  };
+
+  const firmName = formatFirmLegalName({
+    name: coreState.firmDetails.name || (isProperty ? 'My Agency' : 'My Firm'),
+    legalEntityType: (coreState.firmDetails as any).legalEntityType,
+    legalEntityCustom: (coreState.firmDetails as any).legalEntityCustom,
+  });
+  const firmInitials = (coreState.firmDetails.name || 'F').substring(0, 2).toUpperCase();
+  const logoUrl = coreState.firmDetails.logoUrl;
+  const pinnedApps = pinnedIds
+    .map((id) => visibleApps.find((app) => app.id === id))
+    .filter((app): app is ResolvedWorkspaceApp => app != null && !app.locked);
+  const activeAppId = activeApp?.id ?? null;
+
+  // ROUND 6: the phone app bar's slots — pinned first, then recent, then
+  // the remaining visible apps, capped at four. Locked apps stay OUT of the
+  // bar (the launcher owns the upgrade affordance); hidden apps never get
+  // this far (visibleApps is already filtered).
+  const barApps = useMemo<ResolvedWorkspaceApp[]>(() => {
+    const recentApps = recentIds
+      .map((id) => visibleApps.find((app) => app.id === id))
+      .filter((app): app is ResolvedWorkspaceApp => app != null && !app.locked);
+    const seen = new Set<WorkspaceAppId>();
+    const out: ResolvedWorkspaceApp[] = [];
+    for (const app of [...pinnedApps, ...recentApps, ...visibleApps]) {
+      if (seen.has(app.id)) continue;
+      seen.add(app.id);
+      out.push(app);
+      if (out.length >= 4) break;
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pinnedApps derives from pinnedIds + visibleApps, both listed
+  }, [pinnedIds, recentIds, visibleApps]);
+
+  return (
+    <div className="flex h-full w-full min-w-0">
+      {/* ── Icon rail ─────────────────────────────────────────────── */}
+      <aside className="hidden md:flex w-14 shrink-0 flex-col items-center border-r border-slate-200/60 dark:border-zinc-800/70 bg-white/80 dark:bg-zinc-950/60 backdrop-blur-sm py-3 gap-2">
+        <div
+          className="mb-1 flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-primary-600 text-xs font-bold text-white shadow-sm"
+          title={firmName}
+          aria-label={firmName}
+        >
+          {logoUrl ? <img src={logoUrl} alt="Logo" className="h-full w-full object-cover" /> : firmInitials}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setLauncherOpen(true)}
+          aria-label="Open application launcher"
+          aria-expanded={launcherOpen}
+          className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+            launcherOpen
+              ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
+              : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-100'
+          }`}
+        >
+          <LayoutGrid className="h-5 w-5" />
+        </button>
+
+        <div className="my-1 h-px w-8 bg-slate-200 dark:bg-zinc-800" aria-hidden="true" />
+
+        {pinnedApps.map((app) => {
+          const isActive = app.id === activeAppId;
+          return (
+            <button
+              key={app.id}
+              type="button"
+              onClick={() => handleOpenApp(app)}
+              aria-label={`Open ${labelOverrides[app.id] ?? app.label}`}
+              title={labelOverrides[app.id] ?? app.label}
+              className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+                isActive
+                  ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/40 dark:text-primary-300'
+                  : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-100'
+              }`}
+            >
+              {APP_ICONS[app.id]}
+            </button>
+          );
+        })}
+
+        <div className="flex-1" aria-hidden="true" />
+
+        <button
+          type="button"
+          onClick={() => setLauncherOpen(true)}
+          aria-label="Browse all applications"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300"
+        >
+          <ChevronDown className="h-4 w-4" />
+        </button>
+      </aside>
+
+      {/* ── Content column ───────────────────────────────────────── */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {header}
+        <WorkspaceTabBar
+          tabs={tabs}
+          activeKey={activeKey}
+          closedTabs={closedTabs}
+          labelOverrides={labelOverrides}
+          onActivate={navigateToTab}
+          onClose={closeTab}
+          onTogglePin={togglePin}
+          onMove={moveTab}
+          onReopen={reopen}
+          splitOpen={splitOpen}
+          onToggleSplit={() => setSplitOpen((open) => !open)}
+        />
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <main id="main-content" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            {children}
+          </main>
+          {splitOpen && (
+            <RecordSummaryPane
+              summary={paneSummary}
+              ratio={splitRatio}
+              onRatioChange={(r) => { setSplitRatioState(r); saveSplitRatio(currentUser?.id, r); }}
+              onClose={() => setSplitOpen(false)}
+              onSwap={() => paneTarget && navigateToTab(paneTarget)}
+              userId={currentUser?.id}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* ── Mobile app bar (Round 6) ─────────────────────────────────
+          The icon rail's phone counterpart: thumb-reachable launcher +
+          up to four pinned/recent app slots. It borrows the EXACT h-14 +
+          pb-safe geometry the BottomNav contract reserves, so the shared
+          content node's mobile bottom padding
+          (pb-[calc(3.5rem+var(--safe-bottom))]) stays pixel-exact and no
+          product view needs a Modern-specific spacing rule. Same z rung
+          as the Classic bottom nav — the two never render together. */}
+      <nav
+        aria-label="Workspace app bar"
+        className={`fixed bottom-0 left-0 right-0 md:hidden flex items-stretch ${Z_CLASS.bottomNav} bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-700 pb-safe pt-1`}
+      >
+        <button
+          type="button"
+          onClick={() => setLauncherOpen(true)}
+          aria-label="Open application launcher"
+          aria-expanded={launcherOpen}
+          className="flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-slate-500 dark:text-zinc-400 transition-colors"
+        >
+          <span className="flex h-5 w-5 items-center justify-center" aria-hidden="true">
+            <LayoutGrid className="h-5 w-5" />
+          </span>
+          <span className="text-2xs font-medium whitespace-nowrap">Apps</span>
+        </button>
+        {barApps.map((app) => {
+          const isActive = app.id === activeAppId;
+          const label = labelOverrides[app.id] ?? app.label;
+          return (
+            <button
+              key={app.id}
+              type="button"
+              onClick={() => handleOpenApp(app)}
+              aria-label={`Open ${label}`}
+              aria-current={isActive ? 'page' : undefined}
+              className={`active-press flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 transition-colors ${
+                isActive
+                  ? 'text-primary-600 dark:text-primary-400'
+                  : 'text-slate-500 dark:text-zinc-400'
+              }`}
+            >
+              <span className="flex h-5 w-5 items-center justify-center" aria-hidden="true">
+                {APP_ICONS[app.id]}
+              </span>
+              <span className="text-2xs font-medium whitespace-nowrap max-w-full truncate px-0.5">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <AppLauncher
+        isOpen={launcherOpen}
+        onClose={() => setLauncherOpen(false)}
+        apps={visibleApps}
+        pinnedIds={pinnedIds}
+        recentIds={recentIds}
+        onTogglePin={handleTogglePinApp}
+        onOpen={handleOpenApp}
+        labelOverrides={labelOverrides}
+      />
+    </div>
+  );
+};
+
+export default ModernWorkspaceShell;

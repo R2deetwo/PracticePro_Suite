@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { URL_PRIORITY } from "../../src/legal/ingestionEngine/urlFilter";
 
 /**
  * legal/schema — the Legal Knowledge Base & Retrieval Engine tables.
@@ -48,11 +49,19 @@ export const DOMAIN_CATEGORIES = [
 ] as const;
 export type DomainCategory = (typeof DOMAIN_CATEGORIES)[number];
 
-/** Queue priorities: lower = more urgent. */
+/** Queue priorities: lower = more urgent. DOC_LINK/INDEX_DISCOVERY come
+ *  from the pure urlFilter module (the enqueue-time scorer) so the gate
+ *  and the queue can never disagree on ordering. */
 export const PRIORITY = {
   GAP_FILL: 0, // query-time gap detection — user is waiting on coverage
+  /** Direct document link / canonical legal detail path (owner spec
+   *  Priority 1 — highest signal). */
+  DOC_LINK: URL_PRIORITY.DOC_LINK, // 2
   CURATED: 3, // founder/operator-curated source
   DEFAULT: 5, // routine seed discovery
+  /** Index/listing pages — discovery only, never stored (owner spec
+   *  Priority 2). */
+  INDEX_DISCOVERY: URL_PRIORITY.INDEX_DISCOVERY, // 6
   FRESHNESS_RECHECK: 8, // weekly sweep re-verification
   BACKGROUND: 9,
 } as const;
@@ -162,6 +171,13 @@ export const legalInstruments = defineTable({
   commencementDate: v.optional(v.string()),
   year: v.optional(v.number()),
   status: v.string(), // in_force | amended | repealed | unknown
+  // Workstream B (2026-11-24) — the ONE currency vocabulary consumers see:
+  // active_verified | amended_partial | superseded_or_repealed |
+  // unverified_archive. Derived from status + amendmentTracker + the
+  // verification signal at ingest (convex/legal/currency.ts); legacy rows
+  // without the field read as unverified_archive at query time and the
+  // backfill fills them in.
+  currencyStatus: v.optional(v.string()),
   // Hierarchical tree, flattened: Part → Section → Subsection (+ proviso).
   structure: v.array(
     v.object({
@@ -186,7 +202,8 @@ export const legalInstruments = defineTable({
   .index("by_key", ["key"])
   .index("by_title", ["title"])
   .index("by_type", ["instrumentType"])
-  .index("by_status", ["status"]);
+  .index("by_status", ["status"])
+  .index("by_currency", ["currencyStatus"]);
 
 /** Legal-boundary hierarchical chunks (spec §4): statutes chunk along
  *  Part → Section → Subsection (+ proviso); judgments along
@@ -201,6 +218,11 @@ export const legalChunks = defineTable({
   embedding: v.optional(v.array(v.number())), // 768-dim, same pipeline as statutes
   citations: v.array(v.string()), // statutory refs found in this chunk
   warnings: v.array(v.string()), // amended | overruled | repealed | stale | unverified
+  // Workstream B (2026-11-24) — chunk-level currency (inherits the
+  // instrument's derivation unless a chunk carries its own, e.g. a
+  // repealed section inside an amended act). Consumers display the
+  // badge per chunk: the EXACT cited provision, not just the document.
+  currencyStatus: v.optional(v.string()),
   sourceUrl: v.string(),
   rawDocumentHash: v.string(),
   lastVerifiedAt: v.number(),
@@ -261,3 +283,25 @@ export const legalSeedSources = defineTable({
   .index("by_urlHash", ["urlHash"])
   .index("by_enabled", ["enabled"])
   .index("by_category", ["domainCategory"]);
+
+/** Engine singleton state — the Founder APK's control surface for the
+ * IN-CONVEX ingestion engine (2026-11-19: the ingestion engine moved
+ * INTO the founder's app and runs itself; see convex/legal/worker.ts).
+ * One row, created on first toggle. The worker cron is a no-op while
+ * enabled !== true, so the founder pausing the engine from the phone
+ * stops all crawling within one 15-minute cycle. */
+export const legalEngineState = defineTable({
+  enabled: v.boolean(),
+  /** Politeness + action-runtime budget: tasks processed per 15-min
+   * cron tick (clamped 1-8; one task per domain per run). */
+  maxTasksPerRun: v.number(),
+  /** Seed the builtin authoritative sources on first enable. */
+  autoSeedBuiltins: v.boolean(),
+  seededBuiltinsAt: v.optional(v.number()),
+  lastRunAt: v.optional(v.number()),
+  lastRunSummary: v.optional(v.any()),
+  runsCount: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+})
+  .index("by_enabled", ["enabled"]);

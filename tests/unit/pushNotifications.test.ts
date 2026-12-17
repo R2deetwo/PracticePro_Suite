@@ -184,7 +184,8 @@ describe("sendFcmPush (internal action)", () => {
     expect(message).toBeTruthy();
     // The old bug: clickAction FCM_PLUGIN_ACTIVITY made taps do nothing.
     expect(message.android?.notification?.clickAction).toBeUndefined();
-    expect(message.android?.notification?.channelId).toBe("practicepro-general");
+    // Unified Pass (2026-12-15): app updates are General & System Alerts.
+    expect(message.android?.notification?.channelId).toBe("system_general");
     expect(message.android?.priority).toBe("HIGH");
     expect(message.notification?.title).toBe("Update ready");
     // FCM v1 requires string data values.
@@ -268,22 +269,31 @@ describe("sendFcmPush (internal action)", () => {
   });
 });
 
-describe("channelForType — smart categorization routing (2026-09-14)", () => {
-  it("routes every message type to the MAX-importance messages channel", () => {
-    for (const type of ["chat_message", "message", "portal_reply", "portal_message", "portal_new_message", "incoming_message"]) {
-      expect(channelForType(type)).toBe("practicepro-messages");
+describe("channelForType — smart categorization routing (2026-09-14; Unified Pass 2026-12-15)", () => {
+  it("routes team DM + internal message types to the team channel", () => {
+    for (const type of ["chat_message", "message", "team_mention", "internal_mention"]) {
+      expect(channelForType(type)).toBe("team_messages");
     }
   });
 
-  it("routes support-thread feedback types to the messages channel (round 2)", () => {
+  it("routes clients' & residents' portal traffic + SentryPass to the client_resident channel", () => {
+    for (const type of ["portal_reply", "portal_message", "portal_new_message", "incoming_message", "sentry_pass_request", "visitor_arrival", "security"]) {
+      expect(channelForType(type)).toBe("client_resident");
+    }
+  });
+
+  it("routes support-thread feedback types to the system channel (Unified Pass)", () => {
     for (const type of ["feedback_user_reply", "feedback_reply", "feedback_new", "feedback_issue", "feedback_auto_reply"]) {
-      expect(channelForType(type)).toBe("practicepro-messages");
+      expect(channelForType(type)).toBe("system_general");
     }
   });
 
-  it("routes tasks, deadlines, portal requests and maintenance status to the tasks channel", () => {
-    for (const type of ["task", "task_assignment", "deadline", "overdue", "portal_maintenance_ticket", "portal_service_request", "maintenance_status"]) {
-      expect(channelForType(type)).toBe("practicepro-tasks");
+  it("routes tasks, deadlines and maintenance lifecycle to matters (tasks) vs client_resident (portal-facing)", () => {
+    for (const type of ["task", "task_assignment", "deadline", "overdue"]) {
+      expect(channelForType(type)).toBe("matters_deadlines");
+    }
+    for (const type of ["portal_maintenance_ticket", "portal_service_request", "maintenance_status"]) {
+      expect(channelForType(type)).toBe("client_resident");
     }
   });
 
@@ -293,9 +303,15 @@ describe("channelForType — smart categorization routing (2026-09-14)", () => {
     }
   });
 
-  it("routes everything else (app updates, broadcasts, system) to general", () => {
+  it("routes court dates and diary/event reminders into the matters & deadlines channel (Unified Pass merge)", () => {
+    for (const type of ["court_reminder", "event_reminder", "calendar_reminder", "court_date", "diary_reminder"]) {
+      expect(channelForType(type)).toBe("matters_deadlines");
+    }
+  });
+
+  it("routes everything else (app updates, broadcasts, system) to system_general", () => {
     for (const type of ["app_update", "broadcast", "system", undefined]) {
-      expect(channelForType(type)).toBe("practicepro-general");
+      expect(channelForType(type)).toBe("system_general");
     }
   });
 });
@@ -311,20 +327,20 @@ describe("sendFcmPush — categorization payload (tag / notificationCount / chan
       title: "UBAH",
       body: "hello there",
       data: { type: "chat_message", conversationId: "conv-7" },
-      channelId: "practicepro-messages",
+      channelId: "team_messages",
       tag: "conversation:conv-7",
       notificationCount: 4,
     });
 
     expect(result.success).toBe(true);
     const message = capturedMessages[0]?.message;
-    expect(message.android?.notification?.channelId).toBe("practicepro-messages");
+    expect(message.android?.notification?.channelId).toBe("team_messages");
     expect(message.android?.notification?.tag).toBe("conversation:conv-7");
     expect(message.android?.notification?.notificationCount).toBe(4);
     expect(message.apns?.payload?.aps?.badge).toBe(4);
   });
 
-  it("AUTO-DERIVES the messages channel from data.type when channelId is absent", async () => {
+  it("AUTO-DERIVES the team channel from data.type when channelId is absent", async () => {
     (process.env as any).FIREBASE_SERVICE_ACCOUNT_JSON = JSON.stringify(SERVICE_ACCOUNT);
     delete (process.env as any).FCM_SERVER_KEY;
     vi.stubGlobal("fetch", makeFetchMock());
@@ -337,7 +353,7 @@ describe("sendFcmPush — categorization payload (tag / notificationCount / chan
     });
 
     const message = capturedMessages[0]?.message;
-    expect(message.android?.notification?.channelId).toBe("practicepro-messages");
+    expect(message.android?.notification?.channelId).toBe("team_messages");
     // No tag/notificationCount passed → fields omitted entirely (not null).
     expect(message.android?.notification?.tag).toBeUndefined();
     expect(message.android?.notification?.notificationCount).toBeUndefined();

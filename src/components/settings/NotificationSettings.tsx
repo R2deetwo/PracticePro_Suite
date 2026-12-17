@@ -27,6 +27,74 @@ import {
   BellIcon, MailIcon, ShieldCheckIcon, OfficeBuildingIcon,
   CheckIcon, XIcon, LockClosedIcon,
 } from '../../constants';
+import { Capacitor } from '@capacitor/core';
+// REMINDERS & NOTIFICATION CENTER (owner direction 2026-11-22): device
+// notification opt-in + reminder category toggles + reminder behaviour.
+import {
+  webNotificationPermission, requestWebNotificationPermission,
+} from '../../utils/reminderEngine';
+import {
+  registerForNotifications,
+  ensureNotificationChannels,
+} from '../../utils/notifications';
+// NOTIFICATION SOUNDS (owner request 2026-12-11; Unified Pass 2026-12-15):
+// per-category Android channel tones — bundled chime selection + preview +
+// the native per-channel settings deep-link (Settings → Notification Sounds).
+import {
+  openChannelSettings,
+  postSoundPreview,
+  setChannelSound,
+  isAndroidNative,
+  BUNDLED_ALERT_CHIMES,
+} from '../../plugins/notificationChannels';
+// Banner preview cycler (owner brief 2026-11-25) — admin-only internal
+// preview control + the pure pub/sub module it drives.
+import {
+    BANNER_TEST_PRESETS,
+    pushTestBanner,
+    clearTestBanners,
+    getTestBanners,
+    subscribeTestBanners,
+} from '../../utils/bannerTestCycler';
+// ui/ primitives (ADR-0004) — new raw form elements are banned; the
+// pref switches below are deduped into one PrefSwitch component (a single
+// switch control per file instead of one per row).
+import { Button, Select } from '../ui';
+// SIMPLE/ADVANCED + ACCORDIONS (Settings Overhaul Pass 2, §2): the
+// firm-wide email engine is Advanced-only surface — in Simple mode it
+// groups behind the same "Advanced options" disclosure tile Profile uses
+// (consistent chevron affordance); its large grouped sections (Portal /
+// Accounts, Legal / Clients, Property / Residence, System) become
+// collapsible DisclosureGroup accordions — multiple may be open at once,
+// none forced open by default. panelManifest declares
+// notifications:['email-notification-types'], so the footer hint stays
+// honest and the panel never shows a duplicate bottom banner.
+import { DisclosureGroup } from '../ui';
+import { AdvancedDisclosure } from './AdvancedDisclosure';
+// HAPTICS & SOUNDS (Pass 2, §3): the two device-feel toggles moved out of
+// Display (Preferences) into this panel's device home — they are
+// notification-adjacent behaviour, not appearance.
+import { haptics } from '../../utils/haptics';
+import { notificationManager } from '../../utils/notifications';
+
+// ── PrefSwitch — one shared switch control for every notification toggle ──
+// (ADR-0004 ratchet: previously each toggle row hand-rolled its own switch
+// markup; the whole file now owns exactly ONE switch element.)
+// ACCENT STANDARDIZATION (owner brief 2026-11-25): the switch fills with the
+// skin-scoped primary accent (Brand Blue on Vega/Komplete, Atrium's emerald
+// on Atrium) for every general toggle; the Property / Residents category is
+// the one exception and pins Atrium green via tone="emerald".
+const PrefSwitch: React.FC<{ checked: boolean; onToggle: () => void; label: string; tone?: 'primary' | 'emerald' | 'blue' }> = ({ checked, onToggle, label, tone = 'primary' }) => (
+  <button
+    onClick={onToggle}
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${checked ? (tone === 'emerald' ? 'bg-emerald-500' : 'bg-primary-600') : 'bg-slate-200 dark:bg-zinc-600'}`}
+  >
+    <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 shadow-sm transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+  </button>
+);
 
 // ── Category metadata ────────────────────────────────────────────────────
 const CATEGORY_META: Record<string, { label: string; icon: React.ReactNode; color: string; description: string }> = {
@@ -39,7 +107,7 @@ const CATEGORY_META: Record<string, { label: string; icon: React.ReactNode; colo
   legal: {
     label: 'Legal / Clients',
     icon: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg>,
-    color: 'text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20',
+    color: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20',
     description: 'Emails sent to clients and legal team members',
   },
   portal: {
@@ -51,7 +119,7 @@ const CATEGORY_META: Record<string, { label: string; icon: React.ReactNode; colo
   system: {
     label: 'System / Security',
     icon: <ShieldCheckIcon className="w-4 h-4" />,
-    color: 'text-slate-600 dark:text-zinc-400 bg-slate-100 dark:bg-zinc-800',
+    color: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20',
     description: 'Critical system emails — always enabled for security',
   },
 };
@@ -65,8 +133,16 @@ export const NotificationSettings: React.FC = () => {
 
   const firmId = coreState?.firmDetails?.id || currentUser?.firmId || '';
 
+  // DEMO SESSION GUARD (2026-11-22): getNotificationPreferences is
+  // session-authed server-side; DEV demo sessions carry no bearer, so the
+  // query throws Unauthenticated and trips the error boundary ("Something
+  // went wrong" for demo users opening this tab). Skip it for demo — the
+  // tab renders with defaults (same pattern as the Header's app-notification
+  // queries).
+  const isDemoSession = currentUser?.email === 'demo@practicepro.ng';
+
   // Fetch notification preferences (merged with defaults)
-  const prefsData = useQuery(api.portals.getNotificationPreferences, firmId ? { firmId, sessionToken: (bearerToken ?? undefined) || undefined } : 'skip');
+  const prefsData = useQuery(api.portals.getNotificationPreferences, firmId && !isDemoSession ? { firmId, sessionToken: (bearerToken ?? undefined) || undefined } : 'skip');
   const updatePrefs = useMutation(api.portals.updateNotificationPreferences);
 
   // Local state for optimistic updates
@@ -164,6 +240,36 @@ export const NotificationSettings: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* ── Reminders & Device Notifications ──
+          Owner direction 2026-11-22: a clean preferences home for the new
+          reminder engine + Notification Center. Category toggles gate what
+          the engine fires; the device block covers native (APK) permission
+          and web Notification API opt-in. Kept compact — one card, no
+          clutter on core screens. */}
+      <RemindersAndDeviceCard />
+
+      {/* ── Notification Sounds (Android) ──
+          OWNER REQUEST 2026-12-11: per-category alert sounds. Android 8+
+          owns sounds NATIVELY through notification channels — so this card
+          (Android builds only) lists the four user-facing categories and
+          deep-links each one straight into its system channel settings
+          (Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS), plus a Preview
+          that posts a real notification on that channel so the chosen
+          sound can be heard without leaving Settings. Notifications route
+          to their category's channel everywhere (server __channel + the
+          native service + local scheduler), so a sound picked here plays
+          for that category app-wide. */}
+      {isAndroidNative() && <AndroidSoundChannelsCard />}
+
+      {/* ── Reminder Delivery Channels ──
+          ROUND 53 (owner spec 2026-12-06): per-user channel preferences —
+          in-app / email / WhatsApp — that ALL DEFAULT TO TRUE when unset.
+          These gate court-date and calendar-event reminders TO YOU (the
+          dispatcher honours them at delivery time). The WhatsApp leg needs
+          a WhatsApp number on your profile; the Send Test button proves
+          the real gateway path end-to-end. */}
+      <ReminderChannelsCard />
+
       {/* ── My In-App Notifications ──
           Per-user in-app notification preferences (moved from Profile Settings).
           These control which in-app notifications YOU receive — distinct from
@@ -197,23 +303,30 @@ export const NotificationSettings: React.FC = () => {
                   <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{label}</p>
                   <p className="text-xs text-slate-400 dark:text-zinc-500">{desc}</p>
                 </div>
-                <button
-                  onClick={() => {
+                <PrefSwitch
+                  checked={isChecked}
+                  label={label}
+                  onToggle={() => {
                     if (!currentUser) return;
                     const current = currentUser?.notificationSettings || {};
                     handleUpdateUser(currentUser.id, { notificationSettings: { ...current, [key]: !isChecked } });
                   }}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${isChecked ? 'bg-blue-600' : 'bg-slate-200 dark:bg-zinc-600'}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-zinc-900 shadow-sm transition-transform ${isChecked ? 'translate-x-6' : 'translate-x-1'}`} />
-                </button>
+                />
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* ── Firm Email Notifications ── */}
+      {/* ── Firm Email Notifications (SIMPLE/ADVANCED, Pass 2 §2) ──
+          The firm-wide email engine is Advanced surface: in Simple mode it
+          groups behind the "Advanced notification options" disclosure tile
+          (same chevron pattern as Profile's Advanced options), in Advanced
+          mode it renders inline. Inside, every grouped section is a
+          collapsible DisclosureGroup accordion — multiple may be open at
+          once, none forced open by default. */}
+      <div id="email-notification-types" className="space-y-6">
+      <AdvancedDisclosure label="Advanced notification options">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -250,7 +363,10 @@ export const NotificationSettings: React.FC = () => {
         </div>
       </div>
 
-      {/* Category sections */}
+      {/* Category sections — collapsible accordions (Pass 2 §2): each
+          category folds behind its own chevron header (count badge always
+          visible), multiple accordions can be open at the same time, and
+          none are force-expanded by default. */}
       {Object.entries(NOTIFICATION_TYPES).map(([category, types]) => {
         const meta = CATEGORY_META[category];
         if (!meta) return null;
@@ -261,22 +377,20 @@ export const NotificationSettings: React.FC = () => {
         if (category === 'property' && !hasPropertyFeatures) return null;
         if (category === 'legal' && !isLegal) return null;
 
-        return (
-          <div key={category} className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 overflow-hidden">
-            {/* Category header */}
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center gap-2.5">
-              <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${meta.color}`}>
-                {meta.icon}
-              </div>
-              <div className="flex-1">
-                <h3 className="text-xs font-bold text-slate-800 dark:text-zinc-200">{meta.label}</h3>
-                <p className="text-2xs text-slate-500 dark:text-zinc-400">{meta.description}</p>
-              </div>
-              <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500">
-                {types.filter(t => localPrefs[t.key]?.enabled ?? t.defaultEnabled).length}/{types.length} on
-              </span>
-            </div>
+        const onCount = types.filter(t => localPrefs[t.key]?.enabled ?? t.defaultEnabled).length;
 
+        return (
+          <DisclosureGroup
+            key={category}
+            title={meta.label}
+            description={meta.description}
+            icon={<span className={`flex h-8 w-8 items-center justify-center rounded-md ${meta.color}`}>{meta.icon}</span>}
+            badge={
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-2xs font-bold tabular-nums text-slate-500 dark:bg-zinc-800 dark:text-zinc-400">
+                {onCount}/{types.length} on
+              </span>
+            }
+          >
             {/* Type rows */}
             <div className="divide-y divide-slate-50 dark:divide-zinc-800/50">
               {types.map(type => {
@@ -288,7 +402,7 @@ export const NotificationSettings: React.FC = () => {
                 return (
                   <div
                     key={type.key}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition-colors"
+                    className="flex items-center justify-between gap-3 py-3 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition-colors"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -306,13 +420,17 @@ export const NotificationSettings: React.FC = () => {
                       <p className="text-2xs text-slate-500 dark:text-zinc-500 mt-0.5">{type.description}</p>
                     </div>
 
-                    {/* Toggle switch */}
+                    {/* Toggle switch — skin-scoped primary accent for general
+                        categories; Atrium green strictly for the Property /
+                        Residents domain (owner brief 2026-11-25). */}
                     <button
                       onClick={() => !isAlwaysOn && handleToggle(type.key)}
                       disabled={isAlwaysOn || isSaving}
                       className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-zinc-900 ${
                         isEnabled
-                          ? 'bg-emerald-500 focus:ring-emerald-500/30'
+                          ? (category === 'property'
+                              ? 'bg-emerald-500 focus:ring-emerald-500/30'
+                              : 'bg-primary-600 focus:ring-primary-500/30')
                           : 'bg-slate-200 dark:bg-zinc-700 focus:ring-slate-400/30'
                       } ${isAlwaysOn ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'} ${isSaving ? 'opacity-60' : ''}`}
                       title={isAlwaysOn ? 'This notification type cannot be disabled' : isEnabled ? 'Click to disable' : 'Click to enable'}
@@ -327,7 +445,7 @@ export const NotificationSettings: React.FC = () => {
                 );
               })}
             </div>
-          </div>
+          </DisclosureGroup>
         );
       })}
 
@@ -335,6 +453,8 @@ export const NotificationSettings: React.FC = () => {
       <div className="flex items-center gap-2 text-2xs text-slate-400 dark:text-zinc-500 px-1">
         <LockClosedIcon className="w-3 h-3" />
         <span>Locked items are always enabled for security and compliance. They cannot be turned off.</span>
+      </div>
+      </AdvancedDisclosure>
       </div>
 
       {/* ─── Test Push Notification ─────────────────────────────────── */}
@@ -352,6 +472,454 @@ export const NotificationSettings: React.FC = () => {
           <TestPushButton />
         </div>
       </div>
+
+      {/* ─── Banner Preview Cycler (admin-only internal tool) ───────── */}
+      <BannerPreviewCycler />
+    </div>
+  );
+};
+
+// ─── Reminders & Device Notifications card ─────────────────────────────────
+const RemindersAndDeviceCard: React.FC = () => {
+  const { currentUser } = useAuth();
+  const { handleUpdateUser } = useDataActions();
+  const { addToast } = useUI();
+  // HAPTICS & SOUNDS (Pass 2, §3): the two device-feel toggles moved here
+  // from Display (Preferences) — they are notification behaviour, not
+  // appearance. Both read/write localStorage-backed managers; the counter
+  // re-renders the card after a flip.
+  const [deviceFeelTick, setDeviceFeelTick] = useState(0);
+  const [deviceStatus, setDeviceStatus] = useState<'checking' | 'granted' | 'default' | 'denied' | 'unsupported'>(() => {
+    if (Capacitor.isNativePlatform()) return 'checking';
+    return (webNotificationPermission() as any) || 'unsupported';
+  });
+  const [enabling, setEnabling] = useState(false);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    import('@capacitor/local-notifications').then(async ({ LocalNotifications }) => {
+      try {
+        const status = await LocalNotifications.checkPermissions();
+        setDeviceStatus(status.display === 'granted' ? 'granted' : status.display === 'denied' ? 'denied' : 'default');
+      } catch {
+        setDeviceStatus('default');
+      }
+    }).catch(() => setDeviceStatus('default'));
+  }, []);
+
+  const handleEnableDevice = async () => {
+    setEnabling(true);
+    try {
+      let ok = false;
+      if (Capacitor.isNativePlatform()) {
+        ok = await registerForNotifications();
+      } else {
+        ok = await requestWebNotificationPermission();
+      }
+      setDeviceStatus(ok ? 'granted' : (Capacitor.isNativePlatform() ? 'denied' : webNotificationPermission() as any));
+      addToast(
+        ok
+          ? 'Device notifications enabled.'
+          : 'Permission was not granted. You can enable notifications in your device/browser settings.',
+        { type: ok ? 'success' : 'info', duration: 6000 }
+      );
+    } finally {
+      setEnabling(false);
+    }
+  };
+
+  const prefs = currentUser?.notificationSettings || {};
+  const setUserPref = (patch: Record<string, any>) => {
+    if (!currentUser) return;
+    handleUpdateUser(currentUser.id, { notificationSettings: { ...currentUser.notificationSettings, ...patch } });
+  };
+
+  const categoryToggles: { key: string; label: string; desc: string }[] = [
+    { key: 'reminderEvents', label: 'Reminders & Deadlines', desc: 'Event reminders, court/hearing dates, inspections and scheduled events.' },
+    { key: 'reminderDraftsAI', label: 'AI Drafts & Analysis', desc: 'DraftPro/Vox completed drafts and document analysis results needing review.' },
+    { key: 'reminderMatterUpdates', label: 'Matters & Tasks', desc: 'Matter/record status updates, assigned tasks, overdue items and escalations.' },
+    { key: 'reminderPayments', label: 'Payments & Billing', desc: 'Payments, wallet updates, receipts and billing/subscription alerts.' },
+    { key: 'reminderMessages', label: 'Messages', desc: 'Relevant messages and connected messaging updates.' },
+  ];
+
+  const leadOptions: { value: number; unit: 'minutes' | 'hours' | 'days'; label: string }[] = [
+    { value: 10, unit: 'minutes', label: '10 minutes before' },
+    { value: 30, unit: 'minutes', label: '30 minutes before' },
+    { value: 60, unit: 'minutes', label: '1 hour before' },
+    { value: 120, unit: 'minutes', label: '2 hours before' },
+    { value: 1, unit: 'days', label: '1 day before' },
+  ];
+  const leadValue = `${prefs.defaultReminderLead ?? 30}|${prefs.defaultReminderLeadUnit ?? 'minutes'}`;
+  const snoozeOptions = [10, 30, 60];
+  const snoozeValue = prefs.defaultSnoozeMinutes ?? 10;
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-primary-600 dark:text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Reminders & Device Notifications</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">What the Notification Center reminds you about, and how reminders reach you</p>
+        </div>
+      </div>
+
+      {/* Device notifications */}
+      <div className="flex items-center justify-between gap-3 py-2.5 border-b border-slate-100 dark:border-zinc-700/60">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Device notifications</p>
+          <p className="text-xs text-slate-400 dark:text-zinc-500">
+            {deviceStatus === 'granted' && 'Enabled — reminders and alerts reach your notification shade / desktop.'}
+            {deviceStatus === 'default' && 'Not enabled yet — turn on to get reminders outside the app.'}
+            {deviceStatus === 'denied' && 'Blocked — allow notifications for this app in your device/browser settings.'}
+            {deviceStatus === 'unsupported' && 'Your browser does not support desktop notifications; in-app notifications still work.'}
+            {deviceStatus === 'checking' && 'Checking permission…'}
+          </p>
+        </div>
+        {deviceStatus === 'granted' ? (
+          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 text-2xs font-bold flex-shrink-0">
+            <CheckIcon className="w-3 h-3" /> On
+          </span>
+        ) : (
+          <Button
+            variant="bare"
+            onClick={handleEnableDevice}
+            disabled={enabling || deviceStatus === 'unsupported'}
+            className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors flex-shrink-0"
+          >
+            {enabling ? 'Enabling…' : 'Enable'}
+          </Button>
+        )}
+      </div>
+
+      {/* Category toggles */}
+      <div className="pt-3">
+        <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest mb-2">Notify me about</p>
+        <div className="space-y-2.5">
+          {categoryToggles.map(({ key, label, desc }) => {
+            const isChecked = (prefs as any)[key] !== false;
+            return (
+              <div key={key} className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{label}</p>
+                  <p className="text-xs text-slate-400 dark:text-zinc-500">{desc}</p>
+                </div>
+                <PrefSwitch
+                  checked={isChecked}
+                  label={label}
+                  onToggle={() => setUserPref({ [key]: !isChecked })}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Reminder behaviour */}
+      <div className="pt-4 mt-4 border-t border-slate-100 dark:border-zinc-700/60 grid sm:grid-cols-2 gap-4">
+        <div>
+          <Select
+            id="defaultReminderLead"
+            styleVariant="settings"
+            label="Default reminder lead time"
+            labelClassName="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest mb-1.5"
+            value={leadValue}
+            onChange={(e) => {
+              const [value, unit] = e.target.value.split('|');
+              setUserPref({ defaultReminderLead: parseInt(value, 10), defaultReminderLeadUnit: unit as any });
+            }}
+          >
+            {leadOptions.map(o => (
+              <option key={o.label} value={`${o.value}|${o.unit}`}>{o.label}</option>
+            ))}
+          </Select>
+          <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-1">Used when you create a new event with notifications on.</p>
+        </div>
+        <div>
+          <Select
+            id="defaultSnoozeMinutes"
+            styleVariant="settings"
+            label="Snooze duration"
+            labelClassName="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest mb-1.5"
+            value={snoozeValue}
+            onChange={(e) => setUserPref({ defaultSnoozeMinutes: parseInt(e.target.value, 10) })}
+          >
+            {snoozeOptions.map(m => (
+              <option key={m} value={m}>{m === 60 ? '1 hour' : `${m} minutes`}</option>
+            ))}
+          </Select>
+          <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-1">The Snooze quick action on a reminder notification.</p>
+        </div>
+      </div>
+
+      {/* Haptics & Sounds — relocated from Display (Pass 2, §3). Mobile
+          device feedback + notification sounds; no-ops on web. The key
+          re-mounts the block so the toggles reflect the managers after a
+          flip (they read localStorage, not React state). */}
+      <div className="pt-4 mt-4 border-t border-slate-100 dark:border-zinc-700/60 space-y-2.5" key={deviceFeelTick}>
+        <p className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest">Haptics &amp; Sounds</p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Haptic Feedback</p>
+            <p className="text-xs text-slate-400 dark:text-zinc-500">Vibrate lightly when you tap buttons or submit forms (mobile app only).</p>
+          </div>
+          <PrefSwitch
+            checked={haptics.isEnabled()}
+            label="Haptic Feedback"
+            onToggle={() => {
+              const next = !haptics.isEnabled();
+              haptics.setEnabled(next);
+              if (next) haptics.light(); // test tap
+              setDeviceFeelTick((t) => t + 1);
+            }}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Notification Sounds</p>
+            <p className="text-xs text-slate-400 dark:text-zinc-500">Play a sound when a new notification arrives. Turn off for silent operation.</p>
+          </div>
+          <PrefSwitch
+            checked={notificationManager.isSoundEnabled()}
+            label="Notification Sounds"
+            onToggle={() => {
+              const next = !notificationManager.isSoundEnabled();
+              notificationManager.setSoundEnabled(next);
+              setDeviceFeelTick((t) => t + 1);
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Reminder Delivery Channels card (ROUND 53, owner spec 2026-12-06) ──────
+// The per-user twin of convex/reminderChannels.ts: three channel toggles
+// (in-app / email / WhatsApp) that ALL read as ON when the key or the whole
+// notificationPreferences bag is absent (opt-out model — an unset
+// preference must never silently disable a court-date reminder). The
+// WhatsApp row also shows the saved destination and carries the
+// "Send Test WhatsApp" button, which fires a REAL gateway send to your
+// own number (free-form inside the 24h window, the firm's delivery_test
+// template outside it).
+const ReminderChannelsCard: React.FC = () => {
+  const { currentUser, bearerToken } = useAuth();
+  const { handleUpdateUser } = useDataActions();
+  const { addToast } = useUI();
+
+  if (!currentUser) return null;
+
+  const prefs = currentUser.notificationPreferences || {};
+  const setChannel = (channel: 'inApp' | 'email' | 'whatsapp', next: boolean) => {
+    handleUpdateUser(currentUser.id, { notificationPreferences: { ...prefs, [channel]: next } });
+    addToast(
+      next
+        ? `${channel === 'inApp' ? 'In-app' : channel === 'email' ? 'Email' : 'WhatsApp'} reminders switched back on.`
+        : `${channel === 'inApp' ? 'In-app' : channel === 'email' ? 'Email' : 'WhatsApp'} reminders paused — existing queued reminders will respect this at delivery time.`,
+      { type: next ? 'success' : 'info', duration: 5000 }
+    );
+  };
+
+  const rows: { key: 'inApp' | 'email' | 'whatsapp'; label: string; desc: string }[] = [
+    { key: 'inApp', label: 'In-app notifications', desc: 'Court and calendar reminders land in your Notification Center inside PracticePro.' },
+    { key: 'email', label: 'Email reminders', desc: `Reminder emails to ${currentUser.email}.` },
+    { key: 'whatsapp', label: 'WhatsApp reminders', desc: 'Reminder messages to your WhatsApp number — never shared outside your reminders.' },
+  ];
+
+  const savedNumber = currentUser.whatsappNumber || currentUser.phone || '';
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-9 h-9 rounded-lg bg-green-50 dark:bg-green-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-green-600 dark:text-green-400" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2m0 1.67c2.2 0 4.27.86 5.82 2.41a8.19 8.19 0 012.41 5.83c0 4.54-3.7 8.23-8.23 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.37c0-4.54 3.7-8.24 8.24-8.24M8.79 6.63c-.17 0-.44.06-.67.31-.24.26-.9.88-.9 2.14 0 1.26.92 2.47 1.05 2.64.13.17 1.8 2.88 4.44 3.91 2.2.86 2.64.69 3.12.64.48-.04 1.55-.63 1.77-1.25.22-.61.22-1.14.15-1.25-.06-.11-.24-.17-.5-.3-.26-.13-1.55-.76-1.79-.85-.24-.09-.42-.13-.6.13-.17.26-.67.84-.82 1.01-.15.17-.3.2-.56.07-.26-.13-1.11-.41-2.11-1.3-.78-.7-1.3-1.55-1.45-1.81-.15-.26-.02-.41.11-.54.12-.12.26-.3.39-.46.13-.15.17-.26.26-.43.09-.17.04-.32-.03-.45-.09-.13-.6-1.42-.82-1.95-.19-.46-.39-.42-.55-.43z" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Reminder Delivery Channels</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">How court-date and calendar reminders reach you — all default on</p>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {rows.map(({ key, label, desc }) => {
+          const isChecked = prefs[key] !== false;
+          return (
+            <div key={key} className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{label}</p>
+                <p className="text-xs text-slate-400 dark:text-zinc-500">{desc}</p>
+              </div>
+              <PrefSwitch
+                checked={isChecked}
+                label={label}
+                tone={key === 'whatsapp' ? 'emerald' : 'primary'}
+                onToggle={() => setChannel(key, !isChecked)}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* WhatsApp destination + live delivery test */}
+      <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-700/60">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">Your WhatsApp number</p>
+            {savedNumber ? (
+              <p className="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">
+                <span className="font-bold text-green-600 dark:text-green-400">{savedNumber}</span>
+                {!currentUser.whatsappNumber && currentUser.phone ? ' (from your phone field)' : ''} — change it in My Profile → Profile.
+              </p>
+            ) : (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                No WhatsApp number saved yet — add one in My Profile → Profile to receive reminders on WhatsApp.
+              </p>
+            )}
+          </div>
+          <TestWhatsAppButton />
+        </div>
+        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2">
+          The test sends a real message to your own number through the firm's WhatsApp line — inside the 24-hour
+          reply window it goes free-form; outside it, your firm's approved delivery-test template is used.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+// ─── Send Test WhatsApp button (component for hook isolation) ──────────────
+// Round 53: the live end-to-end delivery test. Calls the sendTestWhatsApp
+// action (caller-verified, 30/min rate limit) which sends to YOUR saved
+// number — free-form first, template fallback outside the reply window.
+const TestWhatsAppButton: React.FC = () => {
+  const { addToast } = useUI();
+  const { currentUser, bearerToken } = useAuth();
+  const testWhatsApp = useAction(api.communications.sendTestWhatsApp);
+  const [isSending, setIsSending] = useState(false);
+
+  const handleTestWhatsApp = async () => {
+    if (!currentUser?.email) return;
+    setIsSending(true);
+    try {
+      const result: any = await testWhatsApp({ userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined) });
+      if (result?.success && result.messageId) {
+        addToast(
+          `Test WhatsApp delivered to ${currentUser.whatsappNumber || currentUser.phone || 'your number'}. Check the chat on that phone.`,
+          { type: 'success', duration: 8000 }
+        );
+      } else if (result?.simulated) {
+        addToast(
+          `Gateway not configured — the test was simulated, nothing was sent. ${result?.error || ''}`.trim(),
+          { type: 'info', duration: 9000 }
+        );
+      } else if (result?.errorClass === 'rate_limited') {
+        addToast(result.error || 'Rate limit exceeded — try again in a minute.', { type: 'info', duration: 6000 });
+      } else if (result?.error) {
+        addToast(result.error, { type: 'error', duration: 9000 });
+      } else {
+        addToast('Test send returned without a delivery confirmation — check Messages → Sent for the attempt.', { type: 'info', duration: 8000 });
+      }
+    } catch (e: any) {
+      const msg = String(e?.message || '');
+      const isAuth = /unauthenticated|session token|sign in|session has expired|verified session/i.test(msg);
+      addToast(
+        isAuth
+          ? 'Your session has expired — please sign out and sign back in, then try again.'
+          : (msg || 'Failed to send test WhatsApp.'),
+        { type: 'error', duration: isAuth ? 9000 : 6000 }
+      );
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <Button
+      variant="bare"
+      onClick={handleTestWhatsApp}
+      disabled={isSending}
+      className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 flex-shrink-0"
+    >
+      {isSending ? (
+        <>
+          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          Sending…
+        </>
+      ) : (
+        <>
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2m0 1.67c2.2 0 4.27.86 5.82 2.41a8.19 8.19 0 012.41 5.83c0 4.54-3.7 8.23-8.23 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 01-1.26-4.37c0-4.54 3.7-8.24 8.24-8.24" />
+          </svg>
+          Send Test WhatsApp
+        </>
+      )}
+    </Button>
+  );
+};
+
+// ─── Banner Preview Cycler (admin-only internal tool) ──────────────────────
+// Owner brief 2026-11-25: a clean internal preview control that cycles and
+// triggers TEST banner notifications (Founder Announcement, System/Platform
+// Notice, Urgent Compliance/Billing Alert) so spacing, dismissal behaviour
+// and styling can be inspected on the REAL Dashboard banner surface, on
+// desktop and mobile viewports. Injected rows are client-side only (never
+// Convex), session-dismissable, and capped at 3.
+const BannerPreviewCycler: React.FC = () => {
+  const { currentUser } = useAuth();
+  const { navigateTo } = useUI();
+  const [rows, setRows] = useState(getTestBanners());
+
+  useEffect(() => subscribeTestBanners(next => setRows(next)), []);
+
+  // Internal/admin tool — never surfaced to regular members.
+  if (currentUser?.role !== 'Admin') return null;
+
+  const hasActive = rows.length > 0;
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-1">
+        <div className="w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-primary-600 dark:text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h14a1 1 0 011 1v10a1 1 0 01-1 1H7.414a2 2 0 00-1.414.586l-3 3V4z" />
+          </svg>
+        </div>
+        <div>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Banner Preview <span className="text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">(internal)</span></h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">Trigger test banners to inspect styling, spacing and dismissal on your Dashboard.</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 mt-3">
+        {BANNER_TEST_PRESETS.map(preset => (
+          <Button
+            key={preset.id}
+            variant="bare"
+            onClick={() => pushTestBanner(preset.id)}
+            className="px-3 py-1.5 bg-white dark:bg-zinc-700 border border-slate-300 dark:border-zinc-600 text-slate-700 dark:text-zinc-200 rounded-lg text-xs font-bold hover:bg-slate-50 dark:hover:bg-zinc-600 transition-colors"
+          >
+            {preset.buttonLabel}
+          </Button>
+        ))}
+        {hasActive && (
+          <Button
+            variant="bare"
+            onClick={() => clearTestBanners()}
+            className="px-3 py-1.5 text-slate-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg text-xs font-bold hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors"
+          >
+            Clear test banners
+          </Button>
+        )}
+      </div>
+      <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2">
+        Test banners appear in the Dashboard carousel (client-side only — nothing is sent to users).{' '}
+        <Button variant="bare" onClick={() => navigateTo('dashboard')} className="text-primary-600 dark:text-primary-400 font-bold hover:underline">Open Dashboard →</Button>
+      </p>
     </div>
   );
 };
@@ -419,6 +987,166 @@ const TestPushButton: React.FC = () => {
         </>
       )}
     </button>
+  );
+};
+
+/**
+ * AndroidSoundChannelsCard — Settings → Notification Sounds (Android only,
+ * rendered by the parent under isAndroidNative()).
+ *
+ * One row per user-facing category, matching the channels created by
+ * ensureNotificationChannels() (kept in parity by
+ * tests/unit/notificationChannelsParity.test.ts) — the Unified Pass
+ * (2026-12-15) four: team_messages / client_resident /
+ * matters_deadlines / system_general.
+ *
+ * Per row: a bundled-chime picker (applied through the native
+ * setChannelSound bridge — Android freezes a channel's sound at creation,
+ * so the bridge recreates the channel), "Preview" posts a real
+ * notification on that channel (heard immediately), and "More sounds"
+ * deep-links into that channel's Android settings screen where ANY sound
+ * on the device can be picked. Channel creation is idempotent and re-run
+ * on mount so the channels exist even on installs that predate them.
+ */
+const ANDROID_SOUND_CATEGORIES: { id: string; label: string; desc: string }[] = [
+  { id: 'team_messages', label: 'Team Messages', desc: 'Team DMs and internal mentions.' },
+  { id: 'client_resident', label: 'Clients & Residents', desc: "Clients' and residents' portal messages and SentryPass requests." },
+  { id: 'matters_deadlines', label: 'Matters & Deadlines', desc: 'Court hearings, deadlines and tasks.' },
+  { id: 'system_general', label: 'General & System Alerts', desc: 'Everything else — updates, receipts and announcements.' },
+];
+
+/** localStorage key for the user's chosen bundled chime per category. */
+const SOUND_PREF_KEY = 'practicepro_notification_sound:';
+
+const AndroidSoundChannelsCard: React.FC = () => {
+  const { addToast } = useUI();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [soundChoices, setSoundChoices] = useState<Record<string, string>>({});
+
+  // Channel creation is a no-op for existing channels (their sound/importance
+  // are frozen — the user's choices win) but ensures installs from before
+  // the Unified Pass channels existed get them before a preview targets one.
+  useEffect(() => {
+    ensureNotificationChannels();
+    // Load remembered bundled-chime choices (display only — the source of
+    // truth is the channel itself; this just restores the radio state).
+    try {
+      const loaded: Record<string, string> = {};
+      for (const cat of ANDROID_SOUND_CATEGORIES) {
+        const v = localStorage.getItem(SOUND_PREF_KEY + cat.id);
+        if (v) loaded[cat.id] = v;
+      }
+      setSoundChoices(loaded);
+    } catch { /* storage unavailable */ }
+  }, []);
+
+  const handlePreview = async (cat: { id: string; label: string }) => {
+    setBusyId(cat.id);
+    try {
+      const ok = await postSoundPreview(
+        cat.id,
+        `${cat.label} — sound preview`,
+        'This is exactly how this category will look and sound.'
+      );
+      addToast(
+        ok
+          ? `Preview posted on ${cat.label} — check your notification shade.`
+          : 'Preview could not be posted — allow notifications for the app first.',
+        { type: ok ? 'success' : 'warning', duration: 5000 }
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Apply a BUNDLED chime: the native bridge deletes + recreates the
+  // channel with the chosen sound (Android freezes sound at creation).
+  const handlePickChime = async (cat: { id: string; label: string }, sound: string) => {
+    setBusyId(cat.id);
+    try {
+      const applied = await setChannelSound(cat.id, sound);
+      if (applied) {
+        setSoundChoices(prev => ({ ...prev, [cat.id]: sound }));
+        try { localStorage.setItem(SOUND_PREF_KEY + cat.id, sound); } catch { /* best-effort */ }
+        addToast(`${cat.label} will now play “${BUNDLED_ALERT_CHIMES.find(c => c.name === sound)?.label ?? sound}”. Preview it below.`, { type: 'success', duration: 5000 });
+      } else {
+        addToast('Could not apply that chime — use “More sounds” to pick from Android instead.', { type: 'warning', duration: 5000 });
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleChooseSound = async (cat: { id: string; label: string }) => {
+    const res = await openChannelSettings(cat.id);
+    if (!res) {
+      addToast('Could not open the system sound settings.', { type: 'warning', duration: 5000 });
+    }
+    // Success needs no toast — the system screen is the feedback.
+  };
+
+  return (
+    <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-5">
+      <div className="flex items-center gap-3 mb-1">
+        <div className="w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-900/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-violet-600 dark:text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 9l10.5-3m0 6.323l-9.75 2.977M21 12V6.75a1 1 0 00-.69-.962L9 2.94V18m0 0a3 3 0 11-6 0 3 3 0 016 0zm10.5-1.5a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+          </svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Notification Sounds</h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">Give each category its own alert tone (Android)</p>
+        </div>
+      </div>
+      <p className="text-xs text-slate-400 dark:text-zinc-500 mb-2">
+        Pick a bundled chime per category, or "More sounds" opens Android's own settings for that category where you can choose any tone on your phone. "Preview" posts a sample so you can hear it.
+      </p>
+
+      {ANDROID_SOUND_CATEGORIES.map((cat) => (
+        <div key={cat.id} className="py-2.5 border-b border-slate-100 dark:border-zinc-700/60 last:border-b-0">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">{cat.label}</p>
+              <p className="text-xs text-slate-400 dark:text-zinc-500">{cat.desc}</p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <Button
+                variant="bare"
+                onClick={() => handlePreview(cat)}
+                disabled={busyId === cat.id}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg transition-colors"
+              >
+                {busyId === cat.id ? 'Applying…' : 'Preview'}
+              </Button>
+              <Button
+                variant="bare"
+                onClick={() => handleChooseSound(cat)}
+                className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg transition-colors"
+              >
+                More sounds
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {BUNDLED_ALERT_CHIMES.map(chime => (
+              <Button
+                key={chime.name}
+                variant="bare"
+                onClick={() => handlePickChime(cat, chime.name)}
+                disabled={busyId === cat.id}
+                className={`px-2.5 py-1 rounded-full text-3xs font-bold border transition-colors ${
+                  (soundChoices[cat.id] ?? 'notification') === chime.name
+                    ? 'bg-primary-50 dark:bg-primary-900/30 border-primary-400 text-primary-700 dark:text-primary-300'
+                    : 'bg-slate-50 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:border-primary-300'
+                }`}
+              >
+                {chime.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 };
 
