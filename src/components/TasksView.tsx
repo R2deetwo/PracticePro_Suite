@@ -76,7 +76,16 @@ export const TasksView: React.FC = () => {
     }, [updateCurrentHistoryEntry]);
 
     const filteredTasks = useMemo(() => {
-        let tasks = allTasks;
+        // APP-10 (2026-12-10 audit): one malformed row (a legacy import with a
+        // missing title or assignedUsers) used to crash the whole Tasks view
+        // on .includes/.toLowerCase. Drop malformed rows once, up front —
+        // every downstream filter and the list render see only valid tasks.
+        let tasks = allTasks.filter(task =>
+            !!task &&
+            typeof task.id === 'string' && task.id.length > 0 &&
+            typeof task.title === 'string' &&
+            Array.isArray(task.assignedUsers)
+        );
         if (activeUserFilter === '__currentUser__') {
             tasks = tasks.filter(task => task.assignedUsers.includes(currentUser?.id || ''));
         } else if (activeUserFilter !== '__all__') {

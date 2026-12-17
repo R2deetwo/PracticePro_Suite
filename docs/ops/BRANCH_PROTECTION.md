@@ -35,7 +35,7 @@ to a ruleset bypass list, so the only clean fix is to change the bump flow.
 ## The blueprint (activate after the bump flow moves to PR-based pushes)
 
 ```json
-POST /repos/R2deetwo/PracticeProVEGA/rulesets
+POST /repos/R2deetwo/PracticePro_Suite/rulesets
 {
   "name": "main-full-gate",
   "target": "branch",

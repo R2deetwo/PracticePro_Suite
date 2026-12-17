@@ -226,7 +226,7 @@ describe('opt-in wiring (App.tsx)', () => {
 
     it('Documents opts in with its own storage key and default width', () => {
         expect(app).toMatch(/storageKey="documents"/);
-        expect(app).toMatch(/defaultMaster=\{420\}/);
+        expect(app).toMatch(/defaultMaster=\{380\}/);
     });
     it('Properties opts in with its own storage key', () => {
         expect(app).toMatch(/storageKey="properties"/);

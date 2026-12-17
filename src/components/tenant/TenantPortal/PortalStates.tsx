@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { ExclamationTriangleIcon, OfficeBuildingIcon } from '../../../constants';
+import { bearerStorageKey } from '../../../utils/authStorage';
 
 /** firmId could not be resolved — repair UI instead of infinite skeletons. */
 export const PortalDataUnavailable: React.FC<{
@@ -110,7 +111,7 @@ export const NoPropertyAssignment: React.FC<{
                     firmId: firmResult?.firmId || effectiveFirmId,
                     // ROUND A2: the relink mutation now requires the
                     // resident's session (server-side identity binding).
-                    sessionToken: (sessionStorage.getItem('practicepro_session_bearer') || localStorage.getItem('practicepro_session_bearer')) ?? undefined,
+                    sessionToken: (sessionStorage.getItem(bearerStorageKey()) || localStorage.getItem(bearerStorageKey())) ?? undefined,
                 });
                   if ((result.success && result.linked) || (firmResult?.success && firmResult?.firmId)) {
                     addToast('Account repaired! Refreshing...', { type: 'success' });

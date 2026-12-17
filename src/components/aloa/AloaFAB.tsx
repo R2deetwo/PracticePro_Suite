@@ -14,12 +14,13 @@ import { VoxUpsellModal } from '../quickcapture/VoxUpsellModal';
 import { getAssistantName } from '../../utils/assistantIdentity';
 import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
+import { PWA_INSTALL_VISIBILITY_EVENT } from '../PwaInstallPrompt';
 
 import { Z_CLASS } from '../../overlays/constants';
 const AloaFAB: React.FC = () => {
     const { togglePanel, isPanelOpen, aloaState } = useAloa();
     const { coreState } = useCoreState();
-    const { modal, dockedModalType, isMobileSearchOpen, openModal, navigateTo } = useUI();
+    const { modal, dockedModalType, isMobileSearchOpen, openModal, navigateTo, view } = useUI();
     const { isProperty } = useProduct();
     const { canUseAI, canUseVox } = useFeatures();
     const { currentUser, bearerToken } = useAuth();
@@ -54,7 +55,20 @@ const AloaFAB: React.FC = () => {
     // that starts on the FAB never misfires Vox. select-none + the
     // callout/style guards stop Android's long-press text-selection and
     // context menus from racing the gesture.
+    // PRODUCT BOUNDARY (Atrium isolation): Vox is a legal-practice
+    // surface. Pure Atrium workspaces get NO long-press door — the FAB is
+    // a simple tap-to-open-ARIA button. Vega/Komplete are unchanged.
     const [showVoxUpsell, setShowVoxUpsell] = React.useState(false);
+    const [pwaPromptVisible, setPwaPromptVisible] = React.useState(false);
+
+    React.useEffect(() => {
+        const onPwaVisibility = (e: Event) => {
+            const next = Boolean((e as CustomEvent)?.detail?.visible);
+            setPwaPromptVisible(next);
+        };
+        window.addEventListener(PWA_INSTALL_VISIBILITY_EVENT, onPwaVisibility);
+        return () => window.removeEventListener(PWA_INSTALL_VISIBILITY_EVENT, onPwaVisibility);
+    }, []);
     const LONG_PRESS_MS = 450;
     const pressTimerRef = React.useRef<number | null>(null);
     const longPressedRef = React.useRef(false);
@@ -70,6 +84,9 @@ const AloaFAB: React.FC = () => {
     React.useEffect(() => clearPressTimer, [clearPressTimer]);
 
     const openVoxWithAutorecord = React.useCallback(() => {
+        // PRODUCT BOUNDARY: no Vox door in pure Atrium — defensive early
+        // return (the timer below never arms for Atrium in the first place).
+        if (isProperty) return;
         if (!canUseVox) {
             // The same door the locked Vox tab uses — the dedicated Vox
             // upgrade card, never a dead long-press.
@@ -88,6 +105,9 @@ const AloaFAB: React.FC = () => {
             if (e.pointerType === 'mouse' && e.button !== 0) return;
             longPressedRef.current = false;
             clearPressTimer();
+            // PRODUCT BOUNDARY: Atrium never arms the long-press Vox timer —
+            // every hold is a plain tap into the ARIA panel.
+            if (isProperty) return;
             pressTimerRef.current = window.setTimeout(() => {
                 pressTimerRef.current = null;
                 longPressedRef.current = true;
@@ -95,13 +115,14 @@ const AloaFAB: React.FC = () => {
                 openVoxWithAutorecord();
             }, LONG_PRESS_MS);
         },
-        [clearPressTimer, medium, openVoxWithAutorecord]
+        [clearPressTimer, medium, openVoxWithAutorecord, isProperty]
     );
 
     const handlePressEnd = React.useCallback(() => clearPressTimer(), [clearPressTimer]);
 
     // HIDE FAB IF ANY MODAL OR SEARCH IS OPEN
     if (modal || dockedModalType || isMobileSearchOpen) return null;
+    if (view === 'messaging') return null;
 
     // ADR-0007 (one door): the FAB no longer self-hides in ANY view.
     // It used to vanish in research/messaging — exactly the views where a
@@ -157,13 +178,16 @@ const AloaFAB: React.FC = () => {
     // ── §1.5(a) ONE accessible name per state — tooltip and aria-label
     // always agree (no registered-trademark mark; assistantIdentity.ts
     // mandates none). The 2026-11-28 long-press shortcut is part of the
-    // button's contract, so it is named in both.
+    // button's contract, so it is named in both. PRODUCT BOUNDARY: Atrium
+    // has no Vox door, so its hint ends at "tap to open".
     let accessibleName = `Open ${assistantName}`;
     if (!isAiActive) accessibleName = `Unlock ${assistantName}`;
     else if (isListening) accessibleName = `Open ${assistantName} — recording in progress`;
     else if (criticalCount > 0) accessibleName = `${assistantName}, ${criticalCount} alert${criticalCount === 1 ? '' : 's'}`;
     else accessibleName = `Open ${assistantName}`;
-    const accessibleHint = ' — tap to open, press and hold to record with ALOA Vox';
+    const accessibleHint = isProperty
+        ? ' — tap to open'
+        : ' — tap to open, press and hold to record with ALOA Vox';
 
     // Apply visibility transition — 200ms so the FAB settles with the
     // sheet reveal, not a slow float (Kowalski: snappier in, never sluggish).
@@ -173,7 +197,12 @@ const AloaFAB: React.FC = () => {
 
     return (
         <>
-        <div className={`fixed bottom-20 md:bottom-8 right-6 ${Z_CLASS.bottomNavVeil} transition-all duration-200 ease-out ${visibilityClass}`}>
+        <div
+            style={{
+                transform: !isHidden && pwaPromptVisible ? 'translateY(-168px)' : undefined,
+            }}
+            className={`fixed bottom-20 md:bottom-8 right-6 ${Z_CLASS.bottomNavVeil} transition-transform duration-300 ease-out ${visibilityClass}`}
+        >
             <Tooltip text={`${accessibleName}${accessibleHint}`}>
                 <button
                     onClick={handleClick}

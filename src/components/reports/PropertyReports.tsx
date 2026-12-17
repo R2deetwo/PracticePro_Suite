@@ -9,6 +9,9 @@ import { resolveOwnUnitCount } from '../../utils/propertyUnitCount';
 import { OfficeBuildingIcon, CheckCircleIcon } from '../../constants';
 import { Receipt } from 'lucide-react';
 import Tooltip from '../Tooltip';
+// 2026-12-16 (owner brief Part 4): the estate-operations slice — cadence
+// completion per estate + the operational pulse, in current tokens.
+import EstateOperationsAnalytics from './EstateOperationsAnalytics';
 
 const BarChart: React.FC<{ data: { label: string; value: number }[]; color: string }> = ({ data, color }) => {
     const maxValue = Math.max(...data.map(d => d.value), 1);
@@ -132,6 +135,7 @@ const PropertyReports: React.FC = () => {
                 <h3 className="text-lg font-bold mb-4">Rent Collection by Property (Top 10)</h3>
                 <BarChart data={chartData.revenueByProperty} color="bg-indigo-500" />
             </div>
+            <EstateOperationsAnalytics />
             <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-md p-6 border border-black/5 dark:border-white/5">
                 <h3 className="text-lg font-bold mb-4">All Properties</h3>
                 <div className="overflow-x-auto">

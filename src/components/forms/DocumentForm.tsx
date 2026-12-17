@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef, DragEvent, useCallback, useMemo } from 'react';
+import { ensureBrowserSafeImage, isHeicFile } from '../../utils/heicConvert';
 import { Document, Matter, DocumentCategory, View, User, FileDetails, DocumentTemplate, FirmDetails, DocumentTemplateCategory, Contact, AloaHint } from '../../types';
 import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -110,6 +111,7 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
     const [isDragging, setIsDragging] = useState(false);
     const [content, setContent] = useState<string | undefined>(undefined);
     const [isCourtProcess, setIsCourtProcess] = useState(false);
+    const [isOriginatingProcess, setIsOriginatingProcess] = useState(false);
     const [litigationStatus, setLitigationStatus] = useState<'draft' | 'filed' | 'served' | 'acknowledged'>('draft');
 
     const isEditing = !!documentToEdit;
@@ -138,14 +140,16 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
     }, [title, matterId, matters]);
 
     const fullDoc = useQuery(api.myFunctions.getDocumentContent,
-        (isEditing && documentToEdit) ? { documentId: documentToEdit.id, firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : "skip"
+        // ID FIX (2026-12-17): prefer the Convex `_id` over the client-preserved
+        // UUID in `id` — the server's db.get() throws on non-base32 ids.
+        (isEditing && documentToEdit) ? { documentId: ((documentToEdit as any)._id ? String((documentToEdit as any)._id) : documentToEdit.id), firmId: currentUser?.firmId || '', sessionToken: (bearerToken ?? undefined) } : "skip"
     );
 
     useEffect(() => {
         if (isEditing && documentToEdit) {
             setTitle(documentToEdit.title);
             setFile(documentToEdit.file ? { ...documentToEdit.file } : null);
-            setMatterId(documentToEdit.matter?.id);
+            setMatterId(documentToEdit.matter?.id || documentToEdit.matterId);
             setPropertyId(documentToEdit.propertyId || documentToEdit.property?.id);
             setCategoryId(documentToEdit.categoryId);
             setDateFiled(documentToEdit.dateFiled);
@@ -160,6 +164,7 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                 setContent(draftCtxAny.draftContent);
             }
             setIsCourtProcess(documentToEdit.isCourtProcess || false);
+            setIsOriginatingProcess(documentToEdit.isOriginatingProcess || false);
             setLitigationStatus(documentToEdit.litigationStatus || 'draft');
         } else {
             const context = initialContext?.fields || initialContext?.context || initialContext;
@@ -216,6 +221,7 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                 setIsCourtProcess(true);
                 setLitigationStatus('draft');
             }
+            if (context?.isOriginatingProcess) setIsOriginatingProcess(true);
             if (context?.droppedFile) {
                 handleFile(context.droppedFile);
             }
@@ -246,14 +252,26 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
         setError(null);
         setIsUploadingFile(true);
         try {
-            const storageId = await uploadBlobToConvex(selectedFile, () =>
+            // ROUND 55 (Chunk 5.1): HEIC/HEIF becomes a JPEG before upload —
+            // the inline viewer cannot decode HEIC and previews were broken.
+            // A decode failure passes the ORIGINAL through (analysis still
+            // accepts HEIC; only the preview degrades) — never a dead upload.
+            let workFile = selectedFile;
+            if (isHeicFile(selectedFile)) {
+                const res = await ensureBrowserSafeImage(selectedFile);
+                workFile = res.file;
+                if (res.converted) {
+                    addToast(`"${selectedFile.name}" converted to JPEG for reliable viewing.`, { type: 'info' });
+                }
+            }
+            const storageId = await uploadBlobToConvex(workFile, () =>
                 generateUploadUrl({ sessionToken: bearerToken ?? undefined })
             );
-            setTitle(prev => (!prev || prev === 'New Document') ? selectedFile.name.replace(/\.[^/.]+$/, "") : prev);
+            setTitle(prev => (!prev || prev === 'New Document') ? workFile.name.replace(/\.[^/.]+$/, "") : prev);
             setFile({
-                name: selectedFile.name,
-                type: selectedFile.type,
-                size: selectedFile.size,
+                name: workFile.name,
+                type: workFile.type,
+                size: workFile.size,
                 filePath: '',
                 storageId,
             });
@@ -390,6 +408,7 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                     content: finalContent,
                     versions,
                     isCourtProcess,
+                    isOriginatingProcess,
                     litigationStatus: isCourtProcess ? litigationStatus : undefined,
                 };
                 await onUpdateDocument(updatedDoc);
@@ -417,6 +436,7 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                     source: finalContent ? 'generated' : 'upload',
                     uploadedBy: currentUser.id,
                     isCourtProcess,
+                    isOriginatingProcess,
                     litigationStatus: isCourtProcess ? litigationStatus : undefined,
                 };
 
@@ -596,6 +616,23 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                         <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white dark:bg-zinc-900 shadow-sm transition-transform ${isCourtProcess ? 'translate-x-4.5' : 'translate-x-1'}`} />
                     </button>
                 </div>
+
+                {matterId ? (
+                    <div className="flex items-center justify-between gap-3 p-3 bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700">
+                        <div className="min-w-0">
+                            <span className="block text-sm font-medium text-slate-700 dark:text-zinc-300">Mark as Originating Process</span>
+                            <span className="block text-xs text-slate-500 dark:text-zinc-400">Pin this matter document above Applications &amp; Orders.</span>
+                        </div>
+                        <button
+                            type="button"
+                            aria-pressed={isOriginatingProcess}
+                            onClick={() => setIsOriginatingProcess((value) => !value)}
+                            className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${isOriginatingProcess ? 'bg-primary-600' : 'bg-slate-200 dark:bg-zinc-700'}`}
+                        >
+                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${isOriginatingProcess ? 'translate-x-6' : 'translate-x-1'}`} />
+                        </button>
+                    </div>
+                ) : null}
 
                 {isCourtProcess && (
                     <div className="pt-3 border-t border-slate-100 dark:border-zinc-700">

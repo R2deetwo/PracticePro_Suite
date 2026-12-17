@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { Contact, Property, SubscriptionPlan } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
@@ -9,7 +9,7 @@ import { useDataActions } from '../contexts/DataContext';
 import { OfficeBuildingIcon, LockClosedIcon, SearchIcon, PlusIcon, CheckCircleIcon, TrashIcon, XIcon } from '../constants';
 // ROUND E (Wave E4): list controls (§5) — sort + pagination through the
 // shared pure brain + ui/ primitives (the ratchet-safe controls).
-import { Select, Button, Pagination } from './ui';
+import { Select, Button, Pagination, Menu, MenuItem, MenuLabel, MenuSeparator } from './ui';
 import { applyListControls, sortRows, SortDirection } from '../utils/listControls';
 import { ArrowDownUp } from 'lucide-react';
 import { useFeatures } from '../hooks/useFeatures';
@@ -24,12 +24,21 @@ import ErrorBoundary from './ErrorBoundary';
 import { MailIcon } from '../constants';
 
 import { Skeleton } from './ui/Skeleton';
-import { SplitCollapseControls } from './layout/SplitMasterDetail';
+// CHUNK 5: the three inline pane controls (collapse / reset / focus-preview)
+// are grouped into the header's ⋮ overflow menu via the same split-controls
+// API the Documents header consumes — the inline SplitCollapseControls block
+// is retired from the Properties header for one streamlined pattern.
+import { useSplitControls } from './layout/SplitMasterDetail';
 interface PropertyManagerViewProps {
     contacts: Contact[];
     onViewDetails: (id: string) => void;
     openModal: (type: any, id?: any, context?: any) => void;
     isCompact?: boolean;
+    /** EXPIRED-pill deep link (2026-12-15, owner brief): jumps the user to
+     *  this property's Units tab with the expired-lease filter applied and
+     *  the first expired unit highlighted (with a "more below" cue when
+     *  more expired units exist further down the list). */
+    onJumpToExpiredUnits: (id: string) => void;
 }
 
 // ─── Filter Presets (aligned with Matters module UI) ──────────────────────────
@@ -76,7 +85,8 @@ const PropertyListItem: React.FC<{
     isSelected?: boolean,
     onToggleSelect?: (e: React.MouseEvent) => void,
     dataItemId?: string,
-}> = ({ property, ownerName, unitCount, onClick, onDelete, isSelected, onToggleSelect, dataItemId }) => {
+    onJumpToExpired?: () => void,
+}> = ({ property, ownerName, unitCount, onClick, onDelete, isSelected, onToggleSelect, dataItemId, onJumpToExpired }) => {
     const isOccupied = property.status === 'Occupied';
     const isListed = property.status === 'Listed';
     const rent = property.rentalDetails?.rentAmount;
@@ -138,9 +148,21 @@ const PropertyListItem: React.FC<{
                                 // R28 — the striped EXPIRED chip: distinct at-a-glance
                                 // grammar (hatched rose) vs the solid reds of overdue
                                 // rent / service charge, matching the Units-tab badge.
-                                <span className="prop-expired-chip" title="Tenancy has expired — statutory notice windows apply">
+                                //
+                                // INTERACTIVE (2026-12-15, owner brief): tapping the
+                                // chip jumps to this property's Units tab, applies the
+                                // expired-lease filter, and highlights the first expired
+                                // unit (with a "more below" cue in the console).
+                                // stopPropagation — the card itself navigates to Summary.
+                                <Button
+                                    variant="bare"
+                                    onClick={(e) => { e.stopPropagation(); onJumpToExpired?.(); }}
+                                    className="prop-expired-chip prop-expired-chip--interactive"
+                                    title="Tenancy has expired — tap to see expired leases in the Units tab"
+                                    aria-label={`Tenancy has expired — jump to expired units for ${property.address}`}
+                                >
                                     Expired
-                                </span>
+                                </Button>
                             )}
                             <span className={`text-3xs px-2 py-0.5 rounded-full font-black uppercase tracking-widest ${
                                 isOccupied 
@@ -151,12 +173,18 @@ const PropertyListItem: React.FC<{
                             }`}>
                                 {property.status}
                             </span>
-                            {/* TOUCH-VISIBILITY FIX: was `md:opacity-0 md:group-hover:opacity-100\n                                text-slate-400` — hover-only reveal, invisible on touch WebViews. */}
+                            {/* TOUCH-VISIBILITY FIX (revised 2026-12-15, owner
+                                brief): the delete action now hides at rest and
+                                reveals on the card's hover / keyboard focus —
+                                with the `[@media(hover:none)]` escape hatch so
+                                touch WebViews and phones (no hover) always see
+                                it. Keeps the original touch lesson while
+                                decluttering the resting card. */}
                             <button
                                 onClick={onDelete}
                                 title="Delete property"
                                 aria-label="Delete property"
-                                className="p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
+                                className="p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                             >
                                 <TrashIcon className="w-3.5 h-3.5" />
                             </button>
@@ -168,7 +196,7 @@ const PropertyListItem: React.FC<{
     );
 }
 
-const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onViewDetails, openModal, isCompact }) => {
+const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onViewDetails, openModal, isCompact, onJumpToExpiredUnits }) => {
     const { currentPlan, canUsePropertyManager, isPropertyFirm } = useFeatures();
     const { navigateTo, openModal: openConfirmationModal, closeModal, addToast } = useUI();
     const dataHandlers = useDataActions();
@@ -182,6 +210,11 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
     const [sortDir, setSortDir] = useState<SortDirection>('asc');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(25);
+    // ⋮ overflow menu (Documents-header pattern): houses the workspace-pane
+    // controls (Focus preview / Collapse pane / Reset layout).
+    const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+    const moreAnchorRef = useRef<HTMLDivElement>(null);
+    const splitControls = useSplitControls();
 
     const resetPage = () => setPage(1);
 
@@ -227,23 +260,28 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
             }
         });
 
-        // Group by address (using normalizeAddress for consistent grouping)
+        // ATR-09 (audit fix): group by OWNER + normalised address — the old
+        // address-only key made different owners' units at a shared address
+        // one group, so owners could see (and group-delete) each other's
+        // units. The owner is part of the key; the unit count is still the
+        // property's own inventory (R41).
         const grouped: { property: Property, ownerName: string, ownerId: string, unitCount: number }[] = [];
-        const addressMap = new Map<string, number>();
+        const ownerAddressMap = new Map<string, number>();
 
         rawProps.forEach(item => {
             const addr = normalizeAddress(item.property.address || 'Unknown Address');
+            const ownerKey = `${item.ownerId || 'unlinked'}::${addr}`;
             // R41 — the count is the property's OWN inventory first
             // (numberOfUnits field, else the embedded units array), not
             // just how many rows share an address: a multi-unit estate is
             // ONE row with embedded units, which the old ++ logic counted
             // as 1 — so Parkview's "8 Units" chip never rendered.
             const base = unitCountBase(item.property);
-            if (addressMap.has(addr)) {
-                const index = addressMap.get(addr)!;
+            if (ownerAddressMap.has(ownerKey)) {
+                const index = ownerAddressMap.get(ownerKey)!;
                 grouped[index].unitCount += base;
             } else {
-                addressMap.set(addr, grouped.length);
+                ownerAddressMap.set(ownerKey, grouped.length);
                 grouped.push({ ...item, unitCount: base });
             }
         });
@@ -347,11 +385,19 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
         );
     }
 
-    // Unified helper: delete all units at an address from Convex + local state + legacy contact array
+    // ATR-09 (audit fix): delete all units at an address FROM THIS OWNER
+    // ONLY — the old address-only match reached across owners at a shared
+    // address (a building with units owned by different clients), deleting
+    // other owners' units with this one. Ownership is resolved through the
+    // same link the list uses: property.contactId, plus the owner's legacy
+    // embedded properties array.
     const deletePropertyGroup = async (ownerId: string, propertyAddress: string): Promise<number> => {
         const normalizedAddr = normalizeAddress(propertyAddress);
+        const owner = (contacts || []).find(c => c.id === ownerId);
+        const legacyIds = new Set((owner?.properties || []).map(p => p.id));
         const allUnits = (coreState.properties || []).filter(p =>
-            normalizeAddress(p.address || '') === normalizedAddr
+            normalizeAddress(p.address || '') === normalizedAddr &&
+            ((ownerId ? p.contactId === ownerId : true) || legacyIds.has(p.id))
         );
         const unitIds = Array.from(new Set(allUnits.map(u => u.id).filter(Boolean)));
 
@@ -360,8 +406,8 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
             unitIds.map(id => dataHandlers.handleDeleteProperty(id, propertyAddress))
         );
 
-        // Strip legacy contact properties for this address
-        const owner = (contacts || []).find(c => c.id === ownerId);
+        // Strip legacy contact properties for this address (owner already
+        // resolved above for the ATR-09 ownership scoping).
         if (owner && owner.properties && owner.properties.length > 0) {
             const remaining = owner.properties.filter(p =>
                 normalizeAddress(p.address || '') !== normalizedAddr
@@ -377,8 +423,13 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
     const handleDeleteProperty = (e: React.MouseEvent, propertyId: string, ownerId: string, propertyAddress: string) => {
         e.stopPropagation();
         const normalizedAddr = normalizeAddress(propertyAddress);
+        // ATR-09 (audit fix): count and delete THIS OWNER's units only —
+        // mirror of deletePropertyGroup's ownership scoping.
+        const owner = (contacts || []).find(c => c.id === ownerId);
+        const legacyIds = new Set((owner?.properties || []).map(p => p.id));
         const allUnits = (coreState.properties || []).filter(p =>
-            normalizeAddress(p.address || '') === normalizedAddr
+            normalizeAddress(p.address || '') === normalizedAddr &&
+            ((ownerId ? p.contactId === ownerId : true) || legacyIds.has(p.id))
         );
         const unitCount = allUnits.length;
 
@@ -455,11 +506,58 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                 <div className="flex-shrink-0 py-4 px-4 border-b border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 sticky top-0 z-10 space-y-3">
                     <div className="flex items-center justify-between">
                         <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Properties</h2>
-                        {/* Round 47: the pane collapse/focus-preview controls live
-                            in their own flex slot beside the view actions (gap-2,
-                            shrink-0) — never floating on top of them. */}
+                        {/* CHUNK 5: the pane controls (focus preview / collapse /
+                            reset) live in a compact ⋮ overflow menu — the same
+                            streamlined header pattern as Documents — instead of
+                            three separate icon buttons. Each rendered MenuItem
+                            carries an onClick (menuActionWiring contract); the
+                            block is guarded on the split context being present. */}
                         <div className="flex items-center gap-2 flex-shrink-0">
-                            <SplitCollapseControls />
+                            <div ref={moreAnchorRef}>
+                                <Button
+                                    variant="bare"
+                                    iconOnly
+                                    onClick={() => setMoreMenuOpen(o => !o)}
+                                    aria-haspopup="menu"
+                                    aria-expanded={moreMenuOpen}
+                                    aria-label="More properties controls"
+                                    title="Layout & preview options"
+                                    className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-zinc-700 transition-colors flex items-center justify-center shrink-0"
+                                >
+                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
+                                    </svg>
+                                </Button>
+                                <Menu
+                                    anchorRef={moreAnchorRef}
+                                    open={moreMenuOpen}
+                                    onClose={() => setMoreMenuOpen(false)}
+                                    align="end"
+                                    minWidth={210}
+                                    ariaLabel="Properties layout and preview options"
+                                >
+                                    <MenuLabel>Workspace Pane</MenuLabel>
+                                    {splitControls && (
+                                        <>
+                                            <MenuItem
+                                                onClick={() => { splitControls.onToggleFocusPreview(); setMoreMenuOpen(false); }}
+                                            >
+                                                {splitControls.focusPreview ? 'Exit focus preview' : 'Focus preview'}
+                                            </MenuItem>
+                                            <MenuItem
+                                                onClick={() => { splitControls.onToggleRail(); setMoreMenuOpen(false); }}
+                                            >
+                                                {splitControls.rail ? 'Expand list pane' : 'Collapse pane'}
+                                            </MenuItem>
+                                            <MenuItem
+                                                onClick={() => { splitControls.onResetLayout(); setMoreMenuOpen(false); }}
+                                            >
+                                                Reset layout
+                                            </MenuItem>
+                                        </>
+                                    )}
+                                </Menu>
+                            </div>
                             <button
                                 onClick={() => openModal('newProperty')}
                                 className="p-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold"
@@ -607,6 +705,7 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                                     }}
                                     onClick={() => onViewDetails(item.property.id)}
                                     onDelete={(e) => handleDeleteProperty(e, item.property.id, item.ownerId, item.property.address)}
+                                    onJumpToExpired={() => onJumpToExpiredUnits(item.property.id)}
                                 />
                             ))
                         ) : (

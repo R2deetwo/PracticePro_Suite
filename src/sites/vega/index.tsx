@@ -117,10 +117,13 @@ export const VegaSite: React.FC = () => {
         };
     }, []);
 
-    // R21 (owner direction): selecting a product OPENS ITS OWN PAGE IN A
-    // NEW TAB.
+    // HIJACK FIX (2026-12-15, supersedes the R21 new-tab rule): a router
+    // navigation keeps the product page IN THIS TAB. The old
+    // window.open('/atrium', '_blank') was a new-browsing-context navigation
+    // inside every installed PWA's scope ('/'), so Android Chrome launched
+    // the installed WebAPK instead of a browser tab.
     const openProductPage = (p: 'vega' | 'atrium') => {
-        window.open(p === 'vega' ? '/vega' : '/atrium', '_blank', 'noopener,noreferrer');
+        navigate(p === 'vega' ? '/vega' : '/atrium');
     };
 
     return (

@@ -130,12 +130,20 @@ describe('Round 47 — Bug 2: collapse/toggle controls never overlap DraftPro', 
         act(() => { root.unmount(); });
     });
 
-    it('DocumentList header gives the pane controls their own gap-2 shrink-0 slot beside DraftPro', () => {
+    it('DocumentList header is decluttered — pill actions keep their own shrink-0 slots, DraftPro is a sibling (never overlapped)', () => {
         const dl = read('src/components/DocumentList.tsx');
-        expect(dl).toMatch(/<SplitCollapseControls \/>/);
+        // Round 92 declutter: the Documents header no longer hosts the split
+        // collapse controls — the header carries only the DraftPro and +New
+        // pills. (The split itself is still resizable; the header ⋮ menu must
+        // stay an iconOnly button so its glyph never renders as an empty circle.)
+        expect(dl).not.toMatch(/<SplitCollapseControls \/>/);
+        // The action cluster and every pill inside it keep real shrink-0 flex
+        // slots — siblings, never overlapped.
         expect(dl).toMatch(/flex items-center gap-2 flex-shrink-0/);
-        // The DraftPro button keeps its own shrink-0 slot — a sibling, never overlapped.
         expect(dl).toMatch(/DraftPro[\s\S]{0,400}/);
+        // Empty-circle fix: the header ⋮ button rides iconOnly (zero injected
+        // padding) so the three-dot glyph renders crisp inside its 36px circle.
+        expect(dl).toMatch(/iconOnly[\s\S]{0,400}aria-label="More document controls"/);
     });
 
     it('App wires both resizable splits (Documents + Properties) to inline controls', () => {
@@ -144,9 +152,15 @@ describe('Round 47 — Bug 2: collapse/toggle controls never overlap DraftPro', 
         expect(app).toMatch(/storageKey="properties"[\s\S]{0,120}collapseControlsInline/);
     });
 
-    it('PropertyManagerView hosts the controls in its own header slot', () => {
+    it('PropertyManagerView hosts the pane controls in its header ⋮ menu (streamlined pattern)', () => {
         const pm = read('src/components/PropertyManagerView.tsx');
-        expect(pm).toMatch(/<SplitCollapseControls \/>/);
+        // Chunk 5: the three inline icon buttons are gone — the header groups
+        // Focus preview / Collapse pane / Reset layout into a ⋮ overflow menu
+        // via useSplitControls (the same pattern as the Documents header).
+        expect(pm).not.toMatch(/<SplitCollapseControls \/>/);
+        expect(pm).toContain('useSplitControls()');
+        expect(pm).toMatch(/aria-label="More properties controls"/);
+        expect(pm).toContain('Reset layout');
     });
 });
 

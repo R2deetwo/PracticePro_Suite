@@ -1969,7 +1969,7 @@ Agent: main (Super Z)
 Task: Page-by-page audit round 3 — aggressive simplification of the remaining queue from round 2 (user lens: remove steps, fields, and decisions non-tech-savvy Nigerian users don't need); push round-2 commit with the user's new PAT and verify deploys.
 
 Work Log:
-- Pushed pending c27ea46 (round 2) with the new PAT (old PAT ghp_vhdm...
+- Pushed pending c27ea46 (round 2) with the new PAT (old PAT ghp_[rotated]
   was retired); all 3 workflows green on c27ea46 (Vercel/CF/APK+Convex)
 - Ran 3 parallel Explore mapping agents (Vega core, Atrium/payments,
   payments+intake chains) — one rate-limited and was relaunched narrowed;
@@ -2529,8 +2529,7 @@ Work Log:
   updateItem('firms', …) as the firm admin now returns success —
   previously "Unauthorized" — which also proves the new Convex bundle
   is live. End-to-end heal of the user's stuck state: wrote
-  practiceProfile.blueprintAppliedAt onto firm qx7… (admin
-  Prototypechigo@gmail.com), read it back, and
+  practiceProfile.blueprintAppliedAt onto firm qx7… (admin [owner email redacted 2026-12-03]), read it back, and
   getGettingStartedChecklist now returns hasPracticeProfile: true.
   Live frontend sha=302eebd; landing + /vega serve 200; round-9
   strings confirmed present in the live index + module-settings
@@ -3180,7 +3179,7 @@ spoofed email). This is the vulnerability, live. Post-deploy, the same
 call must return "Unauthenticated: a verified session is required."
 
 **BLOCKED (deploy + Phase B):** the embedded GitHub PAT
-(ghp_bW...68jb) returned 401 on 2026-09-05 — expired/revoked (the repo's
+(ghp_[rotated]) returned 401 on 2026-09-05 — expired/revoked (the repo's
 remote-URL token). No SSH keys, no gh CLI, no stored credentials, no local
 Convex/Vercel deploy keys. Push → CI → production deploy → the three
 category spoof probes (staff/portal/admin) + invalid-token probe + Phase B
@@ -3898,7 +3897,7 @@ Agent: main (Super Z)
 Task: User report 2026-09-12: "the template failed again — you have not investigated properly. My template is not the same as what you have in the app; the Meta and PracticePro templates/auto messages are not the same. Templates are approved by Meta but sends fail."
 
 Work Log:
-- Reproduced from the user's screenshot: send to 08124128296 failed with "Unknown WhatsApp gateway error" — a string that exists nowhere in src/; traced to convex/communications.ts explainWhatsAppError's null-error fallback.
+- Reproduced from the user's screenshot: send to 08012345678 failed with "Unknown WhatsApp gateway error" — a string that exists nowhere in src/; traced to convex/communications.ts explainWhatsAppError's null-error fallback.
 - REAL ROOT CAUSE #1 (error swallowing): Chakra's documented response envelope is { _data, _meta, _errors: [...] } (apidocs.chakrahq.com "Response Format"). extractWaError only parsed data.error / data.error.message / data.message — so every Chakra _errors[] failure returned null → "Unknown WhatsApp gateway error", hiding the actual provider reason (template name mismatch, param mismatch, etc.) from the user AND the logs.
 - REAL ROOT CAUSE #2 (the user's actual complaint): the app hardcoded template guesses — 'atrium_rent_reminder' with [name, amount, address] — in deliveryErrors.ts WHATSAPP_TEMPLATES + AutomationCenter's bulk send. Meta matches templates by exact name+language with exact param counts; the firm's real registered templates differ (the user said exactly this). No mechanism existed to know or configure the real names.
 - Fix 1 (error extraction, convex/communications.ts): extractWaError now parses Chakra _errors[] (strings + {message} objects, joined), Meta error.error_data.details/message, Meta errors[] arrays, legacy shapes; non-JSON bodies no longer throw into a generic catch — HTTP status + raw body text is always included; full raw body logged. explainWhatsAppError gained actionable hints for param-mismatch, token (code 190), and recipient-number error classes; template-not-found hints point at the new sync UI. Server-side isTemplateNotFoundError twin added (locale retry chain uses it).
@@ -3944,13 +3943,13 @@ Work Log:
 - Updated convex/_generated/api.d.ts for the new module (committed generated file pattern).
 - Gates: convex tsc 0 errors; vitest 311/311; root tsc 128 = baseline; identity audit PASS.
 - Pushed 6c06f181 → origin/main (bot bumped to v1.0.572, main now a09a1a2b); tests job SUCCESS; dispatched production promote run 34665349400 — Vercel+Convex job SUCCESS (Cloudflare mirror job fails on the standing expired CLOUDFLARE_API_TOKEN, unrelated).
-- Dispatched WhatsApp Live Test workflow (run 34665527888) with test_phone=2348124128296 (the originally-failed recipient) — SUCCESS run, full raw output captured.
+- Dispatched WhatsApp Live Test workflow (run 34665527888) with test_phone=2348•••••96 (a real user number, redacted in round 52) — SUCCESS run, full raw output captured.
 - FINDINGS (raw, verbatim):
   * ROOT CAUSE OF ALL FAILED SENDS — Chakra HTTP 402: {"_data":[],"_errors":["Template Message sending is disabled. You need to upgrade to a paid plan. Upgrade link - https://app.chakrahq.com/admin/billing/chakra-whatsapp-upgrade"]}. The current Chakra plan allows session (free-form, 24h window) messages ONLY — explains why messages worked 10 months ago (free-form) and why every template send fails now. CODE IS NOT BROKEN: template resolution, payload, var count, auth all validated by the live test; Chakra's billing gate rejects the send before Meta sees it.
   * env: LIVE (not sandbox) ✓; token valid (200 on all listings) ✓; sender +234 816 312 2497 "Practicepro Sentry" CONNECTED, quality GREEN, TIER_250 (250 business-initiated recipients/day) ✓; configured phone id matches the team's only number ✓ (no test-number leak at gateway level).
   * Meta templates: 3 APPROVED UTILITY templates — atrium_late_reminder (8 vars), atrium_service_charge_reminder (7 vars), atrium_rent_reminder (6 vars); WABA account_review_status APPROVED.
   * Secondary: business_verification_status "not_verified" / OBA NOT_STARTED / codeVerificationStatus NOT_VERIFIED — does not block UTILITY template sends at TIER_250 but Meta may require verification to raise limits/get official badge.
-  * DB state: localTemplateRegistry/templateMappings/whatsappSettings all EMPTY — the task-36 auto-sync hasn't fired yet (cron 05:45 UTC; deploy was 01:38; no user has opened the settings panel since). The 4 recent failed scheduled messages (payment_receipt → Simon Briggs, Mr. Chigozie Ubah) predate the task-35/36 deploys and died with "Unknown WhatsApp gateway error" (the old error-swallowing bug — that class is now fixed).
+  * DB state: localTemplateRegistry/templateMappings/whatsappSettings all EMPTY — the task-36 auto-sync hasn't fired yet (cron 05:45 UTC; deploy was 01:38; no user has opened the settings panel since). The 4 recent failed scheduled messages (payment_receipt → two demo client records) predate the task-35/36 deploys and died with "Unknown WhatsApp gateway error" (the old error-swallowing bug — that class is now fixed).
 - REMAINING BLOCKER (user decision required): upgrade the Chakra WhatsApp plan (template sends work with zero code changes) OR bypass Chakra for sends using a permanent Meta system-user token on the user's own WABA (1365626695350672) via direct Cloud API calls. All app-side machinery is verified live and ready for either.
 
 Stage Summary:
@@ -3970,7 +3969,7 @@ Work Log:
 - ROOT CAUSES (8, compounding): (1) FIREBASE_SERVICE_ACCOUNT_JSON not set on Convex AND FCM_SERVER_KEY empty in every env file — sendFcmPush silently skipped all OS notifications ("in-app only"); (2) Method 1 used the LEGACY FCM HTTP API (fcm.googleapis.com/fcm/send + server key) which Google shut down in June 2024 — even a set key would 401 forever; (3) founder APK can never register FCM: sync-admin-config.cjs clones the consumer app's mobilesdk_app_id into a com.practicepro.admin client, which Firebase rejects at token registration (app-id ↔ package-name validation) — while sendTestPush's error message told the founder to "open the founder APK, it will auto-register" (impossible by construction); (4) payload clickAction FCM_PLUGIN_ACTIVITY (cordova-era leftover) matches no manifest activity → tapping background notifications did nothing; (5) channelId practicepro-general was only created AFTER permission grant → Android 8+ silently drops pushes to nonexistent channels; (6) foreground pushes were console.log-only → invisible while app open; (7) sendTestPush scheduled fire-and-forget and returned success from token COUNT → real FCM failures never surfaced; (8) FCM v1 requires string data values — old code sent objects → 400.
 - FIXES: (a) pushNotificationsNode.ts rewritten — FCM HTTP v1 with OAuth2 access token minted from the service-account key (RS256 JWT via node:crypto, module-cached ~1h), chunked×50 fan-out, stringified data, NO clickAction, correct channel, stale-token (404/UNREGISTERED) auto-deactivation, loud reason codes (LEGACY_FCM_REMOVED / FCM_NOT_CONFIGURED / INVALID_SERVICE_ACCOUNT) with actionable guidance; firebase-admin SDK import dropped. (b) sendTestPush + sendTestPushToUser moved to node file as PUBLIC ACTIONS returning REAL FCM results (sent/failed/errors/totalDevices); session-verified via new internal helpers in pushNotifications.ts (getFounderPushTargets/getUserPushTargets/recordInAppNotification/deactivatePushToken); founder + user Settings UI now show the exact outcome. (c) usePushNotifications hardened: channels created BEFORE registration (permission-independent), listeners attached before register(), foreground pushes re-displayed via showLocalNotification, sessionToken passed to registerPushToken, proper listener cleanup so account switches re-register. (d) utils/notifications.ts: new ensureNotificationChannels() (idempotent, permission-free) + local-notification tap now opens apkUrl for app_update. (e) debug_env.checkEnv exposes hasFcmServiceAccount/fcmProjectId/hasLegacyFcmServerKey; founder Settings API panel shows a REAL FCM status row (the old one showed "connected" merely for running in an APK). (f) sync-admin-config.cjs distinguishes genuine vs cloned admin client and warns loudly with the one-step Firebase fix. (g) PUSH_NOTIFICATIONS_SETUP.md — full root-cause table + setup steps; README/.env.example updated (FCM_SERVER_KEY marked dead).
 - Tests: +12 (tests/unit/pushNotifications.test.ts — reason codes, v1 payload shape, no-clickAction, channel, string data, stale-token retirement, real-result test actions, truthful NO_DEVICES guidance; real RSA keygen so the JWT path executes). Full suite 530/530 green. Gates: convex tsc 0 errors ✓; root tsc 130 ≤ baseline 131 ✓ (zero net-new). vite build ✓.
-- Committed locally as 6ff8360e (15 files, +1208/-329). PUSH BLOCKED: every stored GitHub credential is dead (remote-URL PAT ghp_bWul... → 401; update-workflow-via-api.cjs PAT → invalid; repo is public so fetch is anonymous). Waiting on a fresh PAT from the user to push + let CI deploy.
+- Committed locally as 6ff8360e (15 files, +1208/-329). PUSH BLOCKED: every stored GitHub credential is dead (remote-URL PAT ghp_[rotated] → 401; update-workflow-via-api.cjs PAT → invalid; repo is public so fetch is anonymous). Waiting on a fresh PAT from the user to push + let CI deploy.
 
 Stage Summary:
 - The code pipeline is now correct end-to-end and self-diagnosing: test-push buttons report the exact FCM outcome; the founder dashboard shows real FCM config status.
@@ -4049,7 +4048,7 @@ Work Log:
 - Gate hardened: check-design-tokens.mjs now counts dim and HARD-FAILS on any gray-* occurrence (the deleted key means such classes silently generate no CSS). Baseline regenerated: gray=0 slate=9826 zinc=7125 dim=373.
 - PROOF (scripts/batch2_css_proof.py) on the production build: 0 gray selectors residual; all 42 dim selectors declaration-identical to their gray predecessors (modulo the var rename); 99/99 --color-dim var values identical; 0 residual var(--color-gray-*) references. Admin build clean.
 - Gates: tsc 126 = exact baseline; vitest 789/789; design-token gate green.
-- Committed eb7bd8d1 (72 files, +636/−588). PUSH BLOCKED: remote-URL PAT ghp_bWu… returns 401 (sandbox-wipe pattern, 5th documented occurrence); waiting on a fresh PAT to push + deploy.
+- Committed eb7bd8d1 (72 files, +636/−588). PUSH BLOCKED: remote-URL PAT ghp_[rotated] returns 401 (sandbox-wipe pattern, 5th documented occurrence); waiting on a fresh PAT to push + deploy.
 
 Stage Summary:
 - The gray scale no longer exists as a name anywhere in src/; what remains is the honestly-named `dim` ramp (theme-inverted neutrals, 373 usages) slated for the batch-7 dark role layer, plus 406 light-mode classes converged onto slate.
@@ -4571,7 +4570,7 @@ unchanged).
 ## Task 64 — DEPLOY RECORD: promoted as 8ac89824 (v1.0.637, build-1022) (2026-09-20)
 
 - 8d3161df pushed to main (PAT note: the remote-embedded token
-  ghp_bWul… was dead; the earlier session token still validates —
+  ghp_[rotated] was dead; the earlier session token still validates —
   recommend rotating again since it has now appeared in logs).
 - CI on 8d3161df: Tests ✓ (1101/1101), Deploy to Staging ✓ (incl. Convex
   staging deploy of createItem idempotency + manageBankAccount), Build

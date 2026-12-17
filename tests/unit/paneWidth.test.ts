@@ -158,10 +158,16 @@ describe('Documents pane chrome — pane-measured, never viewport-measured', () 
         expect(manager).toMatch(/const paneWide = paneWidth >= 560/);
     });
 
-    it('the toolbar is a FLUID WRAP row — search floor 240px, +New beside it, secondary cluster wraps', () => {
-        expect(manager).toContain('flex flex-wrap items-center gap-2');
-        expect(manager).toContain('flex-1 min-w-[240px]');
-        expect(manager).toContain('flex-shrink-0 max-w-full overflow-x-auto');
+    it('the toolbar is a dedicated search row — full-pill search flexes to the pane, sort/filter cluster keeps a shrink-0 slot', () => {
+        // Round 92 declutter: the old fluid-WRAP row (search + controls
+        // jostling in one line, 240px search floor) is gone. Search now OWNS
+        // its row as a flexing full pill — flex-1 min-w-0 — so it stays
+        // usable at any pane width without a hardcoded floor.
+        expect(manager).toContain('Single Clean Search & Filter Bar');
+        expect(manager).toContain('relative flex-1 min-w-0 h-9');
+        // The sort/filter pill sits BESIDE search in a real shrink-0 flex
+        // slot — a sibling, never an overlay, never crushed.
+        expect(manager).toContain('className="flex-shrink-0"');
         expect(managerCode).not.toContain('self-start');
     });
 

@@ -89,6 +89,9 @@ const MOBILE = {
   bottomNavVeil: 1001,
   /** Sheets above the nav. */
   bottomNavSheet: 1002,
+  /** PWA install card (2026-12-13) — above nav + FAB veil, below the
+   *  bulk-action bar: a passive nudge never outranks a working surface. */
+  installPrompt: 1090,
   /** Bulk-action bar. */
   bulkBar: 1100,
 } as const;
@@ -109,6 +112,20 @@ const DOCKED = {
 // 3000 is THE modal tier (legacy Modal.tsx + ModalShell + direct fixed
 // modals). Everything above it is a surface that opens FROM a modal:
 const MODAL = {
+  /** R89 (ergonomics pass): the persistent "What's New" announcement pill.
+   * Sits ABOVE the docked panels + bottom chrome so it is visible while
+   * browsing, but BELOW every modal — a persistent promo pill must never
+   * cover focused modal work (owner finding 2026-12-12: the floater at
+   * toastSub 9998 sat ON TOP of the document preview overlay and covered
+   * the thumbnail strip's first page numbers). Transient toasts stay at
+   * their own rungs — only the persistent pill moved. */
+  whatsNew: 2900,
+  /** Background setup progress pill (2026-12-16, owner brief §4): the
+   * non-blocking "Setting up your office… → ready" status indicator shown
+   * while the onboarding blueprint seeds in the background. A PASSIVE
+   * status surface — same rule as whatsNew: visible while browsing, but
+   * never covers focused modal work, so it sits under the modal tier. */
+  setupProgress: 2950,
   /** Terms-acceptance bar (below modals so its dimmer never covers them). */
   termsBar: 2990,
   /** THE modal tier — both render paths (registry ModalShell, legacy Modal). */
@@ -161,6 +178,11 @@ const SYSTEM = {
    * every product surface incl. the refresh banner so it can measure them;
    * below crash screens. Genuinely no rung existed for dev tooling. */
   diagnostics: 10001,
+  /** Boot splash (consumer + founder APKs) - the full-viewport brand
+   *  stage that owns the screen until the first authenticated frame is
+   *  ready. Above diagnostics (it is the screen, not a tool over it),
+   *  below crash screens. Genuinely no rung existed for boot chrome. */
+  splash: 10002,
   /** Crash screens — nothing renders above this. */
   crashScreen: 99999,
 } as const;
@@ -210,6 +232,11 @@ export const Z_CLASS = {
   bottomNav: 'z-[1000]',
   bottomNavVeil: 'z-[1001]',
   bottomNavSheet: 'z-[1002]',
+  // PWA install card (2026-12-13): floats above the bottom nav and the
+  // ALOA FAB veil (its offsets clear them physically), below the bulk
+  // action bar and every modal — a passive nudge must never outrank a
+  // working surface.
+  installPrompt: 'z-[1090]',
   bulkBar: 'z-[1100]',
   // DOCKED
   panelVeil: 'z-[1999]',
@@ -217,6 +244,8 @@ export const Z_CLASS = {
   dockedVeil: 'z-[2100]',
   docked: 'z-[2101]',
   // MODAL
+  whatsNew: 'z-[2900]',
+  setupProgress: 'z-[2950]',
   termsBar: 'z-[2990]',
   modal: 'z-[3000]',
   modalRaised: 'z-[4000]',
@@ -239,6 +268,7 @@ export const Z_CLASS = {
   systemAlert: 'z-[9999]',
   refreshBanner: 'z-[10000]',
   diagnostics: 'z-[10001]',
+  splash: 'z-[10002]',
   crashScreen: 'z-[99999]',
 } as const;
 

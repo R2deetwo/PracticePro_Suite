@@ -37,7 +37,9 @@ const DetectedActionRow: React.FC<{
       )}
       <span className="min-w-0">
         <span className="block text-xs font-semibold text-strong">{action.title}</span>
-        <span className="block text-2xs text-subtle">
+        {/* ROUND 57 (contrast chunk): dark secondary text on the light-gray
+            row — text-body, not text-subtle. */}
+        <span className="block text-2xs text-body">
           {action.kind === "reminder" ? "Reminder" : "Task"}
           {action.dueDayKey ? ` · due ${formatDayKeyFull(action.dueDayKey)}` : ""}
         </span>
@@ -73,7 +75,8 @@ export const DetectedActionsList: React.FC<DetectedActionsListProps> = ({
   return (
     <SectionErrorBoundary sectionName="Detected actions">
       <div className="space-y-2 rounded-sm border border-hairline bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
-        <p className="text-2xs font-black uppercase tracking-widest text-subtle">Detected actions</p>
+        {/* ROUND 57 (contrast chunk): dark label on the white card. */}
+        <p className="text-2xs font-black uppercase tracking-widest text-body">Detected actions</p>
         {tasks.map((action) => (
           <DetectedActionRow
             key={`task-${action.title}`}

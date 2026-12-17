@@ -56,10 +56,63 @@ export const SAFE_ACTION_REDIRECTS: readonly string[] = [
   '/matters?action=new_matter',
 ];
 
+// ─── WORKSPACE DEEP-LINK PATTERNS (owner spec 2026-12-13) ─────────────────────
+// Internal-staff email CTAs ("Log In") deep-link into the workspace:
+//   /tasks/<taskId>?login=<product>  — the assigned task
+//   /billing?billingTab=inbox&login= — the Payment Proofs review screen
+//   /messaging?login=                — the portal-inbound message inbox
+// An unauthenticated clicker has the URL parked by the redirect effect and
+// delivered after sign-in. These are APP WORKSPACE views (the user's own
+// data) — still validated strictly: the path must match the patterns below,
+// the taskId must be a plain id, and the ONLY accepted query params are the
+// email CTAs' own (login theme key + the Financials tab key), so a crafted
+// link can't smuggle an arbitrary destination or parameter.
+
+/** The Financials tabs an emailed deep link may preselect. */
+const SAFE_BILLING_TABS = new Set([
+  'overview', 'invoices', 'revenue', 'payments', 'vacancies', 'automations',
+  'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'maintenance', 'residents', 'tax',
+]);
+
+function isSafeQueryForWorkspacePath(pathname: string, search: string): boolean {
+  const query = search.startsWith('?') ? search.slice(1) : search;
+  if (!query) return true;
+  const params = new URLSearchParams(query);
+  for (const key of Array.from(params.keys())) {
+    if (key === 'login') {
+      const v = params.get(key) || '';
+      if (!/^[a-z]{1,10}$/.test(v)) return false;
+    } else if (key === 'billingTab' && pathname === '/billing') {
+      const v = params.get(key) || '';
+      if (!SAFE_BILLING_TABS.has(v)) return false;
+    } else {
+      return false; // any other param is not one an email CTA ever carries
+    }
+  }
+  return true;
+}
+
+function isSafeWorkspaceDeepLink(pathname: string, search: string): boolean {
+  // /tasks and /tasks/<taskId> — taskId is a plain id (uuid-ish), never a
+  // traversal or path-shaped payload.
+  if (pathname === '/tasks') return isSafeQueryForWorkspacePath(pathname, search);
+  if (pathname.startsWith('/tasks/')) {
+    const id = pathname.slice('/tasks/'.length);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return false;
+    return isSafeQueryForWorkspacePath(pathname, search);
+  }
+  if (pathname === '/billing' || pathname === '/messaging') {
+    return isSafeQueryForWorkspacePath(pathname, search);
+  }
+  return false;
+}
+
 /**
  * Is this path a safe pending-redirect target?
  *   - /help and /help/<section> (the round-2 contract)
  *   - the exact action URLs above
+ *   - the workspace deep-link patterns (tasks / billing / messaging) with
+ *     strictly-validated query params
  * Anything else must be rejected. Traversal segments (`..`) and duplicate
  * slashes are rejected outright — they can smuggle a non-help destination
  * past the /help prefix check (e.g. "/help/../properties?action=...").
@@ -67,5 +120,9 @@ export const SAFE_ACTION_REDIRECTS: readonly string[] = [
 export function isSafePendingRedirectPath(path: string): boolean {
   if (!path || path.includes('..') || path.includes('//')) return false;
   if (path === '/help' || path.startsWith('/help/')) return true;
-  return SAFE_ACTION_REDIRECTS.includes(path);
+  if (SAFE_ACTION_REDIRECTS.includes(path)) return true;
+  const qIdx = path.indexOf('?');
+  const pathname = qIdx === -1 ? path : path.slice(0, qIdx);
+  const search = qIdx === -1 ? '' : path.slice(qIdx);
+  return isSafeWorkspaceDeepLink(pathname, search);
 }

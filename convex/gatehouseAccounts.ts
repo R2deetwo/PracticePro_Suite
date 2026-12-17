@@ -167,6 +167,9 @@ export const listGatehouseAccounts = query({
         revokedAt: a.revokedAt,
         revokedReason: a.revokedReason,
         createdAt: a.createdAt,
+        // Unified Pass (2026-12-15): Woosh email identity + delivery badge.
+        wooshEmail: a.wooshEmail ?? null,
+        wooshDeliveryStatus: a.wooshDeliveryStatus ?? null,
       }));
   },
 });

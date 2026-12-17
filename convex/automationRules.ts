@@ -41,11 +41,15 @@
  *                      unsubscribe + opt-out enforcement for free.
  *   send_whatsapp    → scheduled_messages row (channel whatsapp) → same
  *                      dispatcher (template retry, status sync).
- *   generate_document→ NOT yet automated (document generation needs a
- *                      template-rendering pipeline that doesn't exist yet).
- *                      Logged honestly as outcome "skipped_unsupported" —
- *                      the rule stays visible in the activity log instead
- *                      of silently doing nothing.
+ *   generate_document→ REAL (Workflow Intelligence, 2026-12-17): schedules
+ *                      internal.automationDocuments.generateDocumentFromRule,
+ *                      which runs the SAME DraftPro blueprint machinery the
+ *                      drafting pipeline uses and saves a DRAFT document
+ *                      (source 'automation', requiresReview) to the matter,
+ *                      notifying the team. The model fills prose slots; it
+ *                      never sends, files or shares anything. Outcome
+ *                      "scheduled_document"; an unsupported template alias
+ *                      is an honest ledger row + error event.
  *
  * IDEMPOTENCY (the hard contract, same as the Atrium engine):
  *   Every dispatch writes an automation_dispatch_log ledger row keyed
@@ -67,15 +71,16 @@
 
 import { internalMutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { renderMergeFields } from "./automationEngine";
 import { requireStaffCaller } from "./callerAuth";
-import { withCronReporting } from "./observability";
+import { withCronReporting, logError } from "./observability";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Types + pure helpers (exported for unit tests)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The eight trigger types this engine executes. */
+/** The trigger types this engine executes (Workflow Intelligence 2026-12-17: +7 lifecycle triggers). */
 export const RULE_TRIGGER_TYPES = [
   "matter_stage_change",
   "matter_created",
@@ -85,6 +90,14 @@ export const RULE_TRIGGER_TYPES = [
   "task_overdue",
   "document_uploaded",
   "client_onboarding_incomplete",
+  "matter_closed",
+  "matter_reopened",
+  "task_completed",
+  "lead_converted",
+  "invoice_issued",
+  "tenancy_allocated",
+  "tenancy_renewed",
+  "tenancy_ended",
 ] as const;
 
 export type RuleTriggerType = (typeof RULE_TRIGGER_TYPES)[number];
@@ -108,6 +121,8 @@ const norm = (v: string | null | undefined) => (v || "").trim().toLowerCase();
  *   matter_stage_change  → exact stage name (case-insensitive)
  *   event_created        → 'any' | substring of the event type (hearing/deadline/meeting)
  *   task_overdue         → 'any' | exact priority name (High/Medium/Low)
+ *   task_completed       → 'any' | exact priority name (same vocabulary as task_overdue)
+ *   tenancy_ended        → 'any' | substring of the end reason (move_out/terminated/renewed)
  *   document_uploaded    → 'any' | 'client_portal' (matches documents.source)
  *   everything else      → 'any' (value ignored)
  */
@@ -129,7 +144,12 @@ export function ruleTriggerMatches(
       // custom event-type names.
       return have.includes(want);
     case "task_overdue":
+    case "task_completed":
       return want === have;
+    case "tenancy_ended":
+      // 'move_out' matches "move_out"; 'terminated' matches
+      // "terminated_by_landlord". Substring stays forgiving.
+      return have.includes(want);
     case "document_uploaded":
       return want === have;
     default:
@@ -175,7 +195,7 @@ export interface RuleLike {
 /** Entity snapshot handed to the dispatcher — one field per trigger family. */
 export interface RuleEventContext {
   triggerType: RuleTriggerType;
-  /** triggerValue discriminator (new stage / event type / task priority / doc source) */
+  /** triggerValue discriminator (new stage / event type / task priority / doc source / end reason) */
   value?: string | null;
   entityId: string;
   matter?: {
@@ -186,7 +206,7 @@ export interface RuleEventContext {
     clientId?: string | null;
     assignedUsers?: string[];
   } | null;
-  lead?: { name?: string | null; email?: string | null } | null;
+  lead?: { name?: string | null; email?: string | null; phone?: string | null } | null;
   event?: { title?: string | null; type?: string | null; matterId?: string | null } | null;
   document?: { title?: string | null; source?: string | null; matterId?: string | null; uploadedBy?: string | null } | null;
   invoice?: {
@@ -198,6 +218,14 @@ export interface RuleEventContext {
     clientEmail?: string | null;
   } | null;
   task?: { title?: string | null; priority?: string | null; dueDate?: string | null; matterId?: string | null } | null;
+  /** Workflow Intelligence: tenancy snapshots (Atrium lifecycle triggers). */
+  tenancy?: {
+    unitKey?: string | null;
+    unitLabel?: string | null;
+    tenantName?: string | null;
+    endReason?: string | null;
+    propertyName?: string | null;
+  } | null;
 }
 
 /** Build the merge-var map for one event (pure — exported for tests). */
@@ -208,7 +236,7 @@ export function ruleMergeVars(
 ): Record<string, unknown> {
   return {
     firm_name: firmName || "your firm",
-    client_name: clientName,
+    client_name: clientName || e.tenancy?.tenantName || null,
     matter_title: e.matter?.title || null,
     matter_type: e.matter?.type || null,
     matter_stage: e.matter?.stage || (e.triggerType === "matter_stage_change" ? e.value : null),
@@ -219,6 +247,11 @@ export function ruleMergeVars(
     event_type: e.event?.type || (e.triggerType === "event_created" ? e.value : null),
     lead_name: e.lead?.name || null,
     task_title: e.task?.title || null,
+    // Workflow Intelligence: tenancy merge fields (Atrium lifecycle rules).
+    tenant_name: e.tenancy?.tenantName || null,
+    unit_label: e.tenancy?.unitLabel || e.tenancy?.unitKey || null,
+    property_name: e.tenancy?.propertyName || null,
+    end_reason: e.tenancy?.endReason || null,
   };
 }
 
@@ -537,14 +570,43 @@ export async function dispatchRulesForEvent(
           outcomes.push(payload.channel === "email" ? "enqueued_email" : "enqueued_whatsapp");
           result.messagesEnqueued++;
         } else if (action.type === "generate_document") {
-          // Honest non-execution — visible in the activity log, never silent.
-          outcomes.push("skipped_unsupported");
+          // Workflow Intelligence (2026-12-17): generate_document is now
+          // REAL — it schedules the blueprint document action (the same
+          // DraftPro AST machinery the drafting pipeline uses) which saves a
+          // DRAFT requiring review to the matter and notifies the team.
+          // Deterministic boundary: the model fills prose slots; it never
+          // decides to send, file or share anything.
+          ctx.scheduler.runAfter(0, internal.automationDocuments.generateDocumentFromRule, {
+            firmId,
+            ruleId,
+            ruleName: String(rule.name || "Automation rule"),
+            entityId: event.entityId,
+            triggerType: event.triggerType,
+            matterId: event.matter?.id || event.task?.matterId || event.event?.matterId || event.document?.matterId || event.invoice?.matterId || undefined,
+            templateId: String(action.templateId || ""),
+            title: action.documentTitle ? String(action.documentTitle) : undefined,
+          });
+          outcomes.push("scheduled_document");
         }
       } catch (err: any) {
         console.warn(
           `[automationRules] action failed (rule ${ruleId}, ${action.type} on ${event.triggerType}/${event.entityId}):`,
           err?.message,
         );
+        // Workflow Intelligence: failures reach error_events (the ALOA X
+        // watchdog + admin surfaces) — never console-only again.
+        try {
+          await logError(ctx, {
+            scope: "automation",
+            name: "automationRules:action",
+            error: err,
+            severity: "warning",
+            firmId,
+            context: { ruleId, actionType: String(action.type || ""), triggerType: event.triggerType, entityId: event.entityId },
+          });
+        } catch (logErr: any) {
+          console.warn("[automationRules] error_events write failed:", logErr?.message);
+        }
         outcomes.push("error");
       }
     }
@@ -733,6 +795,20 @@ export const runRuleEngineSweep = internalMutation({
         }
       } catch (err: any) {
         console.warn(`[ruleEngineSweep] firm ${firmId} failed:`, err?.message);
+        // Workflow Intelligence: sweep failures reach error_events — a firm
+        // with a broken rule set is now visible to the watchdog, not silent.
+        try {
+          await logError(ctx, {
+            scope: "automation",
+            name: "automationRules:sweep",
+            error: err,
+            severity: "warning",
+            firmId,
+            context: { phase: "ruleEngineSweep" },
+          });
+        } catch (logErr: any) {
+          console.warn("[ruleEngineSweep] error_events write failed:", logErr?.message);
+        }
       }
     }
     console.log(`[ruleEngineSweep] firms=${firms.length} rulesEvaluated=${rulesEvaluated} triggered=${triggered} at=${nowIso}`);

@@ -165,6 +165,18 @@ const config: Config = {
                         // construction: same var, same value, every theme. The old
                         // shadcn `muted` entry (hsl(var(--muted)) — var never
                         // defined, zero usages) was repurposed into this layer.
+                        //
+                        // BRAND HIERARCHY (Unified Pass 2026-12-15, documented
+                        // without changing any active hex): PracticePro (parent)
+                        // = emerald green; Vega = royal/navy blue #1E3A8A-#2563EB
+                        // (the Seal register below); Atrium = warm amber-orange
+                        // LOGO (#EAB308 tile / #F59E0B / #D97706 family) with
+                        // deliberately EMERALD-green UI highlights — Atrium's
+                        // buttons and active accents wear the parent's green so
+                        // the suite reads as one family at UI scale; Komplete =
+                        // amber + royal blue in its ICON MARK ONLY (the Twin
+                        // Coins — resolved hex in public/brand/komplete/
+                        // favicon.svg + ProductMarks.tsx, never here).
                         // NOTE: a Tailwind color key serves every utility prefix
                         // (text-/bg-/border-), so border roles get DISTINCT key
                         // names (hairline/edge) that alias the --border-* vars —

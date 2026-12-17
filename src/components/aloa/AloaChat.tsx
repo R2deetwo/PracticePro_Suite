@@ -38,10 +38,12 @@ import {
     buildAiAuditPayload,
 } from '../../utils/aiTrust';
 import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCitationLegend } from './TrustSignals';
+import { AI_CONFIG } from '../../utils/aiUtils';
 import { draftSessionKey, loadDraftSession, saveDraftSession } from '../../utils/draftSession';
 import { setPendingDraft } from '../../utils/draftContentStore';
 import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
 import { saveAloaSession } from '../../utils/aloaSession';
+import { mergeAloaHistory, stripMergeInternals, STALE_TURN_MS } from '../../utils/aloaMessageMerge';
 import { shouldBlockToolCall } from '../../utils/intentGate';
 import { DocumentPacket, PacketDraftResult, normalizePacketArgs, buildPacketDraftPrompt, packetDocDraftKey, packetDocDraftUrl, mentionsDocumentSet } from '../../utils/documentPacket';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
@@ -49,6 +51,15 @@ import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../.
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
 import { buildJurisdictionalReasoning } from '../../utils/jurisdictionConfig';
 import { runComplianceGate } from '../../legal/complianceGate';
+// PHASE C (ALOA audit §6/§174): the five Blueprint engines — dead code at
+// audit time, now the executors behind the engines-as-tools declarations
+// (gated by ASSISTANT_ENGINE_ACCESS in geminiService; ARIA never receives
+// the declarations and this executor double-checks the product).
+import { computeScFilingPosition } from '../../legal/courtRules';
+import { computeFrepTimeline } from '../../legal/frep';
+import { computeGarnisheePlan, computeFifaPlan, computeCommittalPlan, computePostJudgmentInterest } from '../../legal/enforcement';
+import { stripArgumentativeContent } from '../../legal/affidavits';
+import { checkLawyerFilingCompliance } from '../../legal/ethics';
 import { verifyCitation } from '../../legal/citations/verificationHarness';
 import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioContext';
 import { JurisdictionCard } from './JurisdictionCard';
@@ -118,10 +129,10 @@ const SendIcon = () => (
 // control). The current model is shown; every option is listed with its
 // description. Pure presentational, built on the ui/Button primitive.
 const MODEL_OPTIONS: { value: 'auto' | 'flash' | 'pro' | 'research'; label: string; description: string }[] = [
-    { value: 'auto', label: 'Auto', description: 'AI chooses the best mode for each query' },
+    { value: 'auto', label: 'Auto', description: 'AI picks Flash or Pro per query' },
     { value: 'flash', label: 'Flash', description: 'Fast responses for quick questions' },
-    { value: 'pro', label: 'Pro', description: 'Deeper analysis with the most capable model' },
-    { value: 'research', label: 'Research', description: 'Multi-step reasoning, citations, and jurisdiction detection' },
+    { value: 'pro', label: 'Pro', description: 'Deeper analysis, most capable model' },
+    { value: 'research', label: 'Research', description: 'Multi-step reasoning + citations' },
 ];
 
 const ModelMenu: React.FC<{
@@ -160,7 +171,11 @@ const ModelMenu: React.FC<{
                 open={open}
                 onClose={() => setOpen(false)}
                 align="start"
-                minWidth={256}
+                minWidth={240}
+                // ROUND 55 (owner report: the selector ballooned across a
+                // phone screen): cap the panel width — descriptions wrap
+                // instead of stretching the menu edge-to-edge.
+                maxWidth={280}
                 ariaLabel="AI mode"
             >
                 <MenuLabel>AI mode</MenuLabel>
@@ -209,6 +224,13 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
 
     // Convex Hooks
     const saveMessageMutation = useMutation(api.myFunctions.saveAloaMessage);
+    // PHASE R (2026-12-17): persisted turn lifecycle — early-insert assistant rows
+    // (status streaming) and patch each transition (completed | failed), so a
+    // remount or page refresh renders an honest in-flight/interrupted state
+    // instead of silently showing an unanswered question. truncateAloaMessages
+    // makes Regenerate / Edit-and-resend durable (no reload resurrection).
+    const updateAloaMessageMutation = useMutation(api.myFunctions.updateAloaMessage);
+    const truncateAloaMessagesMutation = useMutation(api.myFunctions.truncateAloaMessages);
     // ── AI OUTPUT AUDIT (Item 3) — every finalized AI response is logged to
     // the firm-scoped ai_output_logs table: assistant, model, confidence,
     // citation coverage, bounded preview. Fire-and-forget: auditing must
@@ -244,6 +266,26 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             ? { firmId, dismissed: false, limit: 10, sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email ?? undefined }
             : 'skip'
     );
+
+    // ─── WORKFLOW INTELLIGENCE: APPROVED AGENT KNOWLEDGE ────────────────
+    // Until now only the server drafting pipeline read the knowledge system;
+    // chat ignored it entirely. Fetch this agent's approved, authority-ranked
+    // knowledge (sanitised server-side against prompt injection) and inject
+    // it into the system instruction. Failure degrades to plain chat.
+    const agentKeyForKnowledge = isAtrium ? 'aria' : 'aloa';
+    const knowledgeQuery = useQuery(
+        api.knowledgeSystem.getAgentKnowledge,
+        firmId && bearerToken
+            ? {
+                agentKey: agentKeyForKnowledge,
+                product: isAtrium ? 'atrium' : 'vega',
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser?.email ?? undefined,
+                maxItems: 8,
+            }
+            : 'skip'
+    );
+    const knowledgeContext = (knowledgeQuery as any)?.rendered ?? null;
 
     // ─── TASK 64 — ACCOUNT / TIER / ONBOARDING AWARENESS ─────────────────
     // The user asked ALOA for help with Getting Started and got nothing
@@ -320,6 +362,18 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             addToast('Insight dismissed.', { type: 'info' });
         } catch (e) {
             console.warn('[Dismiss Insight] failed:', e);
+        }
+    };
+
+    // Workflow Intelligence (2026-12-17): "Remind me later" is a REAL snooze
+    // now — the insight hides for the window (server-side snoozedUntil) and
+    // resurfaces on its own, instead of a fake dismiss-and-forget.
+    const handleSnoozeInsight = async (insightId: string) => {
+        try {
+            await dismissInsightMutation({ insightId: insightId as any, snoozeMinutes: 120, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined });
+            addToast('Snoozed for 2 hours — it will come back on its own.', { type: 'info' });
+        } catch (e) {
+            console.warn('[Snooze Insight] failed:', e);
         }
     };
 
@@ -573,14 +627,6 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         openEditorRef.current = openEditor;
     }, [openModal, navigateTo, openEditor, onClosePanel]);
 
-    useEffect(() => {
-        // §2.2 (Round 24): with an EMPTY thread there is nothing to pin to —
-        // keep the empty state anchored at its greeting instead of letting
-        // this scroll cut the top off on tall layouts.
-        if (messages.length === 0) return;
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages, isLoading]);
-
     // ─── Scroll-to-top and scroll-to-bottom ──────────────────────────────
     // Track scroll position to show/hide the floating buttons. When the
     // user is at the top, show "scroll to bottom". When at the bottom,
@@ -603,57 +649,74 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
 
-    // Load messages for active conversation
+    // ─── PHASE R: REACTIVE SERVER HISTORY (replaces the one-shot load effect)
+    // The old effect fetched history once per conversation switch with
+    // `convex.query` and setMessages(history...) — an async overwrite that
+    // raced the live stream (a fetch started before a response landed would
+    // clobber the streaming placeholder on resolution, after which every
+    // chunk mapped onto a message id that no longer existed — "thinks
+    // forever then nothing", "visible only after navigating away and back").
+    // The reactive useQuery instead MERGES into the optimistic layer (see
+    // mergeAloaHistory): server completions arrive live, conversation
+    // switches swap rows automatically, and the stale-overwrite race is
+    // structurally impossible.
+    // PHASE A residual (audit §12): paginated reactive history — the newest
+    // window loads first; "Load earlier messages" (rendered above the
+    // thread) raises the window. The merge is id-keyed so a capped window
+    // never corrupts optimistic rows; the limit resets on conversation
+    // switch.
+    const [historyLimit, setHistoryLimit] = useState(80);
+    useEffect(() => { setHistoryLimit(80); }, [activeConversationId]);
+    const serverHistory = useQuery(api.myFunctions.getAloaMessages,
+        activeConversationId
+            ? { conversationId: activeConversationId, limit: historyLimit, sessionToken: (bearerToken ?? undefined) }
+            : 'skip');
+    // A full window means older rows may exist (the query clamps at 500).
+    const mayHaveOlderMessages = (serverHistory?.length ?? 0) >= historyLimit;
+
+    // Re-render ticker so orphaned live rows (status streaming/queued, their
+    // generating process died with a page refresh) resolve into honest
+    // failed cards even when nothing else re-renders. 30 s cadence — the
+    // resolution deadline is STALE_TURN_MS (130 s).
+    const [, setMergeTick] = useState(0);
     useEffect(() => {
-        if (!activeConversationId) {
-            // No active conversation — clear messages so the empty state shows
-            setMessages([]);
-            return;
-        }
-        // Don't reload if we're actively generating (optimistic UI).
-        //
-        // TASK 63 FIX: the old guard only checked this INSTANCE's
-        // isGeneratingRef — which resets to false every time the panel
-        // unmounts/remounts (close+reopen, editor-mode transitions, auth
-        // re-render flickers). A remount during an in-flight AI request
-        // re-fetched server history and WIPED the optimistic messages; the
-        // response then mapped over a list that no longer contained the
-        // stream placeholder and was silently dropped ("message disappears
-        // and does not send"). The GLOBAL queue is a module-level singleton
-        // that survives remounts — if it's still working (or has queued
-        // tasks), the optimistic UI must be preserved.
-        const queueBusy = aiQueueRef.current.isProcessing || aiQueueRef.current.pendingCount > 0;
-        if ((isGeneratingRef.current || queueBusy) && messages.length > 0) return;
+        const t = setInterval(() => setMergeTick(x => (x + 1) % 100000), 30_000);
+        return () => clearInterval(t);
+    }, []);
 
-        let cancelled = false;
+    const displayMessages = React.useMemo(
+        () => mergeAloaHistory(serverHistory, messages as any[], {
+            conversationId: activeConversationId,
+            now: Date.now(),
+        }),
+        // `serverHistory` identity changes on every server transition;
+        // `messages` on every optimistic update. Both re-merge deterministically.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [serverHistory, messages, activeConversationId, bearerToken],
+    );
 
-        const loadMessages = async () => {
-            if (cancelled) return;
-            setIsLoading(true);
-            try {
-                const history = await convex.query(api.myFunctions.getAloaMessages, { conversationId: activeConversationId, sessionToken: (bearerToken ?? undefined) });
-                if (cancelled) return;
-                if (history && history.length > 0) {
-                    setMessages(history.map((m: any) => ({
-                        ...m,
-                        id: m.id || m._id
-                    })));
-                } else {
-                    setMessages([]);
-                }
-            } catch (err) {
-                if (cancelled) return;
-                console.error("Failed to load conversation history:", err);
-                addToast('Could not load conversation history.', { type: 'error' });
-            } finally {
-                if (!cancelled) setIsLoading(false);
-            }
-        };
+    /** PHASE R: strip undefined values from a server patch — Convex patch
+     *  rejects undefined fields; we only ever send present ones. */
+    const cleanPatch = useCallback((p: Record<string, any>): Record<string, any> =>
+        Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Record<string, any>,
+    []);
 
-        loadMessages();
+    /** The optimistic layer, tagged with the conversation it belongs to.
+     *  PHASE R: conversation switches no longer wipe the in-flight turn —
+     *  the merge keeps entries scoped to the conversation they were sent in,
+     *  so switching away and back mid-stream shows the live progress. */
+    const tagOptimistic = useCallback((entries: AloaMessage[], convId: string | null): any[] =>
+        entries.map(e => ({ ...(e as any), __convId: convId })),
+    []);
 
-        return () => { cancelled = true; };
-    }, [activeConversationId, convex, setMessages, setIsLoading, addToast]);
+    // §2.2 (Round 24): with an EMPTY thread there is nothing to pin to —
+    // keep the empty state anchored at its greeting instead of letting
+    // this scroll cut the top off on tall layouts. (PHASE R: fires on the
+    // merged view, so server-side completions also scroll into view.)
+    useEffect(() => {
+        if (displayMessages.length === 0) return;
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [displayMessages, isLoading]);
 
     // ─── DRAFT RESTORE ON CONVERSATION SWITCH ─────────────────────────────
     // When the user switches to a different conversation (or starts a new chat),
@@ -777,15 +840,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
 
         const fid = currentUser?.firmId || coreState?.firmDetails?.id || '';
         const draftKey = packetDocDraftKey(packet, docIndex);
-        const draftUrl = packetDocDraftUrl(draftKey, doc.name);
-
-        // Facts from the conversation — the parties/dates/amounts the user
-        // actually gave. Last 6 user messages, newest last.
-        const conversationContext = messages
+        const conversationContext = displayMessages
             .filter(m => m.role === 'user' && typeof m.content === 'string' && (m.content as string).trim())
             .slice(-6)
             .map(m => (m.content as string).trim())
             .join('\n');
+        const draftUrl = packetDocDraftUrl(draftKey, doc.name);
 
         // ─── FIRM RESEARCH KNOWLEDGE (2026-09-24) ─────────────────────
         // Playbooks learned from past WEB RESEARCH for similar jobs —
@@ -890,7 +950,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         // 3. Same rich, packet-aware prompt as the live path — plus the
         //    firm's research playbooks (learned from the web, never from
         //    user data).
-        const conversationContext = messages
+        const conversationContext = displayMessages
             .filter(m => m.role === 'user' && typeof m.content === 'string' && (m.content as string).trim())
             .slice(-6)
             .map(m => (m.content as string).trim())
@@ -1026,7 +1086,50 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             }
 
             try {
-                if (name === 'query_firm_data') {
+                if (name === 'get_workflow_history') {
+                    // Workflow Intelligence (2026-12-17): the AI reads the
+                    // firm's workflow_events orchestration ledger — the same
+                    // execution history the Automation Studio timeline shows
+                    // — so its "what has happened on this matter?" answers
+                    // cite recorded transitions, not guesswork. READ-ONLY:
+                    // this tool never mutates anything (intentGate treats it
+                    // as safe).
+                    const matterId = String(args.matterId || '');
+                    if (!matterId) {
+                        toolOutput = { error: 'No matterId provided. Resolve the matter with query_firm_data first.' };
+                        feedbackMessage = 'I need to find the matter first.';
+                    } else {
+                        try {
+                            const rows: any[] = await convex.query(api.workflowEvents.getWorkflowEvents, {
+                                firmId,
+                                entityType: 'matter',
+                                entityId: matterId,
+                                limit: Math.max(1, Math.min(100, Number(args.limit) || 30)),
+                                sessionToken: (bearerToken ?? undefined) || undefined,
+                                userEmail: currentUser?.email ?? undefined,
+                            });
+                            const timeline = (rows || []).map((r) => ({
+                                type: r.type,
+                                title: r.title || null,
+                                detail: r.detail || null,
+                                actor: r.actorName || null,
+                                at: r.createdAt ? new Date(Number(r.createdAt)).toISOString() : null,
+                            }));
+                            toolOutput = {
+                                matterId,
+                                count: timeline.length,
+                                events: timeline,
+                                note: 'Recorded lifecycle transitions, newest first. Cite only these; if empty, the matter has no recorded transitions yet.',
+                            };
+                            feedbackMessage = timeline.length
+                                ? `Fetched ${timeline.length} recorded transitions for this matter.`
+                                : 'No recorded transitions for this matter yet.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'Could not read the workflow history.' };
+                            feedbackMessage = 'Could not read the workflow history.';
+                        }
+                    }
+                } else if (name === 'query_firm_data') {
                     const query = (args.query || '').toLowerCase();
                     const category = args.category || 'all';
                     const results: any = { tasks: [], notes: [], matters: [], documents: [] };
@@ -1138,6 +1241,24 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         }
                     }
 
+                } else if (name === 'tax_compliance_preflight') {
+                    try {
+                        const firmId = currentUser?.firmId || coreState?.firmDetails?.id || '';
+                        const summary = await convex.query(api.taxCompliance.getTaxPreflightSummary, {
+                            firmId,
+                            sessionToken: (bearerToken ?? undefined) || undefined,
+                            userEmail: currentUser?.email,
+                        });
+                        toolOutput = {
+                            summary,
+                            note: 'Completeness checks only: do not calculate tax, infer statutory treatment, approve credits, or claim liability.',
+                        };
+                        feedbackMessage = 'Checking tax-record completeness…';
+                    } catch (err: any) {
+                        toolOutput = { error: err?.message || 'The tax-compliance preflight failed.' };
+                        feedbackMessage = `I couldn't check tax-record completeness just now: ${err?.message || 'the query failed'}. I will not estimate tax or infer a liability.`;
+                    }
+
                 } else if (name === 'run_legal_compliance_check') {
                     // ── ALOA LEGAL ENGINE — deterministic control plane ──
                     // The compliance gate is the ONLY legitimate source of
@@ -1186,6 +1307,104 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             belief.status === 'VERIFIED'
                                 ? 'Citation verified against the corpus.'
                                 : 'Citation could NOT be verified — I will say so plainly rather than rely on it.';
+                    }
+                } else if (name === 'check_sc_filing_window') {
+                    // PHASE C — the SC filing ladder, deterministic + cited.
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            toolOutput = { position: computeScFilingPosition({
+                                prescribedPeriodDays: Number(args.prescribedPeriodDays),
+                                originalDueDate: String(args.originalDueDate || ''),
+                                extensionsUsed: ([0, 1, 2, 3].includes(Number(args.extensionsUsed)) ? Number(args.extensionsUsed) : 0) as 0 | 1 | 2 | 3,
+                                appealAgainstDeathSentence: args.appealAgainstDeathSentence === true,
+                            }) };
+                            feedbackMessage = 'Supreme Court filing-window position computed — quoting the rule ladder with citations.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The filing-window computation failed.' };
+                            feedbackMessage = 'I could not compute the filing window from those inputs — say so and ask for the correct dates.';
+                        }
+                    }
+                } else if (name === 'compute_frep_timeline') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            toolOutput = { timeline: computeFrepTimeline({
+                                filingDate: String(args.filingDate || ''),
+                                servedOn: args.servedOn ? String(args.servedOn) : undefined,
+                            }) };
+                            feedbackMessage = 'FREP urgent-track calendar computed — every step carries its due date and citation.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The FREP timeline computation failed.' };
+                            feedbackMessage = 'I could not compute the FREP timeline from those dates — say so and ask for the filing date.';
+                        }
+                    }
+                } else if (name === 'plan_enforcement') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            const kind = String(args.kind || '');
+                            if (kind === 'garnishee') {
+                                if (!args.nisiServedOn) throw new Error('The garnishee chain needs the date the order nisi was served (nisiServedOn).');
+                                toolOutput = { plan: computeGarnisheePlan({ nisiServedOn: String(args.nisiServedOn) }) };
+                            } else if (kind === 'fifa') {
+                                if (!args.attachedOn) throw new Error('The FiFa chain needs the attachment date (attachedOn).');
+                                toolOutput = { plan: computeFifaPlan({ attachedOn: String(args.attachedOn), immovable: args.immovable === true }) };
+                            } else if (kind === 'committal') {
+                                if (!args.form48ServedOn) throw new Error('The committal chain needs the Form 48 service date (form48ServedOn).');
+                                toolOutput = { plan: computeCommittalPlan({ form48ServedOn: String(args.form48ServedOn), form49ServedOn: args.form49ServedOn ? String(args.form49ServedOn) : undefined }) };
+                            } else {
+                                throw new Error("Pick an enforcement route: 'garnishee', 'fifa' or 'committal'.");
+                            }
+                            feedbackMessage = 'Enforcement chain computed — every step, form and statutory gate, with citations.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The enforcement plan failed.' };
+                            feedbackMessage = `I could not plan that enforcement route: ${err?.message || 'the inputs were incomplete.'} Ask for the missing date.`;
+                        }
+                    }
+                } else if (name === 'compute_post_judgment_interest') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            const naira = Number(args.judgmentDebtNaira);
+                            const days = Number(args.days);
+                            if (!Number.isFinite(naira) || naira < 0) throw new Error('The judgment debt must be a non-negative number of naira.');
+                            if (!Number.isInteger(days) || days < 0) throw new Error('Days must be a non-negative whole number.');
+                            toolOutput = { interest: computePostJudgmentInterest({ judgmentDebtKobo: Math.round(naira * 100), days }) };
+                            feedbackMessage = 'Post-judgment interest computed in exact kobo at the statutory 10% — never estimated.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The interest computation failed.' };
+                            feedbackMessage = `I could not compute the interest: ${err?.message || 'the inputs were not valid numbers.'}`;
+                        }
+                    }
+                } else if (name === 'strip_argumentative_content') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            const text = typeof args.text === 'string' ? args.text : '';
+                            if (!text.trim()) throw new Error('No affidavit text provided to scan.');
+                            toolOutput = { stripped: stripArgumentativeContent(text) };
+                            feedbackMessage = 'Affidavit text scanned against the Evidence Act — argumentative content stripped, never silently.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The affidavit scan failed.' };
+                            feedbackMessage = 'I could not scan the affidavit text — say so rather than editing the deponent\'s facts yourself.';
+                        }
+                    }
+                } else if (name === 'check_lawyer_filing_readiness') {
+                    if (isAtrium) { toolOutput = { error: 'Legal-engine tools are ALOA-only.' }; }
+                    else {
+                        try {
+                            toolOutput = { verdict: checkLawyerFilingCompliance({
+                                lawyerName: String(args.lawyerName || ''),
+                                hasStampAndSeal: args.hasStampAndSeal === true,
+                                hasNinOnFile: args.hasNinOnFile === true,
+                                cpdHoursThisYear: Number(args.cpdHoursThisYear) || 0,
+                            }) };
+                            feedbackMessage = 'Filing-readiness gate run — stamp, seal, NIN and CPD, each with its rule citation.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The filing-readiness check failed.' };
+                            feedbackMessage = 'I could not run the filing-readiness gate — say so and ask for the lawyer\'s records.';
+                        }
                     }
                 } else {
                     const mappedAction = mapToolToModal(name, args);
@@ -1836,7 +2055,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         }
     };
 
-    const handleSend = async (overrideContent?: string, opts?: { isRetry?: boolean }) => {
+    const handleSend = async (overrideContent?: string, opts?: { isRetry?: boolean; retryOfMessageId?: string }) => {
         const content = overrideContent ?? textInput;
         if (!content.trim() && pendingAttachments.length === 0) return;
 
@@ -1928,7 +2147,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         const { stripPIIWithReport, toPersistablePiiReport } = await import('../../utils/aiUtils');
         const piiResult = stripPIIWithReport(content);
 
-        const userMessagesCount = messages.filter(m => m.role === 'user').length;
+        const userMessagesCount = displayMessages.filter(m => m.role === 'user').length;
         if (isDemo && userMessagesCount >= 5) {
             setMessages(prev => [...prev, {
                 id: uuidv4(),
@@ -1948,30 +2167,48 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             return;
         }
 
+        // ─── PHASE R: TURN IDENTITY ──────────────────────────────────────
+        // A turn = one user question + its assistant response rows, linked by
+        // turnId. A Retry REUSES the failed turn's message id and server row
+        // (patched back to streaming) — no new user message is appended and
+        // no duplicate question is ever saved.
+        const isTurnRetry = !!opts?.retryOfMessageId;
+        const turnId = uuidv4();
+        const streamMsgId = isTurnRetry ? opts!.retryOfMessageId! : uuidv4();
+
         const newUserMsg: AloaMessage = {
             id: uuidv4(),
             role: 'user',
             content: content.trim() || '(attachment)',
             attachments: pendingAttachments.length > 0 ? pendingAttachments.map(a => a.storageId) : undefined,
             attachmentNames: pendingAttachments.length > 0 ? pendingAttachments.map(a => a.name) : undefined,
-        };
+        } as any;
 
-        // ─── OPTIMISTIC UI ──────────────────────────────────────────────
-        // Paired UUIDs: the user message and the (empty) model response
-        // card are created together. The input tray clears instantly for
-        // responsive feedback. The actual AI call is enqueued below.
-        const streamMsgId = uuidv4();
-        // Store PII result on the user message so PIIShieldBadge can render.
-        // V1-D (AI privacy truth): the persisted record carries MASKED
-        // previews only — the original values exist solely in the in-memory
-        // scan and are never saved with the message row (saveAloaMessage
-        // spreads this object into the aloaMessages table). When the message
-        // carries attachments, the flag tells the badge to render the honest
-        // caveat: extracted attachment text is redacted, image/scanned files
-        // are transmitted for analysis as-is.
-        (newUserMsg as any).piiResult = piiResult.totalStripped > 0 ? toPersistablePiiReport(piiResult) : undefined;
-        (newUserMsg as any).attachmentsTransmitted = (newUserMsg.attachments?.length ?? 0) > 0;
-        setMessages(prev => [...prev, newUserMsg, { id: streamMsgId, role: 'model', content: '' }]);
+        if (!isTurnRetry) {
+            // Store PII result on the user message so PIIShieldBadge can render.
+            // V1-D (AI privacy truth): the persisted record carries MASKED
+            // previews only — the original values exist solely in the in-memory
+            // scan and are never saved with the message row (saveAloaMessage
+            // spreads this object into the aloaMessages table). When the message
+            // carries attachments, the flag tells the badge to render the honest
+            // caveat: extracted attachment text is redacted, image/scanned files
+            // are transmitted for analysis as-is.
+            (newUserMsg as any).piiResult = piiResult.totalStripped > 0 ? toPersistablePiiReport(piiResult) : undefined;
+            (newUserMsg as any).attachmentsTransmitted = (newUserMsg.attachments?.length ?? 0) > 0;
+            (newUserMsg as any).turnId = turnId;
+            // PHASE R: tag ONLY the new optimistic entries with the conversation
+            // they were sent in (existing entries keep their own tags) — the
+            // reactive merge keeps other conversations' turns out of this view
+            // while an in-flight turn survives a switch.
+            setMessages(prev => [...prev, ...tagOptimistic([newUserMsg, { id: streamMsgId, role: 'model', content: '', turnId } as any], activeConversationId)] as any);
+        } else {
+            // Retry: replace the failed card IN PLACE with a fresh placeholder
+            // (same id → same server row; the merge overlay keeps it visible).
+            const retryConv = activeConversationId;
+            setMessages(prev => prev.map(m => m.id === streamMsgId
+                ? { ...(m as any), role: 'model', content: '', isError: undefined, errorDetails: undefined, status: 'streaming', statusUpdatedAt: Date.now(), turnId: (m as any).turnId || turnId, __convId: retryConv }
+                : m) as any);
+        }
         if (!overrideContent) {
             setTextInput('');
             draftByConversationRef.current[activeConversationId || '__new__'] = '';
@@ -2053,7 +2290,13 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
 
         // Capture context values at enqueue time so they don't drift
         // if the user sends another message while this is queued.
-        const capturedMessages = [...messages, newUserMsg];
+        // PHASE R: the payload builds from the MERGED view (server history +
+        // optimistic), so a turn sent after a remount includes the rows the
+        // old one-shot fetch would have missed; merge-internal fields are
+        // stripped before the payload leaves the component.
+        const capturedMessages = isTurnRetry
+            ? displayMessages.filter(m => m.id !== streamMsgId).map(m => stripMergeInternals(m as any))
+            : [...displayMessages.map(m => stripMergeInternals(m as any)), stripMergeInternals(newUserMsg as any) as any];
 
         // ── 2026-11-20 (owner spec): SHORT FOLLOW-UPS AFTER A FAILED TURN ──
         // "Well??", "And?", "So?" right after an unanswered/errored turn must
@@ -2064,10 +2307,11 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         // what the user typed.
         const NUDGE_RE = /^(?:well+|so+|and+|yes|yeah|please|go\s+on|continue|answer|respond|reply|hmm+|\?+)[\s?!.]*$/i;
         const trimmedContent = content.trim();
-        const lastStateMsg = messages[messages.length - 1];
+        const lastStateMsg = displayMessages[displayMessages.length - 1];
         const lastWasError = !!lastStateMsg && (lastStateMsg as any).role === 'model' && !!(lastStateMsg as any).isError;
         const lastWasUnansweredUser = !!lastStateMsg && (lastStateMsg as any).role === 'user';
         const isNudgeAfterFailure =
+            !isTurnRetry &&
             trimmedContent.length > 0 &&
             trimmedContent.length <= 12 &&
             NUDGE_RE.test(trimmedContent) &&
@@ -2076,7 +2320,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         if (isNudgeAfterFailure) {
             // Find the unanswered question: the last user message BEFORE the
             // nudge (skipping error cards).
-            const priorUser = [...messages].reverse().find(m => m.role === 'user' && typeof m.content === 'string' && m.content.trim());
+            const priorUser = [...displayMessages].reverse().find(m => m.role === 'user' && typeof m.content === 'string' && m.content.trim());
             const priorText = typeof priorUser?.content === 'string' ? priorUser.content.trim().slice(0, 600) : '';
             aiPayloadMessages = [...capturedMessages];
             aiPayloadMessages[aiPayloadMessages.length - 1] = {
@@ -2106,6 +2350,9 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                 title: i.title,
                 body: i.body,
             })) ?? null,
+            // WORKFLOW INTELLIGENCE (2026-12-17): the firm's approved agent
+            // knowledge rides into every chat turn (see the query above).
+            knowledgeContext,
             // TASK 64 — account/tier/onboarding awareness (see the builder
             // above): the assistant knows the product, plan, trial state and
             // the exact remaining Getting Started steps, and can offer to
@@ -2121,6 +2368,14 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         // which causes "Application Error" and a full app reset.
         // The onError handler already deals with errors — the .catch()
         // just silently swallows the promise rejection.
+        // PHASE R: taskCtx carries the turn's server-side anchors across the
+        // execute/onError boundary — onError persists the failed card with the
+        // conversation the turn actually landed in (conversation creation may
+        // happen inside execute).
+        const taskCtx: { conversationId: string | null; userSaved: boolean | null } = {
+            conversationId: capturedActiveConvId,
+            userSaved: null,
+        };
         aiQueueRef.current.enqueue({
             id: streamMsgId,
             execute: async (signal: AbortSignal) => {
@@ -2160,6 +2415,15 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                 sessionToken: (bearerToken ?? undefined) || undefined
                             }));
                             setActiveConversationId(currentConvId);
+                            // PHASE R: re-tag the optimistic entries that were
+                            // tagged null (conversation didn't exist at send
+                            // time) so the reactive merge scopes them to the
+                            // conversation they actually landed in.
+                            setMessages(prev => prev.map(m => {
+                                const e = m as any;
+                                return (e.__convId === activeConversationId && (e.id === newUserMsg.id || e.id === streamMsgId || (e as any).turnId === turnId))
+                                    ? { ...e, __convId: currentConvId } : e;
+                            }) as any);
                             // Persist the new conversation ID immediately so
                             // it survives page reloads (the AloaProvider's
                             // session persistence uses this).
@@ -2170,14 +2434,145 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                 });
                             } catch { /* ignore */ }
                         }
-                        saveMessageMutation({
-                            conversationId: currentConvId!,
-                            firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
-                            userId: currentUser?.id,
-                            sessionToken: (bearerToken ?? undefined) || undefined,
-                            message: newUserMsg
-                        }).catch(reportSaveFailure(addToast));
+                        taskCtx.conversationId = currentConvId;
+
+                        // ─── PHASE R: PERSIST-ON-TRANSITION ─────────────
+                        // F1 fix: the user save is now AWAITED before any
+                        // generation starts (it was fire-and-forget — a
+                        // close/refresh mid-save silently lost the question,
+                        // leaving an unanswered turn with no record).
+                        // F2 fix: the assistant row is inserted EARLY with
+                        // status `streaming` (empty content) and patched at
+                        // every transition below, so an interrupted turn is
+                        // visible and resolvable after reload.
+                        if (!isTurnRetry) {
+                            try {
+                                await abortRace(saveMessageMutation({
+                                    conversationId: currentConvId!,
+                                    firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                    userId: currentUser?.id,
+                                    sessionToken: (bearerToken ?? undefined) || undefined,
+                                    message: stripMergeInternals(newUserMsg as any)
+                                }));
+                                taskCtx.userSaved = true;
+                            } catch (saveErr) {
+                                taskCtx.userSaved = false;
+                                reportSaveFailure(addToast)(saveErr as any);
+                                // The answer is still generated — the save is
+                                // retried once at finalize (see persistTurnArtifacts).
+                            }
+                            try {
+                                await abortRace(saveMessageMutation({
+                                    conversationId: currentConvId!,
+                                    firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                    userId: currentUser?.id,
+                                    sessionToken: (bearerToken ?? undefined) || undefined,
+                                    message: {
+                                        id: streamMsgId,
+                                        role: 'model',
+                                        content: '',
+                                        turnId,
+                                        status: 'streaming',
+                                        statusUpdatedAt: Date.now(),
+                                    }
+                                }));
+                            } catch (earlyErr) {
+                                // Non-fatal: finalize falls back to a full insert
+                                // when the patch finds no row.
+                                console.warn('[ALOA] early assistant row insert failed (finalize will fall back to insert):', (earlyErr as any)?.message);
+                            }
+                        } else {
+                            // Retry: the user row already exists. Reset the SAME
+                            // assistant row back to streaming (idempotent retry).
+                            try {
+                                await abortRace(updateAloaMessageMutation({
+                                    conversationId: currentConvId!,
+                                    userId: currentUser?.id,
+                                    sessionToken: (bearerToken ?? undefined) || undefined,
+                                    messageId: streamMsgId,
+                                    patch: { status: 'streaming', content: '', isError: false },
+                                }));
+                            } catch {
+                                try {
+                                    await saveMessageMutation({
+                                        conversationId: currentConvId!,
+                                        firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                        userId: currentUser?.id,
+                                        sessionToken: (bearerToken ?? undefined) || undefined,
+                                        message: { id: streamMsgId, role: 'model', content: '', turnId, status: 'streaming', statusUpdatedAt: Date.now() }
+                                    });
+                                } catch { /* finalize insert fallback covers it */ }
+                            }
+                        }
                     }
+
+                    // ─── PHASE R: TURN FINALIZER ─────────────────────────
+                    // F2/F3 fix: the response is no longer saved once,
+                    // fire-and-forget, after the full stream. The row created
+                    // early (status streaming) is PATCHED to its terminal
+                    // state — completed with full content, or failed with the
+                    // partial text / error card. Every artifact of the turn
+                    // survives aborts, timeouts and reloads.
+                    const persistTurnArtifacts = (modelMsg: AloaMessage) => {
+                        if (isDemo || !currentConvId) return;
+                        const finalizePatch = cleanPatch({
+                            content: modelMsg.content,
+                            status: 'completed',
+                            isError: false,
+                            modelUsed: modelMsg.modelUsed,
+                            modelRequested: (modelMsg as any).modelRequested,
+                            citations: (modelMsg as any).citations,
+                            aiConfidence: (modelMsg as any).aiConfidence,
+                            unverifiedCitations: (modelMsg as any).unverifiedCitations,
+                            interactiveForm: (modelMsg as any).interactiveForm,
+                            turnId,
+                        });
+                        void (async () => {
+                            try {
+                                const patched = await updateAloaMessageMutation({
+                                    conversationId: currentConvId!,
+                                    userId: currentUser?.id,
+                                    sessionToken: (bearerToken ?? undefined) || undefined,
+                                    messageId: streamMsgId,
+                                    patch: finalizePatch,
+                                });
+                                if (patched === null) {
+                                    // Row never made it (early insert failed) —
+                                    // full insert fallback so the response is never
+                                    // lost server-side.
+                                    await saveMessageMutation({
+                                        conversationId: currentConvId!,
+                                        firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                        userId: currentUser?.id,
+                                        sessionToken: (bearerToken ?? undefined) || undefined,
+                                        message: { ...modelMsg, turnId, status: 'completed', statusUpdatedAt: Date.now() }
+                                    });
+                                }
+                            } catch (patchErr: any) {
+                                console.warn('[ALOA] finalize patch failed — retrying once:', patchErr?.message);
+                                try {
+                                    await updateAloaMessageMutation({
+                                        conversationId: currentConvId!,
+                                        userId: currentUser?.id,
+                                        sessionToken: (bearerToken ?? undefined) || undefined,
+                                        messageId: streamMsgId,
+                                        patch: finalizePatch,
+                                    });
+                                } catch (retryErr: any) { reportSaveFailure(addToast)(retryErr); }
+                            }
+                        })();
+                        // F1 continuation: the awaited user save failed earlier —
+                        // retry it once now that the answer is in hand.
+                        if (taskCtx.userSaved === false && !isTurnRetry) {
+                            saveMessageMutation({
+                                conversationId: currentConvId!,
+                                firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                userId: currentUser?.id,
+                                sessionToken: (bearerToken ?? undefined) || undefined,
+                                message: stripMergeInternals(newUserMsg as any)
+                            }).catch(reportSaveFailure(addToast));
+                        }
+                    };
 
                     const { brain } = await import('../../services/brainService');
 
@@ -2265,7 +2660,17 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     };
 
                     // Determine the effective model (needed for auto web search below)
-                    const effectiveModel = preferredModel === 'auto' ? 'flash' : preferredModel;
+                    // ── ROUND 55 (owner report: "each mode behaves as intended
+                    // and doesn't silently fall back without clear reason"):
+                    // AUTO now actually CHOOSES instead of always riding
+                    // Flash — analytical intents (draft/review/compare/
+                    // research-class wording or a long brief) go to the Pro
+                    // tier; quick questions stay on Flash. The chosen route
+                    // is disclosed on the reply (the model badge).
+                    const AUTO_ANALYTICAL_RE = /\b(draft|analyse|analyz|review|compare|contrast|summar|research|jurisdiction|precedent|strategy|pleading|submission|opinion|memo|brief|verify|cross-check|arbitrat|mediat|procedur)\b/i;
+                    const effectiveModel = preferredModel === 'auto'
+                        ? ((content.length > 420 || AUTO_ANALYTICAL_RE.test(content)) ? 'pro' : 'flash')
+                        : preferredModel;
 
                     // ── LIVE WEB QUERYING (CLIENT-SIDE — no Convex needed) ──
                     // Detect URLs in the user's message and fetch their content
@@ -2524,9 +2929,13 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                     content: parsedForm ? '' : validatedText,
                                     interactiveForm: parsedForm ?? undefined,
                                     modelUsed: streamed.modelUsed,
+                                    // ROUND 55: the REQUESTED tier rides the message so
+                                    // the reply can disclose a provider fallback (the
+                                    // owner's "doesn't silently fall back" report).
+                                    modelRequested: effectiveModel,
                                     aiConfidence: trustConfidence,
                                     unverifiedCitations: trustUnverified,
-                                };
+                                } as any;
                                 setMessages(prev => prev.map(m => m.id === streamMsgId ? modelMsg : m));
                                 auditAiOutput(validatedText, {
                                     model: streamed.modelUsed,
@@ -2537,13 +2946,9 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                     unverifiedCitationCount: trustUnverified.length,
                                 });
                                 if (!isDemo && currentConvId) {
-                                    saveMessageMutation({
-                                        conversationId: currentConvId,
-                                        firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
-                                        userId: currentUser?.id,
-                                        sessionToken: (bearerToken ?? undefined) || undefined,
-                                        message: modelMsg
-                                    }).catch(reportSaveFailure(addToast));
+                                    // PHASE R: patch the early streaming row to its
+                                    // terminal completed state (content + trust fields).
+                                    persistTurnArtifacts(modelMsg);
                                 }
                                 return modelMsg;
                             }
@@ -2556,7 +2961,15 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     // (streamHandoff carries toolCalls collected mid-stream) and
                     // remains the fallback when the stream yields nothing.
                     setAloaStatus(pendingAttachments.length > 0 ? `Reading ${pendingAttachments.length} document${pendingAttachments.length > 1 ? 's' : ''}…` : 'Thinking…');
-                    setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...m, content: '' } : m));
+                    // PHASE R: only a TOOL HANDOFF wipes the partial stream text —
+                    // the next round streams fresh into the same bubble. When the
+                    // stream itself FAILED, the partial text is kept and marked:
+                    // the blocking fallback below replaces it, and if even that
+                    // fails, the partial survives into the failed card instead of
+                    // being silently erased (audit F2).
+                    if (streamHandoff) {
+                        setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...m, content: '' } : m));
+                    }
 
                     // ── 2026-11-20 (owner spec: "automatically retry once or
                     // fall back cleanly to a direct conversational LLM
@@ -2646,6 +3059,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                 try { return `reading ${new URL(String(a.url)).hostname}`; } catch { return 'reading page'; }
                             }
                             if (name === 'query_firm_data') return a.query ? `searching your records for “${trunc(String(a.query))}”` : 'searching your records';
+                            if (name === 'get_workflow_history') return 'reading the matter’s workflow history';
                             if (name === 'plan_document_packet') return 'structuring your document packet';
                             if (name === 'start_drafting') return a.title ? `preparing “${trunc(String(a.title))}” in DraftPro` : 'preparing a draft';
                             if (name === 'analyze_document') return 'analysing the document';
@@ -2797,6 +3211,9 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             content: parsedForm ? '' : displayText,
                             interactiveForm: parsedForm ?? undefined,
                             modelUsed: currentResponse.modelUsed,
+                            // ROUND 55: the REQUESTED tier rides the message so
+                            // the reply can disclose a provider fallback.
+                            modelRequested: effectiveModel,
                             // Attach citations to the message so they can be
                             // rendered in the chat and passed to DraftPro
                             ...(messageCitations ? { citations: messageCitations } : {}),
@@ -2847,13 +3264,8 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         }
 
                         if (!isDemo && currentConvId) {
-                            saveMessageMutation({
-                                conversationId: currentConvId,
-                                firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
-                                userId: currentUser?.id,
-                                sessionToken: (bearerToken ?? undefined) || undefined,
-                                message: modelMsg
-                            }).catch(reportSaveFailure(addToast));
+                            // PHASE R: patch the early streaming row to completed.
+                            persistTurnArtifacts(modelMsg);
                         }
                         return modelMsg;
                     } else {
@@ -2876,7 +3288,40 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             isError: true,
                             retryPrompt: content,
                         } as any;
-                        setMessages(prev => prev.map(m => m.id === streamMsgId ? emptyMsg : m));
+                        setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...emptyMsg, __convId: currentConvId } : m));
+                        // PHASE R (F3 fix): the failure card is now PERSISTED — the
+                        // early streaming row is patched to failed with the card
+                        // content, so a reload shows the same honest failure the
+                        // user saw instead of a naked unanswered question.
+                        if (!isDemo && currentConvId) {
+                            void (async () => {
+                                try {
+                                    const patched = await updateAloaMessageMutation({
+                                        conversationId: currentConvId,
+                                        userId: currentUser?.id,
+                                        sessionToken: (bearerToken ?? undefined) || undefined,
+                                        messageId: streamMsgId,
+                                        patch: cleanPatch({
+                                            status: 'failed',
+                                            isError: true,
+                                            content: emptyMsg.content,
+                                            retryPrompt: content,
+                                            errorDetails: 'empty_response',
+                                            turnId,
+                                        }),
+                                    });
+                                    if (patched === null) {
+                                        await saveMessageMutation({
+                                            conversationId: currentConvId,
+                                            firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                            userId: currentUser?.id,
+                                            sessionToken: (bearerToken ?? undefined) || undefined,
+                                            message: { ...emptyMsg, turnId, status: 'failed', statusUpdatedAt: Date.now() }
+                                        });
+                                    }
+                                } catch (e: any) { reportSaveFailure(addToast)(e); }
+                            })();
+                        }
                         return emptyMsg;
                     }
                 } finally {
@@ -2941,7 +3386,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     }
                 }
 
-                const errorId = uuidv4();
+                // PHASE R: the error card REUSES the turn's message id — it
+                // replaces the placeholder in place, and it IS the persisted
+                // server row (the early streaming row patched to failed), so a
+                // reload shows the exact failure the user saw instead of a
+                // naked unanswered question (audit F3).
+                const errorId = streamMsgId;
                 const errorMsgObj: AloaMessage = {
                     id: errorId,
                     role: 'model',
@@ -2951,9 +3401,48 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     // 2026-11-20: 1-tap Retry — the card carries the prompt of
                     // the turn that failed so the button can re-send it.
                     retryPrompt: content,
+                    // PHASE R: keep the optimistic entry scoped to its conversation.
+                    __convId: taskCtx.conversationId,
                 } as any;
 
                 setMessages(prev => [...prev.filter(m => m.id !== streamMsgId), errorMsgObj]);
+
+                // PHASE R (F3): persist the failure — patch the early streaming
+                // row to `failed` with the card content; if the row never landed
+                // (pre-conversation failure), insert the card. The timeout copy
+                // shown here now reflects the REAL queue deadline (PHASE R fix
+                // in aiRequestQueue).
+                if (currentUser?.email !== 'demo@practicepro.ng' && taskCtx.conversationId) {
+                    void (async () => {
+                        try {
+                            const patched = await updateAloaMessageMutation({
+                                conversationId: taskCtx.conversationId!,
+                                userId: currentUser?.id,
+                                sessionToken: (bearerToken ?? undefined) || undefined,
+                                messageId: streamMsgId,
+                                patch: cleanPatch({
+                                    status: 'failed',
+                                    isError: true,
+                                    content: errorMsgObj.content,
+                                    errorDetails: errorMsgObj.errorDetails,
+                                    retryPrompt: content,
+                                    turnId,
+                                }),
+                            });
+                            if (patched === null) {
+                                await saveMessageMutation({
+                                    conversationId: taskCtx.conversationId!,
+                                    firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
+                                    userId: currentUser?.id,
+                                    sessionToken: (bearerToken ?? undefined) || undefined,
+                                    message: { ...errorMsgObj, turnId, status: 'failed', statusUpdatedAt: Date.now() }
+                                });
+                            }
+                        } catch (persistErr: any) {
+                            console.warn('[ALOA] failed-card persistence skipped:', persistErr?.message);
+                        }
+                    })();
+                }
 
                 // R32 — key health in the chat: when the failure smells like
                 // the KEY (auth or quota), probe Google's free models.list
@@ -3049,13 +3538,25 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     // response is streaming.
     const handleRegenerate = (modelMsgId: string) => {
         if (isLoading) return;
-        const idx = messages.findIndex(m => m.id === modelMsgId);
+        const idx = displayMessages.findIndex(m => m.id === modelMsgId);
         if (idx === -1) return;
         let userIdx = idx - 1;
-        while (userIdx >= 0 && messages[userIdx].role !== 'user') userIdx--;
+        while (userIdx >= 0 && displayMessages[userIdx].role !== 'user') userIdx--;
         if (userIdx === -1) return;
-        const prompt = messages[userIdx].content;
+        const prompt = displayMessages[userIdx].content;
         if (typeof prompt !== 'string' || !prompt.trim()) return;
+        // PHASE R: the truncation is now durable — the superseded rows are
+        // deleted server-side too, so a reload can no longer resurrect the
+        // dropped turn ("question appears twice with one answer").
+        const truncatedIds = displayMessages.slice(userIdx).map(m => m.id);
+        if (activeConversationId && truncatedIds.length > 0) {
+            truncateAloaMessagesMutation({
+                conversationId: activeConversationId,
+                sessionToken: (bearerToken ?? undefined) || undefined,
+                userId: currentUser?.id,
+                messageIds: truncatedIds,
+            }).catch((e: any) => console.warn('[ALOA] truncate (regenerate) failed:', e?.message || e));
+        }
         setMessages(prev => prev.slice(0, userIdx));
         // Let the truncation commit before re-sending the same turn.
         // isRetry bypasses the double-fire guard (same content, <1200ms).
@@ -3431,6 +3932,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             await convex.mutation(api.myFunctions.updateItem, { table: 'tasks', id: targetId, data: { priority: value }, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
         } else if (action === 'assign_user') {
             await convex.mutation(api.myFunctions.updateItem, { table: targetType, id: targetId, data: { assignedUserId: value }, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+        } else if (action === 'archive' && targetType === 'matters') {
+            // Workflow Intelligence: matter archiving is a legal-file decision
+            // gated by the confirm card — and it must run through the
+            // audited archiveMatter mutation (ghost-guard + priorStatus
+            // snapshot), never a generic patch.
+            await convex.mutation(api.matterLifecycle.archiveMatter, { matterId: targetId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
         } else if (action === 'delete_item') {
             await deleteItem(targetType as any, targetId, 'Item');
         } else {
@@ -3448,7 +3955,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             setMessages(prev => prev.map(m => m.id === msgId
                 ? { ...m, toolAction: { ...m.toolAction, isCompleted: true, error: null } }
                 : m));
-            const savedId = (messages.find(m => m.id === msgId)?.toolAction as any)?.context?.aloaMessageId;
+            const savedId = (displayMessages.find(m => m.id === msgId)?.toolAction as any)?.context?.aloaMessageId;
             if (savedId) {
                 try { await convex.mutation(api.myFunctions.markAloaActionCompleted, { messageId: savedId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) }); } catch { /* best effort — the local card already reflects the truth */ }
             }
@@ -3717,6 +4224,18 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     onTouchStart={(e) => e.stopPropagation()}
                     onMouseDown={(e) => e.stopPropagation()}
                 >
+                    {onOpenCapture ? (
+                        <Button
+                            variant="bare"
+                            size="md"
+                            iconOnly
+                            icon={MicrophoneIcon}
+                            title="Vox — dictate a note by voice"
+                            aria-label="Open Vox mode"
+                            className="touch-target p-2 rounded-lg transition-all bg-primary-50 text-primary-600 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 dark:hover:bg-primary-900/50"
+                            onClick={(e) => { e.stopPropagation(); onOpenCapture(); }}
+                        />
+                    ) : null}
                     <button
                         onClick={(e) => { e.stopPropagation(); setShowHistory(!showHistory); }}
                         className={`touch-target p-2 rounded-lg transition-all ${showHistory ? 'bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
@@ -3927,7 +4446,32 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     }}
                     className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-6 space-y-6 custom-scrollbar bg-white dark:bg-zinc-950 transition-all min-w-0`}
                 >
-                    {messages.length === 0 && (
+                    {/* PHASE R: while the reactive history query is fetching,
+                        show a quiet loading line instead of flashing the
+                        greeting, then swapping it out for content. */}
+                    {/* PHASE A residual (audit §12): the paginated window's
+                        "Load earlier messages" affordance — visible only when
+                        the newest window came back full (older rows may
+                        exist). */}
+                    {mayHaveOlderMessages && (
+                        <div className="flex justify-center pb-2">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setHistoryLimit(l => Math.min(500, l + 120))}
+                                aria-label="Load earlier messages"
+                            >
+                                Load earlier messages
+                            </Button>
+                        </div>
+                    )}
+                    {displayMessages.length === 0 && activeConversationId && serverHistory === undefined && (
+                        <div className="flex items-center justify-center gap-2 py-6 text-slate-400 dark:text-zinc-500 text-xs font-semibold" role="status" aria-live="polite">
+                            <span className="w-1.5 h-3.5 bg-primary-500 animate-pulse rounded-sm" />
+                            Loading conversation…
+                        </div>
+                    )}
+                    {displayMessages.length === 0 && !(activeConversationId && serverHistory === undefined) && (
                         <div className="flex flex-col items-center justify-center h-full text-center p-6 sm:p-8">
                             {/* §2.2 (Round 24): the empty state is a greeting +
                                 one-sentence capability line — the stacked icon,
@@ -4071,7 +4615,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         // Attachments render inside the slot content below
                         // (AloaChat's exact grid), so they are stripped from
                         // the unified payload to avoid double rendering.
-                        const unifiedAloa = messages.map(m => {
+                        const unifiedAloa = displayMessages.map(m => {
                             const u = normalizeAloaMessage(m);
                             u.attachments = [];
                             return u;
@@ -4110,11 +4654,42 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                     const raw = m.raw as any;
                                     if (!m.isMe && raw?.role === 'model' && (raw?.content || raw?.interactiveForm)) {
                                         const { confidence } = trustForMessage(raw);
+                                        // ── ROUND 55 (mode-routing diagnostics): the
+                                        // reply discloses the model that actually
+                                        // served it — and marks a provider FALLBACK
+                                        // (the owner's "doesn't silently fall back
+                                        // without clear reason" report).
+                                        const usedModel = String(raw.modelUsed || '').trim();
+                                        const requestedTier = String(raw.modelRequested || '');
+                                        const TIER_PRIMARY: Record<string, string> = {
+                                            auto: AI_CONFIG.gemini.defaultModel,
+                                            flash: AI_CONFIG.gemini.flashModel || AI_CONFIG.gemini.defaultModel,
+                                            pro: AI_CONFIG.gemini.proModel,
+                                            research: AI_CONFIG.gemini.researchModel || AI_CONFIG.gemini.proModel,
+                                        };
+                                        const primary = TIER_PRIMARY[requestedTier] || AI_CONFIG.gemini.defaultModel;
+                                        const fellBack = Boolean(usedModel) && requestedTier
+                                            && !usedModel.toLowerCase().includes(primary.toLowerCase())
+                                            && !usedModel.toLowerCase().includes('auto');
                                         return (
                                             <div className="flex flex-col gap-1 mb-1.5 max-w-full">
                                                 <ReviewRequiredHeader />
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                     <ConfidenceChip assessment={confidence} />
+                                                    {usedModel && (
+                                                        <span
+                                                            className={`text-2xs font-bold px-1.5 py-0.5 rounded-full border ${
+                                                                fellBack
+                                                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40'
+                                                                    : 'bg-slate-500/10 text-slate-500 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
+                                                            }`}
+                                                            title={fellBack
+                                                                ? `${requestedTier} requested, but the provider served ${usedModel} — the tier's model was unavailable and the ladder retried with a lighter model.`
+                                                                : `Served by ${usedModel}`}
+                                                        >
+                                                            {fellBack ? '⚠ fallback · ' : 'via '}{usedModel.replace(/ \(Proxy\)$/, '')}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         );
@@ -4125,7 +4700,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                 }}
                                 renderBubbleContent={(m) => {
                                     const msg = m.raw;
-                                    const idx = messages.findIndex(x => x.id === msg.id);
+                                    const idx = displayMessages.findIndex(x => x.id === msg.id);
                                     return (
                                         <>
 
@@ -4178,12 +4753,14 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                         <Button
                                             variant="ghost"
                                             onClick={() => {
-                                                const errIdx = messages.findIndex(m => m.id === msg.id);
-                                                if (errIdx >= 0) {
-                                                    setMessages(prev => prev.slice(0, errIdx));
-                                                }
+                                                // PHASE R: the retry REUSES the failed turn — same
+                                                // message id, same server row (patched back to
+                                                // streaming). No new user message is appended and
+                                                // no duplicate question is saved (the old flow re-sent
+                                                // the prompt as a brand-new turn, duplicating the
+                                                // question in history).
                                                 const promptToRetry = (msg as any).retryPrompt as string;
-                                                setTimeout(() => { handleSend(promptToRetry, { isRetry: true }); }, 50);
+                                                setTimeout(() => { handleSend(promptToRetry, { isRetry: true, retryOfMessageId: msg.id }); }, 50);
                                             }}
                                             className="mt-2 rounded-md bg-white dark:bg-zinc-800 border border-red-200 dark:border-red-900/40 px-2.5 py-1 text-xs font-semibold text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                                         >
@@ -4219,12 +4796,20 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                         </div>
                                     )}
                                     {/* Streaming cursor — shows blinking cursor when AI is actively writing this message */}
-                                    {isLoading && msg.role === 'model' && idx === messages.length - 1 && !msg.content && (
+                                    {isLoading && msg.role === 'model' && idx === displayMessages.length - 1 && !msg.content && (
                                         <div className="flex items-center gap-1 py-1">
                                             <span className="w-2 h-4 bg-primary-500 animate-pulse rounded-sm" />
+                                            {(msg as any)._pendingElsewhere && (
+                                                <span className="text-2xs font-semibold text-slate-400 dark:text-zinc-500">ALOA is generating this response…</span>
+                                            )}
+                                            {pendingQueueCount > 1 && (
+                                                <span className="text-2xs font-semibold text-slate-400 dark:text-zinc-500">
+                                                    {pendingQueueCount - 1} message{pendingQueueCount > 2 ? 's' : ''} queued
+                                                </span>
+                                            )}
                                         </div>
                                     )}
-                                    {isLoading && msg.role === 'model' && idx === messages.length - 1 && msg.content && (
+                                    {isLoading && msg.role === 'model' && idx === displayMessages.length - 1 && msg.content && (
                                         <span className="inline-block w-1.5 h-4 bg-primary-500 animate-pulse rounded-sm align-text-bottom ml-0.5" />
                                     )}
                                     {msg.interactiveForm && (
@@ -4295,7 +4880,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                                 args={{ context: msg.toolAction.context }}
                                                 onExecute={() => executeStoredAction(msg.toolAction)}
                                                 insights={msg.toolAction.insights}
-                                                isLastMessage={idx === messages.length - 1}
+                                                isLastMessage={idx === displayMessages.length - 1}
                                                 completedResult={msg.completedResult}
                                                 customLabel={msg.toolAction.label}
                                             />
@@ -4335,7 +4920,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                             message only — drops the turn and re-sends the
                                             same prompt so ALOA takes another pass. */}
                                         {msg.role === 'model' && !msg.isError && !msg.toolAction &&
-                                         idx === messages.length - 1 && !isLoading && (msg.content || '').trim().length > 0 && (
+                                         idx === displayMessages.length - 1 && !isLoading && (msg.content || '').trim().length > 0 && (
                                             <Button
                                                 variant="bare"
                                                 onClick={() => handleRegenerate(msg.id)}
@@ -4377,8 +4962,19 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                             <button
                                                 onClick={() => {
                                                     setTextInput(msg.content || '');
-                                                    const msgIdx = messages.findIndex(m => m.id === msg.id);
+                                                    // PHASE R: durable truncation — the superseded turn's
+                                                    // server rows are deleted, not just hidden optimistically.
+                                                    const msgIdx = displayMessages.findIndex(m => m.id === msg.id);
                                                     if (msgIdx >= 0) {
+                                                        const truncatedIds = displayMessages.slice(msgIdx).map(m => m.id);
+                                                        if (activeConversationId && truncatedIds.length > 0) {
+                                                            truncateAloaMessagesMutation({
+                                                                conversationId: activeConversationId,
+                                                                sessionToken: (bearerToken ?? undefined) || undefined,
+                                                                userId: currentUser?.id,
+                                                                messageIds: truncatedIds,
+                                                            }).catch((e: any) => console.warn('[ALOA] truncate (edit-resend) failed:', e?.message || e));
+                                                        }
                                                         setMessages(prev => prev.slice(0, msgIdx));
                                                     }
                                                     setTimeout(() => {
@@ -4592,6 +5188,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                             : insight.entityType === 'task' ? 'tasks'
                                             : insight.entityType === 'event' ? 'calendar'
                                             : insight.entityType === 'service_charge' ? 'billing'
+                                            : insight.entityType === 'property' ? 'propertyDetail'
                                             : insight.entityType === 'firm' ? 'dashboard'
                                             : null;
 
@@ -4652,11 +5249,10 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                                                 </svg>
                                                                 Dismiss
                                                             </button>
-                                                            {/* Remind me later — snoozes by dismissing + toast */}
+                                                            {/* Remind me later — a REAL 2-hour snooze that re-arms */}
                                                             <button
                                                                 onClick={() => {
-                                                                    handleDismissInsight(insight._id || insight.id);
-                                                                    addToast('Got it — I\'ll remind you about this later.', { type: 'info' });
+                                                                    handleSnoozeInsight(insight._id || insight.id);
                                                                 }}
                                                                 className="flex items-center justify-center gap-1 px-2 py-1.5 bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 rounded-md text-2xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors border border-amber-200 dark:border-amber-800/50"
                                                                 title="Snooze this insight"
@@ -4767,7 +5363,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     }}
                     className="flex gap-1.5 items-end"
                 >
-                    {messages.length > 0 && (
+                    {displayMessages.length > 0 && (
                         <button onClick={resetChat} type="button" className="p-2.5 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg text-slate-400 hover:text-red-500 transition-all flex-shrink-0" aria-label="Clear chat" title="Clear chat">
                             <TrashIcon className="w-3.5 h-3.5" />
                         </button>

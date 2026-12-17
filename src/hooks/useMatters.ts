@@ -22,6 +22,7 @@ export const useMatters = (appState: any, actions: any) => {
     const assignUsersToMattersMutation = useMutation(api.matterLifecycle.assignUsersToMatters);
     const setMatterContactsMutation = useMutation(api.matterLifecycle.setMatterAssociatedContacts);
     const mergeContactsMutation = useMutation(api.contactIntegrity.mergeContacts);
+    const convertLeadMutation = useMutation(api.leadConversion.convertLeadToMatter);
     const authArgs = useCallback(() => ({
         userEmail: currentUser?.email,
         sessionToken: (bearerToken ?? undefined),
@@ -180,9 +181,21 @@ export const useMatters = (appState: any, actions: any) => {
 
     /**
      * Add a document and run AI analysis.
+     *
+     * STATUS SIGNAL CONSOLIDATION: this path used to write the orphan
+     * legacy `status` field ('Analyzing...' → 'Analyzed' | 'Analysis
+     * Failed') that NOTHING renders — grep across src/ shows no reader of
+     * those document-status literals — while every real subscriber keys off
+     * the schema field documents.analysisState ('pending' | 'complete' |
+     * 'failed'), the same signal CourtCaptureBar, MatterForm and
+     * handleRunDocumentAnalysis write. The conflicting legacy writes are
+     * retired; this path now writes analysisState exactly like the other
+     * analysis entry points. Returns the created document (at least
+     * { id }) so callers (e.g. BatchUploadModal) can track its
+     * analysisState live.
      */
     const handleAddDocumentAndAnalyze = useCallback(async (docData: any) => {
-        const doc = await actions.addItem('documents', { ...docData, status: 'Analyzing...' }, 'Document');
+        const doc = await actions.addItem('documents', { ...docData, analysisState: 'pending' }, 'Document');
         
         // Background analysis
         try {
@@ -196,15 +209,16 @@ export const useMatters = (appState: any, actions: any) => {
             await actions.updateItem('documents', { 
                 id: doc.id, 
                 ...analysis,
-                status: 'Analyzed'
+                analysisState: 'complete'
             }, 'Document Analysis');
             
             addToast(`Analysis complete for ${docData.title}`, { type: 'success' });
         } catch (e) {
             console.error("Analysis failed:", e);
-            await actions.updateItem('documents', { id: doc.id, status: 'Analysis Failed' }, 'Document Analysis');
+            await actions.updateItem('documents', { id: doc.id, analysisState: 'failed' }, 'Document Analysis');
             addToast("AI Analysis failed, but document was saved.", { type: 'info' });
         }
+        return doc;
     }, [actions, addToast]);
 
     /**
@@ -402,27 +416,39 @@ export const useMatters = (appState: any, actions: any) => {
 
     /**
      * Activate a lead (convert to matter/contact).
+     *
+     * WORKFLOW INTELLIGENCE (2026-12-17): conversion is now ONE atomic
+     * server mutation (convex/leadConversion.ts) instead of three
+     * sequential client writes followed by DELETING the lead. The server
+     * reuses the existing contact with the same email (no duplicates),
+     * creates the matter through the shared fences, marks the lead
+     * `Converted` and stamps `leads.convertedMatterId` — the intake →
+     * matter audit chain finally exists — and emits the lead_converted +
+     * matter_created workflow events so rules and blueprint kickoff
+     * orchestration fire exactly as for a hand-created matter.
      */
     const handleActivateLead = useCallback(async (lead: any, matterData: any, billingData: any) => {
-        const contact = await handleAddContact({
-            name: lead.name,
-            email: lead.email,
-            phone: lead.phone,
-            category: 'Client',
-            contactType: 'Individual',
-            firmId: lead.firmId
-        }, true);
-        
-        if (contact) {
-            await onAddMatter({
-                ...matterData,
-                clientId: contact.id,
-                firmId: lead.firmId
+        try {
+            const res: any = await convertLeadMutation({
+                ...authArgs(),
+                leadId: String(lead.id || lead._id),
+                matterData: {
+                    ...matterData,
+                    ...(billingData ? { billing: billingData } : {}),
+                },
             });
-            await actions.deleteItem('leads', lead.id, 'Converted Lead');
-            addToast(`${lead.name} has been activated as a client.`, { type: 'success' });
+            addToast(
+                res?.contactCreated === false
+                    ? `${lead.name} activated — existing client profile reused.`
+                    : `${lead.name} has been activated as a client.`,
+                { type: 'success' }
+            );
+            return res;
+        } catch (e: any) {
+            addToast(e?.message || 'Lead conversion failed.', { type: 'error' });
+            return null;
         }
-    }, [handleAddContact, onAddMatter, actions, addToast]);
+    }, [convertLeadMutation, authArgs, addToast]);
 
     /**
      * Determine jurisdiction for a matter (Mock).
@@ -447,9 +473,15 @@ export const useMatters = (appState: any, actions: any) => {
     }, [actions, addToast]);
 
     const handleClientUploadDocument = useCallback(async (matterId: string, fileDetails: any) => {
-        await actions.addItem('documents', { matterId, file: fileDetails, uploadedBy: 'Client', dateFiled: new Date().toISOString() }, 'Document');
+        // Post-polish round (2026-12-16, §8.4): `uploadedBy` is the uploader's
+        // USER ID everywhere it is read (ClientDocumentsTab's "Uploaded by
+        // you", DocumentsTab's uploader lookup, and the portal read's
+        // alias-based visibility check). The old literal 'Client' made the
+        // client's own uploads INVISIBLE to them afterwards and mislabelled
+        // them "Shared by firm".
+        await actions.addItem('documents', { matterId, file: fileDetails, uploadedBy: currentUser?.id || '', dateFiled: new Date().toISOString() }, 'Document');
         addToast("Document uploaded by client.", { type: 'success' });
-    }, [actions, addToast]);
+    }, [actions, addToast, currentUser?.id]);
 
     const handleClientMarkDocumentAsReviewed = useCallback(async (id: string) => {
         await actions.updateItem('documents', { id, clientReviewStatus: 'reviewed' }, 'Document');

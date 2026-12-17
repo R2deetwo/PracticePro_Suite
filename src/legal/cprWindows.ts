@@ -185,6 +185,13 @@ export interface ComputedDeadline {
  * under the matter's court. Returns ONLY verified windows for the resolved
  * court — an empty array means "no verified window for this court yet;
  * set the deadline manually", never a guess.
+ *
+ * ROUND 55 (owner spec Chunk 4 — process-aware filing tracking): a CRIMINAL
+ * instrument (Charge Sheet, FIR, arraignment) NEVER starts a civil response
+ * clock — a criminal arraignment proceeds by immediate oral steps (plea,
+ * bail, trial dates) rather than a Statement-of-Defence-style filing window.
+ * Passing the originating process name lets the engine decline the civil
+ * windows for those instruments instead of firing them mechanically.
  */
 export function computeServiceDeadlines(args: {
   /** The matter's court, free text — same vocabulary as Matter.court. */
@@ -195,7 +202,13 @@ export function computeServiceDeadlines(args: {
   customHolidays?: string[];
   /** Whether the from-event is an interlocutory decision (appeal windows). */
   interlocutory?: boolean;
+  /** The originating process / instrument name (e.g. "Charge Sheet",
+   *  "Writ of Summons") — criminal instruments produce NO civil windows. */
+  originatingProcess?: string | null;
 }): ComputedDeadline[] {
+  // Criminal posture: no civil filing clock, by design (see the header).
+  if (isCriminalProcess(args.originatingProcess)) return [];
+
   const profile = resolveJurisdictionProfile(args.court || "");
   const from = typeof args.fromDate === "string" ? new Date(args.fromDate) : args.fromDate;
   if (Number.isNaN(from.getTime())) return [];
@@ -225,9 +238,36 @@ export function computeServiceDeadlines(args: {
   });
 }
 
+// ─── ROUND 55: process-aware criminal posture ───────────────────────────────
+// A Charge Sheet / FIR / arraignment involves immediate oral and bail steps,
+// not a standard civil filing clock. The engine declines the civil windows
+// for these instruments and the UI surfaces the CONTEXTUAL criminal
+// subsequent steps instead — never an invented "42 days to file X" against
+// a criminal charge.
+
+/** Criminal instruments that must never trigger civil response windows. */
+const CRIMINAL_INSTRUMENT_RE =
+  /\b(charge\s*sheet|first\s+information\s+report|\bFIR\b|crim(?:inal)?\s+(?:charge|arraignment|information|complaint)|arraignment)\b/i;
+
+export function isCriminalProcess(processName?: string | null): boolean {
+  return Boolean(processName && CRIMINAL_INSTRUMENT_RE.test(processName));
+}
+
+/** The contextual criminal subsequent steps (no fabricated deadlines). */
+export const CRIMINAL_NEXT_STEPS: string[] = [
+  "Arraignment — the charge is read and the defendant takes a plea",
+  "Bail — administrative (police/registry) or formal application to the court, where a not-guilty plea is taken",
+  "Trial — prosecution witnesses, cross-examination, defence case",
+  "Final written addresses, judgment, and (where warranted) appeal windows",
+];
+
 /** Calendar-month arithmetic (3 months from 22 Nov is 22 Feb, not 90 days),
- *  with the last day rolled off weekends/public holidays. */
-function addCalendarMonths(from: Date, months: number, customHolidays: string[]): Date {
+ *  with the last day rolled off weekends/public holidays.
+ *
+ *  ROUND 1 — C2: exported for reuse by legal/courtOrderDeadlines.ts (the
+ *  order-compliance engine's months path). The arithmetic itself is
+ *  unchanged — one implementation, two honest consumers. */
+export function addCalendarMonths(from: Date, months: number, customHolidays: string[]): Date {
   const d = new Date(from);
   const day = d.getDate();
   d.setDate(1); // avoid month-length overflow (Jan 31 + 1 month)
@@ -246,3 +286,28 @@ function addCalendarMonths(from: Date, months: number, customHolidays: string[])
 export function courtJurisdictionProfile(court: string | null | undefined): JurisdictionProfile {
   return resolveJurisdictionProfile(court || "");
 }
+
+// ─── ROUND 2 — D5: the versioned rule pack ──────────────────────────────────
+// The registry is now ALSO declared as a versioned pack: v1 is the
+// deep-frozen snapshot of the windows as verified on 2026-11-22 (the header's
+// verified-coverage date), each carrying its citation. A future change to a
+// window declares v2 with its own snapshot — history is reproducible, never
+// rewritten. Consumers reading CPR_WINDOWS directly are unchanged.
+import { registerRulePack } from "./rulePackRegistry";
+
+registerRulePack({
+  meta: {
+    packId: "cpr-windows",
+    version: 1,
+    effectiveFrom: "2026-11-22",
+    verifyBy: "counsel",
+    sources: [
+      "Order 17 Rule 1(2), High Court of Lagos State (Civil Procedure) Rules 2019 — statement of defence 42 days from service",
+      "Order 11 Rule 1 & Order 15 Rule 1(2)&(3), Federal Capital Territory High Court (Civil Procedure) Rules 2025 — memorandum of appearance and statement of defence 21 days",
+      "Order 7 Rule 1, Federal High Court (Civil Procedure) Rules 2019 — memorandum of appearance 30 days from service",
+      "Sections 24(2)&(3), Court of Appeal Act — notice of appeal 14 days (interlocutory) / 3 months (final)",
+    ],
+    description: "The initial verified register of the Nigerian CPR response windows (Lagos HC, FCT HC, FHC, Court of Appeal) — each window carries its citation + verifyBy: 'counsel' on its face.",
+  },
+  data: CPR_WINDOWS,
+});

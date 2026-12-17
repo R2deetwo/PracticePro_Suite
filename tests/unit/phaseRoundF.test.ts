@@ -78,11 +78,13 @@ describe('UX-34 — the two automation surfaces are cross-linked', () => {
         expect(ac).toContain("navigateTo('settings', null, { settingsTargetId: 'automation-settings' })");
         expect(ac).toContain('Matter workflows → Settings');
     });
-    it('AutomationSettings points property-capable firms to Reminder Rules', () => {
+    it('AutomationSettings points property-capable firms to the automation area (Conversations → Scheduled)', () => {
+        // 2026-12-17 (owner direction — Financials focus): Reminder Rules left
+        // Financials; property automations live in Conversations → Scheduled.
         const asrc = src('src/components/settings/AutomationSettings.tsx');
         expect(asrc).toContain("(isProperty || isUnified) && (");
-        expect(asrc).toContain("navigateTo('billing', null, { billingTab: 'automations' })");
-        expect(asrc).toContain('Financials → Reminder Rules');
+        expect(asrc).toContain("navigateTo('messaging', null, { initialTab: 'scheduled' })");
+        expect(asrc).toContain('Conversations → Scheduled');
     });
 });
 

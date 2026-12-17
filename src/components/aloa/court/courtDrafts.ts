@@ -20,6 +20,9 @@ export interface StoredCourtDraft {
   /** ROUND 25: the raw verbatim transcript behind `text` when an LLM cleanup
    *  pass produced it (kept for review; dropped with the draft on save). */
   rawTranscript?: string;
+  /** PHASE C (ALOA audit §10, 2026-12-17) — the sitting date when counsel
+   *  records a sitting after the fact (YYYY-MM-DD; absent = today). */
+  sittingDateISO?: string;
 }
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;

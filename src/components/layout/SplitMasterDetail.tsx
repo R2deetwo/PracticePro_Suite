@@ -21,9 +21,15 @@ interface SplitControlsApi {
     focusPreview: boolean;
     onToggleRail: () => void;
     onToggleFocusPreview: () => void;
+    /** CHUNK P (owner spec 2026-12-08): one-click Reset Layout — snaps the
+     *  split back to its default balanced width (same as double-clicking
+     *  the resize handle, but discoverable). */
+    onResetLayout: () => void;
 }
 
 const SplitControlsContext = React.createContext<SplitControlsApi | null>(null);
+
+export const useSplitControls = () => React.useContext(SplitControlsContext);
 
 /** The pair of pane collapse/focus-preview buttons, ready to drop into a
  * header's flex row. Renders null outside an inline-controls split (or on
@@ -48,6 +54,16 @@ export const SplitCollapseControls: React.FC<{ className?: string }> = ({ classN
                         <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
                     </svg>
                 )}
+            </Button>
+            <Button
+                variant="ghost" size="sm" iconOnly
+                onClick={api.onResetLayout}
+                aria-label="Reset Layout — snap the split panes back to their default widths"
+                title="Reset Layout — snap the split panes back to their default widths"
+            >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m12.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2" />
+                </svg>
             </Button>
             <Button
                 variant="ghost" size="sm" iconOnly
@@ -109,12 +125,13 @@ export const clampMasterWidth = (
     containerW = 0,
     min = 300,
     max = 720,
+    detailFloor = 360,
 ): number => {
     const floor = containerW > 0 ? Math.min(min, containerW) : min;
     let upper = max;
     if (containerW > 0) {
         const pct = Math.floor(containerW * 0.6);
-        const room = Math.max(floor, containerW - 360);
+        const room = Math.max(floor, containerW - detailFloor);
         upper = Math.min(max, pct, room, containerW);
     }
     if (upper < floor) upper = floor;
@@ -165,6 +182,10 @@ interface SplitMasterDetailProps {
     maxMaster?: number;
     /** Starting width and the Enter/double-click reset target. Default 400. */
     defaultMaster?: number;
+    /** Minimum width the detail pane keeps while resizing (px). Default 360;
+     *  document-heavy views pass a larger floor so the preview never starves
+     *  when the list pane is dragged wide. */
+    detailFloor?: number;
     /** Round 47: mount the collapse/focus-preview controls INSIDE the
      * sidebar header's own flex row (via <SplitCollapseControls />) instead
      * of the floating absolute top-right block that overlapped the view's
@@ -184,6 +205,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     minMaster = 300,
     maxMaster = 720,
     defaultMaster = 400,
+    detailFloor = 360,
     collapseControlsInline = false,
 }) => {
     const effectiveKey = resizable ? (storageKey || 'default') : undefined;
@@ -221,10 +243,10 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     useEffect(() => {
         if (!resizable || containerW <= 0) return;
         setMasterW((w) => {
-            const c = clampMasterWidth(w, containerW, minMaster, maxMaster);
+            const c = clampMasterWidth(w, containerW, minMaster, maxMaster, detailFloor);
             return Math.abs(c - w) < 1 ? w : c;
         });
-    }, [containerW, resizable, minMaster, maxMaster]);
+    }, [containerW, resizable, minMaster, maxMaster, detailFloor]);
 
     // Cancel any in-flight drag frame on unmount.
     useEffect(() => () => {
@@ -232,7 +254,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     }, []);
 
     const commitWidth = (next: number, persist: boolean) => {
-        const clamped = clampMasterWidth(next, containerW, minMaster, maxMaster);
+        const clamped = clampMasterWidth(next, containerW, minMaster, maxMaster, detailFloor);
         setMasterW(clamped);
         if (persist && effectiveKey) storeMasterWidth(effectiveKey, clamped);
     };
@@ -259,7 +281,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
         const drag = dragRef.current;
         if (!drag) return;
         const next = Math.round(clampMasterWidth(
-            drag.startW + (e.clientX - drag.startX), containerW, minMaster, maxMaster));
+            drag.startW + (e.clientX - drag.startX), containerW, minMaster, maxMaster, detailFloor));
         pendingWRef.current = next;
         if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
         rafRef.current = requestAnimationFrame(() => {
@@ -284,13 +306,13 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
         const step = e.shiftKey ? 64 : 16;
         let next: number | null = null;
         if (e.key === 'ArrowLeft') {
-            next = clampMasterWidth(masterW - step, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(masterW - step, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'ArrowRight') {
-            next = clampMasterWidth(masterW + step, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(masterW + step, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'Home') {
-            next = clampMasterWidth(minMaster, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(minMaster, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'End') {
-            next = clampMasterWidth(maxMaster, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(maxMaster, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'Enter') {
             e.preventDefault();
             resetToDefault();
@@ -319,6 +341,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
         focusPreview,
         onToggleRail: () => setRail(r => !r),
         onToggleFocusPreview: () => setFocusPreview(p => !p),
+        onResetLayout: resetToDefault,
     };
 
     const widthClasses = resizable
@@ -404,6 +427,18 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
                         >
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                                 <path fillRule="evenodd" d="M3.707 2.293a1 1 0 00-1.414 1.414l14 14a1 1 0 001.414-1.414l-1.473-1.473A10.014 10.014 0 0019.542 10C18.268 5.757 14.575 3 10 3c-1.545 0-3.007.39-4.278 1.072L3.707 2.293zM5 11a5 5 0 015-5c1.06 0 2.05.33 2.874.893L7.5 11H5zm7.316 3.182A5 5 0 015 11h2.5l4.816-4.818a5 5 0 01-5.196 8.196z" clipRule="evenodd" />
+                            </svg>
+                        </Button>
+                        {/* CHUNK P: the discoverable Reset Layout control (same
+                            effect as double-clicking the resize handle). */}
+                        <Button
+                            variant="ghost" size="sm" iconOnly
+                            onClick={resetToDefault}
+                            aria-label="Reset Layout — snap the split panes back to their default widths"
+                            title="Reset Layout — snap the split panes back to their default widths"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m12.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2" />
                             </svg>
                         </Button>
                     </div>

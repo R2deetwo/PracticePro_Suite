@@ -25,7 +25,7 @@
 
 Nothing to do — every push to `main` builds it automatically. Download from
 **Releases** (public, no login, works on mobile):
-`https://github.com/R2deetwo/PracticeProVEGA/releases`
+`https://github.com/R2deetwo/PracticePro_Suite/releases`
 
 - Do NOT use the Actions "Artifacts" section for human downloads: it
   requires a GitHub login (that's why the download button was missing on
@@ -153,5 +153,5 @@ made it worse. What to do:
 - **Public download page** (`practicepro.ng/download`): per-product buttons
   → latest Release asset + QR code + "why does my browser warn me?" note.
 - **Google Play**: org account, internal-testing track, AAB.
-- **Repo rename** (`PracticeProVEGA`): out of scope, needs your explicit
-  sign-off (link churn).
+- **Repo rename**: done — `PracticeProVEGA` → `PracticePro_Suite` (2026-12-03;
+  GitHub redirects old links, workflows/scripts/docs updated in the same round).

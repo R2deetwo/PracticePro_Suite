@@ -35,6 +35,15 @@ export const InlineTicketReply: React.FC<InlineTicketReplyProps> = ({
     const { bearerToken } = useAuth();
     const [text, setText] = useState('');
     const [sending, setSending] = useState(false);
+    // Post-polish round (2026-12-16, §9.1): on touch devices there is no
+    // Shift key — the desktop "Shift+Enter to send" clutter never renders.
+    // Enter inserts a newline (mobile keyboards' enter must not mis-send);
+    // sending is the send button's job. On desktop Enter sends, with the
+    // honest hint.
+    const [isTouchDevice] = useState(
+        () => typeof window !== 'undefined' &&
+            (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
+    );
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Live mirror for the Vox engine (read at start/stop time).
     const textRef = useRef(text);
@@ -99,24 +108,32 @@ export const InlineTicketReply: React.FC<InlineTicketReplyProps> = ({
                     onChange={setText}
                     onSend={handleSend}
                     leadingSlot={
+                        /* §9.1: ICON-ONLY Vox trigger — the labeled "Vox" +
+                            "Reformat" buttons ate ~160px of the composer row
+                            on mobile and squeezed the textarea into a narrow
+                            vertical strip. Mic-only (40px) here; Reformat
+                            stays available in the composer's own controls. */
                         <VoxTrigger
                             vox={ticketVox}
                             ariaLabelPrefix="Ticket reply"
-                            reformatAvailable={!!text.trim()}
+                            iconOnly
+                            reformatAvailable={false}
                         />
                     }
                     placeholder="Type your reply to the resident/client..."
                     sendDisabled={!text.trim() || sending}
                     sendIcon={sending ? undefined : <SendIcon />}
                     sendAriaLabel={sending ? 'Sending reply' : 'Send reply'}
-                    hint="Shift+Enter to send"
+                    sendOnEnter={!isTouchDevice}
                     containerClassName="w-full"
                     textareaClassName="text-base bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
                 />
                 <div className="flex items-center justify-between mt-2">
-                    <span className="text-2xs text-slate-400">
-                        Shift+Enter to send
-                    </span>
+                    {!isTouchDevice && (
+                        <span className="text-2xs text-slate-400">
+                            Enter to send · Shift+Enter for a new line
+                        </span>
+                    )}
                     <div className="flex gap-1.5">
                         <button
                             onClick={onCancel}

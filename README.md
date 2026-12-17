@@ -1,6 +1,6 @@
-# PracticePro
+# PracticePro Suite
 
-**PracticePro Systems Limited is the company; Vega, Atrium and Komplete are its products.** This monorepo contains the whole platform — one React + Convex codebase serving three product surfaces, their marketing sites, customer portals, and Android APKs — built for the Nigerian legal and property-management market.
+**PracticePro Systems Limited is the company; Vega, Atrium and Komplete are its products.** This monorepo — `PracticePro_Suite` (renamed from `PracticeProVEGA`, 2026-12-03; GitHub redirects the old name) — contains the whole platform: one React + Convex codebase serving three product surfaces, their marketing sites, customer portals, and Android APKs, built for the Nigerian legal and property-management market.
 
 | Product | What it is | AI assistant |
 | --- | --- | --- |
@@ -39,8 +39,8 @@ Full system map: [ARCHITECTURE.md](ARCHITECTURE.md). Operations guide: [RUNBOOK.
 ### Setup
 
 ```bash
-git clone https://github.com/R2deetwo/PracticeProVEGA.git
-cd PracticeProVEGA
+git clone https://github.com/R2deetwo/PracticePro_Suite.git
+cd PracticePro_Suite
 npm ci
 cp .env.example .env.local   # then edit .env.local
 npx convex dev               # start a dev Convex deployment + codegen; prints its URL
@@ -188,7 +188,7 @@ ai/                     ICM prompt architecture — versioned markdown prompts, 
 android/                Capacitor Android project (universal, founder and per-product APK builds)
 convex/                 Backend — schema.ts, functions, crons, http.ts routes; callerAuth.ts (server-enforced
                         auth), tierLimits.ts (pricing mirror), impersonation.ts, alox.ts (ALOA X watchdog)
-docs/                   Active documentation — index in docs/README.md (ADRs, design tokens, ops, archive)
+docs/                   Active documentation — index in docs/README.md (ADRs, brand, design tokens, ops, proposals)
 prisma/                 Prisma schema for the local dev-tooling sandbox DB (not the app database)
 public/                 Static assets + version.json (build/health manifest)
 resources/              Brand and icon assets

@@ -1,7 +1,7 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Document } from '../types';
-import { DocumentIcon, SparklesIcon, ComputerDesktopIcon } from '../constants';
+import { DocumentIcon, SparklesIcon, ComputerDesktopIcon, PlusIcon, EditIcon, UploadIcon, LargeFolderIcon } from '../constants';
 import { useDataActions } from '../contexts/DataContext';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -10,9 +10,10 @@ import { useMatterState } from '../contexts/MatterContext';
 import { useCoreState } from '../contexts/CoreContext';
 import { LocalDocumentManager } from './LocalDocumentManager';
 import { useProduct, useTerminology } from '../contexts/ProductContext';
-import { DocumentsFileManager } from './documents/DocumentsFileManager';
+import { DocumentsFileManager, DocumentsManagerActions } from './documents/DocumentsFileManager';
 import DocumentPreviewModal from './documents/DocumentPreviewModal';
-import { SplitCollapseControls } from './layout/SplitMasterDetail';
+import { useSplitControls } from './layout/SplitMasterDetail';
+import { Button, Menu, MenuItem, MenuLabel, MenuSeparator } from './ui';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DocumentList — the Documents section's middle panel host (Round 39 build,
@@ -43,6 +44,12 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
     const onViewDetails = (id: string) => navigate(`/documents/${id}`);
 
     const [viewMode, setViewMode] = useState<'documents' | 'local'>('documents');
+    const [newMenuOpen, setNewMenuOpen] = useState(false);
+    const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+    const newAnchorRef = useRef<HTMLDivElement>(null);
+    const moreAnchorRef = useRef<HTMLDivElement>(null);
+    const managerActionsRef = useRef<DocumentsManagerActions | null>(null);
+    const splitControls = useSplitControls();
 
     // ─── Quick full-screen preview ───────────────────────────────────
     // Renders the document in the immersive DocumentPreviewModal without
@@ -164,53 +171,155 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
 
     return (
         <div className="flex flex-col h-full bg-white dark:bg-zinc-900 border-r border-slate-200 dark:border-zinc-800">
-            {/* Header row — title on the left, view toggles on the right. */}
-            <div className="sticky top-0 z-30 flex-shrink-0 py-2.5 px-4 glass border-b border-slate-100 dark:border-zinc-800 shadow-sm">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Documents</h2>
-                    {/* Round 47 (owner bug report 2026-12-03): the pane
-                        collapse / focus-preview controls used to float
-                        `absolute top-1 right-1` over this header and sat ON
-                        TOP of the DraftPro button. They now live here as a
-                        REAL flex item — their own slot, explicit gap-2,
-                        shrink-0 — so pane controls and view actions can
-                        never overlap at any desktop or tablet width. */}
+            {/* Row 1: Top Header Bar — Documents heading on left; DraftPro pill, + New pill, and ⋮ menu on right (all 36px height). */}
+            <div className="sticky top-0 z-30 flex-shrink-0 pt-3.5 pb-2.5 px-4 bg-white dark:bg-zinc-900">
+                <div className="flex items-center justify-between gap-2">
+                    {/* Heading scale parity with Matters & Properties (text-xl sm:text-3xl). */}
+                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight truncate">Documents</h2>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                        <SplitCollapseControls />
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {/* Cloud/Local toggle */}
-                        <div className="flex items-center bg-slate-100 dark:bg-zinc-800 rounded-lg p-0.5">
-                            <button
-                                onClick={() => setViewMode('documents')}
-                                title="Cloud Documents"
-                                className={`p-1.5 rounded-md transition-all ${viewMode === 'documents' ? 'bg-white dark:bg-zinc-700 shadow text-primary-600' : 'text-slate-400 hover:text-slate-600'}`}
-                            >
-                                <DocumentIcon className="w-4 h-4" />
-                            </button>
-                            <button
-                                onClick={() => setViewMode('local')}
-                                title="Local Storage"
-                                className={`p-1.5 rounded-md transition-all ${viewMode === 'local' ? 'bg-white dark:bg-zinc-700 shadow text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
-                            >
-                                <ComputerDesktopIcon className="w-4 h-4" />
-                            </button>
-                        </div>
-                        {/* DraftPro — opens in new tab on desktop, same tab on mobile */}
-                        <button
+                        {/* DraftPro secondary pill */}
+                        <Button
+                            variant="bare"
                             onClick={() => {
                                 if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-                                    // Desktop: open in new tab
                                     window.open('/editor?draftKey=new&title=New%20Document', 'draftpro-new');
                                 } else {
-                                    // Mobile: navigate in-place
                                     openEditor();
                                 }
                             }}
                             title="Open DraftPro Editor"
-                            className="p-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-1.5 text-xs font-bold shrink-0"
+                            className="h-9 px-3.5 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-zinc-700 transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
                         >
-                            <SparklesIcon className="w-3.5 h-3.5" /> <span className="hidden sm:inline">DraftPro</span> <span className="opacity-60 font-normal text-3xs hidden sm:inline">β</span>
-                        </button>
+                            <SparklesIcon className="w-3.5 h-3.5 text-primary-500" />
+                            <span>DraftPro</span>
+                        </Button>
+
+                        {/* Primary blue + New pill */}
+                        <div ref={newAnchorRef} className="flex-shrink-0">
+                            <Button
+                                variant="bare"
+                                onClick={() => setNewMenuOpen(o => !o)}
+                                aria-haspopup="menu"
+                                aria-expanded={newMenuOpen}
+                                className="h-9 px-4 rounded-full bg-primary-600 text-white hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-1.5 text-xs font-bold shrink-0"
+                            >
+                                <PlusIcon className="w-3.5 h-3.5" />
+                                <span>New</span>
+                            </Button>
+                            <Menu
+                                anchorRef={newAnchorRef}
+                                open={newMenuOpen}
+                                onClose={() => setNewMenuOpen(false)}
+                                align="end"
+                                minWidth={220}
+                                ariaLabel="New document actions"
+                            >
+                                <MenuItem
+                                    icon={<EditIcon className="w-4 h-4 text-primary-500" />}
+                                    onClick={() => {
+                                        setNewMenuOpen(false);
+                                        if (viewMode === 'documents' && managerActionsRef.current) {
+                                            managerActionsRef.current.openCreateDocument();
+                                        } else {
+                                            handleCreateDocument({});
+                                        }
+                                    }}
+                                >
+                                    Create Document
+                                </MenuItem>
+                                {viewMode === 'documents' && (
+                                    <>
+                                        <MenuItem
+                                            icon={<UploadIcon className="w-4 h-4 text-blue-500" />}
+                                            onClick={() => {
+                                                setNewMenuOpen(false);
+                                                managerActionsRef.current?.triggerUpload();
+                                            }}
+                                        >
+                                            Upload File
+                                        </MenuItem>
+                                        <MenuItem
+                                            icon={<LargeFolderIcon className="w-4 h-4 text-amber-500" />}
+                                            onClick={() => {
+                                                setNewMenuOpen(false);
+                                                managerActionsRef.current?.openNewFolder();
+                                            }}
+                                        >
+                                            Create Folder
+                                        </MenuItem>
+                                    </>
+                                )}
+                            </Menu>
+                        </div>
+
+                        {/* Compact circular three-dots ("⋮") menu */}
+                        <div ref={moreAnchorRef} className="flex-shrink-0">
+                            {/* iconOnly is REQUIRED here: variant="bare" alone injects
+                                the default md padding (px-4 py-2), whose 32px inside the
+                                36px circle squeezed the w-4 SVG down to a 2px viewport —
+                                the "empty circle" defect (same root cause as the blank
+                                rotate buttons in PdfViewer). iconOnly swaps the padding
+                                for ICON_ONLY_SIZES md (w-9 h-9, zero padding) so the
+                                three-dot glyph renders crisp and centered. */}
+                            <Button
+                                variant="bare"
+                                iconOnly
+                                onClick={() => setMoreMenuOpen(o => !o)}
+                                aria-haspopup="menu"
+                                aria-expanded={moreMenuOpen}
+                                aria-label="More document controls"
+                                title="Storage & layout options"
+                                className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-zinc-700 transition-colors flex items-center justify-center shrink-0"
+                            >
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
+                                </svg>
+                            </Button>
+                            <Menu
+                                anchorRef={moreAnchorRef}
+                                open={moreMenuOpen}
+                                onClose={() => setMoreMenuOpen(false)}
+                                align="end"
+                                minWidth={210}
+                                ariaLabel="Storage and layout options"
+                            >
+                                <MenuLabel>Storage</MenuLabel>
+                                <MenuItem
+                                    icon={<DocumentIcon className="w-4 h-4 text-primary-500" />}
+                                    active={viewMode === 'documents'}
+                                    onClick={() => { setViewMode('documents'); setMoreMenuOpen(false); }}
+                                >
+                                    Cloud Documents
+                                </MenuItem>
+                                <MenuItem
+                                    icon={<ComputerDesktopIcon className="w-4 h-4 text-blue-500" />}
+                                    active={viewMode === 'local'}
+                                    onClick={() => { setViewMode('local'); setMoreMenuOpen(false); }}
+                                >
+                                    Local Storage
+                                </MenuItem>
+                                {splitControls && (
+                                    <>
+                                        <MenuSeparator />
+                                        <MenuLabel>Workspace Pane</MenuLabel>
+                                        <MenuItem
+                                            onClick={() => { splitControls.onToggleFocusPreview(); setMoreMenuOpen(false); }}
+                                        >
+                                            {splitControls.focusPreview ? 'Exit focus preview' : 'Focus preview'}
+                                        </MenuItem>
+                                        <MenuItem
+                                            onClick={() => { splitControls.onToggleRail(); setMoreMenuOpen(false); }}
+                                        >
+                                            {splitControls.rail ? 'Expand list pane' : 'Collapse pane'}
+                                        </MenuItem>
+                                        <MenuItem
+                                            onClick={() => { splitControls.onResetLayout(); setMoreMenuOpen(false); }}
+                                        >
+                                            Reset layout
+                                        </MenuItem>
+                                    </>
+                                )}
+                            </Menu>
                         </div>
                     </div>
                 </div>
@@ -237,6 +346,7 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
                         onUploadFiles={handleUploadFiles}
                         onCreateDocument={handleCreateDocument}
                         onQuickPreview={onQuickFullScreenPreview}
+                        actionsRef={managerActionsRef}
                     />
                 )}
             </div>

@@ -12,6 +12,9 @@
 import { diaryDayLabel, hearingTimeLabel } from "../courtModeUtils";
 import type { CalendarEvent } from "../../../types";
 import type { CourtHearing } from "../courtModeUtils";
+// ROUND 54 (owner spec 2026-12-07, unified dates): day keys resolve to
+// Africa/Lagos (UTC+1) — one stored instant keys to ONE day on every device.
+import { lagosDayKeyOf } from "../../../utils/lagosDate";
 
 const WEEKDAY_LONG = [
   "Sunday",
@@ -123,13 +126,12 @@ export const formatElapsed = (ms: number): string => {
  *  garbage like "Invalid Da" (the source of the NaN rendering). */
 export const dayKeyOf = (dateISO: string | null | undefined): string => safeDayKeyOf(dateISO) ?? "";
 
-/** ROUND 48 (owner spec 2026-12-03, CHECK DATES §1): local YYYY-MM-DD from a
- *  Date's OWN local parts — never the UTC projection. The calendar GRID
- *  cells must key on exactly the same local day the entries key on
- *  (`dayKeyOf(entry.date)`): `date.toISOString()` projects local midnight
- *  to UTC, and a re-parse round-trip can shift a day at offset/DST edges —
- *  the grid dots and the day-agenda must never disagree about which day an
- *  entry sits on. */
+/** ROUND 48 + ROUND 54: the local YYYY-MM-DD of a Date — the GRID-CELL key.
+ *  Grid cells are enumerated by pure calendar math over locally-constructed
+ *  Dates (a Date built as local midnight ENCODES a calendar day; its local
+ *  parts are that day in every timezone), so local parts remain exactly
+ *  right here — only the ENTRY side (safeDayKeyOf) is Lagos-anchored, and
+ *  the two agree because entries are also keyed by their Lagos day. */
 export const localDayKeyOfDate = (date: Date): string => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -137,18 +139,15 @@ export const localDayKeyOfDate = (date: Date): string => {
   return `${year}-${month}-${day}`;
 };
 
-/** ROUND 25: the shared strict resolver — null when the value is missing,
- *  malformed or unparseable (one definition for every Court Mode surface). */
+/** ROUND 25 + ROUND 54: the shared strict resolver — null when the value is
+ *  missing, malformed or unparseable (one definition for every Court Mode
+ *  surface). A stored ISO instant resolves to its LAGOS wall-clock day
+ *  (UTC+1) — never the viewing device's day, never the raw UTC projection. */
 export const safeDayKeyOf = (dateISO: string | null | undefined): string | null => {
   if (!dateISO || typeof dateISO !== "string") return null;
-  const dateOnly = dateISO.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  if (dateOnly && !dateISO.includes("T")) return isValidDayKey(dateOnly) ? dateOnly : null;
-  const date = new Date(dateISO);
-  if (Number.isNaN(date.getTime())) return null;
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const key = `${year}-${month}-${day}`;
+  const key = lagosDayKeyOf(dateISO);
+  if (!key) return null;
+  // ROUND 25 strictness kept: a real calendar date, never "2026-13-45".
   return isValidDayKey(key) ? key : null;
 };
 

@@ -1,5 +1,6 @@
 
 import { defineSchema, defineTable } from "convex/server";
+import { litigationPartyValidator } from "./litigationPartyContract";
 import { v } from "convex/values";
 import {
   legalScrapeQueue,
@@ -137,7 +138,42 @@ export default defineSchema({
     showProTips: nullableBoolean,
     professionalStandards: v.optional(v.any()),
     notificationSettings: v.optional(v.any()),
+    // ─── ROUND 53 (owner spec 2026-12-06): reminder delivery channels ──
+    // The assigned lawyer's WhatsApp destination + per-channel preferences.
+    // whatsappNumber/phone are stored in "+234…" E.164 display form
+    // (normalised server-side in updateItem via reminderChannels.ts —
+    // normaliseNgPhone repairs 080…/234…/double-prefix shapes and rejects
+    // unusable values outright). notificationPreferences is the three-key
+    // boolean bag { inApp, email, whatsapp } — ALL DEFAULT TRUE when a key
+    // or the whole object is absent (opt-out model: an unset preference
+    // must never silently disable a court-date reminder). The scheduled-
+    // message dispatcher consults whatsapp at DELIVERY time, so a late
+    // opt-out is honoured even for already-queued rows.
+    whatsappNumber: nullableString,
+    phone: nullableString,
+    notificationPreferences: v.optional(v.object({
+      inApp: v.optional(v.boolean()),
+      email: v.optional(v.boolean()),
+      whatsapp: v.optional(v.boolean()),
+    })),
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the
+    // opt-in / session state on the STAFF record. whatsappOptIn is absent
+    // = legacy default-TRUE parity (notificationPreferences governs); an
+    // explicit false is written by the inbound STOP keyword or the profile
+    // UI, and re-opting in (START keyword / one-click button) stamps
+    // whatsappOptInAt. lastInboundWhatsAppAt advances on EVERY inbound
+    // message — it is the 24h free-form session window's clock.
+    whatsappOptIn: v.optional(v.boolean()),
+    whatsappOptInAt: nullableString,
+    lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
+    // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief; extended 2026-12-17
+    // by the estate-ops audit §7.4): the signed-in user's default role lens
+    // in the Operations workspace — 'pm' | 'fm' | 'cso' | 'estate_admin' |
+    // absent (admins / merged leads / anyone else see All). Self-service
+    // only, via estateOperations.setOperationalRole; the workspace maps
+    // 'estate_admin' onto the All lens and 'cso' onto the Security lens.
+    operationalRole: v.optional(v.string()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
     lastViewedPortalAt: nullableString,
@@ -281,6 +317,23 @@ export default defineSchema({
     courtRoom: nullableString,
     nextAdjournedDate: nullableString,
     originatingProcess: nullableString,
+    // ROUND 54 (owner spec 2026-12-07, matter-modal chunk): the NOMINAL
+    // COMPLAINANT — criminal matters only, internal metadata (who reported
+    // the offence when the prosecution is nominal). NEVER a party, never in
+    // the suit title; the matter form is the only writer.
+    nominalComplainant: nullableString,
+    // ROUND 57 (owner spec 2026-12-09, appeals chunk): multi-tier Nigerian
+    // appeal chains — appealNumber/whoAppealed/appealType live on the
+    // APPELLATE matter (its own Appeal No alongside the appellate court,
+    // division and status); parentMatterId links it to its originating/
+    // parent matter (High Court -> Court of Appeal -> Supreme Court); onAppeal
+    // is the ORIGINATING matter's "gone on appeal" marker (display state is
+    // derived from the linked chain so it never drifts).
+    appealNumber: nullableString,
+    appealType: nullableString,    // 'final' | 'interlocutory'
+    whoAppealed: nullableString,   // 'client' | 'opposing' | 'cross'
+    parentMatterId: nullableString,
+    onAppeal: nullableBoolean,
     cacAvailabilityCode: nullableString,
     rcNumber: nullableString,
     shareCapital: nullableNumber,
@@ -294,7 +347,16 @@ export default defineSchema({
     isPrivate: v.optional(v.boolean()),
     processTracking: v.optional(v.any()),
     reviewReminder: v.optional(v.any()),
-    parties: v.optional(v.array(v.any())),
+    clientRemindersEnabled: nullableBoolean,
+    // ROUND 2 — D6: THE NARROW. The field was v.optional(v.array(v.any()))
+    // (the widen was implicit — v.any is maximally wide); the MIGRATE step
+    // (litigationParties.backfillMatterParties) rewrites every stored row
+    // into the typed shape, and this validator now REFUSES untyped parties:
+    // the LitigationParty contract (src/types.ts:432) is the only shape the
+    // schema believes. The optional flags keep the criminal-representative
+    // strip (Round 54) valid; contactId/capacity are null-or-string (the
+    // normalized writer shape).
+    parties: v.optional(v.array(litigationPartyValidator)),
     specialtyData: v.optional(v.any()),
     // ─── V3 MATTER LIFECYCLE INTEGRITY (2026-11-11) ─────────────────────
     // Additive audit fields for the server-enforced lifecycle (V-MATTER-1).
@@ -313,6 +375,13 @@ export default defineSchema({
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .index("by_status", ["firmId", "status"])
     .index("by_client", ["firmId", "clientId"])
+    // ROUND 1-A1 (private-matter visibility): scope lookups seek a firm's
+    // private matters directly instead of scanning the firm's rows —
+    // optional-boolean index, docs without the field are excluded.
+    .index("by_firm_private", ["firmId", "isPrivate"])
+    // ROUND 57 (appeals chunk): parent-chain lookups — appellate matters
+    // linked to their originating/parent matter (multi-tier appeal chains).
+    .index("by_parent", ["firmId", "parentMatterId"])
     // Phase 4 (perf): retainer billing cron scans every 30 min — seek only
     // matters with auto-billing explicitly enabled instead of a full table
     // read. Optional-boolean index: docs without the field are excluded.
@@ -325,6 +394,7 @@ export default defineSchema({
     name: nullableString,
     email: nullableString,
     phone: nullableString,
+    clientRemindersEnabled: nullableBoolean,
     address: nullableString,
     contactType: nullableString,
     category: nullableString,
@@ -360,11 +430,74 @@ export default defineSchema({
     // — an auditable, reversible tombstone instead of a silent hard delete.
     mergedIntoId: nullableString,
     mergedAt: nullableString,
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): the
+    // WhatsApp opt-in / session state on the CLIENT/RESIDENT record
+    // (clients and residents are contacts in this model; residents also
+    // resolve through their tenancy's contactId). whatsappNumber is the
+    // dedicated WhatsApp number (falls back to phone); whatsappOptIn
+    // absent = legacy default-allowed (message_opt_outs still governs),
+    // explicit true = the handshake/opt-in button or the inbound START
+    // keyword ran (whatsappOptInAt stamps the moment), explicit false = the
+    // inbound STOP/UNSUBSCRIBE keyword or an explicit opt-out. 
+    // lastInboundWhatsAppAt advances on every inbound message — it is the
+    // 24h free-form session window's clock for this recipient.
+    whatsappNumber: nullableString,
+    whatsappOptIn: v.optional(v.boolean()),
+    whatsappOptInAt: nullableString,
+    lastInboundWhatsAppAt: nullableString,
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // The resident's id in an EXTERNAL PMS/FM system (set via CSV import or
+    // the sync webhook) + the estate-side suspension flag. Never used for
+    // auth — only for the external-matching fields on gate-event webhooks
+    // and the enforceActiveUnitStatus pass-minting gate.
+    externalResidentId: nullableString,
+    accessStatus: v.optional(v.union(v.literal('active'), v.literal('suspended'))),
+    // ─── ESTATE OPERATIONAL ROLE (2026-12-16, owner brief §2) ─────────────
+    // A contact can BE an estate's operational role-holder: the PM, FM, CSO
+    // or a support role (gatehouse / maintenance lead) for ONE estate.
+    // operationalEstateId points at the property row; empty = an ordinary
+    // contact with no operational duty. dutyHours is the plain availability
+    // note ("Mon–Sat, 8am–6pm · emergencies 24/7"); showInResidentDirectory
+    // publishes ONLY this role block (name, role, phones, duty hours) to the
+    // Residents' Portal Estate Directory — contact notes, matter links and
+    // every other field on the row stay strictly internal.
+    operationalRole: v.optional(v.union(
+      v.literal('pm'),
+      v.literal('fm'),
+      v.literal('cso'),
+      v.literal('gatehouse'),
+      v.literal('maintenance'),
+    )),
+    operationalEstateId: nullableString,
+    dutyHours: nullableString,
+    showInResidentDirectory: v.optional(v.boolean()),
+    // ─── CONTACT COMPLIANCE & FACILITY ASSIGNMENT (2026-12-16, onboarding/
+    // contacts brief §5) ──────────────────────────────────────────────────
+    // kycDetails: structured role-aware KYC extras — ONLY the fields relevant
+    // to the contact's category are collected (tenant: occupation/emergency
+    // contact; landlord: title ref/remittance details; vendor: trade/SLA;
+    // government: ministry) — never a blanket DOB/NIN on every record.
+    // dutySchedule: the structured availability that drives the live
+    // On-Duty/Closed badge ({ days, startMinutes, endMinutes, alwaysOn });
+    // dutyHours above remains the human-readable rendering for the portal
+    // directory and operations views.
+    // facilityPropertyId: the explicit property/facility association ("FM /
+    // CSO / Landlord FOR THIS property" vs external/general). A DIRECTORY
+    // and operations binding only — it NEVER grants app access; workspace
+    // authentication flows exclusively through verified users (users table).
+    kycDetails: v.optional(v.any()),
+    dutySchedule: v.optional(v.any()),
+    facilityPropertyId: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .searchIndex("search_name", { searchField: "name" })
     // Phase 4 (perf): inbound WhatsApp/SMS tenant matching (sentry.ts)
     // previously full-scanned contacts on EVERY message. Exact-match seek.
-    .index("by_phone", ["phone"]),
+    .index("by_phone", ["phone"])
+    // Sentry external sync: resident lookup by the PMS's own id.
+    .index("by_firm_external_resident", ["firmId", "externalResidentId"])
+    // Estate operations + the Residents' Portal directory (2026-12-16):
+    // the role-holders of one estate, in one seek.
+    .index("by_operational_estate", ["firmId", "operationalEstateId"]),
 
   tasks: defineTable({
     firmId: nullableString,
@@ -402,6 +535,10 @@ export default defineSchema({
     matterId: nullableString,
     propertyId: nullableString,
     categoryId: nullableString,
+    tag: nullableString,
+    processType: nullableString,
+    aldiaReport: v.optional(v.any()),
+    aldiaTransmission: v.optional(v.any()),
     dateFiled: nullableString,
     assignedUsers: v.optional(v.array(v.string())),
     file: v.optional(v.any()),
@@ -430,6 +567,7 @@ export default defineSchema({
     signerId: nullableString,
     metadata: v.optional(v.any()),
     isCourtProcess: nullableBoolean,
+    isOriginatingProcess: nullableBoolean,
     litigationStatus: nullableString,
     /** 2026-11-22 litigation lifecycle (the CPR deadline engine): the
      *  registry filing event (date + receipt) captured when a court process
@@ -628,6 +766,11 @@ export default defineSchema({
     voxSurface: v.optional(v.string()),
     voxMode: v.optional(v.string()),
     courtModeEligible: v.optional(v.boolean()),
+    // ROUND 54 (owner spec 2026-12-07, unified dates): provenance for the
+    // canonical court-date row created by utils/courtDateSync — marks the
+    // event as the matter's synced next-date record (cleared dates cancel
+    // ONLY these rows, never a sitting the lawyer scheduled by hand).
+    source: v.optional(v.string()),
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]),
 
   timeEntries: defineTable({
@@ -674,6 +817,326 @@ export default defineSchema({
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"]),
+
+  // ─── ROUND 1 — Workstream B1 (court proceedings) ────────────────────────
+  // The hearing record. Every change to a matter's nextAdjournedDate is a
+  // recorded proceeding (convex/proceedings.ts recordProceeding — the
+  // field's sole writer): a SITTING (the court met; the endorsement note,
+  // the diary row, the next date and the audit trail land in ONE
+  // transaction) or an administrative RE-FIX (the date moved without a
+  // sitting — the matter form, a diary edit, a re-fixing registry notice).
+  // Rows carry the CALLER's matter-id convention (the app surfaces pass the
+  // legacy custom UUID; A2's filterByMatter blocks both conventions).
+  proceedings: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // 'sitting' (a real court sitting — endorsement recorded) | 'refix'
+    // (administrative date move — no sitting is claimed).
+    kind: nullableString,
+    // The day the court sat, YYYY-MM-DD. Required for 'sitting' (must be
+    // today or in the past — you cannot record a sitting that has not
+    // happened); null for 'refix'.
+    sittingDate: nullableString,
+    // ISO instant the proceeding was recorded.
+    recordedAt: nullableString,
+    // The endorsement/case note this proceeding created (notePages._id).
+    endorsementNoteId: nullableString,
+    // The diary row for the recorded next date (events._id) — the EXISTING
+    // row's id when one already occupied that day (no duplicate sittings),
+    // null when no event was requested/needed.
+    eventId: nullableString,
+    // What THIS proceeding set the matter's next date to ('' = cleared —
+    // concluded or adjourned sine die).
+    nextAdjournedDate: nullableString,
+    // HH:mm Lagos wall clock of the recorded next date, when timed.
+    nextAdjournedTime: nullableString,
+    // Hearing purpose ('Hearing', 'Mention', … — free label, never
+    // interpreted by the server).
+    purpose: nullableString,
+    // The jacket's Appearances line ('sitting' rows).
+    appearances: nullableString,
+    // Court / division / judge snapshots taken at record time.
+    court: nullableString,
+    judicialDivision: nullableString,
+    judge: nullableString,
+    // Which surface recorded it: court_mode | triage | inline_edit |
+    // matter_form | event_form | date_sync.
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"])
+    .index("by_firm_sitting", ["firmId", "sittingDate"]),
+
+  // ─── ROUND 1 — Workstream C1 (court orders) ────────────────────────────
+  // The structured order the court made, with its own compliance deadline
+  // and an APPEND-ONLY status chain (docs/audit/court-orders.md is the
+  // audit). Before C1 an order lived only as prose inside the
+  // endorsement/case note — nothing computed "comply by X+N", nothing
+  // tracked whether compliance happened. Status transitions NEVER mutate
+  // history: every change inserts a court_order_events row carrying a
+  // MANDATORY reason (convex/courtOrders.ts is the status's only writer).
+  court_orders: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The sitting's proceeding row this order was recorded at
+    // (proceedings._id) — null when recorded standalone.
+    proceedingId: nullableString,
+    // What the court handed down — a free label ('Order', 'Ruling',
+    // 'Judgment', 'Direction', 'Decree', … — never interpreted server-side).
+    orderType: nullableString,
+    // The order VERBATIM — the lawyer's dictated/typed text, inserted as
+    // received (the B1 determinism rule: the server never re-words legal
+    // content).
+    description: nullableString,
+    // The day the court made the order (YYYY-MM-DD, today-or-past — the
+    // Round 22 backdating discipline).
+    madeOn: nullableString,
+    // The compliance deadline (YYYY-MM-DD) — client-computed by the
+    // deterministic engine (src/legal/courtOrderDeadlines.ts, C2) or set
+    // manually by counsel; ''/null = no deadline tracked.
+    complianceDeadline: nullableString,
+    // 'verbatim' (the order's own stated window — the court's term, typed
+    // by the lawyer) | 'manual' (counsel set the deadline by hand) | null.
+    deadlineSource: nullableString,
+    // The order's own window as recorded verbatim: windowDays + counting
+    // ('days' | 'months') — kept alongside the computed deadline so the
+    // C2 engine can mechanically verify the arithmetic, and the entry can
+    // recompute if the deadline is ever corrected.
+    windowDays: nullableNumber,
+    counting: nullableString,
+    // 'active' (compliance outstanding — the birth status, the only value
+    // recordCourtOrder ever writes) | 'complied' | 'vacated'. Changes land
+    // ONLY through updateOrderStatus → an appended court_order_events row.
+    status: nullableString,
+    // When compliance was recorded (YYYY-MM-DD), 'complied' rows only.
+    compliedOn: nullableString,
+    // Which surface recorded it: court_mode | triage | matter_detail |
+    // inline_edit (source vocabulary mirrors the proceedings convention).
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_deadline", ["firmId", "complianceDeadline"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
+  // The append-only status chain of a court order — one row per transition
+  // (birth included). History is never edited: a correction is a NEW row
+  // with a reason, so the audit trail always tells the truth about what
+  // the firm believed and when.
+  court_order_events: defineTable({
+    firmId: nullableString,
+    // The order this event belongs to (court_orders._id).
+    orderId: nullableString,
+    // The status BEFORE the transition (null on the birth event).
+    fromStatus: nullableString,
+    // The status AFTER the transition.
+    toStatus: nullableString,
+    // MANDATORY — why the status changed. The transition is refused
+    // without it (the owner rule: no silent status changes).
+    reason: nullableString,
+    // Compliance date, when the transition is to 'complied'.
+    compliedOn: nullableString,
+    actorId: nullableString,
+    actorName: nullableString,
+    createdAt: nullableString,
+  })
+    .index("by_order", ["orderId"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── ROUND 2 — Workstream D2: matter applications ─────────────────────────
+  // The structured record of an application the firm files in a matter
+  // ("Motion on Notice", "Ex Parte", "Summon"…) — until D2 these lived only
+  // as PROSE (endorsement notes, diary-event titles, tasks; the D0 audit's
+  // A1-A5). The description/outcome are the lawyer's VERBATIM text, inserted
+  // as received (the B1 determinism rule); the application type is a firm-
+  // authored label, never interpreted server-side.
+  matter_applications: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The sitting's proceeding row this application was recorded at
+    // (proceedings._id) — null when recorded standalone.
+    proceedingId: nullableString,
+    // 2026-12-12 (the four-chunk Applications & Orders brief): WHO filed
+    // the application — 'ours' (the firm, on its client's behalf) |
+    // 'opposing' (the other party — the ones that require a response).
+    // null = unspecified (legacy rows + surfaces that don't ask). The
+    // field is recorded at birth and never re-interpreted server-side.
+    party: nullableString,
+    // What was filed — a free label ('Motion on Notice', 'Ex Parte',
+    // 'Originating Motion', 'Summon', 'Bail Application', … — bounded
+    // length, never interpreted server-side).
+    applicationType: nullableString,
+    // The application VERBATIM — the lawyer's dictated/typed text
+    // (what was moved and on what grounds), inserted as received.
+    description: nullableString,
+    // The day the application was filed (YYYY-MM-DD, today-or-past —
+    // the Round 22 backdating discipline).
+    filedOn: nullableString,
+    // The return/adjourned date the court gave the application
+    // (YYYY-MM-DD; null = none given). May be future (the hearing to
+    // come) or past (recorded later); never before filedOn.
+    returnDate: nullableString,
+    // 'pending' (before the court — the birth status, the only value
+    // recordApplication ever writes) | 'decided' | 'withdrawn'. Changes
+    // land ONLY through updateApplicationStatus → an appended
+    // application_events row.
+    status: nullableString,
+    // When the court decided it (YYYY-MM-DD), 'decided' rows only.
+    decidedOn: nullableString,
+    // What the court ruled — verbatim, 'decided' rows only.
+    outcome: nullableString,
+    // Which surface recorded it: court_mode | matter_detail (the
+    // proceedings source vocabulary).
+    source: nullableString,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
+
+  // The append-only status chain of an application — one row per
+  // transition (birth included). History is never edited: a correction is
+  // a NEW row with a reason (the C1 discipline verbatim).
+  application_events: defineTable({
+    firmId: nullableString,
+    // The application this event belongs to (matter_applications._id).
+    applicationId: nullableString,
+    // The status BEFORE the transition (null on the birth event).
+    fromStatus: nullableString,
+    // The status AFTER the transition.
+    toStatus: nullableString,
+    // MANDATORY — why the status changed. The transition is refused
+    // without it (the owner rule: no silent status changes).
+    reason: nullableString,
+    // Decision date, when the transition is to 'decided'.
+    decidedOn: nullableString,
+    actorId: nullableString,
+    actorName: nullableString,
+    createdAt: nullableString,
+  })
+    .index("by_application", ["applicationId"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── ROUND 2 — Workstream D3: kobo fee templates + fee entries ───────────
+  // The firm's own fee schedule and the per-matter fee record. MONEY
+  // DISCIPLINE (the house rule, made enforceable): every amount is an
+  // INTEGER KOBO — the client converts naira with toKobo (src/utils/money.ts)
+  // before submit, the server REJECTS non-integers and negatives — no float
+  // money ever lands. The schedules are FIRM-AUTHORED and seeded EMPTY: the
+  // court filing fees of Nigeria are NOT hardcoded here (the anti-
+  // fabrication rule — an invented fee is worse than no fee). The invoice
+  // fence (convex/invoiceFence.ts) and the estate charge-types module are
+  // untouched: a fee entry is a RECORD, never a ledger write.
+  fee_templates: defineTable({
+    firmId: nullableString,
+    // What the fee is — a free label ('Filing fee', 'Service fee',
+    // 'Registry search', … — bounded length, never interpreted server-side).
+    name: nullableString,
+    // A free grouping label ('Filing', 'Registry', 'Counsel', …).
+    category: nullableString,
+    // Classification and timing are firm-authored workflow labels, not tax
+    // or statutory determinations.
+    feeKind: nullableString,
+    billingTiming: nullableString,
+    // The fee amount in INTEGER KOBO (₦50,000.00 → 5_000_000).
+    amountKobo: nullableNumber,
+    description: nullableString,
+    // Soft-disable only: a template that entries reference is never
+    // hard-deleted (the ledger-only-grows spirit).
+    isActive: nullableBoolean,
+    createdById: nullableString,
+    createdByName: nullableString,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_active", ["firmId", "isActive"]),
+
+  // One recorded fee on a matter — a record of money the matter incurs,
+  // never a ledger movement (F4: the invoice fence is untouched).
+  fee_entries: defineTable({
+    firmId: nullableString,
+    matterId: nullableString,
+    // The template this entry came from (fee_templates._id) — null when
+    // the lawyer typed a one-off amount.
+    templateId: nullableString,
+    // What the fee was — defaults from the template's name, editable.
+    label: nullableString,
+    // The fee amount in INTEGER KOBO.
+    amountKobo: nullableNumber,
+    // The day the fee was incurred (YYYY-MM-DD, today-or-past — the
+    // Round 22 backdating discipline).
+    incurredOn: nullableString,
+    // The day it was paid (YYYY-MM-DD, today-or-past, ≥ incurredOn);
+    // null = unpaid.
+    paidOn: nullableString,
+    notes: nullableString,
+    feeKind: nullableString,
+    billingTiming: nullableString,
+    requiresPreAppearance: nullableBoolean,
+    recordedById: nullableString,
+    recordedByName: nullableString,
+    // Double-submit guard (client UUID; one row per firm+key).
+    idempotencyKey: nullableString,
+    // ── FEE SETTLEMENT & PORTAL PROOF (2026-12-16, owner brief §4.4/4.5) ──
+    // Additive nullable columns only — the table's shape and the existing
+    // indexes are untouched. paidOn remains the single settlement authority;
+    // these fields carry the HOW: how it was settled (paidVia) and, when the
+    // CLIENT submitted proof through the portal, the proof's lifecycle
+    // (submitted → validated | rejected). Rows without any of these are
+    // exactly the pre-existing records — nothing to backfill.
+    // How the fee was settled: 'manual' (lawyer tapped Mark as paid),
+    // 'portal_proof' (client-submitted proof validated by the firm).
+    paidVia: nullableString,
+    // Payment-proof lifecycle: 'submitted' | 'validated' | 'rejected'.
+    paymentProofStatus: nullableString,
+    // Convex storage id of the uploaded proof file (receipt / teller /
+    // transfer confirmation) — resolved with a storage.readUrl by the firm.
+    paymentProofStorageId: nullableString,
+    paymentProofFileName: nullableString,
+    // The client's own note accompanying the proof ("paid via GTBank app").
+    paymentProofNote: nullableString,
+    paymentProofSubmittedById: nullableString,
+    paymentProofSubmittedByName: nullableString,
+    paymentProofSubmittedAt: nullableString,
+    paymentProofValidatedById: nullableString,
+    paymentProofValidatedByName: nullableString,
+    paymentProofValidatedAt: nullableString,
+    // Reminder audit: when the last "Send payment reminder" fired and how
+    // many have gone out — keeps repeat nudges visible on the fee row.
+    lastReminderAt: nullableString,
+    reminderCount: nullableNumber,
+    id: nullableString, // Legacy field — frontend copy of _id
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm_idempotency", ["firmId", "idempotencyKey"]),
 
   chatMessages: defineTable({
     firmId: nullableString,
@@ -740,11 +1203,38 @@ export default defineSchema({
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_user", ["userId"]),
 
+  // PRACTICE NOTES SECTIONS (2026-12-17): the Notebook → Section → Page
+  // hierarchy for the dedicated Practice Notes workspace. A notebook may
+  // contain multiple sections (e.g. Litigation: Civil Procedure, Evidence,
+  // Appeals); pages live inside a section via notePages.sectionId. Fully
+  // additive/nullable — the legacy notebook→page flows (matter notes,
+  // ALOA saved notes, save-to-note) keep working untouched, and
+  // practiceNotes.ensureNotebookSections lazily assigns legacy pages to a
+  // default "General" section without touching their content.
+  noteSections: defineTable({
+    firmId: nullableString,
+    notebookId: nullableString,
+    name: nullableString,
+    color: nullableString,
+    order: nullableNumber,
+    scope: nullableString, // 'firm' | 'private' — mirrors the parent notebook
+    userId: nullableString, // creator
+    archivedAt: nullableNumber,
+    createdAt: nullableString,
+    updatedAt: nullableString,
+  })
+    .index("by_notebook", ["notebookId"])
+    .index("by_firm", ["firmId"]),
+
   notePages: defineTable({
     firmId: nullableString,
     title: nullableString,
     content: nullableString,
     notebookId: nullableString,
+    // SECTION (2026-12-17): which noteSections row this page belongs to.
+    // Null for legacy pages not yet ensured into a default section (the
+    // workspace's ensureNotebookSections assigns them on first open).
+    sectionId: nullableString,
     parentId: nullableString,
     matterId: nullableString,
     propertyId: nullableString,
@@ -757,6 +1247,11 @@ export default defineSchema({
     order: nullableNumber,
     type: nullableString,
     systemNoteIcon: nullableString,
+    // TAGS + PIN (2026-12-17, Practice Notes workspace): reusable page tags
+    // (Urgent, Research, Hearing…) and a pinned timestamp for the sidebar's
+    // quick-return area. Both nullable — zero impact on legacy consumers.
+    tags: v.optional(v.array(v.string())),
+    pinnedAt: nullableNumber,
     // DICTATION (Vega dual-output architecture — Aug 2026)
     // rawTranscript: verbatim transcript exactly as recognized by Web Speech API,
     //   never edited automatically. Preserved so a lawyer can verify the cleaned
@@ -772,13 +1267,21 @@ export default defineSchema({
     // dictationMode: 'vega_dual' | 'atrium_single' | null. Records which mode
     //   was used when the note was dictated. Used to render the correct toggle UI.
     dictationMode: nullableString,
+    followUpActionStates: v.optional(v.array(v.object({
+      actionIndex: v.number(),
+      actionText: v.string(),
+      completed: v.boolean(),
+      completedAt: nullableString,
+      completedBy: nullableString,
+    }))),
   })
     .index("by_notebook", ["notebookId"])
     .index("by_firm", ["firmId"])
     .index("by_matter", ["matterId"])
     .index("by_property", ["propertyId"])
     .index("by_context", ["contextType"])
-    .index("by_archived", ["archivedAt"]),
+    .index("by_archived", ["archivedAt"])
+    .index("by_section", ["sectionId"]),
 
   eventTypes: defineTable({
     firmId: nullableString,
@@ -1046,6 +1549,11 @@ export default defineSchema({
     remindersEnabled: nullableBoolean,
     // Max consecutive reminders before auto-pause (default 7)
     reminderCoolOffDays: nullableNumber,
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // Default false. When true AND a synced accessStatus is 'suspended',
+    // NEW pass creation for that unit's resident is blocked — while
+    // verification of EXISTING passes stays fast (the Gemini spec split).
+    enforceActiveUnitStatus: v.optional(v.boolean()),
     id: nullableString, // Legacy ID from frontend
     userId: nullableString, // Legacy ID from frontend
     createdAt: nullableString,
@@ -1112,6 +1620,15 @@ export default defineSchema({
     notes: nullableString,
     source: nullableString,              // 'allocation' | 'record_existing' | 'renewal' | 'transfer'
     idempotencyKey: nullableString,      // concurrent-submission duplicate guard
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // The unit's + resident's ids in an EXTERNAL PMS/FM system, and the
+    // estate-side suspension flag synced from it. When the estate turns on
+    // properties.enforceActiveUnitStatus, a 'suspended' tenancy blocks NEW
+    // pass creation for that unit's resident (verification of EXISTING
+    // passes stays fast — exactly the Gemini spec's split).
+    externalUnitId: nullableString,
+    externalResidentId: nullableString,
+    accessStatus: v.optional(v.union(v.literal('active'), v.literal('suspended'))),
     // ── Legacy arrears fields (retained from the original schema). ──
     arrearsFrom: nullableString,
     arrearsTo: nullableString,
@@ -1126,7 +1643,9 @@ export default defineSchema({
     .index("by_firm_unit_key", ["firmId", "unitKey"])
     .index("by_tenant_user", ["tenantUserId"])
     .index("by_tenant_contact", ["tenantContactId"])
-    .index("by_idempotency", ["idempotencyKey"]),
+    .index("by_idempotency", ["idempotencyKey"])
+    // Sentry external sync: the external PMS's unit id → tenancy lookup.
+    .index("by_property_external_unit", ["propertyId", "externalUnitId"]),
 
   // 4. Pre-typed / System Tables (Maintained as-is)
   memories: defineTable({
@@ -1166,6 +1685,18 @@ export default defineSchema({
     toolAction: v.optional(v.any()),
     id: v.string(),
     createdAt: v.number(),
+    // ─── PHASE R (2026-12-17): persisted turn lifecycle ───
+    // aloaMessages rows for MODEL turns carry an execution status so the UI
+    // can render an honest in-flight/interrupted state after a remount or a
+    // page refresh instead of silently showing an unanswered question.
+    // `queued` | `streaming` | `completed` | `failed`. Rows from before this
+    // field have status === undefined, which readers treat as `completed`
+    // (no backfill migration needed — additive only).
+    status: v.optional(v.string()),
+    statusUpdatedAt: v.optional(v.number()),
+    // Links the user turn and its assistant response rows; retries reuse the
+    // same turnId so a retry can never append a duplicate question.
+    turnId: v.optional(v.string()),
   }).index("by_conversation", ["conversationId"]).index("by_firm", ["firmId"]),
 
   analytics_events: defineTable({
@@ -1225,10 +1756,18 @@ export default defineSchema({
     // deleted threads if needed for compliance).
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.string()),  // userId or 'admin' for admin-initiated deletion
+    // ─── AGENT & KNOWLEDGE SYSTEM — feedback capture (Phase 5) ─────────
+    // Agent-related feedback reuses this table instead of a duplicate
+    // "agentFeedback" table. Optional + additive: existing rows unaffected.
+    agentId: v.optional(v.string()),        // agentDirectory.agentKey
+    executionId: v.optional(v.id("agentExecutions")),
+    evaluationId: v.optional(v.id("agentEvaluations")),
+    category: v.optional(v.string()),       // 'draft_quality' | 'knowledge' | 'retrieval' | 'behaviour' | 'other'
   }).index("by_firm", ["firmId"])
     .index("by_status", ["status"])
     .index("by_timestamp", ["timestamp"])
-    .index("by_user_id", ["userId"]),
+    .index("by_user_id", ["userId"])
+    .index("by_firm_agent", ["firmId", "agentId"]),
 
   // ─── ORGANIZATION PAYOUT DETAILS ───────────────────────────────────
   // Single source of truth for PracticePro Systems Limited's corporate
@@ -1241,6 +1780,13 @@ export default defineSchema({
     accountNumber: v.string(),         // 10-digit NUBAN
     accountName: v.string(),           // verified corporate holder name
     isActive: v.boolean(),
+    // Founder-set transfer context (2026-12-16). currency: the receiving
+    // account's denomination — plan prices are Naira-denominated, so 'NGN'
+    // is the default and 'USD' marks a domiciliary account. billingNotes:
+    // free-text instructions shown to payers under the account details at
+    // checkout (e.g. "Include your workspace name as the transfer narration").
+    currency: v.optional(v.string()),  // 'NGN' (default) | 'USD'
+    billingNotes: v.optional(v.string()),
     updatedBy: v.string(),             // founder email
     updatedAt: v.number(),
   }).index("by_active", ["isActive"]),
@@ -1800,7 +2346,15 @@ export default defineSchema({
       // court_update: post-court / adjournment / filing / fee-milestone
       // client updates (manual one-click sends + future automations).
       v.literal("court_reminder"),
-      v.literal("court_update")
+      v.literal("court_update"),
+      // ROUND 53 — lawyer calendar-event reminders (the 7/3/1 sendEvent-
+      // Reminders scan in proactive.ts; logged alongside its WhatsApp send
+      // exactly like court_reminder rows are).
+      v.literal("event_reminder"),
+      // ROUND 1 — C3: order-compliance deadline reminders (the 7/2/0-day
+      // pre-deadline + overdue pass — sendOrderDeadlineReminders in
+      // proactive.ts; logged exactly like court_reminder rows are).
+      v.literal("order_deadline")
     ),
     // 'in-app' added 2026-09-08: ComposeModal's in-app channel previously
     // failed logAutomation validation (the union rejected it), so in-app
@@ -1812,7 +2366,7 @@ export default defineSchema({
     direction: v.optional(v.union(v.literal("outbound"), v.literal("inbound"))),
     senderName: v.optional(v.string()),
     sentAt: v.number(),
-    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"), v.literal("sending"), v.literal("logged")),
+    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"), v.literal("sending"), v.literal("logged"), v.literal("skipped")),
     errorMessage: v.optional(v.string()),
     // MAPPED failure reason (2026-09-12, Task 39/Item 1): the machine-
     // readable error class (see WHATSAPP_ERROR_CLASS_MESSAGES) — e.g.
@@ -1821,7 +2375,18 @@ export default defineSchema({
     // behind the admin-only Details toggle.
     errorClass: v.optional(v.string()),
     messageId: v.optional(v.string()),
+    // OWNER-VISIBILITY CC (owner report 2026-12-08): the firm owner/admin
+    // email that also received this automated fallback copy — so the audit
+    // trail shows exactly who saw what, and the Sent row is self-explaining.
+    ccEmail: v.optional(v.string()),
     triggeredBy: v.optional(v.string()),
+    // ── ROUND 54 (owner spec 2026-12-07, WhatsApp pipeline chunk): why a
+    // message was never sent (recipient_opted_out | outside_24h_window |
+    // no_approved_template | no_email_for_fallback) and — when the Brevo
+    // email fallback fired — which channel carried the message instead.
+    // The Sent tab renders both directly on the row.
+    skipReason: v.optional(v.string()),
+    fallbackChannel: v.optional(v.string()),
     // MESSAGES UX FIX (2026-09-14): user asked to manage the Sent tab —
     // rows can be archived (hidden from the main list, restorable) or
     // hard-deleted. Archiving keeps the audit trail intact for compliance.
@@ -2008,6 +2573,11 @@ export default defineSchema({
     cancelledAt: v.optional(v.number()),
     conversationId: v.optional(v.string()), // links to portal_conversations (NEW)
     images: v.optional(v.array(v.string())), // storageIds for attached images
+    // ── COMMAND CENTRE PHASE 2 (estate-ops audit §7.4, 2026-12-17): additive
+    // optional SLA due date (epoch ms) — machine-computable per-estate SLA
+    // targets. Absent on all rows today; readers treat absent as "no SLA
+    // clock" exactly like the legacy behaviour.
+    slaDueAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
 })
@@ -2016,7 +2586,12 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"])
     .index("by_status", ["status"])
     .index("by_firm_status", ["firmId", "status"])
-    .index("by_conversation", ["conversationId"]),
+    .index("by_conversation", ["conversationId"])
+    // COMMAND CENTRE PHASE 2 (audit §8.2): status slicing WITHIN an estate
+    // (the overview's per-estate live-ticket seeks) previously fell to a
+    // post-filter over every estate ticket; this compound makes the
+    // status-bucket seek exact.
+    .index("by_property_status", ["propertyId", "status"]),
 
   portal_invites: defineTable({
     firmId: v.string(),
@@ -2084,6 +2659,10 @@ export default defineSchema({
       firmName: v.optional(v.string()),
       dueDate: v.optional(v.string()),
       messageText: v.optional(v.string()),
+      // ROUND 53 — the matter title for the legal template retries
+      // (vega_court_update renders "an update on your matter {{2}}");
+      // event reminders carry the event title in messageText.
+      matterTitle: v.optional(v.string()),
     })),
     automationLogId: v.optional(v.id("automation_logs")),
     createdAt: v.number(),
@@ -2278,6 +2857,15 @@ export default defineSchema({
     scheduledMessageId: v.optional(v.id("scheduled_messages")),
     workflowKey: v.optional(v.string()),    // e.g. "rent_collection"
     stepKey: v.optional(v.string()),        // e.g. "pre_7", "late_14"
+    // ─── Inline Quick-Action Requests (e.g. Sentry Pass Enablement) ──
+    requestActionType: nullableString,      // e.g. "sentry_pass_enable"
+    requestActionStatus: nullableString,    // "pending" | "approved" | "declined"
+    requestUnitName: nullableString,
+    requestPropertyName: nullableString,
+    requestPropertyAddress: nullableString,
+    requestDecidedAt: nullableNumber,
+    requestDecidedBy: nullableString,
+    requestDecidedByName: nullableString,
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -2350,6 +2938,9 @@ export default defineSchema({
     vmsResidentNotifications: v.optional(v.boolean()),   // Send WhatsApp to resident when visitor arrives
     vmsGracePeriodMinutes: v.optional(v.number()),    // Default 30 min grace period
     vmsDefaultExpiryHours: v.optional(v.number()),    // Default expiry window (2/6/12/24)
+    // Unified Pass (2026-12-15): tight window for Business / Delivery visitor
+    // passes — configurable per estate/manager, default 2 hours.
+    vmsBusinessExpiryHours: v.optional(v.number()),   // Default 2h cap for business/delivery passes
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -2510,6 +3101,11 @@ export default defineSchema({
     dedupKey: v.string(),                // deterministic key for dedup per day
     dismissed: v.boolean(),
     dismissedAt: v.optional(v.number()),
+    // Workflow Intelligence (2026-12-17): "Remind me later" is a REAL
+    // snooze now — while set (and in the future) the insight is hidden
+    // from getInsights and resurfaces automatically when the window
+    // passes. Optional/additive; legacy rows simply leave it unset.
+    snoozedUntil: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_firm", ["firmId"])
@@ -2658,6 +3254,19 @@ export default defineSchema({
     // nothing here is gathered unless the resident chooses to provide it.
     expectedArrival: v.optional(v.string()),   // "HH:MM" 24h, resident's estimate
     accessNote: v.optional(v.string()),       // ≤120 chars, e.g. "Gate 2, call on arrival"
+    // Unified Pass (2026-12-15): the nature of the visit. 'personal' is the
+    // default guest pass (standard window from vmsDefaultExpiryHours);
+    // 'business' covers deliveries/vendors/contractors — capped at
+    // portal_settings.vmsBusinessExpiryHours (default 2h) and badged
+    // Business / Delivery at the gate with an overstayed warning while
+    // still on site past expiry. Absent = personal (every earlier row).
+    visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
+    // RESIDENT HISTORY CLEARING (2026-12-15): epoch-ms when the RESIDENT
+    // cleared their own pass-history VIEW (clearMyVisitorPassHistory sets
+    // it on their unit's tokens). The resident portal list filters these
+    // out; the estate gate log / CSO audit chain keeps them until the
+    // retention-window purge — clearing a view never edits the audit chain.
+    residentClearedAt: v.optional(v.number()),
     // Token
     tokenCode: v.string(),            // 6-digit code, zero-padded
     // ROUND SENTRY 4: non-guessable pass identifier. The 6-digit PIN is
@@ -2683,6 +3292,13 @@ export default defineSchema({
     checkedInAt: v.optional(v.number()),
     checkedInBy: v.optional(v.string()),  // gatekeeper userId or name
     checkedOutAt: v.optional(v.number()),
+    // ── SENTRY PORTAL (2026-12-15, CSO brief): which rotating shift
+    // credential admitted this visitor. Server-side derived from the
+    // caller's sentry-portal session — never client-supplied — so the
+    // CSO/PM audit trail can show "Shift #14 · gatehouse.<estate>.<rand>
+    // admitted this visitor" on every check-in/check-out row.
+    admittedByShiftId: v.optional(v.string()),
+    admittedByShiftLabel: v.optional(v.string()),
     // ── TASK 94 (2026-11-25): pass category + quiet staff time-tracking. ──
     // 'visitor' (default when absent — every pre-Task-94 row) is a
     // resident-dispatched guest pass. 'staff' is an ESTATE-ADMIN-ISSUED
@@ -2745,6 +3361,17 @@ export default defineSchema({
       v.literal("active"),
       v.literal("revoked"),
     ),
+    // ── WOOSH EMAIL IDENTITY (Unified Pass, 2026-12-15) ────────────────
+    // Optional dedicated gatehouse email (gate-<estate-slug>-<rand>@<woosh
+    // domain>) provisioned through the Woosh inbox API. Credentials emails
+    // (Quick Access Link + PIN) land there; the admin reads them straight
+    // from the panel, and rotation re-mails a fresh PIN to the same
+    // address. Delivery status: 'pending' → 'delivered' (Woosh confirmed
+    // arrival + extracted the code) | 'failed: <reason>'.
+    wooshEmail: v.optional(v.string()),
+    wooshProvisionedAt: v.optional(v.number()),
+    wooshDeliveryStatus: v.optional(v.string()),
+    wooshLastCredentialsAt: v.optional(v.number()),
     createdBy: v.optional(v.string()),        // admin userId
     createdByName: v.optional(v.string()),    // admin display name
     lastLoginAt: v.optional(v.number()),
@@ -2823,6 +3450,213 @@ export default defineSchema({
     .index("by_property_status",     ["propertyId", "status"])
     .index("by_resident_status",     ["residentId", "status"])
     .index("by_requested_at",        ["requestedAt"]),
+
+  // ─── SENTRY ESTATE SETTINGS (CSO brief, 2026-12-15) ────────────────────
+  // One row per estate (property): the assigned Chief Security Officer
+  // contact + the credential-rotation policy for that estate's gatehouse
+  // shift identities. Written from Atrium Settings → Security & Access →
+  // SentryPass (SentryCsoPanel); read by the /sentry portal's CSO login
+  // (OTP dispatch + verification) and the rotation cron.
+  sentry_estate_settings: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate (unique per row)
+    estateName: v.optional(v.string()),      // denormalized for emails
+    estateSlug: v.optional(v.string()),      // cached slug for the identity local part
+    // ── The assigned CSO ──────────────────────────────────────────────
+    csoName: v.optional(v.string()),
+    csoEmail: v.optional(v.string()),        // lowercase; OTP + rotation notices
+    csoPhone: v.optional(v.string()),        // E.164 digits (WhatsApp-able)
+    // ── Rotation policy ───────────────────────────────────────────────
+    // 'manual' (default) | '12h' | '24h' | 'weekly'. The hourly sweep
+    // rotates estates whose nextRotationAt has passed and re-arms it.
+    rotationSchedule: v.optional(v.string()),
+    lastRotationAt: v.optional(v.number()),
+    nextRotationAt: v.optional(v.number()),  // null while 'manual'
+    // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, 2026-12-15) ───────
+    // Outbound gate-event webhook (check-in / check-out): when set, every
+    // check-in/out POSTs the event payload (with externalUnitId /
+    // externalResidentId when the tenancy carries them) to this URL,
+    // signed X-Sentry-Sync-Signature-256 (HMAC-SHA256 of the raw body with
+    // SENTRY_SYNC_WEBHOOK_SECRET). Best-effort delivery — never blocks the
+    // gate transaction.
+    outboundWebhookUrl: v.optional(v.string()),
+    // ── GATE LOG RETENTION (2026-12-15, PM/FM cadence brief) ────────────
+    // CSO/gatehouse security-log retention window in days. Absent = 90
+    // (the default; NDPA 2023 storage-limitation posture). The daily cron
+    // purges concluded visit records older than this window per estate and
+    // writes an audit row per purge batch. Clamped to 30–180 on write.
+    logRetentionDays: v.optional(v.number()),
+    // ── In-flight CSO OTP (login codes) ────────────────────────────────
+    // sha256 of the 6-digit code; TTL + attempt rules from
+    // codeVerification.ts (the shared login-code rules — no second copy).
+    csoOtpHash: v.optional(v.string()),
+    csoOtpIssuedAt: v.optional(v.number()),
+    csoOtpAttempts: v.optional(v.number()),
+    csoOtpContact: v.optional(v.string()),   // the contact the code was sent to
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_property",       ["propertyId"])
+    .index("by_firm",           ["firmId"])
+    .index("by_cso_email",      ["csoEmail"])
+    // The hourly rotation sweep: rows with a due nextRotationAt.
+    .index("by_next_rotation",  ["nextRotationAt"]),
+
+  // ─── ESTATE OPERATIONS SETTINGS (PM/FM cadence brief, 2026-12-15) ─────
+  // One row per estate: how PM and FM operate — 'shared' (co-equal peer
+  // domain leads; deliberately NO rank between them, governed by
+  // domain-scoped permissions + authenticated audit) or 'merged' (one
+  // operator/team holds both — common in smaller portfolios). Drives the
+  // Operations workspace's model banner and checklist framing.
+  estate_operations_settings: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate (unique per row)
+    // 'shared' (default) | 'merged'
+    operatingModel: v.optional(v.string()),
+    // 2026-12-16 (owner direction): the Estate Operations checklist is now a
+    // working checklist, not a manual. One row per (cycle, item) tick — the
+    // doneAt timestamp is compared against the CURRENT period start on read,
+    // so a tick clears itself when the next week/month/quarter/year begins
+    // and no reset cron is needed. Bounded: at most one entry per cadence
+    // item, so the array never grows past the checklist's size.
+    cadenceProgress: v.optional(v.array(v.object({
+      key: v.string(),               // `${cycle}::${itemKey}`
+      cycle: v.string(),             // weekly | monthly | quarterly | annual
+      itemKey: v.string(),           // the cadence item title
+      doneAt: v.number(),
+      doneBy: v.optional(v.string()),
+    }))),
+    updatedAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"]),
+
+  // ─── ESTATE CADENCE TEMPLATES (2026-12-16, owner brief §1) ───────────────
+  // Estate-specific recurring checklist items that run ALONGSIDE the built-in
+  // PM/FM/CSO cadence. One row per template, scoped to ONE estate (per-estate
+  // licensing: a template never silently spans estates). 'active' is the
+  // soft-off switch — an inactive template stops appearing in the cadence
+  // but its past dispatch rows keep their copied title.
+  estate_cadence_templates: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate this routine belongs to
+    title: v.string(),               // the checklist item ("Dewatering pump check")
+    detail: v.optional(v.string()),  // one-plain-sentence how-to
+    // 'pm' | 'fm' | 'cso' | 'shared'
+    domain: v.string(),
+    // 'weekly' | 'monthly' | 'quarterly' | 'annual'
+    cycle: v.string(),
+    active: v.optional(v.boolean()), // default true
+    createdBy: v.optional(v.string()),
+    createdByName: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"]),
+
+  // ─── ESTATE CADENCE DISPATCHES (2026-12-16, owner brief §1.4) ────────────
+  // The bridge between a checklist item and the REAL task created for it.
+  // One row per (estate, cycle, item, PERIOD): creating a task for the week
+  // of Dec 14 keys to periodStart = that Monday, so the same item is free
+  // again the following week (the period clock in
+  // src/utils/operationsCadence.ts decides when a period rolls over — the
+  // reader compares doneAt/periodStart against the current window; NO cron).
+  // The linked task's status is joined at READ time (a task completed
+  // anywhere in the app satisfies the period — no write-path hook needed).
+  estate_cadence_dispatches: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    cycle: v.string(),               // weekly | monthly | quarterly | annual
+    itemKey: v.string(),             // the checklist item title
+    periodStart: v.number(),         // the period window's start (ms)
+    // 'builtin' | 'template'
+    source: v.optional(v.string()),
+    templateId: v.optional(v.string()),
+    taskId: v.optional(v.string()),  // the real Atrium task this dispatch created
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"])
+    .index("by_occurrence", ["propertyId", "cycle", "itemKey", "periodStart"])
+    .index("by_task", ["taskId"]),
+
+  // ─── SENTRY SHIFTS (rotating gatehouse credential sets) ─────────────────
+  // One row per rotation. The ACTIVE row for an estate is the only set
+  // that can sign in to /sentry; every rotation supersedes the previous
+  // row (status 'rotated_out') and instantly revokes all portal sessions
+  // and Shift Quick-Login Links tied to it.
+  //   email    gatehouse.<estate-slug>.<rand>@woosh.dpdns.org (Woosh inbox)
+  //   password high-entropy (12 chars, upper+lower+digit+symbol), stored
+  //            ONLY as a PBKDF2-SHA512 hash (authUtils.hashPassword — the
+  //            same scheme as user passwords; the plaintext rides the
+  //            rotation email to the CSO + the gatehouse inbox).
+  //   quick    Shift Quick-Login Link token — 128-bit, only its sha256 is
+  //            stored; short-lived (12h) and scoped to this shift+estate.
+  sentry_shifts: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    estateName: v.optional(v.string()),
+    estateSlug: v.optional(v.string()),
+    shiftNumber: v.number(),               // sequential: 1, 2, 3… ("Shift #14")
+    email: v.string(),                     // full identity, unique
+    localPart: v.string(),                 // gatehouse.<slug>.<rand>
+    passwordHash: v.string(),              // pbkdf2-sha512 string
+    status: v.union(
+      v.literal("provisioning"),           // inserted, hash pending finalize
+      v.literal("active"),
+      v.literal("rotated_out"),
+      v.literal("revoked"),
+    ),
+    // Shift Quick-Login Link (rotates with the credential set).
+    quickLoginTokenHash: v.optional(v.string()),
+    quickLoginExpiresAt: v.optional(v.number()),
+    quickLoginIssuedAt: v.optional(v.number()),
+    // Delivery diagnostics (same shape as gatehouse_accounts.woosh*).
+    wooshDeliveryStatus: v.optional(v.string()),
+    notifiedCsoAt: v.optional(v.number()),
+    csoDeliveryStatus: v.optional(v.string()),
+    // Rotation bookkeeping.
+    rotatedOutAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    revokedReason: v.optional(v.string()),
+    provisionedBy: v.optional(v.string()),
+    provisionedByName: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_property_status", ["propertyId", "status"])
+    .index("by_email",          ["email"])
+    // Shift Quick-Login Link validation (hash lookup before expiry check).
+    .index("by_quick_token",    ["quickLoginTokenHash"])
+    .index("by_firm",           ["firmId"]),
+
+  // ─── SENTRY PORTAL SESSIONS (/sentry shell logins) ──────────────────────
+  // Gatehouse (kind 'gatehouse', bound to the active shift) and CSO
+  // (kind 'cso') sessions. Strict least privilege: these tokens are only
+  // accepted by pass verify / check-in / check-out / estate gate log /
+  // CSO console functions — nothing in the firm/property admin workspace
+  // reads them. Rotation revokes every estate row instantly.
+  sentry_portal_sessions: defineTable({
+    tokenHash: v.string(),           // sha256 hex of the raw portal token
+    kind: v.union(
+      v.literal("gatehouse"),
+      v.literal("cso"),
+    ),
+    firmId: v.string(),
+    propertyId: v.string(),          // the estate this session is scoped to
+    shiftId: v.optional(v.string()), // gatehouse only — dies with the shift
+    csoEmail: v.optional(v.string()), // cso only
+    createdAt: v.number(),
+    lastSeenAt: v.number(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_token",    ["tokenHash"])
+    .index("by_property", ["propertyId"])
+    .index("by_shift",    ["shiftId"]),
 
   // ─── TRUST ACCOUNT TRANSACTIONS ────────────────────────────────────────
   // Trust accounting for legal firms that have it enabled. Tracks client
@@ -3324,6 +4158,13 @@ export default defineSchema({
   // 1. Amenities — admin-defined bookable resources
   estate_amenities: defineTable({
     firmId: v.string(),
+    // ── COMMAND CENTRE PHASE 2 (estate-ops audit §7.4, 2026-12-17): additive
+    // optional estate binding — amenities have been firm-scoped since 2026-08;
+    // this optional field lets a firm scope an amenity to ONE estate. Absent
+    // = firm-wide (legacy semantics, unchanged). Bookings already carry their
+    // own propertyId (the resident's), so amenity-level scoping is purely a
+    // management/display concern for now.
+    propertyId: v.optional(v.string()),
     name: v.string(),
     description: v.optional(v.string()),
     location: v.optional(v.string()),            // e.g. "Clubhouse, 2nd floor"
@@ -3367,7 +4208,11 @@ export default defineSchema({
     .index("by_amenity", ["amenityId"])
     .index("by_resident", ["residentUserId"])
     .index("by_date", ["bookingDate"])
-    .index("by_firm_status", ["firmId", "status"]),
+    .index("by_firm_status", ["firmId", "status"])
+    // COMMAND CENTRE PHASE 2 (audit §8.2): "today's bookings across the
+    // firm" was impossible without a filter scan (by_date is firm-less);
+    // this compound powers the overview's today/upcoming booking seeks.
+    .index("by_firm_date", ["firmId", "bookingDate"]),
 
   // 3. Estate Bulletin — community announcements (NOT operational notices)
   // Distinct from portal_notices which are firm→tenant operational (rent, SC).
@@ -3462,6 +4307,37 @@ export default defineSchema({
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId", "changedAt"]),
+
+  // ─── WORKFLOW INTELLIGENCE: LIFECYCLE EVENT LEDGER (2026-12-17) ────────
+  // The single execution history for the orchestration layer. Every
+  // lifecycle event (matter created/stage change/closed/reopened/archived/
+  // restored, task completed, lead converted, tenancy allocated/ended/
+  // renewed, invoice issued) is APPENDED here once, in the same transaction
+  // as the mutation that caused it, and fans out from
+  // convex/workflowEvents.ts dispatchWorkflowEvent to the existing
+  // consumers (Automation Studio rules, stage-entry orchestration). This
+  // table is the orchestration AUDIT trail — it never drives state on its
+  // own (the source tables remain the only sources of truth) and it is
+  // deduplicated by `dedupKey` so a retried mutation cannot double-record.
+  workflow_events: defineTable({
+    firmId: v.string(),
+    type: v.string(),                    // WORKFLOW_EVENT_TYPES member
+    entityType: v.string(),              // 'matter' | 'task' | 'lead' | 'event' | 'invoice' | 'tenancy' | 'document'
+    entityId: v.string(),                // canonical custom id (or Convex _id fallback)
+    title: v.optional(v.string()),       // human-readable subject (matter title, task title, …)
+    detail: v.optional(v.string()),      // e.g. "Intake → Trial", "moved to Done"
+    // Compact machine context for downstream consumers (rule merge vars,
+    // ALOA workflow-history tool). Never a full document copy.
+    meta: v.optional(v.any()),
+    actorId: v.optional(v.string()),
+    actorName: v.optional(v.string()),
+    dedupKey: v.string(),                // firm|type|entityId|detail-day (see buildWorkflowEventDedupKey)
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_created", ["firmId", "createdAt"])
+    .index("by_firm_entity", ["firmId", "entityType", "entityId"])
+    .index("by_firm_dedup", ["firmId", "dedupKey"]),
 
   // ─── V3: CONFLICT-OF-INTEREST SCREENING (V-MATTER-6, 2026-11-11) ───────
   // Every conflict screen run before matter creation is recorded with its
@@ -3821,9 +4697,461 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_firm_citation", ["firmId", "citation"]),
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // AGENT & KNOWLEDGE SYSTEM — 5-layer model
+  //   Layer 1  Agent Directory        → agentDirectory + agentFolderAssignments
+  //   Layer 2  Knowledge & Folders    → knowledgeFolders + knowledgeItems
+  //   Layer 3  Execution Engine       → agentExecutions
+  //   Layer 4  Quality & Verification → agentEvaluations
+  //   Layer 5  Continuous Improvement → improvementProposals (+ user_feedback above)
+  //
+  // TENANT ISOLATION (non-negotiable): every row carries firmId. Rows with
+  // firmId === "system" are global seed rows (default taxonomy, agent
+  // registry) — readable by all firms, writable only by founder/admin.
+  // Every query/mutation derives firmId from the verified session and NEVER
+  // from caller-supplied args.
+  //
+  // Pure logic (authority ranking, folder inheritance, QC profiles, pipeline)
+  // lives in src/agent-system/*.ts so it is unit-testable without Convex.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // ─── Layer 1: Agent Directory ──────────────────────────────────────────
+  // One row per agent that ACTUALLY exists in the codebase (audited, not
+  // speculative). Seeded from src/agent-system/registry.ts by
+  // agentDirectory.seedAgentDirectory. instructionSource points at the real
+  // file so the directory cannot drift from the implementation silently.
+  agentDirectory: defineTable({
+    firmId: v.string(),                       // "system" for registry rows
+    agentKey: v.string(),                     // stable slug, e.g. "aloa"
+    name: v.string(),
+    product: v.string(),                      // "vega" | "atrium" | "komplete" | "all"
+    purpose: v.string(),
+    instructionSource: v.string(),            // repo path of the system instruction
+    executionMode: v.string(),                // "client_sdk" | "convex_action"
+    model: v.string(),                        // model in use at audit time
+    tools: v.optional(v.array(v.string())),
+    outputType: v.optional(v.string()),
+    status: v.string(),                       // "active" | "disabled"
+    auditWeaknesses: v.optional(v.array(v.string())),
+    recommendation: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_agentKey", ["agentKey"])
+    .index("by_firm", ["firmId"]),
+
+  // Agent ↔ Folder assignment. An agent only sees knowledge from folders it
+  // is assigned to (least-privilege context), filtered further by the
+  // folder's product/jurisdiction/authority-floor metadata.
+  agentFolderAssignments: defineTable({
+    firmId: v.string(),
+    agentKey: v.string(),
+    folderId: v.id("knowledgeFolders"),
+    role: v.optional(v.string()),             // "instructions" | "knowledge" | "templates" | "procedures" | "approved" | "evaluation"
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_agent", ["firmId", "agentKey"])
+    .index("by_folder", ["folderId"]),
+
+  // ─── Layer 2: Knowledge & Folder System ─────────────────────────────────
+  // Folder class A–F per the redevelopment brief. Folders carry metadata
+  // (product, jurisdiction, authorityFloor, inheritanceMode); children
+  // inherit parent metadata unless they override it. In "strict" mode a
+  // child may only TIGHTEN the authority floor (raise the minimum rank),
+  // never loosen it. Resolution logic: src/agent-system/folders.ts
+  knowledgeFolders: defineTable({
+    firmId: v.string(),
+    key: v.string(),                          // stable slug within the firm
+    name: v.string(),
+    folderClass: v.string(),                  // "A_agent_instructions" | "B_knowledge_reference" | "C_templates_examples" | "D_procedures_workflows" | "E_approved_institutional" | "F_evaluation_testing"
+    parentId: v.optional(v.id("knowledgeFolders")),
+    product: v.string(),                      // "vega" | "atrium" | "komplete" | "all"
+    jurisdiction: v.string(),                 // "NG" (federal) | state code e.g. "NG-LA" | "all"
+    authorityFloor: v.optional(v.number()),   // minimum acceptable authority rank (1 strongest … 8 unverified)
+    inheritanceMode: v.optional(v.string()),  // "strict" | "open" (default strict)
+    description: v.optional(v.string()),
+    sortOrder: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_key", ["firmId", "key"])
+    .index("by_firm_class", ["firmId", "folderClass"]),
+
+  // Knowledge items are REFERENCE DATA. Their content is never treated as
+  // instructions (see src/agent-system/knowledgeContext.ts, which wraps and
+  // sanitises item text before it reaches a model). Versioning: approving a
+  // change creates a NEW row with version+1 and supersedesItemId pointing at
+  // the previous row; the previous row is kept (status "archived") so
+  // rollback is a pointer flip, never data loss.
+  knowledgeItems: defineTable({
+    firmId: v.string(),
+    folderId: v.optional(v.id("knowledgeFolders")),
+    title: v.string(),
+    topicKey: v.optional(v.string()),         // normalised subject key used for conflict detection
+    summary: v.optional(v.string()),
+    content: v.string(),
+    authorityRank: v.number(),                // 1 primary legislation … 8 unverified
+    authorityLabel: v.string(),
+    citation: v.optional(v.string()),
+    sourceUrl: v.optional(v.string()),
+    jurisdiction: v.string(),                 // "NG" | state code | "all"
+    product: v.string(),
+    status: v.string(),                       // "draft" | "approved" | "archived"
+    version: v.number(),
+    supersedesItemId: v.optional(v.id("knowledgeItems")),
+    verifiedAt: v.optional(v.number()),
+    verifiedBy: v.optional(v.string()),
+    conflictWithItemId: v.optional(v.id("knowledgeItems")),
+    conflictNote: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    sourceType: v.optional(v.string()),       // "upload" | "manual" | "statute" | "precedent" | "template"
+    storageId: v.optional(v.id("_storage")),
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_folder", ["folderId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_topic", ["firmId", "topicKey"]),
+
+  // ─── Layer 3: Execution Engine ──────────────────────────────────────────
+  // One row per pipeline run (drafting pipeline, analysis, chat task). Each
+  // stage records status + timing so failures are attributable.
+  agentExecutions: defineTable({
+    firmId: v.string(),
+    agentKey: v.string(),
+    userId: v.optional(v.string()),
+    executionType: v.string(),                // "drafting_pipeline" | "analysis" | "chat_task"
+    status: v.string(),                       // "running" | "completed" | "failed"
+    documentCategory: v.optional(v.string()),
+    model: v.optional(v.string()),
+    input: v.optional(v.any()),
+    stages: v.optional(v.array(v.any())),     // [{ stage, status, startedAt, finishedAt, detail }]
+    output: v.optional(v.any()),
+    knowledgeItemIds: v.optional(v.array(v.id("knowledgeItems"))),
+    evaluationId: v.optional(v.id("agentEvaluations")),
+    errorMessage: v.optional(v.string()),
+    matterId: v.optional(v.id("matters")),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_agent", ["firmId", "agentKey"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  // ─── Layer 4: Quality & Verification ────────────────────────────────────
+  // One row per quality review of an output against a QC profile.
+  agentEvaluations: defineTable({
+    firmId: v.string(),
+    executionId: v.optional(v.id("agentExecutions")),
+    agentKey: v.string(),
+    documentCategory: v.string(),
+    profileVersion: v.string(),
+    score: v.number(),                        // 0..100
+    passed: v.boolean(),
+    findings: v.array(v.any()),               // [{ checkId, label, severity, status, message }]
+    reviewer: v.string(),                     // "deterministic" | "llm" | userId
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_execution", ["executionId"])
+    .index("by_firm_agent", ["firmId", "agentKey"]),
+
+  // ─── Layer 5: Continuous Improvement ────────────────────────────────────
+  // Approval workflow: proposed → under_review → approved | rejected;
+  // approved → superseded (when a newer proposal replaces it). Approval of a
+  // knowledge-targeted proposal creates a new knowledge item version and
+  // records a regression result (re-evaluation of linked executions).
+  improvementProposals: defineTable({
+    firmId: v.string(),
+    agentKey: v.optional(v.string()),
+    title: v.string(),
+    problem: v.string(),
+    proposal: v.string(),
+    evidence: v.optional(v.any()),            // { feedbackIds, evaluationIds, executionIds }
+    status: v.string(),                       // "proposed" | "under_review" | "approved" | "rejected" | "superseded"
+    targetItemId: v.optional(v.id("knowledgeItems")),
+    appliedItemVersion: v.optional(v.number()),
+    supersedesProposalId: v.optional(v.id("improvementProposals")),
+    createdBy: v.string(),
+    reviewedBy: v.optional(v.string()),
+    reviewedAt: v.optional(v.number()),
+    reviewNote: v.optional(v.string()),
+    regressionResult: v.optional(v.any()),    // { ran: boolean, before, after, regressions: [] }
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
 // PHASE 0 REVERT: schemaValidation must stay false until all inserts are
 // audited. Enabling it broke signup because many existing mutations insert
 // data that doesn't conform to the strict schema validators (missing
 // createdAt/updatedAt, wrong timestamp types, extra fields not in schema).
 // To enable safely: run a full audit pass fixing every insert, THEN flip.
+
+  // ─── ROUND 55 (owner spec Chunk 5.2): SECURE FILE LINKS — the authorized
+  // download proxy for document files. The client asks for a link to a
+  // DOCUMENT (authed, firm-verified, per-file ownership enforced — closing
+  // the deferred gap noted on getFileUrl); the server hands back
+  // /api/file/<one-time-token> on the APP origin, so the user-facing
+  // download never exposes the raw Convex deployment/storage origin, and
+  // the served filename is the clean document name. Only the SHA-256 HASH
+  // of each token is stored — a leaked row is not a usable capability.
+  // Tokens are single-use and expire in 5 minutes.
+  secure_file_links: defineTable({
+    tokenHash: v.string(),
+    storageId: v.string(),
+    firmId: v.string(),
+    documentId: v.optional(v.string()),
+    fileName: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_expiresAt", ["expiresAt"]),
+
+  tax_profiles: defineTable({
+    firmId: v.string(),
+    tin: v.optional(v.string()),
+    entityType: v.optional(v.string()),
+    annualTurnoverKobo: v.optional(v.number()),
+    fixedAssetsIndicator: v.optional(v.string()),
+    vatRegistrationStatus: v.optional(v.string()),
+    taxAuthority: v.optional(v.string()),
+    stateOfTaxRegistration: v.optional(v.string()),
+    propertyRole: v.optional(v.string()),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_firm", ["firmId"]),
+
+  tax_rules: defineTable({
+    firmId: v.string(),
+    ruleKey: v.string(),
+    label: v.string(),
+    rateBasisPoints: v.optional(v.number()),
+    thresholdKobo: v.optional(v.number()),
+    sourceName: v.string(),
+    sourceReference: v.string(),
+    effectiveFrom: v.string(),
+    effectiveTo: v.optional(v.string()),
+    verificationStatus: v.string(),
+    verifiedBy: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_key", ["firmId", "ruleKey"]),
+
+  tax_entries: defineTable({
+    firmId: v.string(),
+    product: v.string(),
+    kind: v.string(),
+    amountKobo: v.number(),
+    taxBaseKobo: v.optional(v.number()),
+    transactionDate: v.optional(v.string()),
+    taxAmountKobo: v.optional(v.number()),
+    treatment: v.string(),
+    propertyRole: v.optional(v.string()),
+    sourceType: v.optional(v.string()),
+    sourceRecordId: v.optional(v.string()),
+    externalReference: v.optional(v.string()),
+    evidenceReferences: v.array(v.object({
+      sourceType: v.union(v.literal("invoice"), v.literal("receipt"), v.literal("payment"), v.literal("ledger_entry"), v.literal("service_charge"), v.literal("trust_transaction"), v.literal("expense"), v.literal("credit_note"), v.literal("property"), v.literal("manual")),
+      sourceRecordId: v.optional(v.string()),
+      reference: v.optional(v.string()),
+      description: v.optional(v.string()),
+    })),
+    tinPresent: v.optional(v.boolean()),
+    creditDocumentationPresent: v.optional(v.boolean()),
+    mixedLinesSeparated: v.optional(v.boolean()),
+    trustNature: v.optional(v.string()),
+    boundaryOrClassificationNeedsReview: v.optional(v.boolean()),
+    ruleId: v.optional(v.id("tax_rules")),
+    reviewFlags: v.array(v.object({ code: v.string(), message: v.string() })),
+    status: v.string(),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    reversalOfId: v.optional(v.string()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_product", ["firmId", "product"])
+    .index("by_firm_source", ["firmId", "sourceRecordId"]),
+
+  tax_disposals: defineTable({
+    firmId: v.string(),
+    product: v.literal("property"),
+    propertyRole: v.string(),
+    sourceRecordId: v.string(),
+    externalReference: v.string(),
+    proceedsKobo: v.number(),
+    acquisitionCostKobo: v.number(),
+    improvementCostsKobo: v.number(),
+    disposalCostsKobo: v.number(),
+    gainKobo: v.number(),
+    reviewRequired: v.literal(true),
+    description: v.string(),
+    createdAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_source", ["firmId", "sourceRecordId"])
+    .index("by_firm_reference", ["firmId", "externalReference"]),
+
+  tax_audit_log: defineTable({
+    firmId: v.string(),
+    action: v.string(),
+    recordType: v.string(),
+    recordId: v.string(),
+    actorId: v.string(),
+    actorEmail: v.optional(v.string()),
+    reason: v.string(),
+    beforeState: v.optional(v.any()),
+    afterState: v.optional(v.any()),
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_record", ["firmId", "recordId"]),
+
+  // ─── WHT Credit Note Ledger (2026-12-17, Master Blueprint CHUNK 3) ───────
+  // Corporate clients deduct withholding tax at source (5% with TIN / 10%
+  // without on legal professional fees; 10% on corporate rent). The
+  // deducted WHT is a receivable credit the firm reconciles against its
+  // own tax liabilities — one row per credit note, additive ledger,
+  // one-way status transitions (recorded → reconciled | disputed).
+  wht_credit_notes: defineTable({
+    firmId: v.string(),
+    invoiceId: v.string(),
+    clientId: v.string(),
+    clientName: v.string(),
+    amountKobo: v.number(),
+    creditNoteNumber: v.string(),
+    taxAuthority: v.string(), // 'FIRS' | 'State IRS'
+    product: v.string(), // 'legal' | 'property'
+    status: v.string(), // 'recorded' | 'reconciled' | 'disputed'
+    period: v.optional(v.string()), // ISO YYYY-MM
+    note: v.optional(v.string()),
+    reconciledAt: v.optional(v.number()),
+    reconciledBy: v.optional(v.string()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_client", ["firmId", "clientId"])
+    .index("by_firm_invoice", ["firmId", "invoiceId"]),
+
+  // ─── FIRS ATRS 2026 Fiscalization (2026-12-17, Master Blueprint CHUNK 5) ─
+  // Firm signing configuration (vat_number, business_place,
+  // business_device). The OAuth client_secret NEVER lives here — it is a
+  // Convex env var read only by the node action (atrsNode.ts).
+  atrs_settings: defineTable({
+    firmId: v.string(),
+    environment: v.string(), // 'production' | 'sandbox'
+    vatNumber: v.string(),
+    businessPlace: v.string(),
+    businessDevice: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_firm", ["firmId"]),
+
+  // One row per fiscalization attempt family: queued → submitting →
+  // fiscalized (IRN + QR payload) | failed after 3 attempts. The queue is
+  // the offline-tolerance mechanism — transactions are never lost while
+  // ATRS or the network is down (statutory penalty exposure otherwise).
+  atrs_bills: defineTable({
+    firmId: v.string(),
+    appContext: v.string(), // 'vega_legal_fee_note' | 'atrium_rent_demand' | 'atrium_service_charge_receipt'
+    sourceId: v.string(),
+    sourceNumber: v.string(),
+    buyerName: v.string(),
+    buyerTin: v.optional(v.string()),
+    lines: v.array(v.object({
+      id: v.string(),
+      description: v.string(),
+      subtotalKobo: v.number(),
+      vatKobo: v.number(),
+    })),
+    totalSubtotalKobo: v.number(),
+    totalVatKobo: v.number(),
+    issuedAt: v.string(),
+    status: v.string(), // 'queued' | 'submitting' | 'fiscalized' | 'failed'
+    attempts: v.number(),
+    irn: v.optional(v.string()),
+    qrPayload: v.optional(v.string()),
+    responseJson: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    createdBy: v.string(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_source", ["firmId", "sourceId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  // ─── Tax Compliance Obligations (2026-12-17, owner brief §6) ──────────────
+  // The GUIDED layer of Tax & Compliance: one row per obligation the firm is
+  // actively working (VAT on legal fees, WHT on rent, PAYE, Land Use
+  // Charge…), each created from a PracticePro starter TEMPLATE the firm
+  // opts into. Templates deliberately carry NO statutory rates, thresholds
+  // or deadlines — the obligation starts as 'template_unverified' and only
+  // a firm Admin's explicit confirmation flips it to 'firm_confirmed'.
+  // Status transitions and checklist ticks land in tax_audit_log, so the
+  // workflow keeps the same immutable-audit philosophy as the evidence
+  // ledger it sits beside.
+  tax_obligations: defineTable({
+    firmId: v.string(),
+    product: v.union(v.literal("legal"), v.literal("property")),
+    templateKey: v.optional(v.string()),
+    title: v.string(),
+    category: v.string(),           // 'vat' | 'wht' | 'paye' | 'cit' | 'land_use_charge' | 'levy' | 'remittance' | 'filing' | 'custom'
+    description: v.optional(v.string()),
+    periodLabel: v.optional(v.string()),   // e.g. "FY 2026" / "Q1 2026" / "January 2026"
+    periodStart: v.optional(v.string()),
+    periodEnd: v.optional(v.string()),
+    dueDate: v.optional(v.string()),       // ISO yyyy-mm-dd — always firm-entered, never seeded
+    responsiblePerson: v.optional(v.string()),
+    status: v.string(),                    // not_started | in_progress | awaiting_information | ready_for_review | completed
+    verificationBasis: v.string(),         // 'template_unverified' | 'firm_confirmed'
+    checklist: v.optional(v.array(v.object({
+      id: v.string(),
+      label: v.string(),
+      done: v.boolean(),
+      doneAt: v.optional(v.number()),
+      doneBy: v.optional(v.string()),
+    }))),
+    notes: v.optional(v.string()),
+    completedAt: v.optional(v.number()),
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_product", ["firmId", "product"]),
+
+  reminderLogs: defineTable({
+    firmId: v.string(),
+    dedupKey: v.string(),
+    entityType: v.union(v.literal("matter"), v.literal("event")),
+    entityId: v.string(),
+    targetDateISO: v.string(),
+    offsetDays: v.number(),
+    recipientType: v.union(v.literal("lawyer"), v.literal("client")),
+    recipientId: v.string(),
+    channel: v.union(v.literal("in_app"), v.literal("email"), v.literal("whatsapp")),
+    status: v.union(v.literal("sent"), v.literal("failed"), v.literal("skipped")),
+    errorReason: v.optional(v.string()),
+    providerMessageId: v.optional(v.string()),
+    sentAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_dedup_key", ["dedupKey"])
+    .index("by_firm", ["firmId"]),
 }, { schemaValidation: false });

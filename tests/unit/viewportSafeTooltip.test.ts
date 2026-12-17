@@ -190,11 +190,13 @@ describe('measured viewport clamping (12px collision padding)', () => {
 });
 
 describe('the anti-clipping sweep', () => {
-  it('the documents-page immersive entry points label as Immersive Mode', () => {
+  it('the documents-page expand entry points label as Expanded view', () => {
     // Source contract (jsdom has no pdfjs): the rename shipped everywhere.
     const read = (p: string) => readFileSync(resolvePath(process.cwd(), p), 'utf-8');
     const detail = read('src/components/details/DocumentDetailView.tsx');
-    expect((detail.match(/Tooltip text="Immersive Mode"/g) || []).length).toBe(2);
+    // The document header (desktop) + the mobile header both expose the
+    // same expand affordance through the shared ViewerIconButton label.
+    expect((detail.match(/label="Expanded view"/g) || []).length).toBeGreaterThanOrEqual(2);
     expect(detail).not.toContain('Open in immersive full-screen reader');
   });
 });

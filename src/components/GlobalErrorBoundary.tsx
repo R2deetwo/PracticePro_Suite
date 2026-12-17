@@ -9,6 +9,7 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { captureError } from '../utils/sentry';
 
 import { Z_CLASS } from '../overlays/constants';
+import { sessionLockStorageKey } from '../utils/authStorage';
 interface Props {
   children: ReactNode;
 }
@@ -39,7 +40,7 @@ class GlobalErrorBoundary extends Component<Props, State> {
   }
 
   private handleReload = () => {
-    try { localStorage.removeItem('practicepro_session_locked'); } catch {}
+    try { localStorage.removeItem(sessionLockStorageKey()); } catch {}
     window.location.reload();
   };
 

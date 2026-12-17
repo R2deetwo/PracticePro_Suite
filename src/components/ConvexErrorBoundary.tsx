@@ -38,6 +38,7 @@ import {
 import { clearAllAuthStorage, authSignInUrl } from '../utils/sessionInvalidation';
 
 import { Z_CLASS } from '../overlays/constants';
+import { sessionLockStorageKey } from '../utils/authStorage';
 
 // ─── Product-scoped recovery accents (PART 4, 2026-11-25) ──────────────────
 // The recovery/fallback surface must wear the active product's accent:
@@ -153,7 +154,7 @@ const SleekErrorScreen: React.FC<SleekErrorScreenProps> = ({
   };
 
   const handleHardReload = () => {
-    try { localStorage.removeItem('practicepro_session_locked'); } catch {}
+    try { localStorage.removeItem(sessionLockStorageKey()); } catch {}
     window.location.reload();
   };
 

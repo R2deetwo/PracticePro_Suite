@@ -17,7 +17,11 @@ import { ResearchStudio } from './research/ResearchStudio';
 // file remains for the day a licensed corpus is wired in (see
 // docs/audits/2026-11-12-phase0-ux-audit.md UX-05).
 import { LAW_REPORTS_DISCLOSURE } from '../utils/citationVerification';
-import NotesView from './NotesView';
+// PRACTICE NOTES REBUILD (2026-12-17): the dedicated workspace replaces the
+// legacy three-column NotesView on the Practice Notes tab. The legacy
+// NotesView remains in the repo (App-level deep-link route + contract
+// tests) but is no longer mounted here — one Practice Notes experience.
+import PracticeNotesWorkspace from './practice-notes/PracticeNotesWorkspace';
 import ErrorBoundary from './ErrorBoundary';
 import { ChevronRightIcon, LockClosedIcon, ResearchIcon, PlusIcon, ScalesIcon } from '../constants';
 import { useFeatures } from '../hooks/useFeatures';
@@ -568,7 +572,7 @@ const ResearchView: React.FC<{ initialTab?: ResearchTab }> = ({ initialTab }) =>
                     {activeTab === 'research_notes' && renderMyResearch()}
                     {activeTab === 'notes' && (
                         <div className="h-full overflow-hidden p-0 bg-transparent">
-                            <NotesView noBox={true} />
+                            <PracticeNotesWorkspace noBox={true} />
                         </div>
                     )}
                     {activeTab === 'contract_analyzer' && (

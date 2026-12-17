@@ -2,6 +2,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { SearchIcon, HelpCircleIcon, ZapIcon, UserCircleIcon, OfficeBuildingIcon, SparklesIcon, ShieldCheckIcon } from '../constants';
 import Accordion, { AccordionItem } from './Accordion';
+import { Button } from './ui';
 import { VoiceTipsPanel } from './quickcapture/VoiceTipsPanel';
 import { useAloa } from '../contexts/AloaProvider';
 import { useUI } from '../contexts/UIContext';
@@ -97,36 +98,70 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
     // accordion render order below.
     const SECTIONS = useMemo(() => [
         { id: 'getting-started', category: 'Getting Started', title: 'Getting Started: The Basics', subtitle: 'Dashboard, modules, and navigation', keywords: ['welcome', 'practicepro', 'modules', 'dashboard', 'overview', 'basics', 'navigation', 'sidebar'] },
-        { id: 'litigation-tracking', category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process'] },
+        // PRODUCT BOUNDARY (Atrium isolation): legalOnly articles (litigation,
+        // trust accounting, jurisdiction intake, ALOA Vox voice capture,
+        // DraftPro, Research Studio, ALDIA, Research Mode) never surface for
+        // pure Atrium — in search results OR the article index. propertyOnly
+        // mirrors the render gates for Vega-only firms.
+        { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
         { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & Bidirectional Backlinks', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
+        // 2026-12-15 (owner brief, Research audit chunk): the Practice Notes
+        // + AI Notes (NotebookLM-style) guide. Practice Notes is universal;
+        // the AI Notes tab inside it is legal-tier (marked in the article).
+        { id: 'notes-research', category: 'Core Workflows', title: 'Practice Notes & AI Notes', subtitle: 'Notebooks, pages, saving to your firm library, sources and synthesis', keywords: ['practice notes', 'ai notes', 'notebooklm', 'save to note', 'save note', 'notebook', 'pages', 'firm library', 'sources', 'synthesis', 'research notebook', 'collapse', 'single page', 'direct open'] },
         { id: 'messaging', category: 'Core Workflows', title: 'Messaging & Compose', subtitle: 'Conversations, notices, scheduled messages, bulk compose', keywords: ['messaging', 'messages', 'compose', 'whatsapp', 'email', 'notice', 'scheduled', 'ticket', 'conversation', 'inbox', 'resident', 'client', 'team'] },
-        { id: 'property-management', category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
-        { id: 'revenue-engine', category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
+        { id: 'property-management', propertyOnly: true, category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
+        { id: 'revenue-engine', propertyOnly: true, category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
+        // 2026-12-15 (owner brief, cadence + units chunks): the unified
+        // PM/FM/CSO cadence workspace guide, and the Units tab workflows.
+        { id: 'operations-cadence', propertyOnly: true, category: 'Core Workflows', title: 'Estate Operations (PM · FM · CSO)', subtitle: 'The unified cadence workspace: role lenses, operating model, checklists, tasks', keywords: ['operations', 'cadence', 'pm', 'fm', 'cso', 'property manager', 'facilities', 'chief security', 'role', 'lens', 'shared', 'merged', 'operating model', 'checklist', 'weekly', 'monthly', 'quarterly', 'annual', 'handoff', 'notification routing', 'duties'] },
+        { id: 'units-workflows', propertyOnly: true, category: 'Core Workflows', title: 'Units Tab Workflows', subtitle: 'The units console, search (/), filters, expired leases, add unit', keywords: ['units', 'unit', 'console', 'cards', 'search', 'slash', '/', 'filter', 'expired', 'expiring', 'add unit', 'group', 'attention', 'no units match'] },
         { id: 'portals', category: 'Core Workflows', title: 'Client & Resident Portals', subtitle: 'Self-service portal for clients and residents', keywords: ['portal', 'client', 'resident', 'tenant', 'self-service', 'intake', 'access', 'invite', 'password'] },
-        { id: 'trust-accounting', category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
-        { id: 'enterprise-jurisdiction', category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
+        { id: 'trust-accounting', legalOnly: true, category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
+        { id: 'enterprise-jurisdiction', legalOnly: true, category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
         { id: 'aloa-tips', category: 'AI & Voice', title: `${assistantName} — Your AI Assistant`, subtitle: 'Commands, dictation, briefings and everyday use', keywords: ['ai', 'assistant', 'voice', 'dictation', 'briefing', 'rag', 'brain', 'chat', 'notetaker', 'recorder', assistantName.toLowerCase(), 'aromitse', 'aria', 'tips', 'mastering'] },
-        { id: 'quick-capture-voice', category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
-        { id: 'draftpro-editor', category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
-        { id: 'research-guide', category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
-        { id: 'aldia-analysis', category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
-        { id: 'ai-research-mode', category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
-        { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet'] },
+        { id: 'quick-capture-voice', legalOnly: true, category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
+        { id: 'draftpro-editor', legalOnly: true, category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
+        { id: 'research-guide', legalOnly: true, category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
+        { id: 'aldia-analysis', legalOnly: true, category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
+        { id: 'ai-research-mode', legalOnly: true, category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
+        { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet', 'email', 'delivery', 'brevo', 'fallback', '24 hour window', 'whatsapp'] },
+        { id: 'comms-testing', category: 'Notifications & Reminders', title: 'Email & WhatsApp Delivery Testing', subtitle: 'Live email tests, Woosh test inboxes, skip/fallback rows in Sent', keywords: ['email test', 'email testing', 'woosh', 'test inbox', 'brevo', 'delivered', 'blocked', 'bounced', 'sent', 'fallback', '24h', 'whatsapp', 'template', 'visitor pass', 'e2e'] },
         { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
         { id: 'security-2fa', category: 'Account, Settings & Troubleshooting', title: 'Security & 2FA', subtitle: 'Two-factor authentication, biometrics, lockout recovery, admin reset', keywords: ['security', '2fa', 'two-factor', 'biometric', 'fingerprint', 'face id', 'lockout', 'recovery', 'disable', 'admin', 'account'] },
         { id: 'apk-updates', category: 'Account, Settings & Troubleshooting', title: 'App Updates & APK Installs (Android)', subtitle: 'Update banner, "failed to extract" install fix, safe downloads, storage', keywords: ['apk', 'update', 'updates', 'install', 'download', 'failed to extract', 'extract', 'cant open file', 'package', 'parsing', 'version', 'build', 'android', 'browser', 'chrome', 'opera mini', 'data saver', 'storage', 'reinstall', 'troubleshoot', 'unknown apps'] },
+        // 2026-12-15 (owner brief, updates + boundaries chunks): the PWA /
+        // What's New / push-verification companion to the APK guide, and the
+        // product-scope + per-estate licensing explainer.
+        { id: 'pwa-updates-push', category: 'Account, Settings & Troubleshooting', title: 'PWA Installs, What\'s New & Push Notifications', subtitle: 'Install to home screen, update notices, test pushes, web vs APK', keywords: ['pwa', 'install', 'home screen', 'add to home screen', 'web app', 'whats new', 'what\'s new', 'release notes', 'changelog', 'push', 'notification', 'test push', 'web push', 'version check', 'update available', 'refresh', 'practicepro komplete', 'resident portal', 'client portal'] },
+        { id: 'product-scope', category: 'Account, Settings & Troubleshooting', title: 'Product Scope: Atrium vs Vega vs Komplete', subtitle: 'Which features live where, and how per-estate licensing works', keywords: ['product', 'scope', 'atrium', 'vega', 'komplete', 'boundary', 'aloa', 'vox', 'license', 'licensing', 'per estate', 'per-estate', 'multi estate', 'estate license', 'billing', 'entitlement', 'features', 'which product'] },
+        // SECURITY & ACCESS ARCHITECTURE — the LAST topic (owner brief
+        // 2026-12-15): the "how it works" / architecture & shipping
+        // reference for SentryPass lives HERE (Help), while the actionable
+        // controls stay in Settings → Security & Access. Property-only,
+        // like the feature itself.
+        // 2026-12-15 (owner brief, retention chunk): the 90-day gate-log
+        // retention policy vs residents' personal history clearing.
+        { id: 'gate-log-retention', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Gate Log Retention & Resident History', subtitle: '90-day security log window, the daily purge, and what residents can clear', keywords: ['retention', 'gate log', 'gatehouse', 'cso', '90 days', 'purge', 'delete', 'data retention', 'ndpa', 'storage limitation', 'resident history', 'clear history', 'visitor pass history', 'privacy'] },
+        { id: 'security-architecture', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Security & Access Architecture', subtitle: 'How visitor access codes are generated, verified, isolated and audited', keywords: ['security', 'access', 'architecture', 'visitor', 'codes', 'gatehouse', 'sentrypass', 'vms', 'sentry', 'cso', 'staff pass', 'audit', 'privacy', 'code generation', 'verification', 'data isolation', 'rotation', 'how it works'] },
     ], [assistantName]);
 
     // Filter sections based on search query — matching covers the category
     // label too, so "ai" surfaces the whole AI & Voice group.
+    // PRODUCT BOUNDARY: legalOnly/propertyOnly sections are filtered FIRST
+    // so an Atrium search can never surface a legal article (and vice versa).
+    const productFiltered = SECTIONS.filter(s =>
+        !(s.legalOnly && !hasLegalFeatures) &&
+        !(s.propertyOnly && !hasPropertyFeatures)
+    );
     const visibleSections = hasSearch
-        ? SECTIONS.filter(s =>
+        ? productFiltered.filter(s =>
             s.title.toLowerCase().includes(normalizedQuery) ||
             s.subtitle.toLowerCase().includes(normalizedQuery) ||
             s.category.toLowerCase().includes(normalizedQuery) ||
             s.keywords.some(k => k.includes(normalizedQuery))
         )
-        : SECTIONS;
+        : productFiltered;
 
     const noResults = hasSearch && visibleSections.length === 0;
 
@@ -261,9 +296,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             <ZapIcon className="w-6 h-6" />
                         </div>
                         <h3 className="font-bold text-lg mb-2 text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">AI &amp; Voice</h3>
-                        <p className="text-sm text-slate-600 dark:text-zinc-400">{assistantName}, ALOA Vox, DraftPro, Research Studio and ALDIA — every AI feature in one place.</p>
+                        {/* PRODUCT BOUNDARY: legal AI features (ALOA Vox, DraftPro,
+                            Research Studio, ALDIA) are only named on legal
+                            workspaces — pure Atrium sees its ARIA assistant. */}
+                        <p className="text-sm text-slate-600 dark:text-zinc-400">{isProperty ? `${assistantName} — your AI assistant, in one place.` : `${assistantName}, ALOA Vox, DraftPro, Research Studio and ALDIA — every AI feature in one place.`}</p>
                     </button>
 
+                    {/* PRODUCT BOUNDARY: the DraftPro card is the legal
+                        drafting editor's quick link — hidden for pure Atrium. */}
+                    {hasLegalFeatures && (
                     <button
                         onClick={() => handleCardClick('draftpro-editor')}
                         className="bg-amber-50 dark:bg-amber-900/20 p-6 rounded-lg border border-amber-100 dark:border-amber-800/50 hover:shadow-lg transition-all text-left group hover:-translate-y-1"
@@ -274,34 +315,13 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         <h3 className="font-bold text-lg mb-2 text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">DraftPro</h3>
                         <p className="text-sm text-slate-600 dark:text-zinc-400">AI-powered document editor with watermarks, focus mode, and legal formatting.</p>
                     </button>
+                    )}
                 </div>
 
-                {/* Security & Access Architecture — quick link to the dedicated page.
-                    VMS ENTITLEMENT (2026-11-27): hidden on legal-only (Vega)
-                    workspaces — VMS is an Atrium/Komplete estate-operations
-                    add-on and the dedicated page hard-rejects Vega. */}
-                {hasPropertyFeatures && (
-                <div className="mb-12">
-                    <button
-                        onClick={() => navigateTo('securityAccess')}
-                        className="w-full bg-gradient-to-r from-slate-800 to-slate-900 dark:from-black dark:to-zinc-950 text-white p-6 rounded-lg border border-slate-700 dark:border-zinc-800 hover:shadow-xl transition-all text-left group hover:-translate-y-0.5 flex items-center gap-4"
-                    >
-                        <div className="w-12 h-12 bg-white/15 rounded-full flex items-center justify-center text-white flex-shrink-0 group-hover:scale-110 transition-transform">
-                            <ShieldCheckIcon className="w-6 h-6" />
-                        </div>
-                        <div className="flex-1">
-                            <h3 className="font-bold text-lg mb-1 text-white">Security & Access Architecture</h3>
-                            <p className="text-sm text-white/80">
-                                Learn how access codes are generated, verified, and shipped as a product.
-                                Understand the security model behind visitor management, data isolation, and audit trails.
-                            </p>
-                        </div>
-                        <svg className="w-5 h-5 text-white/50 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                        </svg>
-                    </button>
-                </div>
-                )}
+                {/* Security & Access Architecture — quick link card moved to
+                    the BOTTOM of the page (owner brief 2026-12-15): the topic
+                    is the LAST Help Center item, styled consistently with the
+                    topic cards above (see the card after the article list). */}
 
                 <div ref={accordionRef} className="bg-white dark:bg-zinc-900 rounded-lg shadow-sm border border-slate-200 dark:border-zinc-800 p-6 sm:p-8">
                     <Accordion>
@@ -406,6 +426,28 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Filing Deadlines</h4>
                                     <p className="text-sm">When you mark a document as a court process, the app automatically calculates filing deadlines based on the court's procedural rules. These appear in your Calendar and on the Dashboard.</p>
                                 </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">What Starts a Clock — and What Doesn't</h4>
+                                    <p className="text-sm">Deadlines are process-aware, not one-size-fits-all:</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li><strong>Civil processes</strong> (Writ of Summons, Motions, Originating Summonses) start the civil response clocks — e.g. the Statement of Defence window after a Writ is served.</li>
+                                        <li><strong>Criminal instruments</strong> (Charge Sheet, First Information Report) start NO civil response clock — the process moves arraignment → plea → bail → trial instead, and the matter view shows the criminal posture rather than a reply deadline.</li>
+                                    </ul>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Court, State &amp; Division at Intake</h4>
+                                    <p className="text-sm">When opening a litigation matter you pick the <strong>Court</strong>, then the <strong>State</strong>, then the exact <strong>Judicial Division</strong> (or <strong>Magisterial District</strong> for magistrate courts) that appears in the formal heading — Lagos is never assumed to be Ikeja. Choosing <strong>Other Court / State</strong> reveals clean custom inputs for the court name, state/division and suit/appeal number. You also record the firm's <strong>capacity</strong> (Claimant / Applicant, Defendant / Applicant, Appellant / Applicant, Respondent / Applicant — or Other for third-party, interested-party or multi-capacity postures), which drives the party lines in every draft.</p>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Fast Actions from the Matters List</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li><strong>Stage pill (INTAKE, REVIEW, …)</strong> — click it on any matter card to move the matter to the next workflow stage without opening the full view.</li>
+                                        <li><strong>Endorsements are court records</strong> — deleting one always asks for confirmation (the endorsement's date, appearances and summary, with a permanent-record warning) — never a one-click delete.</li>
+                                    </ul>
+                                </div>
                             </div>
                         </AccordionItem>}
 
@@ -456,6 +498,29 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-sm mt-3 text-slate-500 dark:text-zinc-400">
                                         The panel also has a <strong>?</strong> help button you can click for a quick reminder of the syntax. If no notes mention the entity yet, the panel shows an example of how to create one.
                                     </p>
+                                </div>
+                            </div>
+                        </AccordionItem>
+
+                        <AccordionItem
+                            id="notes-research"
+                            title="Practice Notes & AI Notes"
+                            isOpen={isSectionOpen('notes-research')}
+                            onToggle={() => handleSectionToggle('notes-research')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Practice Notes (everyone)</h4>
+                                    <p className="text-sm">Practice Notes is your firm knowledge base: notebooks, pages and sub-pages. Click a notebook that holds a single note and it opens <strong>directly in the editor</strong> — no empty middle column. Multi-page notebooks show a <strong>Pages in …</strong> column you can <strong>collapse</strong> for full-width reading (the edge control between the columns).</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm mt-2">
+                                        <li><strong>Save to Note</strong> (from the assistant chat) saves into your firm library — the drawer says <strong>SAVE NOTE → Save to your firm library</strong>, and the button reads <strong>Save Note</strong> (a real loading state; a stuck save clears itself within 20 seconds with an honest error).</li>
+                                        <li>Deleted a parent page? Its sub-pages are automatically promoted to the top level so nothing goes invisible.</li>
+                                        <li>Pages order by their order field; missing values are treated as 0.</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">AI Notes (legal-tier)</h4>
+                                    <p className="text-sm">The <strong>AI Notes</strong> tab (legal-capable firms) is the NotebookLM-style workspace: add sources (files, web pages, pasted text), ask grounded questions with citations, and run synthesis tools (Chronology, Case Brief, Pleading Digest, Legal Matrix, Gap Analysis, Adversarial). Studio results carry an <strong>AI-generated</strong> badge; the Studio's Save targets your documents. The Contract Analyzer stays a separate tab.</p>
                                 </div>
                             </div>
                         </AccordionItem>
@@ -614,6 +679,82 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-xs text-amber-800 dark:text-amber-200">
                                         <strong>Pro Tip:</strong> Use the 'Revenue Monitor' navigation tab to see a firm-wide view of all properties. If the shield icon turns red, you have critical defaulters requiring immediate attention.
                                     </p>
+                                </div>
+                            </div>
+                        </AccordionItem>}
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="operations-cadence"
+                            title="Estate Operations (PM · FM · CSO)"
+                            isOpen={isSectionOpen('operations-cadence')}
+                            onToggle={() => handleSectionToggle('operations-cadence')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">What the page is for</h4>
+                                    <p className="text-sm">Operations (in the sidebar) answers one question: <strong>what has to happen at this estate, and when?</strong> The page opens on the work — the recurring duties for this week, this month, this quarter and this year — and keeps the reference material (who does what, how alerts travel) collapsed below it. There are no separate PM and FM pages: it is one workspace, and the filter pills decide what you see.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Tick it off, then it resets itself</h4>
+                                    <p className="text-sm">Every checklist item has a tick box. A tick counts for <strong>the current period only</strong> — tick something on Monday and it stays ticked until the week ends, then clears on its own when the next week starts (the same for month, quarter and year). Each cycle shows <em>2 of 4 done</em> and a progress bar, so a walk of the estate tells you what is left.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Turn a duty into a task (with the exact dates)</h4>
+                                    <p className="text-sm">Every item has a <strong>Create task</strong> button. The task arrives already filled in — the checklist item as the title with the <strong>exact period window</strong> ("Week of 14–20 Dec", "December 2026", "Q4 2026 (Oct–Dec)"), the window named in full in the description, the <strong>due date set to the period's last day</strong>, and you as the assignee. Assignment is scoped to <strong>internal staff only</strong> — operational tasks never land on clients or residents. Once a task exists for an item's current period, the row reads <strong>Task active</strong> and leaves the due queue; when the task is completed (anywhere in the app), the period is satisfied and the next occurrence appears with fresh dates.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Your own routines (custom templates)</h4>
+                                    <p className="text-sm">When the built-in checks don't cover an estate-specific duty, add it: <strong>Custom checklist templates → New template</strong> — a name, a sentence on how it's done, who owns it (PM / FM / CSO / Shared) and how often (weekly to annual). Custom items appear in the cadence exactly like the built-ins: tickable per period, convertible to tasks, counted in the progress bars. Templates belong to one estate; edit or remove them from the same panel.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Who to contact (and the resident directory)</h4>
+                                    <p className="text-sm">Tag a contact with an estate role — <strong>Property Manager, Facilities Manager, Chief Security Officer, Gatehouse or Maintenance Lead</strong> — inside Contacts (open the contact → <strong>Estate operations role</strong>): one estate, phone, WhatsApp, duty hours. The people appear on the Estate Operations page under <strong>Your people on this estate</strong> for one-tap call or WhatsApp. Roles you flag <em>show in the Residents' Portal Estate Directory</em> appear to residents with the same one-tap actions — and <strong>only the role block</strong> (name, role, phones, duty hours) is published; contact notes and staff records stay internal.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Filtering by role</h4>
+                                    <p className="text-sm">The pills — <strong>Everyone · PM · FM · Shared</strong> — narrow the list to one area. The page opens on your own role if you have set one (choose a pill once and it is remembered on your profile). Shared and security duties appear under both PM and FM, because they are the handoffs between the two; the <strong>Shared</strong> pill shows only those.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Who runs the estate</h4>
+                                    <p className="text-sm">Each estate is set to either <strong>Two leads</strong> (the property manager and the facilities manager each own their area, with equal standing) or <strong>One operator</strong> (one person or team covers both roles — common on smaller estates). Changing it is logged with the actor, timestamp and estate scope.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Who does what</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Property manager (PM):</strong> service charge and rent, billing, arrears and owner reports; leasing, vetting, renewals, rent reviews and disputes; Nigerian tenancy compliance (e.g. Lagos State Tenancy Law 2011) and statutory notices; CapEx planning.</li>
+                                        <li><strong>Facilities manager (FM):</strong> preventive and emergency maintenance (generators, transformers, lifts, HVAC, plumbing, water treatment); vendor and contractor supervision, including guards; fire and hydrant readiness, drills, electrical and fuel safety, gatehouse, access and CCTV; utilities and common areas.</li>
+                                        <li><strong>Security (CSO):</strong> guards report to the CSO — or directly to the facilities manager where there is no CSO. The CSO looks after access, the gatehouse, visitor and staff passes and the incident log, and takes resident, rule or contract issues to the property manager. Both PM and FM receive urgent security and emergency alerts.</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Notification routing</h4>
+                                    <p className="text-sm">Delivery rides each user's own channels (in-app, email, WhatsApp) and event toggles — set yours in Settings → Notifications. Property-manager alerts: leases, billing, arrears, statutory timelines, owner reports. Facilities alerts: maintenance and plant alerts, vendor SLAs, safety reminders, gatehouse escalations. Both: estate-wide emergencies, security incidents, cross-domain escalations, overdue checklist items.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>}
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="units-workflows"
+                            title="Units Tab Workflows"
+                            isOpen={isSectionOpen('units-workflows')}
+                            onToggle={() => handleSectionToggle('units-workflows')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">The work-first console</h4>
+                                    <p className="text-sm">Open a property → <strong>Units</strong>. Rows are sorted by what needs you (attention first); the health dot summarizes each unit. <strong>Console</strong> and <strong>Cards</strong> are two views of the same list; your choice is remembered.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Search — press /</h4>
+                                    <p className="text-sm">Press <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">/</kbd> anywhere (outside a text field) to jump into search — it covers unit names/numbers, occupant names, status, lease dates and the derived <em>expired</em> state. A zero-result search keeps the console on screen with inline Clear actions — it never swaps the page for an empty state.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Filters live in the ⋮ menu</h4>
+                                    <p className="text-sm">Secondary filters (Occupied, Vacant, Maintenance, Listed, <strong>Expired leases</strong>, ● Action, ◐ Watch) live in the three-dots menu next to <strong>+ Add Unit</strong>; the trigger carries a count badge while filters are active.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Expired leases</h4>
+                                    <p className="text-sm">Tap the <strong>Expired</strong> chip on a property card to jump straight to that property's Units tab with the expired-lease filter applied, the first expired unit highlighted — and a <strong>“N more expired below”</strong> pointer while more exist further down the list.</p>
                                 </div>
                             </div>
                         </AccordionItem>}
@@ -807,7 +948,10 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             </div>
                         </AccordionItem>
 
-                        <AccordionItem
+                        {/* PRODUCT BOUNDARY: ALOA Vox is legal-only — the
+                            whole guide (and its index title) is hidden for
+                            pure Atrium. */}
+                        {hasLegalFeatures && (<AccordionItem
                             id="quick-capture-voice"
                             title="ALOA Vox & Voice Guide"
                             isOpen={isSectionOpen('quick-capture-voice')}
@@ -842,11 +986,46 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     creates an entry). Everything below works
                                     on mobile, desktop and inside the ALOA panel.
                                 </p>
+                                <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-4 py-3">
+                                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Dictate straight into a drafting section</p>
+                                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        In the New Matter form's <strong>Process-Specific Details</strong>, every drafting
+                                        field (Reliefs Sought, Grounds of the Motion, Draft Grounds of Appeal, Brief Facts)
+                                        carries a <strong>Vox</strong> button. Speak the section, press stop, and it formats
+                                        into the correct Nigerian form for THAT section — motion prayers become
+                                        numbered "AN ORDER of this Honourable Court…" prayers; grounds become concise
+                                        numbered propositions; pleadings become numbered material-fact paragraphs; depositions
+                                        become first-person numbered paragraphs — never mixing one section's style into another.
+                                        The formatted text lands in the field for you to review and edit in place before drafting.
+                                    </p>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-4 py-3">
+                                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Smart Clean vs Verbatim</p>
+                                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        Every capture keeps two tiers: the <strong>Verbatim</strong> transcript
+                                        (your exact words, never edited) and the <strong>Smart Clean</strong> /
+                                        formatted tier (filler words stripped, professional wording, format matched
+                                        to the destination — diary entries get one-line action summaries, case
+                                        notes get paragraphs or bullets). Toggle the tier on the capture card
+                                        before saving.
+                                    </p>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 px-4 py-3">
+                                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Start in ALOA Vox (mobile)</p>
+                                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        By default the app opens the full workspace on every device. If you want
+                                        your phone to open straight into the ALOA Vox voice capture screen, flip
+                                        on <strong>ALOA Vox (Mobile)</strong> in Settings → Preferences →
+                                        Startup View — or use the switch inside ALOA Vox's own ⚙ menu on a
+                                        phone. It only affects mobile launches, is saved per device, and can be
+                                        changed at any time.
+                                    </p>
+                                </div>
                                 <VoiceTipsPanel bare />
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="draftpro-editor"
                             title={
                                 <div className="flex items-center gap-2">
@@ -916,10 +1095,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Copying to Word or Google Docs</h4>
                                     <p className="text-sm text-slate-600 dark:text-dim-400">Select the text you want, copy it (Ctrl+C / Cmd+C), and paste directly into Word or Google Docs. Your formatting — bold, italic, underline, font family, and font size — is carried over cleanly. No need to use "Paste Plain Text" — just paste normally.</p>
                                 </div>
-                            </div>
-                        </AccordionItem>
 
-                        <AccordionItem
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Multi-Part Nigerian Processes (the Writ's Backing Sheet)</h4>
+                                    <p className="text-sm text-slate-600 dark:text-dim-400">Multi-part processes assemble in true Nigerian anatomy: the <strong>Writ of Summons</strong> prints as a two-sided instrument — the face carries the court heading, Judicial Division, Suit No., parties, the command to enter an appearance and the address for service, and its <strong>reverse (backing sheet) carries the Endorsement of Claim</strong>, separated by a real page break so preview, PDF and DOCX exports show the duplex pairing exactly as the sheet prints. Frontloaded companions (Statement of Claim, List of Witnesses, Written Statements on Oath, List of Documents) each start on their own page as distinct, fully headed instruments with their own jurat/signature blocks.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>)}
+
+                        {hasLegalFeatures && (<AccordionItem
                             id="research-guide"
                             title="Research Studio"
                             isOpen={isSectionOpen('research-guide')}
@@ -950,9 +1134,9 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     </ul>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
 
-                        <AccordionItem
+                        {hasLegalFeatures && (<AccordionItem
                             id="aldia-analysis"
                             title="ALDIA Document Analysis"
                             isOpen={isSectionOpen('aldia-analysis')}
@@ -992,10 +1176,15 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Save {isProperty ? 'Stakeholder' : 'Opposing Counsel'}</h4>
                                     <p>When ALDIA detects {isProperty ? 'stakeholder' : 'opposing counsel'} contact information in a document, you'll see a <strong>"Save to Contacts"</strong> button. Click it to automatically create a contact with the extracted details.</p>
                                 </div>
-                            </div>
-                        </AccordionItem>
 
-                        <AccordionItem
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Analysis States You Can Trust</h4>
+                                    <p className="text-sm text-slate-600 dark:text-dim-400">A document is marked <strong>indexed</strong> (the text is searchable) and <strong>analyzed</strong> (ALDIA finished) as two separate facts — if the AI pass fails, the document honestly shows <strong>"Analysis failed — Retry"</strong> rather than pretending everything worked, and one click re-runs it. Documents also convert automatically for preview (iPhone <strong>.heic/.heif</strong> photos arrive as usable JPEGs), <strong>rotate</strong> from the viewer for clean printing, and <strong>download through an authorised link</strong> with a clean filename. Deletion is permission-guarded: only admins, the uploader or the matter's team can remove a document.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>)}
+
+                        {hasLegalFeatures && (<AccordionItem
                             id="ai-research-mode"
                             title={`${assistantName} — Research Mode & AI Engine`}
                             isOpen={isSectionOpen('ai-research-mode')}
@@ -1061,7 +1250,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2">The citation style is auto-detected based on your jurisdiction.</p>
                                 </div>
                             </div>
-                        </AccordionItem>
+                        </AccordionItem>)}
                         {/* ── Category: Notifications & Reminders ── */}
                         {!hasSearch && (
                             <div className="pt-6 pb-1 flex items-center gap-2">
@@ -1123,6 +1312,42 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         <li><strong>My In-App Notifications</strong> — per-user toggles for messages, assignments and task activity.</li>
                                         <li><strong>Email Notifications</strong> — firm-wide email delivery per event type (admins).</li>
                                     </ul>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Proving an Email Actually Arrived</h4>
+                                    <p className="text-sm mb-2">A WhatsApp message sent outside the 24-hour customer window is <strong>skipped by design</strong> (Meta bars free-form messages there) and carried instead by the <strong>email fallback</strong>. Every one of these lands in <strong>Messages → Sent</strong> as two rows: the skipped WhatsApp row (with its reason) and the fallback email row (with its delivery receipt). Automated fallback copies also reach the firm's owner/admin inbox.</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li><strong>Live email test:</strong> run the <em>Email E2E Test (Woosh live inbox)</em> workflow (GitHub → Actions) to send a marker-stamped email through the production pipeline and see Brevo's real delivery events (delivered / blocked / bounced) — point it at any test inbox, e.g. your Woosh disposable address.</li>
+                                        <li><strong>Template tools:</strong> <strong>Settings → Firm/Portfolio Details → Communications</strong> creates missing WhatsApp templates, re-submits a rejected one, and auto-maps them — with a per-template progress summary (nothing hangs silently).</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </AccordionItem>
+                        <AccordionItem
+                            id="comms-testing"
+                            title="Email & WhatsApp Delivery Testing"
+                            isOpen={isSectionOpen('comms-testing')}
+                            onToggle={() => handleSectionToggle('comms-testing')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">The 24-Hour WhatsApp Window</h4>
+                                    <p className="text-sm">Meta bars free-form WhatsApp messages outside the 24-hour customer-service window. PracticePro never fires a doomed send: the message is <strong>skipped</strong> with the reason <em>outside_24h_window</em>, logged to <strong>Messages → Sent</strong>, and delivered instead through the <strong>Brevo email fallback</strong> (its own Sent row, with the firm's owner/admin copied). Approved template sends are unaffected — a mapped template can still deliver outside the window.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Run a Live Email Test</h4>
+                                    <ol className="list-decimal pl-5 space-y-1 text-sm text-slate-700 dark:text-zinc-300">
+                                        <li>Create (or reuse) a disposable test inbox — e.g. a Woosh address like <code>pp-vega-e2e-1@woosh.dpdns.org</code>.</li>
+                                        <li>GitHub → <strong>Actions → Email E2E Test (Woosh live inbox)</strong> → Run workflow → enter the test address.</li>
+                                        <li>The workflow sends a marker-stamped email through the production pipeline and reports Brevo's real outcome: <strong>DELIVERED / BLOCKED / SOFT-BOUNCED / HARD-BOUNCED / SPAM</strong>.</li>
+                                        <li>Open the test inbox to see the message; the run summary carries the marker (e.g. <code>PP-E2E-…</code>) to match against.</li>
+                                    </ol>
+                                    <p className="text-sm mt-2">The same workflow can diagnose an existing Brevo messageId — the answer to "the provider said sent but nobody saw it".</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">WhatsApp Template Tools</h4>
+                                    <p className="text-sm"><strong>Settings → Firm/Portfolio Details → Communications</strong> shows the firm's registered WhatsApp templates with a coverage audit. <strong>Create missing templates</strong> builds every unmapped template type (rent, service charge, visitor pass, welcome, promotion, vendor…), and a rejected <strong>visitor pass</strong> can be re-submitted in its reworked wording — creation, refresh-sync and auto-mapping run together with a per-template outcome line, so nothing dangles unexplained.</p>
                                 </div>
                             </div>
                         </AccordionItem>
@@ -1248,6 +1473,208 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                 </div>
                             </div>
                         </AccordionItem>
+
+                        {/* ── Security & Access Architecture — the LAST topic
+                            (owner brief 2026-12-15): the "how it works" /
+                            architecture & shipping reference for SentryPass.
+                            The actionable controls (Sentry Reports, Gatehouse
+                            Stations, Staff Passes, SentryPass Portal/CSO)
+                            live in Settings → Security & Access; the
+                            cross-link at the bottom of this section points
+                            there. Property-only, like the feature. */}
+                        <AccordionItem
+                            id="pwa-updates-push"
+                            title="PWA Installs, What's New & Push Notifications"
+                            isOpen={isSectionOpen('pwa-updates-push')}
+                            onToggle={() => handleSectionToggle('pwa-updates-push')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Install to your home screen (PWA)</h4>
+                                    <p className="text-sm">In a browser (Chrome, Safari…), the app offers <strong>Add PracticePro Atrium / Vega / Komplete to Home Screen</strong> per your workspace — residents and clients get their own <strong>Residents' / Clients' Portal</strong> installs. Each surface installs under its own stable identity: switching workspaces or themes inside the app never changes an installed app's name or logo.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Staying current</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Web:</strong> the app checks its version in the background and offers a one-tap refresh when a new build ships.</li>
+                                        <li><strong>Android APK:</strong> the same check compares your installed build and offers the update banner with a download button.</li>
+                                        <li><strong>What's New:</strong> after an update, a quiet floater summarizes the release — also on demand from Settings → Help &amp; Updates → Changelog.</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Push notifications</h4>
+                                    <p className="text-sm">On the APK, push rides Firebase channels (messages, tasks/deadlines, signups, general). You can verify your own setup end-to-end with <strong>Send Test Push</strong> in Settings → Notifications (founder app: Push Diagnostics). The web app uses the in-app Notification Center — there is no web-push service worker by design.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>
+
+                        <AccordionItem
+                            id="product-scope"
+                            title="Product Scope: Atrium vs Vega vs Komplete"
+                            isOpen={isSectionOpen('product-scope')}
+                            onToggle={() => handleSectionToggle('product-scope')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">One platform, three surfaces</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Vega</strong> — legal practice management: matters, DraftPro, litigation tracking, trust accounting, ALOA Vox voice capture, Research Studio.</li>
+                                        <li><strong>Atrium</strong> — property/estate management: properties, rent &amp; service charge, resident portals, maintenance, SentryPass security, and the deep estate operations (the PM/FM/CSO cadence workspace, 90-day gate-log retention, per-estate licensing).</li>
+                                        <li><strong>Komplete</strong> — both, for diversified firms: the full legal suite <em>plus</em> a balanced property bridge (financials, portals, operations) without dumping heavy day-to-day estate operations into a lawyer's lap.</li>
+                                    </ul>
+                                    <p className="text-sm mt-2">Vega-only features (ALOA Vox, court mode, legal research panes) never appear inside a standalone Atrium account — they are product-gated at the route <em>and</em> inside the surfaces themselves.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Per-estate licensing (multi-estate managers)</h4>
+                                    <p className="text-sm">Every estate is licensed <strong>individually at a flat per-estate rate</strong> — whether that estate has 1 resident or 1,000. A single estate's license never stretches to other estates: activating Estate B or C requires its own per-estate entitlement and billing. No cross-estate bundling, no free riders.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="gate-log-retention"
+                            title="Gate Log Retention & Resident History"
+                            isOpen={isSectionOpen('gate-log-retention')}
+                            onToggle={() => handleSectionToggle('gate-log-retention')}
+                        >
+                            <div className="space-y-6">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">The 90-day window</h4>
+                                    <p className="text-sm">Security &amp; gatehouse logs (visitor passes, check-ins/outs, staff passes) are retained for <strong>90 days by default</strong> — configurable per estate between <strong>30 and 180 days</strong> in Settings → Security &amp; Access. A daily job purges concluded records past the window, and every purge batch is audit-logged. This is our NDPA 2023 storage-limitation posture.</p>
+                                </div>
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">What residents can clear</h4>
+                                    <p className="text-sm">Residents can clear <strong>their own pass-history view</strong> in the Residents' Portal at any time (Visitors → Clear history). That hides the passes from <em>their</em> list only — it never deletes or edits the estate's security log, which follows the retention policy above.</p>
+                                </div>
+                            </div>
+                        </AccordionItem>}
+
+                        {hasPropertyFeatures && <AccordionItem
+                            id="security-architecture"
+                            title="Security & Access Architecture"
+                            isOpen={isSectionOpen('security-architecture')}
+                            onToggle={() => handleSectionToggle('security-architecture')}
+                        >
+                            <div className="space-y-6 text-slate-600 dark:text-zinc-300">
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">How visitor access codes work</h4>
+                                    <p className="text-sm mb-2">SentryPass is a secure, verifiable access-code system that lets residents grant temporary entry to their visitors. Codes are generated with collision detection, verified at the gatehouse, and logged for audit — giving property managers full visibility and residents full control.</p>
+                                    <p className="text-sm">The configurable controls for this system — <strong>Sentry Reports</strong>, <strong>Gatehouse Stations</strong>, <strong>Staff Passes</strong> and the <strong>SentryPass Portal (CSO &amp; rotating gatehouse credentials)</strong> — live in <strong>Settings → Portal Access → Security &amp; Access</strong>. This article explains the architecture behind them.</p>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Security Pillars</h4>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Code Generation (Production-Ready).</strong> Access codes are 6-digit numeric tokens generated server-side using cryptographically secure randomness (crypto-secure rejection sampling — never Math.random). Before a code is committed, the system checks for collisions against all active tokens in the same property over a 24-hour window — retrying up to 10 times until a unique code is found. No two visitors to the same property will ever have the same active code simultaneously.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Crypto-secure rejection sampling, zero-padded to 6 digits</li>
+                                                <li>Collision check: by_property_code index, 24h window, max 10 retries</li>
+                                                <li>Expiry configurable (2/6/12/24 hours) per portal settings</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Code Verification (Production-Ready).</strong> When a visitor arrives, the gatekeeper enters the 6-digit code (or the 12-character Pass ID) at the gatehouse terminal (/gatehouse). The system verifies the code against active tokens, checks validity (not expired, not revoked, not already used), and returns the visitor name, host name and unit number. The gatekeeper then approves entry, which logs the check-in with a timestamp. Once the estate admin provisions a Gatehouse Station, the terminal requires the station's PIN and every gate endpoint validates the station session.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Configurable grace period (default 30 minutes) for slight delays</li>
+                                                <li>States checked: active, expired, revoked, used, already inside, not yet valid</li>
+                                                <li>Offline fallback: last 100 verified tokens cached on the terminal</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Data Isolation (Always Active).</strong> Every access code is scoped to a specific firm, property and unit. The verification endpoint only returns data for the property the gatekeeper is configured for. Residents can only see and revoke their own codes, and the gatekeeper never sees financial data, messages, or any information beyond what is needed for entry.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Firm-level isolation on every query and mutation</li>
+                                                <li>Resident-level isolation: residents see only their own codes</li>
+                                                <li>No cross-firm data access — enforced at the database query level</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Audit Trail (Always Active).</strong> Every action in the VMS lifecycle is logged with a timestamp: code generation, verification, check-in, check-out and revocation. The audit trail is available to the firm admin for security investigations and dispute resolution, and records are never deleted — only archived.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Logged events: generate, verify, check-in, check-out, revoke</li>
+                                                <li>Retention: indefinite (no auto-deletion)</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Backend Security (Always Active).</strong> The VMS backend runs on Convex, a serverless database with built-in row-level security. All mutations validate their inputs and check ownership before writing, and a cleanup job runs every 15 minutes to mark expired tokens so stale codes can never be used.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Row-level security on all protected mutations</li>
+                                                <li>Input validation (types, ranges, required fields) on every endpoint</li>
+                                                <li>Expired-token cleanup cron every 15 minutes</li>
+                                            </ul>
+                                        </div>
+                                        <div>
+                                            <p className="text-sm"><strong className="text-slate-800 dark:text-white">Product Shipping (Configurable).</strong> The VMS ships as a configurable add-on, not a separate product. Firm admins enable it in Portal Access Settings, after which residents see the Visitors tab in their portal and can generate codes immediately. The gatehouse URL (/gatehouse?firmId=xxx) can be shared with security guards — no PracticePro account needed.</p>
+                                            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-500 dark:text-zinc-400 mt-1.5">
+                                                <li>Config: enable flag, grace period, default expiry hours</li>
+                                                <li>Delivery: resident shares the code via WhatsApp, or the system sends it</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Rollout — how an estate turns this on</h4>
+                                    <ol className="list-decimal pl-5 space-y-2 text-sm marker:text-slate-500">
+                                        <li><strong>Enable VMS</strong> — the firm admin requests access (founder-approved add-on) and configures the grace period and default expiry in Settings → Portal Access.</li>
+                                        <li><strong>Share the gatehouse URL</strong> — /gatehouse?firmId=xxx is bookmarked on a tablet or phone at the gatehouse. No login required.</li>
+                                        <li><strong>Residents generate codes</strong> — the Visitors tab in their portal: visitor name + phone + expiry window, shared via WhatsApp.</li>
+                                        <li><strong>Gatekeeper verifies</strong> — the 6-digit code entered at the gatehouse terminal shows the visitor name, host and unit; entry is approved with one tap.</li>
+                                        <li><strong>Audit &amp; monitor</strong> — all activity is logged; expired codes are auto-cleaned every 15 minutes.</li>
+                                    </ol>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Privacy &amp; Data Protection</h4>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                                        <li><strong>Minimum data sharing:</strong> the gatekeeper only sees the visitor name, host name and unit number — never financial data, messages, or personal information beyond what is needed for entry.</li>
+                                        <li><strong>No cross-resident visibility:</strong> residents can only see and revoke their own codes. One resident cannot see another resident's visitor history.</li>
+                                        <li><strong>Encrypted in transit:</strong> all API calls use HTTPS/WSS; TLS is enforced on every connection.</li>
+                                        <li><strong>Right to revoke:</strong> residents can revoke any active code at any time — revoked codes are immediately rejected at the gatehouse.</li>
+                                        <li><strong>Audit trail:</strong> all actions are logged indefinitely for security investigations and dispute resolution.</li>
+                                    </ul>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Platform Architecture</h4>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Backend</h5>
+                                            <p className="text-xs leading-relaxed">Convex serverless database. Automatic scaling, built-in row-level security, real-time sync. No servers to manage.</p>
+                                        </div>
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Clients</h5>
+                                            <p className="text-xs leading-relaxed">Resident portal (web + APK), gatehouse terminal (public web page), firm admin app (APK). All share the same backend.</p>
+                                        </div>
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Connectivity</h5>
+                                            <p className="text-xs leading-relaxed">Online-first with offline fallback. The gatehouse caches the last 100 verified tokens for network-outage resilience.</p>
+                                        </div>
+                                        <div className="rounded-md border border-slate-200 p-3 dark:border-zinc-700">
+                                            <h5 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Compliance</h5>
+                                            <p className="text-xs leading-relaxed">NDPR-compliant (Nigeria Data Protection Regulation). Data is scoped to the firm, never shared across tenants.</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Where to configure</h4>
+                                    <p className="text-sm mb-3">The actionable controls for everything described above live in Settings, not here:</p>
+                                    <Button
+                                        variant="bare"
+                                        size="sm"
+                                        onClick={() => navigateTo('settings', null, { settingsTargetId: 'security-access' })}
+                                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-zinc-600 px-4 py-2 text-sm font-bold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+                                    >
+                                        Open Security &amp; Access in Settings
+                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                                        </svg>
+                                    </Button>
+                                </div>
+                            </div>
+                        </AccordionItem>}
                                             </Accordion>
 
                     {/* No results → ALOA fallback offer */}
@@ -1290,6 +1717,36 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                         </div>
                     )}
                 </div>
+
+                {/* Security & Access Architecture — the LAST Help Center
+                    item (owner brief 2026-12-15): styled consistently with
+                    the topic cards at the top (same card pattern: tinted
+                    background, icon circle, title + description), placed
+                    AFTER the article list so every core topic comes first.
+                    Opens and scrolls to the security-architecture reference
+                    section above. VMS ENTITLEMENT (2026-11-27): hidden on
+                    legal-only (Vega) workspaces — VMS is an Atrium/Komplete
+                    estate-operations add-on. */}
+                {hasPropertyFeatures && (
+                <div className="mt-12">
+                    <Button
+                        variant="bare"
+                        onClick={() => handleCardClick('security-architecture')}
+                        className="w-full bg-slate-50 dark:bg-zinc-800/60 p-6 rounded-lg border border-slate-200 dark:border-zinc-700 hover:shadow-lg transition-all text-left group hover:-translate-y-0.5 flex items-center gap-4"
+                    >
+                        <div className="w-12 h-12 bg-slate-200 dark:bg-zinc-700 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 flex-shrink-0 group-hover:scale-110 transition-transform">
+                            <ShieldCheckIcon className="w-6 h-6" />
+                        </div>
+                        <div className="flex-1">
+                            <h3 className="font-bold text-lg mb-1 text-slate-900 dark:text-white">Security &amp; Access Architecture</h3>
+                            <p className="text-sm text-slate-600 dark:text-zinc-400">How visitor access codes are generated, verified, isolated and audited — plus the rollout and privacy model behind SentryPass.</p>
+                        </div>
+                        <svg className="w-5 h-5 text-slate-400 dark:text-zinc-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </Button>
+                </div>
+                )}
             </div>
         </div>
     );

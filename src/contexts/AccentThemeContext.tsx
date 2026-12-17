@@ -19,6 +19,16 @@
  * deliberately no per-view input: module-level accent switching is the
  * bug this context exists to remove.
  *
+ * R89 (2026-12-12) PORTAL EXCEPTION RULE: App.tsx remains the only place
+ * that paints the skin on the APP CONTAINER, but overlays that render via
+ * createPortal to document.body sit OUTSIDE that container and therefore
+ * OUTSIDE the skin — their primary-* accents answered in the corporate
+ * green :root register while the same components in-tree wore the
+ * workspace register (blue/green mixing across modes, owner finding).
+ * Portaled overlays MUST re-apply the resolved skinClass on their portal
+ * root (DocumentPreviewModal, ui/Menu, TeamMessageModal,
+ * OnboardUnitLedgerModal are the standing examples).
+ *
  * 2026-11-22 (green-restore): the skin class is AUTH-GATED. The app
  * container wraps the ENTIRE tree — including the logged-out
  * marketing sites and login — so an ungated product skin repaints the
@@ -99,4 +109,16 @@ export function useAccentTheme(): AccentThemeContextValue {
     const ctx = React.useContext(AccentThemeContext);
     if (!ctx) throw new Error('useAccentTheme must be used within AccentThemeProvider');
     return ctx;
+}
+
+/**
+ * Null-safe skin accessor for PORTALED OVERLAYS (R89 portal-skin rule).
+ * Unlike useAccentTheme it never throws: outside a provider (unit tests,
+ * future non-app surfaces) it returns '' — the corporate-green :root
+ * register the overlay would have resolved anyway — so a leaf overlay
+ * never hard-crashes for a missing accent context.
+ */
+export function useAccentSkinClass(): string {
+    const ctx = React.useContext(AccentThemeContext);
+    return ctx ? ctx.skinClass : '';
 }

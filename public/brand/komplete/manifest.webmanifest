@@ -1,0 +1,37 @@
+{
+  "id": "/komplete",
+  "name": "PracticePro Komplete",
+  "short_name": "Komplete",
+  "description": "Vega and Atrium on one workspace \u2014 legal matters and property portfolios for diversified Nigerian firms.",
+  "start_url": "/?shell=komplete",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B1220",
+  "icons": [
+    {
+      "src": "/brand/komplete/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/komplete/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/komplete/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/brand/komplete/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

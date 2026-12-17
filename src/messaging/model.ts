@@ -442,3 +442,39 @@ export function pickLatestMessage<T extends Record<string, any>>(messages: T[] |
     }
     return best;
 }
+
+/**
+ * findExistingDirectConversation — the "we already have a chat" matcher,
+ * shared by every moniker/messaging hand-off.
+ *
+ * WHY THIS EXISTS (owner report 2026-12-10): tapping a teammate's presence
+ * moniker opened the New-DM form only to announce "You already have a chat
+ * with this person", and the form's Open Chat button deep-linked with
+ * { activeConversationId } — a key MessagesView never read, so the user
+ * landed on the Messages page instead of the thread. Fixes shipped
+ * together: MessagesView now consumes that key, and the moniker hand-off
+ * skips the form entirely when this matcher finds the existing chat.
+ *
+ * Matching contract (identical to the form's historic inline check): a
+ * PURE direct conversation — exactly 2 members, both parties present,
+ * type 'direct', not matter-linked. Matter-linked threads are scoped to
+ * their matter and keep their own surfaces.
+ */
+export function findExistingDirectConversation(
+    conversations: Array<Record<string, any>> | undefined | null,
+    myId: string,
+    otherId: string,
+): Record<string, any> | null {
+    if (!conversations || !myId || !otherId) return null;
+    const mine = String(myId);
+    const theirs = String(otherId);
+    return conversations.find((c: any) =>
+        c &&
+        c.type === 'direct' &&
+        Array.isArray(c.memberIds) &&
+        c.memberIds.length === 2 &&
+        c.memberIds.some((m: any) => String(m) === theirs) &&
+        c.memberIds.some((m: any) => String(m) === mine) &&
+        !c.matterId
+    ) || null;
+}

@@ -20,6 +20,7 @@
  */
 
 import React from 'react';
+import { useProduct } from '../../contexts/ProductContext';
 import { Button } from '../ui';
 import { MicrophoneIcon, StopIcon, SparklesIcon, ArrowPathIcon } from '../../constants';
 import type { StreamingVox } from '../../hooks/useStreamingVox';
@@ -70,6 +71,13 @@ export const VoxTrigger: React.FC<VoxTriggerProps> = ({
     iconOnly = false,
     className = '',
 }) => {
+    // PRODUCT BOUNDARY (Atrium isolation): the inline Vox dictate control is a
+    // legal-practice surface (message composers, task/event/matter forms,
+    // research dock, endorsement editor). Pure Atrium workspaces never
+    // render it — a single choke point that covers every mount site.
+    // Vega/Komplete are unchanged.
+    const { isLegal } = useProduct();
+    if (!isLegal) return null;
     if (!vox.supported) return null;
 
     // ── LISTENING: red pulse + elapsed + equalizer + stop ────────────────
@@ -157,7 +165,7 @@ export const VoxTrigger: React.FC<VoxTriggerProps> = ({
                     onClick={vox.retry}
                     aria-label="Retry the failed formatting pass"
                     title={`Retry formatting — your words are kept. (${vox.formatError})`}
-                    className="flex items-center gap-1 rounded-lg p-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/30 transition-all whitespace-nowrap"
+                    className="flex items-center gap-1 rounded-lg p-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/30 transition-all whitespace-nowrap"
                 >
                     <ArrowPathIcon className="w-3.5 h-3.5" />
                     <span>Retry</span>
@@ -170,7 +178,7 @@ export const VoxTrigger: React.FC<VoxTriggerProps> = ({
                     onClick={vox.revert}
                     aria-label="Revert to the raw dictated transcript"
                     title="Swap between the refined text and your raw dictated words"
-                    className="flex items-center gap-1 rounded-lg p-1.5 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 hover:bg-white dark:hover:bg-zinc-700 transition-all whitespace-nowrap"
+                    className="flex items-center gap-1 rounded-lg p-1.5 text-xs font-semibold text-slate-400 dark:text-zinc-500 hover:bg-white dark:hover:bg-zinc-700 transition-all whitespace-nowrap"
                 >
                     <span>Raw</span>
                 </Button>

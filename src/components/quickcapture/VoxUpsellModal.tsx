@@ -96,7 +96,7 @@ export const VoxUpsellModal: React.FC<VoxUpsellModalProps> = ({ onClose }) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-md bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-100 dark:border-zinc-800 overflow-hidden">
+      <div className="w-full sm:max-w-md bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-100 dark:border-zinc-800 overflow-hidden pb-safe sm:pb-0">
         {/* Header — Vega Deep Blue on White, clean light-mode minimalism */}
         <div className="px-6 pt-6 pb-5 text-center bg-gradient-to-b from-primary-600 to-[#1E3A8A] text-white">
           <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center">

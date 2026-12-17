@@ -111,13 +111,13 @@ const TasksWidget: React.FC<TasksWidgetProps> = ({ tasks, matters, currentUser, 
           <div className="flex bg-slate-200/50 dark:bg-zinc-800/50 p-0.5 rounded-lg border border-hairline dark:border-zinc-700">
             <button 
                 onClick={() => setViewType('due')}
-                className={`active-press px-2 py-0.5 text-3xs font-black uppercase tracking-tight rounded-md transition-all ${viewType === 'due' ? 'bg-white dark:bg-zinc-700 text-strong dark:text-white shadow-sm' : 'text-subtle'}`}
+                className={`active-press px-2 py-0.5 text-3xs font-black uppercase tracking-tight rounded-md transition-all ${viewType === 'due' ? 'bg-white dark:bg-zinc-700 text-strong dark:text-white shadow-sm' : 'text-subtle dark:text-zinc-400'}`}
             >
                 Due
             </button>
             <button 
                 onClick={() => setViewType('matter')}
-                className={`active-press px-2 py-0.5 text-3xs font-black uppercase tracking-tight rounded-md transition-all ${viewType === 'matter' ? 'bg-white dark:bg-zinc-700 text-strong dark:text-white shadow-sm' : 'text-subtle'}`}
+                className={`active-press px-2 py-0.5 text-3xs font-black uppercase tracking-tight rounded-md transition-all ${viewType === 'matter' ? 'bg-white dark:bg-zinc-700 text-strong dark:text-white shadow-sm' : 'text-subtle dark:text-zinc-400'}`}
             >
                 Matter
             </button>
@@ -139,7 +139,7 @@ const TasksWidget: React.FC<TasksWidgetProps> = ({ tasks, matters, currentUser, 
         ) : !hasTasks ? (
           <div className="flex flex-col items-center justify-center text-center p-8 h-full opacity-40">
             <div className="w-12 h-12 rounded-full bg-surface-2 dark:bg-zinc-800 flex items-center justify-center mb-3">
-              <TasksIcon className="h-6 w-6 text-subtle" />
+              <TasksIcon className="h-6 w-6 text-subtle dark:text-zinc-400" />
             </div>
             <p className="text-xs font-bold text-muted dark:text-zinc-500 uppercase tracking-widest leading-loose">
               Zero pending tasks<br/>Peace acquired
@@ -152,7 +152,7 @@ const TasksWidget: React.FC<TasksWidgetProps> = ({ tasks, matters, currentUser, 
                 <div className="flex justify-between items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-xs text-slate-800 dark:text-rose-200 truncate group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors">{task.title}</p>
-                    <p className="text-3xs font-bold text-subtle uppercase tracking-tight mt-0.5 truncate">{task.matterTitle || 'No Matter Assigned'}</p>
+                    <p className="text-3xs font-bold text-subtle dark:text-zinc-400 uppercase tracking-tight mt-0.5 truncate">{task.matterTitle || 'No Matter Assigned'}</p>
                   </div>
                   <p className="text-3xs font-black text-rose-600 dark:text-rose-400 bg-rose-100/50 dark:bg-rose-900/30 px-2 py-0.5 rounded-full uppercase border border-rose-200/50 shrink-0 shadow-sm">{formatDueDate(task.dueDate || '')}</p>
                 </div>
@@ -163,7 +163,7 @@ const TasksWidget: React.FC<TasksWidgetProps> = ({ tasks, matters, currentUser, 
                 <div className="flex justify-between items-start gap-3">
                    <div className="min-w-0 flex-1">
                     <p className="font-bold text-xs text-body dark:text-zinc-300 truncate group-hover:text-primary-600 transition-colors">{task.title}</p>
-                    <p className="text-3xs font-bold text-subtle uppercase tracking-tight mt-0.5 truncate">{task.matterTitle || 'Internal'}</p>
+                    <p className="text-3xs font-bold text-subtle dark:text-zinc-400 uppercase tracking-tight mt-0.5 truncate">{task.matterTitle || 'Internal'}</p>
                   </div>
                   <p className="text-3xs font-bold text-subtle dark:text-zinc-500 bg-surface-2/30 dark:bg-zinc-800/50 px-2 py-0.5 rounded-full border border-hairline/20 shrink-0">{formatDueDate(task.dueDate || '')}</p>
                 </div>
@@ -209,7 +209,7 @@ const TasksWidget: React.FC<TasksWidgetProps> = ({ tasks, matters, currentUser, 
                     <div className="px-5 py-3">
                         <button 
                             onClick={() => setShowAllMatters(!showAllMatters)}
-                            className="w-full py-1.5 bg-surface/50 dark:bg-zinc-900/30 border border-hairline/50 dark:border-zinc-800/50 rounded-lg text-3xs font-black uppercase tracking-widest text-subtle hover:text-primary-600 hover:border-primary-200 transition-all"
+                            className="w-full py-1.5 bg-surface/50 dark:bg-zinc-900/30 border border-hairline/50 dark:border-zinc-800/50 rounded-lg text-3xs font-black uppercase tracking-widest text-subtle dark:text-zinc-400 hover:text-primary-600 hover:border-primary-200 transition-all"
                         >
                             {showAllMatters ? 'Show Less' : `Show ${hiddenMattersCount} Other Matters`}
                         </button>

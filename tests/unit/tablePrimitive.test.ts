@@ -69,7 +69,7 @@ describe('UX-48: ui/Table primitives', () => {
     // biggest surfaces — 10 table instances — now compose ui/Table).
     let raw = 0;
     for (const f of walk(join(ROOT, 'src'))) {
-      if (f.endsWith('/ui/Table.tsx')) continue;
+      if (f.replace(/\\/g, '/').endsWith('/ui/Table.tsx')) continue;
       raw += (readFileSync(f, 'utf8').match(/<table[\s>]/g) || []).length;
     }
     expect(raw).toBeLessThanOrEqual(24);

@@ -43,6 +43,9 @@ import type { InboxSectionId } from '../messaging/sections';
 import { ListItemSkeleton } from './ui/Skeleton';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Button } from './ui/Button';
+// §9.2 (post-polish round 2026-12-16): the ticket status/assignment controls
+// moved off the bulky inline <select> row into a clean `...` action menu.
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from './ui/Menu';
 import { AutoExpandingChatInput } from './ui/AutoExpandingChatInput';
 import { useStreamingVox } from '../hooks/useStreamingVox';
 import { VoxTrigger } from './vox/VoxTrigger';
@@ -196,6 +199,100 @@ const SectionHeader: React.FC<{
 );
 
 // ══════════════════════════════════════════════════════════════════════════
+// TicketActionsMenu — §9.2 (post-polish round 2026-12-16): ONE compact `...`
+// control owning the ticket's status transitions and assignment, replacing
+// the old bulky inline <select> row. The status reads as a small pill
+// (Received / In Progress / Addressed / Closed, plus the assignee when set);
+// the menu carries the logical transitions — forward-only by convention but
+// every state stays reachable — and the assignee list.
+// ══════════════════════════════════════════════════════════════════════════
+const TICKET_STATUS_FLOW: { value: 'open' | 'in_progress' | 'resolved' | 'closed'; label: string; dot: string }[] = [
+    { value: 'open', label: 'Received', dot: 'bg-amber-400' },
+    { value: 'in_progress', label: 'In Progress', dot: 'bg-blue-500' },
+    { value: 'resolved', label: 'Addressed', dot: 'bg-emerald-500' },
+    { value: 'closed', label: 'Closed', dot: 'bg-slate-400' },
+];
+
+const TicketActionsMenu: React.FC<{
+    status: string;
+    assignedTo?: string;
+    assignees: { id: string; name: string }[];
+    isMe: boolean;
+    onStatus: (status: 'open' | 'in_progress' | 'resolved' | 'closed') => void;
+    onAssign: (userId: string, userName: string) => void;
+}> = ({ status, assignedTo, assignees, isMe, onStatus, onAssign }) => {
+    const [open, setOpen] = useState(false);
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const current = TICKET_STATUS_FLOW.find(s => s.value === status) || TICKET_STATUS_FLOW[0];
+    const assigneeName = assignedTo
+        ? (assignees.find(a => a.id === assignedTo)?.name || 'Assigned')
+        : null;
+    return (
+        <div className="inline-flex items-center gap-1.5 min-w-0">
+            {/* Status pill — read-only; the … menu does the changing */}
+            <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-2xs font-bold whitespace-nowrap ${
+                    isMe
+                        ? 'bg-primary-500/20 text-primary-100 border border-primary-400/50'
+                        : 'bg-slate-100 dark:bg-zinc-700/70 text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-600'
+                }`}
+                title={assigneeName ? `Assigned to ${assigneeName}` : 'Not assigned yet'}
+            >
+                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${current.dot}`} aria-hidden="true" />
+                {current.label}
+                {assigneeName && <span className="opacity-60">· {assigneeName}</span>}
+            </span>
+            <button
+                type="button"
+                ref={triggerRef}
+                onClick={(e) => { e.stopPropagation(); setOpen(o => !o); }}
+                className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors ${
+                    isMe
+                        ? 'text-primary-200 hover:bg-primary-500/30'
+                        : 'text-slate-400 hover:text-slate-600 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-700'
+                } ${open ? 'bg-slate-100 dark:bg-zinc-700' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label="Ticket actions — status and assignment"
+                title="Ticket actions"
+            >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
+                </svg>
+            </button>
+            <Menu anchorRef={triggerRef} open={open} onClose={() => setOpen(false)} align={isMe ? 'end' : 'start'} minWidth={230} maxWidth={300} ariaLabel="Ticket actions">
+                <MenuLabel>Status</MenuLabel>
+                {TICKET_STATUS_FLOW.map(s => (
+                    <MenuItem
+                        key={s.value}
+                        icon={<span className={`w-2 h-2 rounded-full ${s.dot}`} aria-hidden="true" />}
+                        active={s.value === status}
+                        disabled={s.value === status}
+                        onClick={() => { setOpen(false); if (s.value !== status) onStatus(s.value); }}
+                    >
+                        {s.label}
+                    </MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuLabel>Assign to</MenuLabel>
+                {assignees.length === 0 ? (
+                    <MenuLabel>No team members available</MenuLabel>
+                ) : assignees.map(member => (
+                    <MenuItem
+                        key={member.id}
+                        active={member.id === assignedTo}
+                        disabled={member.id === assignedTo}
+                        onClick={() => { setOpen(false); onAssign(member.id, member.name); }}
+                    >
+                        {member.name}
+                    </MenuItem>
+                ))}
+            </Menu>
+        </div>
+    );
+};
+
+// ══════════════════════════════════════════════════════════════════════════
 // Unified MessagesView — Conversations / Notices / Scheduled
 // ══════════════════════════════════════════════════════════════════════════
 const MessagesView: React.FC = () => {
@@ -275,14 +372,29 @@ const MessagesView: React.FC = () => {
         }
         // If navigating to inbox with a specific inbound message ID, select it
         if (hint === 'inbox' && currentHistoryEntry.context?.selectedInboxId) {
-            setSelectedInboxId(currentHistoryEntry.context.selectedInboxId);
+            setSelectedInboxId(String(currentHistoryEntry.context.selectedInboxId));
             // Also set the inbox section if provided (e.g. 'team' for team chat
-            // notifications). Legacy contexts carry the OLD inbox-type strings;
-            // mapLegacyInboxType() converts them to the collapsed taxonomy.
+            // notifications, 'conversation' for portal threads).
             const legacyType = currentHistoryEntry.context?.selectedInboxType;
             const section = mapLegacyInboxType(legacyType);
             if (section) {
                 setSelectedSection(section);
+                if (section === 'client_tenant') {
+                    setCollapsedSections(prev => {
+                        const next = new Set(prev);
+                        next.delete('portal_residents');
+                        next.delete('portal_clients');
+                        return next;
+                    });
+                    defaultsAppliedRef.current = true;
+                } else if (section === 'team') {
+                    setCollapsedSections(prev => {
+                        const next = new Set(prev);
+                        next.delete('team');
+                        return next;
+                    });
+                    defaultsAppliedRef.current = true;
+                }
             }
         }
         // ─── System Inbox auto-open ───────────────────────────────────
@@ -318,6 +430,53 @@ const MessagesView: React.FC = () => {
             setShowCompose(true);
         }
     }, [currentHistoryEntry.context?.initialTab, currentHistoryEntry.context?.selectedInboxId, currentHistoryEntry.context?.selectedInboxType, currentHistoryEntry.context?.contactName]);
+
+    // ── OPEN-CHAT DEEP-LINK: actually OPEN the conversation asked for ────
+    // navigateTo('messaging', null, { activeConversationId }) used to drop
+    // that key on the floor — every "Open Chat" / "Start Chat" / channel
+    // compose landed on the Messages page with whatever conversation was
+    // last open instead of the requested thread (owner report 2026-12-10:
+    // "it just took me to the messages page rather than opening the
+    // conversation"). Depends on the ENTRY (not the id string) so a second
+    // deep-link to the SAME conversation re-fires after the user has
+    // wandered to another thread. Mirrors the row-click behavior:
+    // inbox tab, team section, accordion open, unread badges cleared.
+    useEffect(() => {
+        const ctx = currentHistoryEntry.context as any;
+        const convId = ctx?.activeConversationId;
+        if (!convId || ctx?.systemInbox === true) return;
+        const idStr = String(convId);
+        setActiveTab('inbox');
+        setSelectedInboxId(idStr);
+        const explicitSection = mapLegacyInboxType(ctx?.selectedInboxType);
+        if (explicitSection === 'client_tenant') {
+            setSelectedSection('client_tenant');
+            setCollapsedSections(prev => {
+                const next = new Set(prev);
+                next.delete('portal_residents');
+                next.delete('portal_clients');
+                return next;
+            });
+        } else {
+            setSelectedSection('team');
+            setCollapsedSections(prev => {
+                const next = new Set(prev);
+                next.delete('team');
+                return next;
+            });
+        }
+        defaultsAppliedRef.current = true;
+        // Same mark-read the accordion row click performs — arriving via the
+        // link counts as reading this conversation's unread badges.
+        const myId = String(currentUser?.id || currentUser?._id || '');
+        const notifIds = (coreState.notifications || [])
+            .filter((n: any) => !n.isRead && n.userId === myId &&
+                n.link?.view === 'messaging' &&
+                (n.link?.id === idStr || n.link?.context?.activeConversationId === idStr || n.link?.context?.selectedInboxId === idStr))
+            .map((n: any) => n.id);
+        if (notifIds.length > 0) handleMarkNotificationsRead(notifIds);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentHistoryEntry]);
 
     // ── Team DM state (team chat renders inside the Conversations inbox) ──
     // V1-B (SEC-9): forward the verified bearer — feedback replies are
@@ -475,6 +634,11 @@ const MessagesView: React.FC = () => {
     const [selectedInboxId, setSelectedInboxId] = useState<string | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) return ctx.selectedInboxId;
+        // OPEN-CHAT DEEP-LINK (owner report 2026-12-10): "Open Chat" in the
+        // new-DM form, a fresh "Start Chat", the channel composer and
+        // ComposeModal links all arrive with { activeConversationId } —
+        // open that conversation on FIRST PAINT, not one effect-tick later.
+        if (ctx?.activeConversationId) return String(ctx.activeConversationId);
         return null;
     });
     // ONE selection union (collapsed from the old selectedInboxType string
@@ -484,8 +648,10 @@ const MessagesView: React.FC = () => {
     const [selectedSection, setSelectedSection] = useState<InboxSection | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) {
-            return mapLegacyInboxType(ctx?.selectedInboxType as string);
+            return mapLegacyInboxType(ctx?.selectedInboxType as string) || 'client_tenant';
         }
+        if (ctx?.selectedInboxType === 'conversation') return 'client_tenant';
+        if (ctx?.activeConversationId) return 'team';
         return null;
     });
     const [inboxReply, setInboxReply] = useState('');
@@ -724,14 +890,50 @@ const MessagesView: React.FC = () => {
             });
     }, [conversations, messages, users, currentUser, activePeers, coreState.notifications]);
 
+    // ── Reactive deep-link resolver (portal vs team + auto-expand accordion) ──
+    useEffect(() => {
+        if (!selectedInboxId) return;
+        const idStr = String(selectedInboxId);
+        const portalMatch = (portalConversations as any[]).find((c: any) => String(c._id) === idStr);
+        if (portalMatch) {
+            if (selectedSection !== 'client_tenant') {
+                setSelectedSection('client_tenant');
+            }
+            const targetAccordion: InboxSectionId = portalMatch.participantRole === 'Client' ? 'portal_clients' : 'portal_residents';
+            setCollapsedSections(prev => {
+                if (!prev.has(targetAccordion)) return prev;
+                const next = new Set(prev);
+                next.delete(targetAccordion);
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+            return;
+        }
+        const teamMatch = teamConversationsForInbox.find((t: any) => String(t.conversationId) === idStr);
+        if (teamMatch) {
+            if (selectedSection !== 'team') {
+                setSelectedSection('team');
+            }
+            setCollapsedSections(prev => {
+                if (!prev.has('team')) return prev;
+                const next = new Set(prev);
+                next.delete('team');
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+        }
+    }, [selectedInboxId, portalConversations, teamConversationsForInbox, selectedSection]);
+
     // ── Portal conversation messages (when a conversation is selected) ──
     const conversationMessages = useQuery(
         api.portals.getConversationMessages,
         (selectedSection === 'client_tenant' && selectedInboxId && !mvIsDemo) ? { conversationId: selectedInboxId, sessionToken: bearerToken ?? undefined } : 'skip'
     );
 
-    // ── Admin file upload for replies ──
+    // ── Admin file upload for replies + Sentry Pass quick-action mutation ──
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    const decideResidentSentryPass = useMutation(api.portals.decideResidentSentryPassRequest);
+    const [decidingSentryMsgId, setDecidingSentryMsgId] = useState<string | null>(null);
     const [adminAttachments, setAdminAttachments] = useState<{ storageId: string; name: string }[]>([]);
     const adminFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -745,6 +947,36 @@ const MessagesView: React.FC = () => {
     // Failed sends badge on the Outbox tab — draws attention to delivery
     // problems the moment they exist (was invisible before this round).
     const failedSendsCount = useMemo(() => (automationLogs as any[]).filter((l: any) => l.status === 'failed' && l.direction !== 'inbound').length, [automationLogs]);
+
+    // ── ROUND 53: automation digest activity, surfaced INSIDE Messages ──
+    // The "Automation sent N message(s)" bell/notification rows (type
+    // "automation_digest") used to be visible ONLY on the outer Messages nav
+    // badge + the notifications popover — nothing inside Messages pointed at
+    // them and nothing in the view could clear them, so the sidebar badge sat
+    // stale at ≥1 with a fully-read inbox. Now the Sent tab (where the digest
+    // links to, and where the delivery history actually lives) carries the
+    // unread digest count as an amber activity badge, and VISITING the
+    // Scheduled or Sent tab marks those notifications read — the sidebar
+    // badge drops the moment the user looks at where the activity happened.
+    const myUnreadDigests = useMemo(
+        () => (coreState.notifications || []).filter((n: any) =>
+            n.userId === (currentUser?.id || currentUser?._id) &&
+            !n.isRead &&
+            n.type === 'automation_digest' &&
+            n.link?.view === 'messaging'),
+        [coreState.notifications, currentUser]
+    );
+    const automationDigestUnread = myUnreadDigests.length;
+
+    // Visiting Scheduled or Sent = looking at the automation activity — mark
+    // the digest rows read (the same handleMarkNotificationsRead path team DM
+    // rows use). Old digest rows still deep-link to 'scheduled'; new ones to
+    // 'outbox' — clearing on BOTH visits means no stale badge either way.
+    useEffect(() => {
+        if ((activeTab === 'outbox' || activeTab === 'scheduled') && myUnreadDigests.length > 0) {
+            handleMarkNotificationsRead(myUnreadDigests.map((n: any) => String(n.id || n._id || '')));
+        }
+    }, [activeTab, myUnreadDigests, handleMarkNotificationsRead]);
 
     // ── Inbox: compute unread counts ──
     const inboundUnreadCount = atriumInbound.filter((m: any) => !m.isRead).length;
@@ -916,7 +1148,8 @@ const MessagesView: React.FC = () => {
                     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined,
                 });
             }
-            addToast(`Status updated to "${newStatus.replace('_', ' ')}".`, { type: 'success' });
+            const statusLabel = TICKET_STATUS_FLOW.find(s => s.value === newStatus)?.label || newStatus.replace(/_/g, ' ');
+            addToast(`Status updated to "${statusLabel}".`, { type: 'success' });
             await refreshTicketRecord(ticketInfo);
             // Trigger visual highlight on the message card that owns this ticket
             const cardEl = document.querySelector(`[data-ticket-id="${ticketInfo.id}"]`);
@@ -1256,7 +1489,7 @@ const MessagesView: React.FC = () => {
             {/* ── Page Header (matches Documents/Contacts pattern) ── */}
             <div className="flex-shrink-0 sticky top-0 z-30 glass py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-100 dark:border-zinc-800">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Messages</h2>
+                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Conversations</h2>
                     <div className="flex items-center gap-2">
                         <button
                             onClick={() => setShowCompose(true)}
@@ -1270,10 +1503,13 @@ const MessagesView: React.FC = () => {
             {/* ── Top Tab Bar ── */}
             <div className="flex-shrink-0 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 sm:px-4 pt-2">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap">
-                    {/* Conversations Tab (was "Inbox") — live 2-way chat threads
-                        with clients/residents via the portal. Renamed to avoid
-                        conceptual overlap with "WhatsApp & Email" (which handles
-                        external-channel communications). */}
+                    {/* Messages Tab (was "Conversations" / "Inbox") — live 2-way
+                        chat threads with clients/residents via the portal.
+                        2026-12-17 (owner spec, ChatGPT brief): the PAGE is
+                        "Conversations" (matching the nav item); this first
+                        sub-tab is "Messages", so the tab bar reads
+                        Messages | Notices | Scheduled | Sent. Internal keys
+                        ('inbox') and routes are untouched. */}
                     <button
                         onClick={() => setActiveTab('inbox')}
                         className={`flex-shrink-0 flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition-colors ${
@@ -1286,7 +1522,7 @@ const MessagesView: React.FC = () => {
                             <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
                             <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
                         </svg>
-                        <span className="hidden sm:inline">Conversations</span>
+                        <span className="hidden sm:inline">Messages</span>
                         {totalInboxUnread > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-red-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {totalInboxUnread > 9 ? '9+' : totalInboxUnread}
@@ -1350,6 +1586,19 @@ const MessagesView: React.FC = () => {
                     >
                         <SendIcon className="w-4 h-4" />
                         <span className="hidden sm:inline">Sent</span>
+                        {/* ROUND 53: unread automation-digest notifications — new
+                            automation activity ("Automation sent 3 messages…"),
+                            the same rows the outer Messages badge counts. Surfaced
+                            HERE so the activity is visible on the tab it concerns,
+                            and cleared the moment this tab is visited. */}
+                        {automationDigestUnread > 0 && (
+                            <span
+                                title={`${automationDigestUnread} new automation update${automationDigestUnread === 1 ? '' : 's'} — delivery history is in this tab.`}
+                                className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm"
+                            >
+                                {automationDigestUnread > 9 ? '9+' : automationDigestUnread}
+                            </span>
+                        )}
                         {failedSendsCount > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-rose-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {failedSendsCount > 9 ? '9+' : failedSendsCount}
@@ -2032,7 +2281,9 @@ const MessagesView: React.FC = () => {
                                     // conversation ID (e.g., from a notification deep-link),
                                     // show a loading spinner instead of the misleading
                                     // "Select a conversation" placeholder.
-                                    const teamConvsLoading = !(coreState.chatConversations && coreState.chatConversations.length > 0) && !isDataLoaded;
+                                    const portalMatchLoading = portalConversationsResult === undefined ||
+                                        (portalConversations as any[]).some((c: any) => String(c._id) === String(selectedInboxId));
+                                    const teamConvsLoading = portalMatchLoading || (!(coreState.chatConversations && coreState.chatConversations.length > 0) && !isDataLoaded);
                                     return (
                                         <div className="flex-1 flex flex-col items-center justify-center text-slate-400 dark:text-zinc-600 p-8 text-center">
                                             {teamConvsLoading ? (
@@ -2172,7 +2423,7 @@ const MessagesView: React.FC = () => {
                                             )}
                                         />
                                         {/* Reply input — uses .chat-input-dock for correct bottom-nav spacing */}
-                                        <div className="flex-shrink-0 p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
+                                        <div className="flex-shrink-0 p-2 sm:p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
                                             {/* Hidden file input for attachments */}
                                             <input
                                                 type="file"
@@ -2195,20 +2446,6 @@ const MessagesView: React.FC = () => {
                                                 multiple
                                                 className="hidden"
                                             />
-                                            {/* Pending attachment chips */}
-                                            {teamAttachments.length > 0 && (
-                                                <div className="flex flex-wrap gap-2 mb-2">
-                                                    {teamAttachments.map((att, i) => (
-                                                        <div key={i} className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-700 rounded-lg px-2.5 py-1.5 text-xs max-w-full min-w-0">
-                                                            <DocumentIcon className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                                            <span className="max-w-[120px] truncate text-slate-700 dark:text-zinc-300 min-w-0">{att.name}</span>
-                                                            <button onClick={() => setTeamAttachments(prev => prev.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500 ml-0.5 flex-shrink-0">
-                                                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
                                             <AutoExpandingChatInput
                                                     value={teamReplyText}
                                                     onChange={setTeamReplyText}
@@ -2217,36 +2454,13 @@ const MessagesView: React.FC = () => {
                                                             vox={teamVox}
                                                             ariaLabelPrefix="Team message"
                                                             reformatAvailable={!!teamReplyText.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
                                                         />
                                                     }
                                                     attachments={teamAttachments}
                                                     onRemoveAttachment={(i) => setTeamAttachments(prev => prev.filter((_, j) => j !== i))}
                                                     onAttachClick={() => teamFileInputRef.current?.click()}
-                                                    showVoiceButton={true}
-                                                    onVoiceRecorded={async (blob, duration) => {
-                                                        try {
-                                                            const postUrl = await generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined });
-                                                            const res = await fetch(postUrl, { method: 'POST', body: blob });
-                                                            if (res.ok) {
-                                                                const { storageId } = await res.json();
-                                                                if (storageId && selectedInboxId) {
-                                                                    await sendChatMessageMutation({
-                                                                        conversationId: selectedInboxId,
-                                                                        content: `🎤 Voice note (${duration}s)`,
-                                                                        authorId: currentUser?._id || currentUser?.id || '',
-                                                                        authorName: currentUser?.name || '',
-                                                                        userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
-                                                                        attachments: [storageId],
-                                                                        attachmentNames: [`voice-note-${duration}s.webm`],
-                                                                        idempotencyKey: uuidv4(),
-                                                                    });
-                                                                    addToast('Voice note sent.', { type: 'success' });
-                                                                }
-                                                            }
-                                                        } catch (e: any) {
-                                                            surfaceUploadError(addToast, { name: `voice-note-${duration}s.webm`, size: blob.size }, e);
-                                                        }
-                                                    }}
                                                     onSend={async () => {
                                                         if (!teamReplyText.trim() && teamAttachments.length === 0) return;
                                                         if (!selectedInboxId) { addToast('No conversation selected. Please select a conversation first.', { type: 'info' }); return; }
@@ -2280,7 +2494,7 @@ const MessagesView: React.FC = () => {
                                                     sendDisabled={!teamReplyText.trim() && teamAttachments.length === 0}
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send team message"
-                                                    containerClassName="flex-1"
+                                                    containerClassName="flex-1 min-w-0"
                                                 />
                                         </div>
                                     </>
@@ -2411,7 +2625,7 @@ const MessagesView: React.FC = () => {
                                                                     const wfName = AUTOMATION_WORKFLOW_LABELS[String(raw.workflowKey)] || raw.workflowKey || 'Automation';
                                                                     return (
                                                                         <div className="mb-1.5">
-                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Scheduled.`}>
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Sent.`}>
                                                                                 <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4.09 12.97a1 1 0 00.77 1.64H9.5l-1.4 6.53a1 1 0 001.72.86l8.09-10.97a1 1 0 00-.77-1.64H12.9l1.05-4.89A1 1 0 0013 2z" /></svg>
                                                                                 Automated · {wfName}{raw.stepKey ? ` · ${raw.stepKey.replace(/_/g, ' ')}` : ''}
                                                                             </span>
@@ -2427,44 +2641,101 @@ const MessagesView: React.FC = () => {
                                                                 ) : null;
                                                             }}
                                                             renderBelowBubble={(m) => {
+                                                                const raw = (m as any).raw;
+                                                                const isSentryRequest = !m.isMe && (
+                                                                    raw?.requestActionType === 'sentry_pass_enable' ||
+                                                                    raw?.subject === 'Sentry Pass Enablement Request' ||
+                                                                    /sentry pass be enabled/i.test(m.content || '')
+                                                                );
                                                                 const msgTicketId = m.linkedTicketId || m.linkedRequestId;
-                                                                if (!msgTicketId) return null;
-                                                                const msgTicketInfo = linkedTickets.find(t => t.id === String(msgTicketId));
-                                                                const msgTicketRecord = linkedTicketRecords[String(msgTicketId)];
-                                                                const isReplyingToThis = activeThreadTicketId === String(msgTicketId);
+                                                                if (!msgTicketId && !isSentryRequest) return null;
+                                                                const actionStatus = raw?.requestActionStatus || 'pending';
+                                                                const isDecidingThis = decidingSentryMsgId === String(m.id);
+                                                                const handleSentryDecision = async (decision: 'activate' | 'decline') => {
+                                                                    if (isDecidingThis) return;
+                                                                    setDecidingSentryMsgId(String(m.id));
+                                                                    try {
+                                                                        await decideResidentSentryPass({
+                                                                            messageId: m.id as any,
+                                                                            decision,
+                                                                            firmId,
+                                                                            adminId: currentUser?.id || '',
+                                                                            adminName: currentUser?.name || 'Property Manager',
+                                                                            sessionToken: bearerToken ?? undefined,
+                                                                            userEmail: currentUser?.email,
+                                                                        });
+                                                                        addToast(
+                                                                            decision === 'activate'
+                                                                                ? 'Sentry Pass activated! The resident has been notified.'
+                                                                                : 'Sentry Pass request declined.',
+                                                                            { type: decision === 'activate' ? 'success' : 'info' }
+                                                                        );
+                                                                    } catch (err: any) {
+                                                                        addToast(err?.message || 'Failed to update Sentry Pass request.', { type: 'error' });
+                                                                    } finally {
+                                                                        setDecidingSentryMsgId(null);
+                                                                    }
+                                                                };
+                                                                const msgTicketInfo = msgTicketId ? linkedTickets.find(t => t.id === String(msgTicketId)) : undefined;
+                                                                const msgTicketRecord = msgTicketId ? linkedTicketRecords[String(msgTicketId)] : undefined;
+                                                                const isReplyingToThis = msgTicketId ? activeThreadTicketId === String(msgTicketId) : false;
                                                                 return (
                                                                     <div className="w-full">
-                                                                        {/* Ticket controls — status dropdown + assign */}
+                                                                        {isSentryRequest && (
+                                                                            <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-zinc-700 flex flex-wrap items-center gap-2">
+                                                                                {actionStatus === 'approved' ? (
+                                                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                                                                                        <CheckIcon className="w-3 h-3" /> Sentry Pass Activated{raw?.requestUnitName ? ` · Unit ${raw.requestUnitName}` : ''}
+                                                                                    </span>
+                                                                                ) : actionStatus === 'declined' ? (
+                                                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
+                                                                                        Declined{raw?.requestUnitName ? ` · Unit ${raw.requestUnitName}` : ''}
+                                                                                    </span>
+                                                                                ) : (
+                                                                                    <>
+                                                                                        <Button
+                                                                                            size="sm"
+                                                                                            variant="primary"
+                                                                                            disabled={isDecidingThis}
+                                                                                            onClick={() => handleSentryDecision('activate')}
+                                                                                        >
+                                                                                            {isDecidingThis ? 'Activating…' : 'Activate Sentry Pass'}
+                                                                                        </Button>
+                                                                                        <Button
+                                                                                            size="sm"
+                                                                                            variant="outline"
+                                                                                            disabled={isDecidingThis}
+                                                                                            onClick={() => handleSentryDecision('decline')}
+                                                                                        >
+                                                                                            Decline
+                                                                                        </Button>
+                                                                                    </>
+                                                                                )}
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onClick={() => navigateTo('settings', null, { settingsTargetId: 'portal-access' })}
+                                                                                >
+                                                                                    Portal Access Settings →
+                                                                                </Button>
+                                                                            </div>
+                                                                        )}
+                                                                        {/* §9.2: Ticket controls — the compact status pill +
+                                                                            the `...` action menu (status flow + assignment),
+                                                                            replacing the old bulky two-select row. */}
                                                                         {msgTicketInfo && msgTicketRecord && (
                                                                             <div className={`mt-2.5 pt-2 border-t ${m.isMe ? 'border-primary-500/40' : 'border-slate-200 dark:border-zinc-700'}`}>
                                                                                 {msgTicketRecord.status !== 'cancelled' ? (
-                                                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                                                        <select
-                                                                                            value={msgTicketRecord.status}
-                                                                                            onChange={(e) => handleAdvanceTicket(msgTicketInfo, e.target.value as any)}
-                                                                                            className={`text-2xs font-bold px-2 py-1 rounded-lg border cursor-pointer ${m.isMe ? 'bg-primary-500/30 text-primary-100 border-primary-400' : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-600'} focus:ring-1 focus:ring-primary-500/30`}
-                                                                                        >
-                                                                                            <option value="open">🟡 Received</option>
-                                                                                            <option value="in_progress">🔵 In Progress</option>
-                                                                                            <option value="resolved">🟢 Addressed</option>
-                                                                                            <option value="closed">⚪ Closed</option>
-                                                                                        </select>
-                                                                                        <select
-                                                                                            value={msgTicketRecord.assignedTo || ''}
-                                                                                            onChange={(e) => {
-                                                                                                const user = coreState.users?.find((u: any) => u.id === e.target.value);
-                                                                                                if (user) handleAssignTicket(msgTicketInfo, user.id, user.name || 'Team Member');
-                                                                                            }}
-                                                                                            className={`text-2xs font-bold px-2 py-1 rounded-lg border cursor-pointer ${m.isMe ? 'bg-primary-500/30 text-primary-100 border-primary-400' : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-600'} focus:ring-1 focus:ring-primary-500/30`}
-                                                                                        >
-                                                                                            <option value="">{msgTicketRecord.assignedTo ? '↻ Reassign' : '👤 Assign…'}</option>
-                                                                                            {coreState.users
-                                                                                                ?.filter((u: any) => ['Admin', 'Lawyer', 'Paralegal', 'ExternalCounsel'].includes(u.role))
-                                                                                                .map((u: any) => (
-                                                                                                    <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                                                                                                ))}
-                                                                                        </select>
-                                                                                    </div>
+                                                                                    <TicketActionsMenu
+                                                                                        status={msgTicketRecord.status}
+                                                                                        assignedTo={msgTicketRecord.assignedTo}
+                                                                                        assignees={(coreState.users || [])
+                                                                                            .filter((u: any) => ['Admin', 'Lawyer', 'Paralegal', 'ExternalCounsel', 'Founder'].includes(u.role))
+                                                                                            .map((u: any) => ({ id: u.id, name: u.name || u.email }))}
+                                                                                        isMe={!!m.isMe}
+                                                                                        onStatus={(next) => void handleAdvanceTicket(msgTicketInfo, next)}
+                                                                                        onAssign={(userId, userName) => void handleAssignTicket(msgTicketInfo, userId, userName)}
+                                                                                    />
                                                                                 ) : (
                                                                                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
                                                                                         ✕ Cancelled
@@ -2596,7 +2867,7 @@ const MessagesView: React.FC = () => {
 
                                     {/* Reply Input — sticky bottom action tray, card-based
                                         Uses .chat-input-dock for correct bottom-nav spacing. */}
-                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 chat-input-dock">
+                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 sm:p-3 chat-input-dock">
                                         <div className="max-w-2xl mx-auto w-full box-border">
                                             {/* Pending file attachments for admin reply */}
                                             {adminAttachments.length > 0 && (
@@ -2675,6 +2946,8 @@ const MessagesView: React.FC = () => {
                                                             vox={inboxVox}
                                                             ariaLabelPrefix="Inbox reply"
                                                             reformatAvailable={!!inboxReply.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
                                                         />
                                                     }
                                                     placeholder={selectedInboundMsg._inboxType === 'conversation'
@@ -2686,7 +2959,7 @@ const MessagesView: React.FC = () => {
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send reply"
                                                     containerClassName="flex-1 min-w-0"
-                                                    textareaClassName="text-base px-4 py-3"
+                                                    textareaClassName="text-sm px-3 py-2"
                                                 />
                                             </div>
                                         </div>

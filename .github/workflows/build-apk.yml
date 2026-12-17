@@ -407,7 +407,7 @@ jobs:
 
       - name: Update version.json with APK release info
         run: |
-          APK_URL="https://github.com/R2deetwo/PracticeProVEGA/releases/download/build-${{ github.run_number }}/${{ env.APK_BASENAME }}"
+          APK_URL="https://github.com/R2deetwo/PracticePro_Suite/releases/download/build-${{ github.run_number }}/${{ env.APK_BASENAME }}"
           # APK integrity fingerprint (2026-11-28, "failed to extract" report):
           # a truncated phone-side download is indistinguishable from a bad
           # build unless the exact size + SHA-256 are published. The banner
@@ -434,7 +434,7 @@ jobs:
             console.log('Updated version.json with APK release info:', JSON.stringify({ apkUrl: v.apkUrl, apkVersion: v.apkVersion, apkChannel: v.apkChannel, apkVersionCode: v.apkVersionCode, apkBuildStatus: v.apkBuildStatus, apkSizeBytes: v.apkSizeBytes, apkSha256: v.apkSha256 }));
           "
         env:
-          APK_URL: https://github.com/R2deetwo/PracticeProVEGA/releases/download/build-${{ github.run_number }}/${{ env.APK_BASENAME }}
+          APK_URL: https://github.com/R2deetwo/PracticePro_Suite/releases/download/build-${{ github.run_number }}/${{ env.APK_BASENAME }}
 
       - name: Commit version.json with APK info (race-safe)
         run: |

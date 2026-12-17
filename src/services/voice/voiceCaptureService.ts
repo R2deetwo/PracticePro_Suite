@@ -20,6 +20,7 @@ import type {
   QuickAskSource,
   QuickAskActionResult,
 } from "../../../convex/voiceCapture";
+import { bearerStorageKey } from '../../utils/authStorage';
 
 export type { FinalizeCaptureResult, QuickAskResult, QuickAskSource, QuickAskActionResult };
 
@@ -32,9 +33,9 @@ const convex = new ConvexHttpClient(CONVEX_URL);
 function readSessionBearer(): string | undefined {
   return (
     (typeof sessionStorage !== "undefined" &&
-      sessionStorage.getItem("practicepro_session_bearer")) ||
+      sessionStorage.getItem(bearerStorageKey())) ||
     (typeof localStorage !== "undefined" &&
-      localStorage.getItem("practicepro_session_bearer")) ||
+      localStorage.getItem(bearerStorageKey())) ||
     undefined
   );
 }

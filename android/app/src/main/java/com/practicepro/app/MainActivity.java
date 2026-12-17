@@ -10,6 +10,7 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import com.practicepro.app.plugins.ContentProtectionPlugin;
+import com.practicepro.app.plugins.NotificationChannelsPlugin;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -68,6 +69,12 @@ public class MainActivity extends BridgeActivity {
     private static final String CHANNEL_ID = "practicepro-general";
     private static final String CHANNEL_NAME = "PracticePro Notifications";
     private static final String CHANNEL_DESC = "Matter updates, rent reminders, maintenance tickets, and estate announcements";
+    // UNIFIED PASS (2026-12-15): the general & system channel for new
+    // routing — created at boot so any system_general push lands even
+    // before ensureNotificationChannels() runs in the web layer.
+    private static final String SYSTEM_CHANNEL_ID = "system_general";
+    private static final String SYSTEM_CHANNEL_NAME = "General & System Alerts";
+    private static final String SYSTEM_CHANNEL_DESC = "General and system alerts";
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -81,9 +88,22 @@ public class MainActivity extends BridgeActivity {
             channel.enableVibration(true);
             channel.setShowBadge(true);
 
+            // UNIFIED PASS: importance HIGH on the system category too —
+            // Android only allows custom sounds on HIGH-importance channels.
+            NotificationChannel systemChannel = new NotificationChannel(
+                SYSTEM_CHANNEL_ID,
+                SYSTEM_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            systemChannel.setDescription(SYSTEM_CHANNEL_DESC);
+            systemChannel.enableLights(true);
+            systemChannel.enableVibration(true);
+            systemChannel.setShowBadge(true);
+
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(channel);
+                manager.createNotificationChannel(systemChannel);
             }
         }
     }
@@ -91,6 +111,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ContentProtectionPlugin.class);
+        // Settings → Notification Sounds: the per-category channel deep-link
+        // + sound-preview bridge (2026-12-11). No-ops are safe on pre-8.0.
+        registerPlugin(NotificationChannelsPlugin.class);
         super.onCreate(savedInstanceState);
         // ── EDGE-TO-EDGE, EVERY OS VERSION (owner bug report 2026-11-25: the
         // outer white gaps above the ALOA Vox header and below the bottom

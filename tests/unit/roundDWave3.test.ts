@@ -544,11 +544,14 @@ describe('D7 — MaintenanceQueue source contracts', () => {
     expect(/<textarea[\s>]/.test(src)).toBe(false);
   });
 
-  it('BillingView mounts the Maintenance tab for property/unified firms', () => {
+  it('BillingView no longer mounts the Maintenance tab (moved out of Financials; reachable from operations)', () => {
+    // 2026-12-17 (owner direction — Financials focus): Maintenance is a
+    // property-operations surface, not a money screen. The component itself
+    // is untouched — only its placement inside Financials is gone.
     const src = read('src/components/BillingView.tsx');
-    expect(src).toContain("id: 'maintenance'");
-    expect(src).toContain("from './atrium/MaintenanceQueue'");
-    expect(src).toMatch(/activeTab === 'maintenance'/);
-    expect(src).toMatch(/<MaintenanceQueue \/>/);
+    expect(src).not.toContain("id: 'maintenance'");
+    expect(src).not.toContain("from './atrium/MaintenanceQueue'");
+    expect(src).not.toMatch(/activeTab === 'maintenance'/);
+    expect(src).not.toMatch(/<MaintenanceQueue \/>/);
   });
 });

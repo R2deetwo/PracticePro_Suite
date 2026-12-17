@@ -169,9 +169,10 @@ export const WhatWeDoSection: React.FC<{ scrollTo: (id: string) => void }> = ({ 
         el.style.setProperty('--my', `${e.clientY - rect.top}px`);
     };
     return (
-        <section id="whatWeDo" className="py-16 sm:py-24 bg-white relative">
-            {/* W8: the FluidSeam above owns the dark→light transition now —
-                the static sage wash is retired. */}
+        <section id="whatWeDo" className="py-16 sm:py-24 bg-[#F7F8F6] border-t border-[#11181C]/[0.08] relative">
+            {/* 2026-12-12: the section sits on the ivory canvas; the hairline
+                above is the architectural boundary (the seams pour only at
+                the page's contrast moments now). */}
             <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative">
                 {/* W13→W14: the system core — a real three.js rendering (lazy
                     chunk, same contract as the hero). Seven GLASS SHAPES —
@@ -201,10 +202,10 @@ export const WhatWeDoSection: React.FC<{ scrollTo: (id: string) => void }> = ({ 
                     </Button>
                 </div>
                 <div ref={ref} className="w9-reveal text-center mb-12 md:mb-16">
-                    <p className="text-xs sm:text-xs font-bold uppercase tracking-[0.3em] mb-4" style={{ color: 'var(--color-moss)' }}>
+                    <p className="text-sm font-semibold text-primary-700 mb-4">
                         What we do
                     </p>
-                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 font-display" style={{ '--w9-d': '90ms' } as React.CSSProperties}>
+                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-[-0.02em] text-[#11181C] font-display" style={{ '--w9-d': '90ms' } as React.CSSProperties}>
                         What we can build for you
                     </h2>
                     <p className="text-lg text-slate-500 mt-4 max-w-2xl mx-auto" style={{ '--w9-d': '180ms' } as React.CSSProperties}>
@@ -232,7 +233,7 @@ export const WhatWeDoSection: React.FC<{ scrollTo: (id: string) => void }> = ({ 
                             key={i}
                             onMouseMove={handleSpotlight}
                             style={{ '--w14-i': i } as React.CSSProperties}
-                            className={`w14-card w7-spotlight-card group relative overflow-hidden bg-white rounded-2xl border border-slate-200 p-7 shadow-sm hover:shadow-lg hover:shadow-slate-900/[0.06] hover:border-slate-300 transition-all duration-200 ${bentoSpan[i]}`}
+                            className={`w14-card w7-spotlight-card group relative overflow-hidden bg-white rounded-lg border border-[#11181C]/[0.08] p-7 hover:border-[#11181C]/[0.16] transition-all duration-200 ${bentoSpan[i]}`}
                         >
                             {/* W14: the card's own wireframe shape — the same
                                 geometry that orbits above — drops in when the
@@ -242,10 +243,10 @@ export const WhatWeDoSection: React.FC<{ scrollTo: (id: string) => void }> = ({ 
                                 shapes above carry the motion now; the cards
                                 stay calm and legible. W14: the chip pings
                                 emerald when its shape lands. */}
-                            <div className="w14-chip w-12 h-12 mb-5 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 group-hover:bg-emerald-100 transition-colors duration-300" aria-hidden="true">
+                            <div className="w14-chip w-12 h-12 mb-5 rounded-lg bg-primary-50 border border-primary-100 flex items-center justify-center text-primary-700 group-hover:bg-primary-100 transition-colors duration-300" aria-hidden="true">
                                 <c.Icon className="w-6 h-6" />
                             </div>
-                            <h3 className="font-display text-lg font-bold text-slate-900 mb-2.5 tracking-tight">{c.title}</h3>
+                            <h3 className="font-display text-lg font-bold text-[#11181C] mb-2.5 tracking-tight">{c.title}</h3>
                             <p className="text-slate-600 text-sm leading-[1.7]">{c.body}</p>
                         </div>
                         );

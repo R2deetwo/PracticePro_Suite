@@ -85,7 +85,7 @@ describe('chat sender identity (source-scanned contract)', () => {
         const portals = read(PORTALS);
         const idx = portals.indexOf('export const sendPortalMessage');
         expect(idx).toBeGreaterThan(-1);
-        const body = portals.slice(idx, idx + 8000); // ROUND A: widened — the sendPortalMessage auth block sits above the name-guard
+        const body = portals.slice(idx, idx + 12000); // ROUND A: widened — the sendPortalMessage auth block sits above the name-guard; 2026-12-16: the participantId (admin→client portal) branch grew it further
         expect(body).toContain('typeof effectiveParticipantName === "string" && effectiveParticipantName.trim()');
         expect(body).toContain('typeof effectiveParticipantEmail === "string" && effectiveParticipantEmail.trim()');
     });

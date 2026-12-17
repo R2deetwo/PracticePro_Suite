@@ -769,6 +769,61 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                             </div>
                         </section>
 
+                        {/* 2026-12-15 (owner brief): HSE & physical security,
+                            per-estate licensing, and product scope /
+                            platform disclaimer — the operating documentation
+                            clauses. Written against what SHIPS, nothing
+                            aspirational. */}
+                        <section id="section-24" className="mb-20">
+                            <h2 className="text-3xl font-bold mb-8 transition-colors">24. Health, Safety &amp; Physical Security (HSE)</h2>
+                            <div className="space-y-8">
+                                <div id="24-1" className="space-y-8">
+                                    <h3 className="text-xl font-bold">24.1 Operational safety responsibilities</h3>
+                                    <p>Where you use the Platform to manage physical estates, the Operational tools (duty matrices, cadence checklists, maintenance and security workflows) support your own health, safety and environment obligations — fire equipment readiness, emergency drills, electrical and fuel safety, perimeter and access readiness, and incident logging. You remain responsible for operating your estate in compliance with all applicable safety laws and standards.</p>
+                                </div>
+                                <div id="24-2" className="space-y-8">
+                                    <h3 className="text-xl font-bold">24.2 Hazard and incident reporting</h3>
+                                    <p>Reports, tickets and logs you record (including gatehouse and security logs) are your operational records. Log hazards and incidents promptly and accurately; the Platform retains them per Section 7 of the Privacy Policy and your configured retention window.</p>
+                                </div>
+                                <div id="24-3" className="space-y-8">
+                                    <h3 className="text-xl font-bold">24.3 No replacement of statutory or emergency services</h3>
+                                    <p>The Platform is a management tool. It does not replace statutory or emergency services, and it does not constitute professional safety, engineering, structural, electrical or fire-protection inspection or certification. Where a certification or inspection is required by law or prudent practice, obtain it from a qualified professional.</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section id="section-25" className="mb-20">
+                            <h2 className="text-3xl font-bold mb-8 transition-colors">25. Multi-Estate &amp; Per-Estate Licensing</h2>
+                            <div className="space-y-8">
+                                <div id="25-1" className="space-y-8">
+                                    <h3 className="text-xl font-bold">25.1 Flat per-estate scoping</h3>
+                                    <p>Each estate (property) you deploy is licensed individually at a flat per-estate rate, regardless of how many residents use it — whether one resident or one thousand. Resident count never changes what a deployment costs.</p>
+                                </div>
+                                <div id="25-2" className="space-y-8">
+                                    <h3 className="text-xl font-bold">25.2 One estate, one license — no cross-estate stretching</h3>
+                                    <p>A single estate's license never extends to any other estate. Activating an additional estate requires its own per-estate entitlement and billing. Cross-estate bundling, shared credentials to reach an unbilled estate, or any arrangement that lets one estate's deployment carry another is a material breach of these Terms.</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section id="section-26" className="mb-20">
+                            <h2 className="text-3xl font-bold mb-8 transition-colors">26. Product Scope, Role Boundaries &amp; Platform Disclaimer</h2>
+                            <div className="space-y-8">
+                                <div id="26-1" className="space-y-8">
+                                    <h3 className="text-xl font-bold">26.1 Product boundaries</h3>
+                                    <p>PracticePro ships as Vega (legal practice management), Atrium (property/estate management) and Komplete (the combined bundle). Features are scoped to their product: legal-only capabilities (for example voice capture in court mode, legal research panes) do not appear in a standalone Atrium account, and deep estate operations belong to Atrium (Komplete carries a balanced property bridge for real-estate lawyers without the full day-to-day estate-operations surface).</p>
+                                </div>
+                                <div id="26-2" className="space-y-8">
+                                    <h3 className="text-xl font-bold">26.2 Co-equal operational roles</h3>
+                                    <p>Where you run shared peer operating roles, the Platform treats Property Management and Facilities Management as co-equal domain leads — neither ranks above the other. Sensitive actions (operating-model changes, financial and security settings) are audit-logged with actor, timestamp and estate scope.</p>
+                                </div>
+                                <div id="26-3" className="space-y-8">
+                                    <h3 className="text-xl font-bold">26.3 General operational tooling disclaimer</h3>
+                                    <p>The Platform is operational tooling: checklists, matrices, logs, messaging and records. It is not legal, engineering, accounting or safety advice, and it does not supervise your staff or vendors. The judgments, approvals and communications that make your practice or estate run remain yours.</p>
+                                </div>
+                            </div>
+                        </section>
+
                     </div>
 
                     {/* Footer */}

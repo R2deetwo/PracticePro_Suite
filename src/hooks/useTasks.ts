@@ -182,7 +182,9 @@ export const useTasks = (appState: AppState, actions: any) => {
         const promises = template.items.map((item: any) => actions.addItem('tasks', {
             title: item.text, status: 'todo', matterId, stage,
             dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-            isSharedWithClient: shareWithClient, createdAt: new Date().toISOString()
+            // SCHEMA FIX (2026-12-17): tasks.isSharedWithPortal is the real
+            // column — isSharedWithClient was silently dropped by storage.
+            isSharedWithPortal: shareWithClient, createdAt: new Date().toISOString()
         }, 'Task'));
         await Promise.all(promises);
         addToast(`Applied checklist to ${stage}`, { type: 'success' });
@@ -207,9 +209,20 @@ export const useTasks = (appState: AppState, actions: any) => {
         };
         if (t.dueDate) args.dueDate = t.dueDate;
         if (t.matterId) args.matterId = t.matterId;
+        // 2026-12-16 (owner brief §1.4): cadence tasks carry their dispatch
+        // block into createTask, which links task ↔ checklist item ↔ period
+        // in the SAME transaction (offline queueing included).
+        if (t.cadenceDispatch) args.cadenceDispatch = t.cadenceDispatch;
         if (currentUser?.id) args.creatorId = currentUser.id;
         if (currentUser?.name) args.creatorName = currentUser.name;
         if (currentUser?.email) args.userEmail = currentUser.email;
+        // FIX (2026-12-16, owner-reported): the New Task modal failed with
+        // `[CONVEX M(myFunctions:createTask)] Unauthenticated: a verified
+        // session is required` — handleAddTask was the ONLY task handler in
+        // this hook that never attached the bearer session token (status /
+        // edit / delete all pass it). requireFirmUser is bearer-only: no
+        // token → exactly that spurious error while the user is signed in.
+        if (bearerToken) args.sessionToken = bearerToken;
 
         // OFFLINE PATH — queue task creation.
         if (!isOnline) {
@@ -231,7 +244,7 @@ export const useTasks = (appState: AppState, actions: any) => {
             addToast(errMsg, { type: 'error' });
             throw e;
         }
-    }, [createTaskMutation, currentUser, addToast, isOnline, queueMutation]);
+    }, [createTaskMutation, currentUser, bearerToken, addToast, isOnline, queueMutation]);
 
     return {
         handleUpdateTaskStatus,

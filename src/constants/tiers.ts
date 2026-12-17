@@ -446,6 +446,21 @@ export function formatTierPrice(
   return { price: tier.monthlyPriceDisplay, per: '/mo' };
 }
 
+// TRS-14 (2026-12-10 audit): every "Annual saves N%" badge on a public or
+// billing surface is COMPUTED from the tier's own prices — (monthlyPrice x 12
+// - annualPrice) / (monthlyPrice x 12) — never a hardcoded percentage that
+// can drift from this matrix when a price changes. Returns the rounded
+// percentage, or null when the tier has no monthly/annual pair to compare
+// (Free: both 0; Enterprise: both null; Komplete: annual-only).
+export function annualSavingsPct(
+  tier: Pick<TierDef, 'monthlyPrice' | 'annualPrice'>
+): number | null {
+  if (!tier.monthlyPrice || !tier.annualPrice) return null;
+  const full = tier.monthlyPrice * 12;
+  const pct = Math.round(((full - tier.annualPrice) / full) * 100);
+  return pct > 0 ? pct : null;
+}
+
 export function formatTierFeatures(tier: TierDef): string[] {
   return tier.features;
 }

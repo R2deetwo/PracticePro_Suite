@@ -7,7 +7,7 @@
  * below the row — no grid reflow.
  */
 import React, { useState, useRef, useEffect } from 'react';
-import { Button } from '../../ui';
+import { Button, Menu, MenuItem as UIMenuItem, MenuSeparator } from '../../ui';
 import { Receipt, Megaphone, MessageSquare, EditIcon, Share2, MoreHorizontal, Wrench, Scale, Trash2, ChevronDown } from './rowIcons';
 import UnitHealthBadge from './UnitHealthBadge';
 import { arrearsTokens } from './useUnitHealth';
@@ -132,7 +132,10 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
                 </p>
             </div>
 
-            {/* Occupancy chip + quick dropdown (preserved interaction) */}
+            {/* Occupancy chip + quick dropdown (preserved interaction) —
+                CHUNK 5: the listbox rides the shared ui/Menu primitive so it
+                flips/clamps with the viewport instead of clipping in the
+                scroll pane. */}
             <div role="gridcell" className="relative" onClick={(e) => e.stopPropagation()}>
                 <div ref={statusRef}>
                     <Button
@@ -148,23 +151,25 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
                         <span className="sm:hidden">{uStatus.slice(0, 3)}</span>
                         <ChevronDown className="w-2.5 h-2.5 opacity-60" />
                     </Button>
-                    {statusOpen && (
-                        <div className="absolute left-0 top-full mt-1 z-40 w-36 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-lg py-1" role="listbox">
-                            {STATUSES.map(s => (
-                                <Button
-                                    key={s}
-                                    size="sm"
-                                    variant="bare"
-                                    onClick={() => { actions.onSetStatus(unit, s, d); setStatusOpen(false); }}
-                                    className={`w-full justify-start px-3 py-1.5 text-xs rounded-none ${uStatus === s ? 'text-primary-600 dark:text-primary-400 font-bold' : 'text-slate-600 dark:text-zinc-300'}`}
-                                    role="option"
-                                    aria-selected={uStatus === s}
-                                >
-                                    {s}
-                                </Button>
-                            ))}
-                        </div>
-                    )}
+                    <Menu
+                        anchorRef={statusRef}
+                        open={statusOpen}
+                        onClose={() => setStatusOpen(false)}
+                        align="start"
+                        minWidth={176}
+                        maxWidth={220}
+                        ariaLabel="Unit status"
+                    >
+                        {STATUSES.map(s => (
+                            <UIMenuItem
+                                key={s}
+                                active={uStatus === s}
+                                onClick={() => { actions.onSetStatus(unit, s, d); setStatusOpen(false); }}
+                            >
+                                {s}
+                            </UIMenuItem>
+                        ))}
+                    </Menu>
                 </div>
             </div>
 
@@ -192,7 +197,8 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
                 {arrearsCell()}
             </div>
 
-            {/* ⋯ menu */}
+            {/* ⋯ menu — CHUNK 5: shared ui/Menu primitive (portal + collision
+                clamp; no more clipping at the pane edge). */}
             <div role="gridcell" className="flex justify-end relative" onClick={(e) => e.stopPropagation()}>
                 <div ref={menuRef}>
                     <Button
@@ -206,44 +212,35 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
                         aria-expanded={menuOpen}
                         className="opacity-0 group-hover:opacity-100 focus:opacity-100 h-7 w-7 text-slate-400"
                     />
-                    {menuOpen && (
-                        <div className="absolute right-0 top-full mt-1 z-40 w-44 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-lg py-1" role="menu">
-                            {occupied && actions.rentCollecting && (
-                                <MenuItem icon={Receipt} label="Receipt" onClick={() => { setMenuOpen(false); actions.onCollectRent(unit, d); }} />
-                            )}
-                            {occupied && actions.rentCollecting && (
-                                <MenuItem icon={Megaphone} label="Demand Notice" onClick={() => { setMenuOpen(false); actions.onDraftAction('Rent Demand Notice', 'Demand', unit); }} />
-                            )}
-                            <MenuItem icon={MessageSquare} label="Message" onClick={() => { setMenuOpen(false); actions.onCompose(unit, d); }} />
-                            <MenuItem icon={EditIcon} label="Edit" onClick={() => { setMenuOpen(false); actions.onEditUnit(unit); }} />
-                            {(uStatus === 'Vacant' || uStatus === 'Listed') && (
-                                <MenuItem icon={Share2} label="Share link" onClick={() => { setMenuOpen(false); actions.onShareLink(unit, d); }} />
-                            )}
-                            <MenuItem icon={Wrench} label="Maintenance" onClick={() => { setMenuOpen(false); actions.onSetStatus(unit, 'Maintenance', d); }} />
-                            <MenuItem icon={Scale} label="Legal file" onClick={() => { setMenuOpen(false); actions.onInitializeMatter(unit); }} />
-                            <div className="my-1 border-t border-slate-100 dark:border-zinc-700" />
-                            <MenuItem icon={Trash2} label="Remove" danger onClick={() => { setMenuOpen(false); actions.onRemoveUnit(unit, d); }} />
-                        </div>
-                    )}
+                    <Menu
+                        anchorRef={menuRef}
+                        open={menuOpen}
+                        onClose={() => setMenuOpen(false)}
+                        align="end"
+                        minWidth={200}
+                        maxWidth={260}
+                        ariaLabel={`Actions for ${d.name}`}
+                    >
+                        {occupied && actions.rentCollecting && (
+                            <UIMenuItem icon={<Receipt />} onClick={() => { setMenuOpen(false); actions.onCollectRent(unit, d); }}>Receipt</UIMenuItem>
+                        )}
+                        {occupied && actions.rentCollecting && (
+                            <UIMenuItem icon={<Megaphone />} onClick={() => { setMenuOpen(false); actions.onDraftAction('Rent Demand Notice', 'Demand', unit); }}>Demand Notice</UIMenuItem>
+                        )}
+                        <UIMenuItem icon={<MessageSquare />} onClick={() => { setMenuOpen(false); actions.onCompose(unit, d); }}>Message</UIMenuItem>
+                        <UIMenuItem icon={<EditIcon />} onClick={() => { setMenuOpen(false); actions.onEditUnit(unit); }}>Edit</UIMenuItem>
+                        {(uStatus === 'Vacant' || uStatus === 'Listed') && (
+                            <UIMenuItem icon={<Share2 />} onClick={() => { setMenuOpen(false); actions.onShareLink(unit, d); }}>Share link</UIMenuItem>
+                        )}
+                        <UIMenuItem icon={<Wrench />} onClick={() => { setMenuOpen(false); actions.onSetStatus(unit, 'Maintenance', d); }}>Maintenance</UIMenuItem>
+                        <UIMenuItem icon={<Scale />} onClick={() => { setMenuOpen(false); actions.onInitializeMatter(unit); }}>Legal file</UIMenuItem>
+                        <MenuSeparator />
+                        <UIMenuItem icon={<Trash2 />} danger onClick={() => { setMenuOpen(false); actions.onRemoveUnit(unit, d); }}>Remove</UIMenuItem>
+                    </Menu>
                 </div>
             </div>
         </div>
     );
 };
-
-const MenuItem: React.FC<{ icon: React.ComponentType<{ className?: string }>; label: string; onClick: () => void; danger?: boolean }> = ({ icon: Icon, label, onClick, danger }) => (
-    <Button
-        size="sm"
-        variant="bare"
-        onClick={onClick}
-        role="menuitem"
-        className={`w-full justify-start px-3 py-1.5 text-xs rounded-none gap-2 ${
-            danger ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20' : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700'
-        }`}
-    >
-        <Icon className="w-3.5 h-3.5" />
-        {label}
-    </Button>
-);
 
 export default UnitRow;

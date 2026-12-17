@@ -242,8 +242,13 @@ const TimelineView: React.FC = () => {
                                                         </div>
                                                     </div>
 
-                                                    {/* Timeline Track */}
-                                                    <div className="flex-grow relative">
+                                                    {/* Timeline Track — z-0 establishes a stacking context for
+                                                        the whole marker/stage subtree so hearing/deadline
+                                                        diamond markers can NEVER paint over the sticky
+                                                        matter-title sidebar cell (z-10), the group header
+                                                        rows (z-10) or the month header (z-10) when the
+                                                        timeline is scrolled horizontally. */}
+                                                    <div className="flex-grow relative z-0">
                                                         {/* Grid Lines Overlay */}
                                                         <div className="absolute inset-0 flex pointer-events-none">
                                                              {months.map(m => (
@@ -259,7 +264,12 @@ const TimelineView: React.FC = () => {
                                                             <span className="text-3xs font-bold text-blue-800 dark:text-blue-200 whitespace-nowrap opacity-75">{matter.stage}</span>
                                                         </div>
 
-                                                        {/* Event Markers */}
+                                                        {/* Event Markers — each diamond sits in a full-height
+                                                            Tooltip anchor (h-14) so top-1/2 truly centers it
+                                                            in the 56px row (the old 0×0 anchor pinned diamonds
+                                                            to the row's top edge); no hover:z-50 — markers stay
+                                                            inside the track's z-0 stacking context and can
+                                                            never overlap the matter-title text. */}
                                                         {matterEvents.map(event => {
                                                             const eventX = getXPosition(event.date);
                                                             if (eventX < 0 || eventX > (totalDays * PIXELS_PER_DAY)) return null;
@@ -268,9 +278,9 @@ const TimelineView: React.FC = () => {
                                                             const colorClass = isHearing ? 'bg-blue-500 border-blue-600' : 'bg-orange-500 border-orange-600';
 
                                                             return (
-                                                                <Tooltip key={event.id} text={`${event.type}: ${event.title} (${new Date(event.date).toLocaleDateString('en-GB')})`}>
+                                                                <Tooltip key={event.id} className="h-14" text={`${event.type}: ${event.title} (${new Date(event.date).toLocaleDateString('en-GB')})`}>
                                                                     <div 
-                                                                        className={`absolute top-1/2 -translate-y-1/2 -ml-1.5 w-3 h-3 rotate-45 ${colorClass} border shadow-sm cursor-pointer hover:scale-150 hover:z-50 transition-transform z-10 ring-2 ring-white dark:ring-zinc-900`}
+                                                                        className={`absolute top-1/2 -translate-y-1/2 -ml-1.5 w-3 h-3 rotate-45 ${colorClass} border shadow-sm cursor-pointer hover:scale-150 transition-transform z-10 ring-2 ring-white dark:ring-zinc-900`}
                                                                         style={{ left: eventX }}
                                                                         onClick={() => openModal('viewEvent', event.id, { openedFrom: 'timeline' })}
                                                                     />

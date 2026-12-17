@@ -9,9 +9,16 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { useProduct } from '../../contexts/ProductContext';
 import { MessageActionsMenu, type MessageActionItem } from '../messaging/MessageThread';
 import { openHtmlInNewWindow, escapeHtml } from '../../utils/safePrintWindow';
-import { surfaceUploadError } from '../../utils/convexUpload';
+// §8.4: client document upload at the dashboard level — same storage
+// pipeline the matter Documents tab uses (Convex storage + a documents row
+// keyed to the selected matter).
+import { surfaceUploadError, uploadBlobToConvex } from '../../utils/convexUpload';
 import { formatNaira as formatNairaShared } from '../../utils/formatting';
 import { invoiceTotalAmount as invTotal, invoiceOutstanding as invOutstanding } from '../../utils/invoiceFinancials';
+// ── FEE VISIBILITY + PAYMENT PROOF (owner brief 2026-12-16 §4.5): the
+// sanctioned fee family hook — the client's due fees + paid records and the
+// proof upload all ride the same fee wrappers every other surface uses.
+import { useClientPortalFees, useSubmitFeePaymentProof, type ClientPortalFeeRow } from '../../hooks/useFees';
 import {
     MattersIcon, PlusIcon, LockClosedIcon, DocumentIcon,
     ChatAltIcon, ClockIcon, CheckCircleIcon,
@@ -22,8 +29,13 @@ import {
 import { Receipt } from 'lucide-react';
 import { timeAgo, getInitials } from '../../utils/colorUtils';
 import { useConfirm } from '../ui/ConfirmDialog';
+// ADR-0004: the portal's new fee-proof controls ride the shared primitives.
+import { Button, Input } from '../ui';
 import { ServiceTypePicker } from '../portal/ServiceTypePicker';
 import { PortalFontSizeControl } from '../portal/PortalFontSizeControl';
+// UNIFIED PASS (2026-12-15): the Clients' Portal shell wears ONLY the
+// Vega mark (navy/royal-blue 4-point star) — no PracticePro logo.
+import { VegaMark } from '../marketing/brand/ProductMarks';
 import { Z_CLASS } from '../../overlays/constants';
 import { Skeleton, SkeletonList } from '../ui/Skeleton';
 // VersionRefreshBanner is now globally mounted in App.tsx via ToastRefreshNotification
@@ -155,7 +167,7 @@ const ClientDashboard: React.FC = () => {
     const { coreState } = useCoreState();
     const { navigateTo, openModal, addToast, theme, setTheme } = useUI();
     const { canUseClientPortal } = useFeatures();
-    const { handleSendClientMessage } = useDataActions();
+    const { handleSendClientMessage, handleClientUploadDocument } = useDataActions();
     const { isProperty } = useProduct();
 
     // ─── Portal theme isolation ──────────────────────────────────────────
@@ -358,9 +370,52 @@ const ClientDashboard: React.FC = () => {
   // failed every portal attachment upload.
   const generateUploadUrl = useMutation(api.myFunctions.generatePortalUploadUrl);
 
+
     // Use the Convex-queried matters (not matterState which is empty for portal users)
     const clientMattersLoading = clientMattersResult === undefined && !!effectiveFirmId;
     const clientMatters = (clientMattersResult || []) as any[];
+
+    // ── §8.4: CLIENT DOCUMENT UPLOAD (dashboard Documents tab) ───────────
+    // Requested/supporting files (ID documents, passport photographs,
+    // evidence copies for counsel review prior to bringing originals) —
+    // same storage pipeline as the matter Documents tab: Convex storage
+    // (portal-scoped URL — requireFirmUser rejects Client roles) + a
+    // documents row keyed to the chosen matter, so the file's status and
+    // visibility live with that matter's documents.
+    const docUploadFileRef = useRef<HTMLInputElement>(null);
+    const [docUploadMatterId, setDocUploadMatterId] = useState<string>('');
+    const [docUploadPending, setDocUploadPending] = useState(false);
+    // Default the picker to the first active matter once matters resolve.
+    useEffect(() => {
+        if (!docUploadMatterId && clientMatters.length > 0) {
+            setDocUploadMatterId(String(clientMatters[0].id));
+        }
+    }, [clientMatters, docUploadMatterId]);
+
+    const handleDocUpload = async (file: File) => {
+        if (clientMatters.length === 0) {
+            addToast('No matter is linked to your account yet — ask your firm to link one first.', { type: 'info' });
+            return;
+        }
+        const matterId = docUploadMatterId || String(clientMatters[0].id);
+        setDocUploadPending(true);
+        try {
+            const storageId = await uploadBlobToConvex(file, () =>
+                generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined })
+            );
+            await handleClientUploadDocument(matterId, {
+                name: file.name,
+                type: file.type,
+                size: file.size,
+                filePath: '',
+                storageId,
+            });
+        } catch (uploadErr: any) {
+            surfaceUploadError(addToast, file, uploadErr, 10);
+        } finally {
+            setDocUploadPending(false);
+        }
+    };
 
     // ── Access Control (after all hooks) ─────────────────────────────────
     if (!currentUser || currentUser.role !== 'Client') {
@@ -479,16 +534,43 @@ const ClientDashboard: React.FC = () => {
         return user?.name || coreState.firmDetails?.name || (isProperty ? 'Your Property Team' : 'Your Legal Team');
     };
 
+    // Post-polish round (2026-12-16, §8.2): the duplicate firm names on the
+    // matter card. Portal users have NO users table locally, so every
+    // assigned-user lookup fell back to the FIRM name — one per assigned id
+    // ("Giovani et. Vargas · Giovani et. Vargas · Giovani et. Vargas"). The
+    // portal query now resolves the real names server-side; we render THOSE,
+    // deduplicated, and never repeat a firm-name fallback.
     const getLawyerNames = (matter: any): string[] => {
+        const resolved: string[] = (matter.assignedUserNames || []) as string[];
+        if (resolved.length > 0) return [...new Set(resolved)];
         if (!matter.assignedUsers || matter.assignedUsers.length === 0) return [];
-        return matter.assignedUsers.map((uid: string) => getUserName(uid)).filter((n: string) => n !== (isProperty ? 'Your Property Team' : 'Your Legal Team'));
+        const teamFallback = isProperty ? 'Your Property Team' : 'Your Legal Team';
+        const firmFallback = coreState.firmDetails?.name;
+        const names: string[] = (matter.assignedUsers || []).map((uid: string) => getUserName(uid));
+        const unique: string[] = [...new Set(names)];
+        // If every name resolved to a fallback label, show it ONCE — never
+        // the same firm name three times.
+        const nonFallback = unique.filter(n => n !== teamFallback && n !== firmFallback);
+        if (nonFallback.length > 0) return [...new Set(nonFallback)];
+        return unique.length > 0 ? [teamFallback] : [];
+    };
+
+    // §8.2: Nigerian date convention (DD/MM/YYYY) — the client portal never
+    // shows a raw ISO YYYY-MM-DD adjournment date.
+    const formatDDMMYYYY = (value?: string | null): string => {
+        if (!value) return '';
+        const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+        const d = new Date(String(value));
+        if (isNaN(d.getTime())) return String(value);
+        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
     };
 
     const getUpcomingDeadlines = (matterId: string): string[] => {
         const matter = clientMatters.find(m => m.id === matterId);
         const deadlines: string[] = [];
         if (matter?.nextAdjournedDate) {
-            deadlines.push(`Adjourned: ${matter.nextAdjournedDate}`);
+            deadlines.push(`Adjourned: ${formatDDMMYYYY(matter.nextAdjournedDate)}`);
         }
         return deadlines;
     };
@@ -498,6 +580,39 @@ const ClientDashboard: React.FC = () => {
         if (docFilter === 'all') return clientDocs;
         return clientDocs.filter((d: any) => String(d.matterId) === docFilter);
     }, [clientDocs, docFilter]);
+
+    // Post-polish round (2026-12-16, §8.3): the Recent Activity feed —
+    //   • DEDUPLICATED: identical (user, action, target) rows collapse to the
+    //     latest one (the repeated "Matter team updated" spam is gone);
+    //   • GROUPED BY MATTER: entries nest under their matter so the client
+    //     can follow updates per matter;
+    //   • DATED DD/MM/YYYY: consistent Nigerian date convention (with the
+    //     relative time for recent entries).
+    const dedupedActivity = useMemo(() => {
+        const seen = new Map<string, any>();
+        // clientActivity arrives newest-first; the FIRST occurrence of each
+        // key is the latest one.
+        for (const a of (clientActivity || [])) {
+            const key = `${String(a.userName || '').trim().toLowerCase()}|${String(a.action || '').trim().toLowerCase()}|${String(a.targetName || '').trim().toLowerCase()}`;
+            if (!seen.has(key)) seen.set(key, a);
+        }
+        return [...seen.values()];
+    }, [clientActivity]);
+
+    const activityGroups = useMemo(() => {
+        const groups: { matterId: string; matterTitle: string; entries: any[] }[] = [];
+        for (const a of dedupedActivity) {
+            const mid = String(a.matterId || '');
+            let group = groups.find(g => g.matterId === mid);
+            if (!group) {
+                const matter = clientMatters.find(m => String(m.id) === mid);
+                group = { matterId: mid, matterTitle: matter?.title || (a.targetName ? String(a.targetName) : 'Other updates'), entries: [] };
+                groups.push(group);
+            }
+            group.entries.push(a);
+        }
+        return groups;
+    }, [dedupedActivity, clientMatters]);
 
     const unreadMessagesCount = useMemo(() => {
         if (!clientMessages) return 0;
@@ -735,40 +850,52 @@ const ClientDashboard: React.FC = () => {
                         <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium">No recent activity</p>
                     </div>
                 ) : (
-                    <div className="space-y-1">
-                        {clientActivity.slice(0, 4).map((activity: any) => {
-                            const actionText: string = (activity.action || '').toLowerCase();
-                            const targetType: string = (activity.targetType || '').toLowerCase();
-                            let dotColor = 'bg-slate-400';
-                            if (actionText.includes('upload') || actionText.includes('share') || targetType === 'document') dotColor = 'bg-blue-500';
-                            else if (actionText.includes('message') || actionText.includes('reply')) dotColor = 'bg-emerald-500';
-                            else if (actionText.includes('create') || actionText.includes('open') || targetType === 'matter') dotColor = 'bg-violet-500';
-                            else if (actionText.includes('invoice') || actionText.includes('payment')) dotColor = 'bg-amber-500';
-                            return (
-                                <div key={String(activity._id)} className="flex items-start gap-3 py-1.5">
-                                    <div className="relative flex-shrink-0 mt-0.5">
-                                        <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-zinc-700 flex items-center justify-center">
-                                            <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300">
-                                                {getInitials(activity.userName)}
-                                            </span>
-                                        </div>
-                                        <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${dotColor} border-2 border-white dark:border-zinc-800`} />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-sm text-slate-700 dark:text-zinc-300 leading-snug">
-                                            <span className="font-semibold">{activity.userName}</span>{' '}
-                                            {activity.action}
-                                            {activity.targetName && (
-                                                <span className="text-slate-500 dark:text-zinc-400"> · {activity.targetName}</span>
-                                            )}
-                                        </p>
-                                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 font-medium">
-                                            {activity.timestamp ? timeAgo(activity.timestamp) : ''}
-                                        </p>
-                                    </div>
+                    /* §8.3: deduplicated entries, grouped by matter, dated
+                     * DD/MM/YYYY with the relative time for recent ones. */
+                    <div className="space-y-3">
+                        {activityGroups.slice(0, 3).map(group => (
+                            <div key={group.matterId || 'other'}>
+                                <p className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1 truncate">
+                                    {group.matterTitle}
+                                </p>
+                                <div className="space-y-1">
+                                    {group.entries.slice(0, 2).map((activity: any) => {
+                                        const actionText: string = (activity.action || '').toLowerCase();
+                                        const targetType: string = (activity.targetType || '').toLowerCase();
+                                        let dotColor = 'bg-slate-400';
+                                        if (actionText.includes('upload') || actionText.includes('share') || targetType === 'document') dotColor = 'bg-blue-500';
+                                        else if (actionText.includes('message') || actionText.includes('reply')) dotColor = 'bg-emerald-500';
+                                        else if (actionText.includes('create') || actionText.includes('open') || targetType === 'matter') dotColor = 'bg-violet-500';
+                                        else if (actionText.includes('invoice') || actionText.includes('payment')) dotColor = 'bg-amber-500';
+                                        const dateLabel = formatDDMMYYYY(activity.timestamp);
+                                        return (
+                                            <div key={String(activity._id)} className="flex items-start gap-3 py-1.5">
+                                                <div className="relative flex-shrink-0 mt-0.5">
+                                                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-zinc-700 flex items-center justify-center">
+                                                        <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300">
+                                                            {getInitials(activity.userName)}
+                                                        </span>
+                                                    </div>
+                                                    <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${dotColor} border-2 border-white dark:border-zinc-800`} />
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-sm text-slate-700 dark:text-zinc-300 leading-snug">
+                                                        <span className="font-semibold">{activity.userName}</span>{' '}
+                                                        {activity.action}
+                                                        {activity.targetName && (
+                                                            <span className="text-slate-500 dark:text-zinc-400"> · {activity.targetName}</span>
+                                                        )}
+                                                    </p>
+                                                    <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 font-medium">
+                                                        {dateLabel ? `${dateLabel} · ${timeAgo(activity.timestamp)}` : (activity.timestamp ? timeAgo(activity.timestamp) : '')}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
-                            );
-                        })}
+                            </div>
+                        ))}
                     </div>
                 )}
             </div>
@@ -996,7 +1123,43 @@ const ClientDashboard: React.FC = () => {
                             {docs.length} document{docs.length !== 1 ? 's' : ''}
                         </span>
                     </div>
-                    {/* Upload Document button removed — not yet available for portal users. */}
+                    {/* §8.4: Client Document Upload — pick the matter, tap
+                        upload; the file lands in that matter's documents for
+                        counsel review (the firm sees it instantly). */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <input
+                            type="file"
+                            ref={docUploadFileRef}
+                            onChange={(e) => {
+                                if (e.target.files && e.target.files[0]) {
+                                    void handleDocUpload(e.target.files[0]);
+                                }
+                                if (docUploadFileRef.current) docUploadFileRef.current.value = '';
+                            }}
+                            className="hidden"
+                        />
+                        {clientMatters.length > 1 && (
+                            <select
+                                value={docUploadMatterId}
+                                onChange={(e) => setDocUploadMatterId(e.target.value)}
+                                aria-label="Upload to matter"
+                                className="text-sm border border-slate-200 dark:border-zinc-600 rounded-lg px-3 py-1.5 bg-white dark:bg-zinc-700 text-slate-700 dark:text-zinc-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                            >
+                                {clientMatters.map(m => (
+                                    <option key={m.id} value={m.id}>{m.title}</option>
+                                ))}
+                            </select>
+                        )}
+                        <button
+                            onClick={() => docUploadFileRef.current?.click()}
+                            disabled={docUploadPending || clientMatters.length === 0}
+                            title="Upload ID documents, passport photographs, or evidence copies for your legal team to review"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        >
+                            <UploadIcon className="w-4 h-4" />
+                            {docUploadPending ? 'Uploading…' : 'Upload Document'}
+                        </button>
+                    </div>
                 </div>
 
                 {/* ─── Terms & Consents Section ───────────────────────────── */}
@@ -1041,20 +1204,32 @@ const ClientDashboard: React.FC = () => {
                                                 <p className="font-semibold text-sm text-slate-800 dark:text-zinc-200">
                                                     {consent.portalType === 'client' ? 'Client Portal Terms & Conditions' : "Residents' Portal Terms & Conditions"}
                                                 </p>
-                                                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                                                {/* §8.4: ONE acceptance statement — the date line — with the
+                                                    tick built in. The separate "Accepted" chip repeated the
+                                                    same word twice back-to-back. */}
+                                                <p className="text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-1.5">
+                                                    <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
                                                     Accepted on {consent.termsAcceptedAt
                                                         ? new Date(consent.termsAcceptedAt).toLocaleDateString('en-NG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })
                                                         : 'N/A'}
                                                 </p>
-                                                <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400">
-                                                    <CheckCircleIcon className="w-3 h-3" /> Accepted
-                                                </span>
                                             </div>
                                         </div>
                                         <div className="flex gap-2 flex-shrink-0 pl-12 sm:pl-0">
+                                            {/* §8.4: VIEW opens the actual terms document in-app — no
+                                                print detour needed to read what was accepted. */}
+                                            <button
+                                                onClick={() => navigateTo('portalTermsOfUse' as any)}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 rounded-lg text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/30 transition-colors"
+                                            >
+                                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+                                                </svg>
+                                                View
+                                            </button>
                                             <button
                                                 onClick={() => handlePrintConsent(consent)}
-                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 dark:bg-violet-900/20 text-violet-700 dark:text-violet-400 rounded-lg text-xs font-bold hover:bg-violet-100 dark:hover:bg-violet-900/30 transition-colors"
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 dark:bg-violet-900/20 text-violet-700 dark:text-violet-400 rounded-lg text-xs font-bold hover:bg-violet-100 dark:hover:violet-900/30 transition-colors"
                                             >
                                                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                                                     <polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" />
@@ -1472,6 +1647,61 @@ const ClientDashboard: React.FC = () => {
     // so the button did nothing. Now it opens a printable receipt modal.)
     const [receiptInvoice, setReceiptInvoice] = useState<any | null>(null);
     const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+
+    // ── Financials: FEE VISIBILITY + PAYMENT PROOF (owner brief §4.5) ──
+    // Fees recorded on the client's matters now surface under Financials →
+    // Fees & Charges (what is due, the matter + hearing context, and the
+    // status) — no longer only as an activity line item. The client can
+    // submit payment proof (receipt / teller / transfer confirmation)
+    // against any due fee; the legal team reviews it in the matter's Fees
+    // card, and validation settles the fee into Paid records.
+    const { fees: clientFees, isLoading: clientFeesLoading } = useClientPortalFees(clientContactId);
+    const submitFeeProof = useSubmitFeePaymentProof();
+    const [expandedFeeId, setExpandedFeeId] = useState<string | null>(null);
+    const [feeProofNote, setFeeProofNote] = useState('');
+    const [feeProofBusyId, setFeeProofBusyId] = useState<string | null>(null);
+    const feeProofFileRef = useRef<HTMLInputElement>(null);
+    const [pendingProofFeeId, setPendingProofFeeId] = useState<string | null>(null);
+
+    const openFeeProofPicker = (feeId: string) => {
+        if (feeProofBusyId) return;
+        setPendingProofFeeId(feeId);
+        setExpandedFeeId(feeId);
+        // Deferred so the click gesture completes before the picker opens.
+        requestAnimationFrame(() => feeProofFileRef.current?.click());
+    };
+
+    const handleFeeProofFile = async (file: File | undefined | null) => {
+        const feeId = pendingProofFeeId;
+        if (!file || !feeId || !effectiveFirmId) return;
+        setFeeProofBusyId(feeId);
+        try {
+            // Same portal-scoped storage pipeline as document/message uploads
+            // (generateUploadUrl → PUT → storage id). Offline cannot queue —
+            // single-use URLs.
+            if (!navigator.onLine) {
+                throw new Error("You're offline. Uploading payment proof requires internet — please reconnect and try again.");
+            }
+            const storageId = await uploadBlobToConvex(file, () =>
+                generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined })
+            );
+            await submitFeeProof({
+                entryId: feeId,
+                storageId,
+                fileName: file.name,
+                note: feeProofNote.trim() || undefined,
+            });
+            addToast('Payment proof submitted — your legal team will review and confirm it shortly.', { type: 'success', duration: 6000 });
+            setExpandedFeeId(null);
+            setFeeProofNote('');
+        } catch (err: any) {
+            surfaceUploadError(addToast, file, err, 10);
+        } finally {
+            setFeeProofBusyId(null);
+            setPendingProofFeeId(null);
+            if (feeProofFileRef.current) feeProofFileRef.current.value = '';
+        }
+    };
     // Cancel request state
     const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(null);
     const [cancelNote, setCancelNote] = useState('');
@@ -1904,6 +2134,11 @@ const ClientDashboard: React.FC = () => {
             : invoices
                 .filter(inv => String(inv.status || '').toLowerCase() === 'paid')
                 .reduce((sum, inv) => sum + invTotal(inv), 0);
+        // Fees & Charges rollups (owner brief §4.5): what is DUE across the
+        // client's matters — integer-kobo sums, never floats — and the paid
+        // history total the validated proofs settle into.
+        const dueFees = clientFees.filter((f: ClientPortalFeeRow) => !f.paidOn);
+        const feesDueTotal = dueFees.reduce((sum: number, f: ClientPortalFeeRow) => sum + (typeof f.amountKobo === 'number' ? f.amountKobo : 0), 0);
         const formatNaira = (n: number) => formatNairaShared(n, { withSymbol: true });
 
         const getStatusBadge = (status: string) => {
@@ -1927,7 +2162,7 @@ const ClientDashboard: React.FC = () => {
                 <div>
                     <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Financials</h2>
                     <p className="text-sm text-slate-500 dark:text-zinc-400">
-                        Your invoices and payment history.
+                        Fees and invoices your legal team recorded, and your payment history.
                     </p>
                 </div>
 
@@ -1945,6 +2180,180 @@ const ClientDashboard: React.FC = () => {
                             {formatNaira(totalPaid)}
                         </p>
                     </div>
+                </div>
+
+                {/* ══ Fees & Charges (owner brief §4.5) ═══════════════════════
+                    Fees recorded on your matters now appear HERE — what is
+                    due, the matter + hearing context, and the status — not
+                    just as an activity line item. Upload your payment proof
+                    (receipt / teller / transfer confirmation) against any due
+                    fee and your legal team will validate it into Paid
+                    records. */}
+                <div>
+                    <div className="flex items-center justify-between mb-3">
+                        <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Fees &amp; Charges</h3>
+                        {dueFees.length > 0 && (
+                            <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                                {formatNaira(feesDueTotal)} due
+                            </span>
+                        )}
+                    </div>
+                    {/* Hidden file input — the one picker every "Upload proof" button routes through. */}
+                    <Input
+                        ref={feeProofFileRef}
+                        type="file"
+                        accept="image/*,.pdf"
+                        aria-label="Attach payment proof"
+                        styleVariant="bare"
+                        inputClassName="hidden"
+                        containerClassName="hidden"
+                        onChange={(e) => void handleFeeProofFile(e.target.files?.[0])}
+                    />
+                    {clientFeesLoading ? (
+                        <div className="space-y-2">
+                            {[1, 2].map(i => (
+                                <div key={i} className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-4">
+                                    <div className="flex-1 space-y-2">
+                                        <Skeleton variant="text" className="h-4 w-3/4" />
+                                        <Skeleton variant="text" className="h-3 w-1/2" />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    ) : clientFees.length === 0 ? (
+                        <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-6 text-center">
+                            <p className="text-sm font-semibold text-slate-700 dark:text-zinc-300 mb-1">No fees recorded</p>
+                            <p className="text-xs text-slate-500 dark:text-zinc-400">
+                                Fees your legal team records on your matters will appear here.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="space-y-2">
+                            {clientFees.map((fee: ClientPortalFeeRow) => {
+                                const feeId = String(fee._id);
+                                const isPaid = Boolean(fee.paidOn);
+                                const proofStatus = fee.paymentProofStatus || null;
+                                const isExpanded = expandedFeeId === feeId;
+                                const fmtDay = (d: string | null) => {
+                                    if (!d) return '';
+                                    try { return new Date(d).toLocaleDateString('en-GB'); } catch { return String(d); }
+                                };
+                                return (
+                                    <div key={feeId} className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                                        <div className="p-4 flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-sm text-slate-800 dark:text-zinc-200 truncate">
+                                                    {fee.label || 'Fee'}
+                                                </p>
+                                                {fee.matter && (
+                                                    <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                                                        {fee.matter.title}
+                                                        {fee.matter.stage ? ` · ${fee.matter.stage}` : ''}
+                                                        {fee.matter.nextAdjournedDate ? ` · next hearing ${fmtDay(fee.matter.nextAdjournedDate)}` : ''}
+                                                    </p>
+                                                )}
+                                                <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5">
+                                                    recorded {fmtDay(fee.incurredOn)}
+                                                    {isPaid ? ` · paid ${fmtDay(fee.paidOn)}` : ''}
+                                                </p>
+                                            </div>
+                                            <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                                                <p className="font-bold text-sm text-slate-800 dark:text-zinc-200">
+                                                    {formatNairaShared((typeof fee.amountKobo === 'number' ? fee.amountKobo : 0) / 100, { withSymbol: true })}
+                                                </p>
+                                                {isPaid ? (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400">
+                                                        Paid{fee.paidVia === 'portal_proof' ? ' · proof validated' : ''}
+                                                    </span>
+                                                ) : proofStatus === 'submitted' ? (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                                                        Proof submitted — awaiting review
+                                                    </span>
+                                                ) : proofStatus === 'rejected' ? (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400">
+                                                        Proof needs attention
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400">
+                                                        Due
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Rejected-proof reason: keep the client oriented */}
+                                        {!isPaid && proofStatus === 'rejected' && fee.paymentProofFileName && (
+                                            <div className="px-4 pb-2 text-2xs text-rose-600 dark:text-rose-400">
+                                                Your uploaded "{fee.paymentProofFileName}" could not be confirmed{fee.paymentProofNote ? ` — "${fee.paymentProofNote}"` : ''}. Please contact your legal team or upload a clearer proof below.
+                                            </div>
+                                        )}
+
+                                        {/* Upload proof (unpaid fees only) */}
+                                        {!isPaid && (
+                                            <div className="px-4 pb-3">
+                                                {isExpanded ? (
+                                                    <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-zinc-700">
+                                                        <Input
+                                                            type="text"
+                                                            value={feeProofNote}
+                                                            onChange={(e) => setFeeProofNote(e.target.value)}
+                                                            aria-label="Optional note about this payment"
+                                                            placeholder="Optional note — e.g. paid via GTBank transfer on 16/12/2026"
+                                                            styleVariant="bare"
+                                                            inputClassName="w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-zinc-200 focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400"
+                                                        />
+                                                        <div className="flex gap-2">
+                                                            <Button
+                                                                variant="success"
+                                                                size="sm"
+                                                                fullWidth
+                                                                loading={feeProofBusyId === feeId}
+                                                                disabled={Boolean(feeProofBusyId) && feeProofBusyId !== feeId}
+                                                                onClick={() => openFeeProofPicker(feeId)}
+                                                                icon={UploadIcon}
+                                                                className="py-2.5 flex-1 font-bold"
+                                                            >
+                                                                Attach receipt / teller / transfer confirmation
+                                                            </Button>
+                                                            <Button
+                                                                variant="secondary"
+                                                                size="sm"
+                                                                onClick={() => { setExpandedFeeId(null); setFeeProofNote(''); }}
+                                                                className="py-2.5"
+                                                            >
+                                                                Cancel
+                                                            </Button>
+                                                        </div>
+                                                        <p className="text-2xs text-slate-400 dark:text-zinc-500 text-center">
+                                                            A photo or PDF of your receipt, bank teller or transfer confirmation. Your legal team reviews it and marks the fee paid.
+                                                        </p>
+                                                    </div>
+                                                ) : (
+                                                    <Button
+                                                        variant="success"
+                                                        size="sm"
+                                                        fullWidth
+                                                        icon={UploadIcon}
+                                                        onClick={() => { setExpandedFeeId(feeId); setFeeProofNote(''); }}
+                                                        className="py-2"
+                                                    >
+                                                        Upload payment proof
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {/* Paid records link-out (validated proofs) */}
+                                        {isPaid && fee.paidVia === 'portal_proof' && fee.paymentProofFileName && (
+                                            <div className="px-4 pb-3 text-2xs text-slate-400 dark:text-zinc-500">
+                                                Validated from your uploaded proof "{fee.paymentProofFileName}" — this payment now appears in your paid history below.
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
 
                 {/* Invoice List */}
@@ -2193,22 +2602,24 @@ const ClientDashboard: React.FC = () => {
         <div className="min-h-[100dvh] bg-slate-50 dark:bg-zinc-950 overflow-y-auto" style={{ WebkitOverflowScrolling: 'touch' }}>
             {/* Impersonation Banner — shown when admin is viewing as this client.
                 Uses isImpersonating (synchronous) rather than originalUser (async query)
-                so the banner — and the "Return to Admin" button — is always visible
+                so the banner — and the exit button — is always visible
                 during impersonation, even if the admin's DB record is still loading
-                or has a missing role. */}
+                or has a missing role. Wording per the 2026-12-13 owner spec:
+                unmistakable "Viewing Portal as X (Client)" + an
+                "Exit to Admin Workspace" button — the admin can never get stuck. */}
             {isImpersonating && (
                 <div className="mb-4 px-4 py-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                         <EyeIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
                         <p className="text-sm text-amber-800 dark:text-amber-300 font-medium">
-                            You are previewing the portal as <strong>{currentUser.name || currentUser.email}</strong>
+                            Viewing Portal as <strong>{currentUser.name || currentUser.email}</strong> (Client) — troubleshooting session
                         </p>
                     </div>
                     <button
                         onClick={revertToOriginalUser}
                         className="px-3 py-1.5 text-xs font-bold bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors flex-shrink-0"
                     >
-                        Return to Admin
+                        Exit to Admin Workspace
                     </button>
                 </div>
             )}
@@ -2232,9 +2643,14 @@ const ClientDashboard: React.FC = () => {
                         <div className="min-w-0">
                             {activeTab === 'overview' ? (
                                 <>
-                                    <p className="text-xs text-slate-600 dark:text-zinc-300 font-medium">
-                                        {new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'},
-                                    </p>
+                                    <div className="flex items-center gap-2">
+                                        <VegaMark className="h-5 w-5 flex-shrink-0" title="Vega" />
+                                        <span className="text-xs font-bold text-slate-900 dark:text-white flex-shrink-0">Vega</span>
+                                        <span className="hidden sm:inline text-slate-300 dark:text-zinc-600">·</span>
+                                        <p className="hidden sm:block text-xs text-slate-600 dark:text-zinc-300 font-medium">
+                                            {new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'},
+                                        </p>
+                                    </div>
                                     <h1 className="text-base font-bold text-slate-900 dark:text-white truncate">
                                         {currentUser.name?.split(' ')[0] || 'Client'}
                                     </h1>
@@ -2284,6 +2700,12 @@ const ClientDashboard: React.FC = () => {
             {renderTabContent()}
             {/* Client receipt viewer (printable) */}
             {renderReceiptModal()}
+
+            {/* Subtle company attribution — Unified Pass: the Clients' Portal
+                is branded Vega; PracticePro stays only as this quiet line. */}
+            <footer className="flex-shrink-0 py-4 text-center border-t border-slate-100 dark:border-zinc-800/50">
+                <p className="text-3xs text-slate-400 dark:text-zinc-500">Powered by PracticePro</p>
+            </footer>
             {/* Version refresh toast is now globally mounted in App.tsx —
                 no need to render it here (would cause duplicate prompts). */}
         </div>

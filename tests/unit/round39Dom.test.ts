@@ -135,7 +135,7 @@ describe('Round 40 DOM — row view (default)', () => {
         expect(opened).toEqual([]);
     });
 
-    it('shows the single-line Assign Matter action on unassigned files in General', () => {
+    it('keeps unassigned-file rows slim — Assign action lives in the ⋮ menu, not on the row', () => {
         const assigned: string[] = [];
         mount(h(FolderRowsContent, {
             current: generalNode, visibleFolders: [], docFiles: generalNode.docs,
@@ -146,12 +146,11 @@ describe('Round 40 DOM — row view (default)', () => {
             onDragStart: noop, onDropOnFolder: noop, setDropTargetId: noop,
             onAssignToMatter: (d: Document) => assigned.push(d.id),
         }));
+        // The bulky on-row button is gone — secondary actions ride the ⋮ menu.
         const btn = container!.querySelector('button[title="Assign to Matter"]') as HTMLElement | null;
-        expect(btn).toBeTruthy();
-        // The action label stays on ONE line — never stacks into narrow columns.
-        expect((btn?.textContent || '').trim()).toBe('Assign Matter');
-        if (btn) act(() => { btn.click(); });
-        expect(assigned).toEqual(['c']);
+        expect(btn).toBeNull();
+        expect(container!.querySelector('button[aria-label="More options"]')).toBeTruthy();
+        expect(assigned).toEqual([]);
     });
 });
 
@@ -203,7 +202,7 @@ describe('Round 40 DOM — grid view (optional)', () => {
         expect(opened).toEqual([]);
     });
 
-    it('shows the single-line Assign Matter action on unassigned files in General', () => {
+    it('keeps unassigned-file cards slim — Assign action lives in the ⋮ menu, not on the card', () => {
         const assigned: string[] = [];
         mount(h(FolderGridContent, {
             current: generalNode, visibleFolders: [], docFiles: generalNode.docs,
@@ -215,10 +214,9 @@ describe('Round 40 DOM — grid view (optional)', () => {
             onAssignToMatter: (d: Document) => assigned.push(d.id),
         }));
         const btn = container!.querySelector('button[title="Assign to Matter"]') as HTMLElement | null;
-        expect(btn).toBeTruthy();
-        expect((btn?.textContent || '').trim()).toBe('Assign Matter');
-        if (btn) act(() => { btn.click(); });
-        expect(assigned).toEqual(['c']);
+        expect(btn).toBeNull();
+        expect(container!.querySelector('button[aria-label="More options"]')).toBeTruthy();
+        expect(assigned).toEqual([]);
     });
 });
 
@@ -279,8 +277,8 @@ describe('Round 47 DOM — document ⋮ action menu', () => {
         expect(text).toContain('Rename');
         expect(text).toContain('Move to…');
         expect(text).toContain('Delete');
-        // Link to Matter hidden for an already-linked document.
-        expect(text).not.toContain('Link to Matter');
+        // Assign to Matter hidden for an already-linked document.
+        expect(text).not.toContain('Assign to Matter');
 
         // The rename row is a real menu item that fires its action.
         const rows = Array.from(document.body.querySelectorAll('[role="menuitem"]')) as HTMLElement[];
@@ -323,8 +321,8 @@ describe('Round 47 DOM — document ⋮ action menu', () => {
         expect(items.indexOf(deleteRow)).toBe(items.length - 1);
     });
 
-    it('shows Link to Matter for unassigned documents', () => {
+    it('shows Assign to Matter for unassigned documents', () => {
         mountMenu({ unassigned: true, onOpen: noop, onViewDetails: noop, onEdit: noop, onRename: noop, onMove: noop, onLinkToMatter: noop, onDownload: noop, onDelete: noop });
-        expect(document.body.textContent || '').toContain('Link to Matter');
+        expect(document.body.textContent || '').toContain('Assign to Matter');
     });
 });

@@ -80,6 +80,14 @@ ALLOWLIST = {
     ("founderMetrics", "createFounderAccount"),  # bootstrap-only (countFounders)
     # marketing site contact capture
     ("feedback", "submitContactSales"),
+    # SentryPass Portal (CSO brief, 2026-12-15): PRE-AUTH gatehouse
+    # sign-in — the `email` arg is the ROTATING SHIFT IDENTITY being
+    # logged INTO (gatehouse.<estate>.<rand>@woosh.dpdns.org), not a
+    # caller identity claim. It is verified against the PBKDF2 shift
+    # hash, rate-limited per email, and every failure is recorded as a
+    # security event. No session exists yet by definition — same class
+    # as verifyLogin (the user-password login gateway above).
+    ("sentryPortal", "sentryPortalLogin"),
 }
 
 

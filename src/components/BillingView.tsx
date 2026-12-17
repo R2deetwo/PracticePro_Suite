@@ -1,5 +1,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useQuery } from 'convex/react';
+import { api } from '../../convex/_generated/api';
 import { Invoice, InvoiceStatus, ModalType, AppState } from '../types';
 import { CheckCircleIcon, MailIcon, RevertIcon, BillingIcon, PlusIcon, ExclamationTriangleIcon } from '../constants';
 import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2 } from 'lucide-react';
@@ -23,17 +25,19 @@ import { useFeatures } from '../hooks/useFeatures';
 import EmptyState from './EmptyState';
 import { BillingMonitorView } from './BillingMonitorView';
 import TrustAccountTab from './details/TrustAccountTab';
+// 2026-12-17 (owner brief, Komplete executive totals): the firm's
+// charge-type registry identifies which ledger types are refundable
+// (deposits held = a liability). Type-only + one query, gated to the
+// Combined scope of unified firms.
+import type { ChargeTypeOption } from '../utils/chargeTypeUtils';
 // Atrium revenue modules — conditionally rendered for property/unified firms
 import ServiceChargeMonitor from './atrium/ServiceChargeMonitor';
 import LedgerManager from './atrium/LedgerManager';
-import VacancyPipeline from './atrium/VacancyPipeline';
-import AutomationCenter from './atrium/AutomationCenter';
-import { MaintenanceQueue } from './atrium/MaintenanceQueue';
-// ROUND E (Wave E2): the firm-wide resident directory (the tenancy-ledger roster).
-import ResidentDirectory from './atrium/ResidentDirectory';
-// ROUND F (Wave F1): the financial overview console + the resident bill statement panel.
+// 2026-12-17 (owner brief): the vacancy pipeline, property automated
+// messages, the maintenance queue and the resident directory no longer
+// render inside Financials — see the note below for where each one lives.
+// ROUND F (Wave F1): the financial overview console.
 import FinancialOverview from './atrium/FinancialOverview';
-import { ResidentBillPanel } from './atrium/ResidentBillPanel';
 // ROUND F (Wave F2): the interactive reconciliation workflow console.
 import ReconciliationConsole from './atrium/ReconciliationConsole';
 // ROUND F (Wave F3): the report suite + CSV export.
@@ -48,6 +52,19 @@ import { ComposeModal, ComposeModalPrefill } from './atrium/ComposeModal';
 // MESSAGES OVERHAUL: replaced by PaymentProofsScreen — the duplicate inbox
 // and audit trail now live ONLY in Messages (Conversations / Sent).
 import { PaymentProofsScreen } from './atrium/PaymentProofsScreen';
+import { TaxComplianceConsole } from './TaxComplianceConsole';
+
+// 2026-12-17 (owner brief): the four NON-financial tabs
+// (Vacancies, Reminder Rules, Maintenance, Residents) were removed from
+// Financials. None of the underlying components were deleted — they keep
+// their homes in the operational surfaces:
+//   • the vacancy pipeline — the Properties surface (and the public
+//     application form) still render it; Financials no longer does.
+//   • property automated messages (the former Reminder Rules) — now lives
+//     in Conversations → Scheduled, next to the matter-workflow rules.
+//   • the maintenance queue and the resident directory — property
+//     operations modules, reachable from their operational surfaces, not
+//     from money screens.
 
 // UX-02/UX-20: the invoice status palette converges on FinancialStatusBadge
 // (semantic status tokens, theme-aware) instead of this file's private
@@ -346,7 +363,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
 
 export const BillingView: React.FC = () => {
     const { financeState } = useFinanceState();
-    const { currentUser } = useAuth();
+    const { currentUser, bearerToken } = useAuth() as { currentUser: any; bearerToken: string | null };
     const { openModal, navigateTo, closeModal, addToast, currentHistoryEntry } = useUI();
     const { handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, handleVoidInvoice: confirmVoidInvoice, handleReinstateInvoice: confirmReinstateInvoice } = useDataActions();
     const features = useFeatures();
@@ -365,12 +382,28 @@ export const BillingView: React.FC = () => {
     type ProductScope = 'legal' | 'property' | 'combined';
     const [productScope, setProductScope] = useState<ProductScope>(isUnified ? 'combined' : isProperty ? 'property' : 'legal');
 
-    type FinancialsTab = 'overview' | 'invoices' | 'revenue' | 'payments' | 'vacancies' | 'automations' | 'inbox' | 'reconcile' | 'reports' | 'monitor' | 'trust' | 'maintenance' | 'residents';
+    type FinancialsTab = 'overview' | 'invoices' | 'revenue' | 'payments' | 'inbox' | 'reconcile' | 'reports' | 'monitor' | 'trust' | 'tax';
     const [activeTab, setActiveTab] = useState<FinancialsTab>(() => {
         const t = currentHistoryEntry.context?.billingTab as FinancialsTab | undefined;
         // UX-38: a pure-property firm lands on Overview (its money dashboard),
         // not the legal-flavoured Invoices tab.
         if (t) return t;
+        // 2026-12-13 (owner spec): emailed deep links may preselect a tab —
+        // /billing?billingTab=inbox is the "Log In — Review in Payment
+        // Proofs" CTA from the payment-proof notification email. The param
+        // is honoured once on mount (the email action effect strips the URL
+        // afterward), and unknown values fall through to the product default.
+        try {
+            const urlTab = new URLSearchParams(window.location.search).get('billingTab') as FinancialsTab | null;
+            // 2026-12-17: 'vacancies' / 'automations' / 'maintenance' /
+            // 'residents' were removed from the valid set — legacy deep links
+            // with those values fall through to the product default instead of
+            // landing on a tab that no longer exists.
+            if (urlTab && [
+                'overview', 'invoices', 'revenue', 'payments',
+                'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'tax',
+            ].includes(urlTab)) return urlTab;
+        } catch { /* no query params / not a browser context */ }
         return isProperty && !isUnified ? 'overview' : 'invoices';
     });
     // Unified composer state — opened by ServiceChargeMonitor's per-charge
@@ -378,9 +411,14 @@ export const BillingView: React.FC = () => {
     const [scComposePrefill, setScComposePrefill] = useState<ComposeModalPrefill | undefined>(undefined);
     // SIMPLIFY FIX: deep links can select a specific Financials tab directly
     // (e.g. the dashboard "Outstanding Rent" card opens Service Charges).
+    // 2026-12-17: stale context values naming the REMOVED tabs (vacancies /
+    // automations / maintenance / residents) are ignored — the tabs effect
+    // below remains the final authority for product-conditional tabs.
     useEffect(() => {
         const t = currentHistoryEntry.context?.billingTab as FinancialsTab | undefined;
-        if (t) setActiveTab(t);
+        if (t && (['overview', 'invoices', 'revenue', 'payments', 'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'tax'] as const).includes(t as any)) {
+            setActiveTab(t);
+        }
     }, [currentHistoryEntry.context?.billingTab]);
 
     const allTabs: { id: FinancialsTab; label: string; badge?: string; productTag?: 'Legal' | 'Property' }[] = [
@@ -390,23 +428,18 @@ export const BillingView: React.FC = () => {
     ];
     if (isProperty || isUnified) {
         allTabs.push(
-            { id: 'revenue', label: 'Service Charges', productTag: 'Property' },
+            // 2026-12-17 (owner brief): renamed from "Service Charges" — the
+            // monitor now spans every property charge category (service
+            // charges, base rent, caution deposits and other configured
+            // fees), not service charges alone.
+            { id: 'revenue', label: 'Charges & Fees', productTag: 'Property' },
             { id: 'payments', label: 'Payments & Receipts', productTag: 'Property' },
-            { id: 'vacancies', label: 'Vacancies', productTag: 'Property' },
-            { id: 'automations', label: 'Reminder Rules', productTag: 'Property' },
             { id: 'inbox', label: 'Payment Proofs', productTag: 'Property' },
             // ROUND F (Wave F2): the reconciliation workflow — the unallocated
             // queue, match-to-obligation, authorized reversal, checker history.
             { id: 'reconcile', label: 'Reconciliation', productTag: 'Property' },
             // ROUND F (Wave F3): the report suite + CSV export.
             { id: 'reports', label: 'Reports', productTag: 'Property' },
-            // ROUND D (D7): the firm-wide maintenance queue — the staff triage
-            // surface that never existed (getMaintenanceTicketsByFirm was
-            // orphaned; ticket actions only lived inside message threads).
-            { id: 'maintenance', label: 'Maintenance', productTag: 'Property' },
-            // ROUND E (Wave E2): the resident directory — the tenancy-ledger
-            // roster with the consolidated profile per resident.
-            { id: 'residents', label: 'Residents', productTag: 'Property' },
         );
     }
     if (features.canUseRetainerAutoBilling) {
@@ -415,13 +448,16 @@ export const BillingView: React.FC = () => {
     if (coreState.firmDetails?.trustAccountingEnabled) {
         allTabs.push({ id: 'trust', label: 'Trust Account', productTag: 'Legal' });
     }
+    if (currentUser?.role === 'Admin') {
+        allTabs.push({ id: 'tax', label: 'Tax & Compliance' });
+    }
 
     const tabs = useMemo(() => {
         if (productScope === 'combined') return allTabs;
         if (productScope === 'legal') return allTabs.filter(t => !t.productTag || t.productTag === 'Legal');
         if (productScope === 'property') return allTabs.filter(t => !t.productTag || t.productTag === 'Property');
         return allTabs;
-    }, [productScope, isProperty, isUnified, features.canUseRetainerAutoBilling, coreState.firmDetails?.trustAccountingEnabled]);
+    }, [productScope, isProperty, isUnified, features.canUseRetainerAutoBilling, coreState.firmDetails?.trustAccountingEnabled, currentUser?.role]);
 
     useEffect(() => {
         if (tabs.length > 0 && !tabs.some(t => t.id === activeTab)) {
@@ -517,6 +553,64 @@ export const BillingView: React.FC = () => {
         };
     }, [financeState.invoices, (coreState as any).ledgerEntries, (coreState as any).serviceCharges, productScope, originEvidence]);
 
+    // ─── Komplete executive position (2026-12-17 owner brief) ────────────────
+    // Unified (Komplete) firms in the Combined scope get high-level
+    // Combined Assets / Combined Liabilities / Net Position tiles at the
+    // top of Financials. Legal and Property workspaces stay separate (the
+    // scope toggle above); these figures are the executive roll-up only,
+    // computed from the SAME origin-partitioned records as the KPI strip —
+    // every money row is counted exactly once, nothing is approximated.
+    //   Assets      = legal invoice receivables + pending property ledger
+    //                 + property invoice receivables.
+    //   Liabilities = refundable deposits actually collected (cleared
+    //                 ledger rows of a refundable charge type) — money the
+    //                 firm holds on behalf of residents.
+    //   Net         = Assets − Liabilities.
+    // Trust account balances (client money) are deliberately NOT netted in —
+    // they live in the Trust Account tab and are a firm-specific disclosure.
+    const execFirmId = coreState.firmDetails?.id || currentUser?.firmId || '';
+    const execScopeActive = isUnified && productScope === 'combined' && Boolean(execFirmId);
+    const execChargeRegistry = useQuery(
+        api.chargeTypes.getChargeTypes,
+        execScopeActive
+            ? { firmId: execFirmId, kind: 'ledger', userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined }
+            : 'skip'
+    ) as ChargeTypeOption[] | undefined;
+
+    const executivePosition = useMemo(() => {
+        if (!execScopeActive) return null;
+        const invoices = (financeState.invoices || []).filter(i => isActiveFinancialRecord(i.recordStatus));
+        const { legal: legalInvoices, property: propertyInvoices } = partitionInvoicesByOrigin(invoices as any, originEvidence);
+        const ledgerEntries = ((coreState as any).ledgerEntries || []).filter((e: any) => isActiveFinancialRecord(e.recordStatus));
+
+        const legalReceivable = computeClientFinancialSummary(legalInvoices as any).outstandingBalance;
+        const propertyLedgerReceivable = ledgerEntries
+            .filter((e: any) => e.status === 'pending')
+            .reduce((s: number, e: any) => s + (e.amount || 0), 0);
+        const propertyInvoiceReceivable = computeClientFinancialSummary(propertyInvoices as any).outstandingBalance;
+
+        // Refundable ledger charge types: the system 'deposit' key plus any
+        // custom type the firm marked refundable in its registry. While the
+        // registry is still loading only the system key counts; the tiles
+        // update reactively once it arrives.
+        const refundableKeys = new Set<string>(['deposit']);
+        (execChargeRegistry || []).forEach((t) => { if (t.refundable) refundableKeys.add(t.key); });
+        const depositsHeld = ledgerEntries
+            .filter((e: any) => e.status === 'cleared' && refundableKeys.has(String(e.type || '')))
+            .reduce((s: number, e: any) => s + (e.amount || 0), 0);
+
+        const assets = legalReceivable + propertyLedgerReceivable + propertyInvoiceReceivable;
+        const liabilities = depositsHeld;
+        return {
+            legalReceivable,
+            propertyReceivable: propertyLedgerReceivable + propertyInvoiceReceivable,
+            depositsHeld,
+            assets,
+            liabilities,
+            net: assets - liabilities,
+        };
+    }, [execScopeActive, financeState.invoices, (coreState as any).ledgerEntries, originEvidence, execChargeRegistry]);
+
     // UX-38 part 3 — the scope-aware New action. The old button always
     // opened the LEGAL invoice composer, so a Properties-scope user's
     // creation entry ignored their intent (wrong-form friction at the
@@ -590,6 +684,41 @@ export const BillingView: React.FC = () => {
                     </div>
                 </div>
 
+                {/* ── Komplete combined executive position (2026-12-17 owner
+                    brief) — unified firms, Combined scope only. Legal and
+                    Property workspaces stay separate; this is the executive
+                    roll-up with its composition stated plainly. ── */}
+                {executivePosition && (
+                    <div className="mb-2 p-3 rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Combined executive position — Legal + Property</p>
+                            <p className="text-2xs text-slate-400 dark:text-zinc-500">Roll-up of the two workspaces; each record counted once</p>
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                            <div>
+                                <p className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-0.5">Combined assets</p>
+                                <p className="text-lg font-black text-emerald-600 dark:text-emerald-400"><NairaSymbol />{formatNaira(executivePosition.assets)}</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400 truncate" title={`Legal receivables ${formatNaira(executivePosition.legalReceivable)} · Property receivables ${formatNaira(executivePosition.propertyReceivable)}`}>
+                                    Legal {formatNaira(executivePosition.legalReceivable)} · Property {formatNaira(executivePosition.propertyReceivable)}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-0.5">Combined liabilities</p>
+                                <p className="text-lg font-black text-amber-600 dark:text-amber-400"><NairaSymbol />{formatNaira(executivePosition.liabilities)}</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400">Refundable deposits collected</p>
+                            </div>
+                            <div>
+                                <p className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-0.5">Net position</p>
+                                <p className={`text-lg font-black ${executivePosition.net >= 0 ? 'text-slate-900 dark:text-white' : 'text-rose-600 dark:text-rose-400'}`}><NairaSymbol />{formatNaira(executivePosition.net)}</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400">Assets minus liabilities</p>
+                            </div>
+                        </div>
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2 leading-relaxed">
+                            Assets are outstanding legal invoices plus pending property-ledger and outstanding property-invoice receivables. Liabilities are refundable deposits actually collected (cleared ledger rows of refundable charge types). Trust account balances (client money) are reported separately in the Trust Account tab and are deliberately not netted into this position.
+                        </p>
+                    </div>
+                )}
+
                 {/* Tab Bar — matches the Analytics page pattern */}
                 <div className="mb-6 border-b border-slate-200 dark:border-zinc-700">
                     <nav className="-mb-px flex space-x-6 overflow-x-auto">
@@ -657,6 +786,12 @@ export const BillingView: React.FC = () => {
                         onNewInvoice={handleNewInvoice}
                     />
                 )}
+                {activeTab === 'tax' && currentUser?.role === 'Admin' && (
+                    <TaxComplianceConsole
+                        firmId={coreState.firmDetails?.id || currentUser?.firmId || ''}
+                        productScope={productScope}
+                    />
+                )}
 
                 {activeTab === 'revenue' && (isProperty || isUnified) && productScope !== 'legal' && (
                     <div className="min-h-[500px]">
@@ -676,35 +811,10 @@ export const BillingView: React.FC = () => {
                 {activeTab === 'reports' && (isProperty || isUnified) && productScope !== 'legal' && (
                     <FinancialReportsConsole firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
                 )}
-                {activeTab === 'vacancies' && (isProperty || isUnified) && productScope !== 'legal' && (
-                    <div className="min-h-[500px]">
-                        <VacancyPipeline />
-                    </div>
-                )}
-
-                {activeTab === 'automations' && (isProperty || isUnified) && productScope !== 'legal' && (
-                    <div className="min-h-[500px]">
-                        <AutomationCenter />
-                    </div>
-                )}
 
                 {activeTab === 'inbox' && (isProperty || isUnified) && productScope !== 'legal' && (
                     <div className="min-h-[500px]">
                         <PaymentProofsScreen />
-                    </div>
-                )}
-
-                {/* ROUND D (D7): the firm-wide maintenance queue. */}
-                {activeTab === 'maintenance' && (isProperty || isUnified) && productScope !== 'legal' && (
-                    <div className="min-h-[500px]">
-                        <MaintenanceQueue />
-                    </div>
-                )}
-
-                {/* ROUND E (Wave E2): the firm-wide resident directory. */}
-                {activeTab === 'residents' && (isProperty || isUnified) && productScope !== 'legal' && (
-                    <div className="min-h-[500px]">
-                        <ResidentDirectory />
                     </div>
                 )}
 

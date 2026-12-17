@@ -149,8 +149,13 @@ describe("NextDateEditor / useCourtInlineEdit (ROUND 25 source contract)", () =>
 
   it("saving an empty date on a synthesized hearing clears the matter's next date", () => {
     expect(inlineEdit).toContain("if (!dateISO && !isSynthesized) return false;");
-    expect(inlineEdit).toContain("nextAdjournedDate: dateISO");
-    expect(inlineEdit).toContain("Cleared the next court date");
+    // ROUND 1 (B2): the clear now travels through the server transaction —
+    // the refix builder with an empty newDayKey clears the field (and
+    // ghost-cancels only sync-created rows) atomically.
+    expect(inlineEdit).toContain("buildRefixArgs");
+    expect(inlineEdit).toContain("source: \"inline_edit\"");
+    expect(inlineEdit).toContain("recordProceeding");
+    expect(inlineEdit).toContain("Needs a new date");
   });
 
   it("a real diary event always keeps a date", () => {

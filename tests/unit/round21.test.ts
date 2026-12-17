@@ -133,16 +133,28 @@ describe('Round 21 — New Matter / Edit Matter modals', () => {
 
 // ─── 4. Commercial / specialist High Court divisions ───────────────────────
 describe('Round 21 — Commercial High Court support', () => {
-  it('CourtType carries both Commercial Division values', () => {
+  it('CourtType carries the State Commercial Division value', () => {
     const types = read('src/types.ts');
     expect(types).toContain("StateHighCourtCommercialDivision = 'State High Court (Commercial Division)'");
-    expect(types).toContain("FederalHighCourtCommercialDivision = 'Federal High Court (Commercial Division)'");
   });
 
-  it('the New Matter court picker lists them (MatterForm reads the enum directly)', () => {
+  it('the UI polish directive holds: Federal High Court (Commercial Division) is GONE everywhere', () => {
+    // Owner directive (UI polish round): the Federal High Court has no
+    // formal commercial division — it must never be offered in any picker.
+    const types = read('src/types.ts');
+    expect(types).not.toContain('FederalHighCourtCommercialDivision');
+    expect(types).not.toContain("'Federal High Court (Commercial Division)'");
+    const modal = read('src/components/forms/SmartMatterModal.tsx');
+    expect(modal).not.toContain('Federal High Court (Commercial Division)');
+    const form = read('src/components/forms/MatterForm.tsx');
+    expect(form).not.toContain('Federal High Court (Commercial Division)');
+    const eventForm = read('src/components/forms/EventForm.tsx');
+    expect(eventForm).not.toContain('Federal High Court (Commercial Division)');
+  });
+
+  it('the New Matter court picker lists the State division (MatterForm reads the enum directly)', () => {
     const modal = read('src/components/forms/SmartMatterModal.tsx');
     expect(modal).toContain('State High Court (Commercial Division)');
-    expect(modal).toContain('Federal High Court (Commercial Division)');
     const form = read('src/components/forms/MatterForm.tsx');
     expect(form).toContain('Object.values(CourtType).map');
   });

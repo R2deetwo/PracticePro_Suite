@@ -9,9 +9,13 @@
  * ANTI-FABRICATION CONTRACT (spec §6.1 + §0.5): every populated rule
  * reference carries `verifyBy: "counsel"` and an EMPTY `lastReviewed` —
  * the lawyer must verify each reference before filing. Lagos High Court,
- * Court of Appeal and Supreme Court ship populated; FCT / Federal High
- * Court / NICN / default ship as stubs (DEFERRED — full population
- * requires counsel-verified rule references per court).
+ * Court of Appeal, Supreme Court, Federal High Court, FCT High Court and
+ * NICN ship populated; only the generic default remains a stub. NICN
+ * (2026-12-17) is populated at the DOCUMENT level (the NICN (Civil
+ * Procedure) Rules 2017, verified in force) — its interlocutory order is
+ * cited generically pending counsel verification of the order number, and
+ * unverifiable furniture (garnishee order, statutory-notice tables) stays
+ * NULL so hydration renders placeholders, never guesses.
  *
  * Pure data + pure functions; zero imports besides ./types.
  */
@@ -270,7 +274,46 @@ function stub(key: string, label: string, location: string): JurisdictionProfile
   };
 }
 
-export const NICN = stub("nicn", "National Industrial Court of Nigeria", "Abuja");
+// ─── NICN (populated 2026-12-17 — document-level citations) ─────────────────
+// VERIFIED for these facts: the National Industrial Court of Nigeria (Civil
+// Procedure) Rules 2017 are in force (they replaced the 2007 Rules); the
+// court conducts business in judicial DIVISIONS (Order 2 — "Where any suit
+// is commenced in the wrong judicial Division…" (NICN (CP) Rules 2017));
+// the FREP Rules 2009 govern fundamental-rights enforcement. NOT VERIFIED
+// and therefore deliberately absent: the 2017 Rules' order number for
+// interlocutory applications (the 2007 Rules' Order 11 does not carry
+// over), any originating-process frontloading order, and the court's
+// garnishee procedure — each stays null/generic so the template renders a
+// placeholder the lawyer fills, exactly like the Court of Appeal profile.
+
+export const NICN: JurisdictionProfile = {
+  key: "nicn",
+  label: "National Industrial Court of Nigeria",
+  headingTemplates: [
+    "IN THE NATIONAL INDUSTRIAL COURT OF NIGERIA",
+    "IN THE {{DIVISION}} JUDICIAL DIVISION",
+    "HOLDEN AT {{LOCATION}}",
+  ],
+  // Order-level citation pending counsel verification — cited at the
+  // document level, never invented (the FHC-population precedent).
+  motionEnablingRule: rule(
+    "the National Industrial Court of Nigeria (Civil Procedure) Rules 2017 (interlocutory applications)"
+  ),
+  inherentJurisdictionClause: rule(
+    "the inherent jurisdiction of this Honourable Court"
+  ),
+  frepRules: rule(
+    "the Fundamental Rights (Enforcement Procedure) Rules 2009"
+  ),
+  garnisheeProvisions: null,
+  noticePeriodDays: {},
+  noticePeriodRule: null,
+  frontloading: { required: false, accompanyingDocuments: [], rule: null },
+  addressHeadings: LAGOS_HIGH_COURT.addressHeadings,
+  briefHeadings: LAGOS_HIGH_COURT.briefHeadings,
+  defaultLocation: "Abuja",
+};
+
 export const DEFAULT_PROFILE = stub("default", "High Court", "Lagos");
 
 // ─── Resolution ─────────────────────────────────────────────────────────────
@@ -284,7 +327,9 @@ export function resolveJurisdictionProfile(
   if (c.includes("supreme court")) return SUPREME_COURT;
   if (c.includes("court of appeal") || c.includes("appeal court")) return COURT_OF_APPEAL;
   if (c.includes("federal high court") || /\bfhc\b/.test(c)) return FEDERAL_HIGH_COURT;
-  if (c.includes("industrial")) return NICN;
+  // "nicn" — the court's universal acronym (lawyers write NICN, not the
+  // full name).
+  if (c.includes("industrial") || c.includes("nicn")) return NICN;
   if (c.includes("federal capital") || c.includes("fct") || c.includes("abuja")) {
     return FCT_HIGH_COURT;
   }
