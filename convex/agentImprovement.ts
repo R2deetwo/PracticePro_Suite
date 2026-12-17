@@ -241,11 +241,10 @@ export const getDashboard = query({
     const proposalsByStatus: Record<string, number> = {};
     for (const p of proposals) proposalsByStatus[p.status] = (proposalsByStatus[p.status] ?? 0) + 1;
 
-    const feedback = await ctx.db
+    const feedback = (await ctx.db
       .query("user_feedback")
       .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
-      .filter((q: any) => q.neq(q.field("agentId"), undefined))
-      .collect();
+      .collect()).filter((f: any) => !!f.agentId);
     const feedbackByCategory: Record<string, number> = {};
     for (const f of feedback) {
       const key = f.category ?? "other";

@@ -554,10 +554,10 @@ export const listAgentFeedback = query({
     let rows = await ctx.db
       .query("user_feedback")
       .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
-      .filter((q: any) => q.neq(q.field("agentId"), undefined))
       .collect();
     if (args.agentId) rows = rows.filter((r) => r.agentId === args.agentId);
     return rows
+      .filter((r) => !!r.agentId)
       .filter((r) => !r.deletedAt)
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, args.limit ?? 50);
