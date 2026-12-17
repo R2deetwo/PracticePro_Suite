@@ -4,6 +4,8 @@ import { api } from '../../../convex/_generated/api';
 import { User } from '../../types';
 import { DOCUMENT_CATEGORIES, CATEGORY_LABELS } from '../../agent-system/qcProfiles';
 import type { PipelineResult } from '../../agent-system/draftingPipeline';
+import { Button, Input, Select, Textarea } from '../ui';
+import { useAuth } from '../../contexts/AuthContext';
 
 /**
  * AgentSystemPanel — Phase 6 dashboard for the Agent & Knowledge System.
@@ -11,12 +13,13 @@ import type { PipelineResult } from '../../agent-system/draftingPipeline';
  * Admin-only. Surfaces the five layers in one place:
  *   Layer 1  agent directory (registry + per-firm enable/disable)
  *   Layer 2  knowledge dashboard (folders, items, conflicts)
- *   Layer 3  pipeline test runner (runs the real 7-stage drafting pipeline)
+ *   Layer 3  pipeline test runner (runs the real 7-stage drafting pipeline,
+ *            AST engine path or prose path)
  *   Layer 4  QC results (score, pass/fail, failed checks)
  *   Layer 5  improvement proposals (Proposed → Under review → Approved/Rejected)
  *
- * Every Convex call derives the firm from the verified session (userEmail);
- * the panel never passes a firmId.
+ * Auth (R16): every Convex call presents the bearer sessionToken; the server
+ * derives the firm from the verified session — the panel never passes a firmId.
  */
 
 const PRODUCT_OPTIONS = [
@@ -53,15 +56,14 @@ function Stat({ label, value, hint }: { label: string; value: string | number | 
   );
 }
 
-const btn = 'inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed';
-const btnPrimary = `${btn} bg-primary text-primary-foreground border-primary hover:bg-primary/90`;
-
 export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
-  const email = currentUser?.email || undefined;
-  const dashboard = useQuery(api.agentImprovement.getDashboard, { userEmail: email });
-  const agents = useQuery(api.agentDirectory.listAgents, { userEmail: email });
-  const knowledge = useQuery(api.knowledgeSystem.getKnowledgeDashboard, { userEmail: email });
-  const proposals = useQuery(api.agentImprovement.listProposals, { userEmail: email });
+  const { bearerToken } = useAuth();
+  const sessionArgs = { userEmail: currentUser?.email || undefined, sessionToken: bearerToken ?? undefined };
+
+  const dashboard = useQuery(api.agentImprovement.getDashboard, sessionArgs);
+  const agents = useQuery(api.agentDirectory.listAgents, sessionArgs);
+  const knowledge = useQuery(api.knowledgeSystem.getKnowledgeDashboard, sessionArgs);
+  const proposals = useQuery(api.agentImprovement.listProposals, sessionArgs);
 
   const seedDirectory = useMutation(api.agentDirectory.seedAgentDirectory);
   const setAgentStatus = useMutation(api.agentDirectory.setAgentStatusForFirm);
@@ -101,17 +103,17 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
     <div className="space-y-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Agents & Knowledge</h2>
+          <h2 className="text-lg font-semibold text-foreground">Agents &amp; Knowledge</h2>
           <p className="text-sm text-muted-foreground">Agent directory, knowledge folders, drafting quality and continuous improvement for your firm.</p>
         </div>
-        <button
+        <Button
           type="button"
-          className={btnPrimary}
-          disabled={busy === 'seed'}
-          onClick={() => guard('seed', async () => { await seedDirectory({ userEmail: email }); }, needsSeed ? 'Agent directory initialised.' : 'Agent directory refreshed from the registry.')}
+          variant="primary"
+          loading={busy === 'seed'}
+          onClick={() => guard('seed', async () => { await seedDirectory({ ...sessionArgs }); }, needsSeed ? 'Agent directory initialised.' : 'Agent directory refreshed from the registry.')}
         >
           {needsSeed ? 'Initialise agent directory' : 'Refresh agent directory'}
-        </button>
+        </Button>
       </div>
 
       {notice ? (
@@ -133,48 +135,28 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
         ) : agents.length === 0 ? (
           <p className="text-sm text-muted-foreground">The directory has not been initialised yet. Click “Initialise agent directory” to register the agents that exist in this build.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">Agent</th>
-                  <th className="py-2 pr-4 font-medium">Product</th>
-                  <th className="py-2 pr-4 font-medium">Model</th>
-                  <th className="py-2 pr-4 font-medium">Audit findings</th>
-                  <th className="py-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {agents.map((agent) => (
-                  <tr key={agent.agentKey} className="border-t border-border align-top">
-                    <td className="py-2 pr-4">
-                      <p className="font-medium text-foreground">{agent.name}</p>
-                      <p className="text-xs text-muted-foreground">{agent.purpose}</p>
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">{agent.product}</td>
-                    <td className="py-2 pr-4 text-xs text-muted-foreground">{agent.model}</td>
-                    <td className="py-2 pr-4 text-xs text-muted-foreground" title={(agent.auditWeaknesses ?? []).join('\n')}>
-                      {(agent.auditWeaknesses ?? []).length} recorded
-                    </td>
-                    <td className="py-2">
-                      <button
-                        type="button"
-                        className={btn}
-                        disabled={busy === `agent-${agent.agentKey}`}
-                        onClick={() => guard(`agent-${agent.agentKey}`, async () => {
-                          await setAgentStatus({ agentKey: agent.agentKey, status: agent.status === 'disabled' ? 'active' : 'disabled', userEmail: email });
-                        }, agent.status === 'disabled' ? `${agent.name} enabled for this firm.` : `${agent.name} disabled for this firm.`)}
-                      >
-                        {agent.status === 'disabled' ? 'Enable' : 'Disable'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+          <ul className="divide-y divide-border">
+            {agents.map((agent) => (
+              <li key={agent.agentKey} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">{agent.name} <span className="ml-1 text-xs text-muted-foreground">({agent.product})</span></p>
+                  <p className="text-xs text-muted-foreground">{agent.purpose}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Model: {agent.model} · Audit findings: {(agent.auditWeaknesses ?? []).length}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={busy === `agent-${agent.agentKey}`}
+                  onClick={() => guard(`agent-${agent.agentKey}`, async () => {
+                    await setAgentStatus({ agentKey: agent.agentKey, status: agent.status === 'disabled' ? 'active' : 'disabled', ...sessionArgs });
+                  }, agent.status === 'disabled' ? `${agent.name} enabled for this firm.` : `${agent.name} disabled for this firm.`)}
+                >
+                  {agent.status === 'disabled' ? 'Enable' : 'Disable'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+</Card>
 
       <Card title="Knowledge base">
         {knowledge === undefined ? (
@@ -199,14 +181,14 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                       <p className="text-xs text-muted-foreground">Authority rank {item.authorityRank} · {item.jurisdiction} · {item.status}</p>
                     </div>
                     {item.status === 'draft' ? (
-                      <button
+                      <Button
                         type="button"
-                        className={btn}
-                        disabled={busy === `approve-${item.id}`}
-                        onClick={() => guard(`approve-${item.id}`, async () => { await approveItem({ itemId: item.id as any, userEmail: email }); }, 'Knowledge item approved.')}
+                        variant="secondary"
+                        loading={busy === `approve-${item.id}`}
+                        onClick={() => guard(`approve-${item.id}`, async () => { await approveItem({ itemId: item.id as any, ...sessionArgs }); }, 'Knowledge item approved.')}
                       >
                         Approve
-                      </button>
+                      </Button>
                     ) : null}
                   </li>
                 ))}
@@ -218,44 +200,45 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
 
       <Card title="Drafting pipeline — test run" actions={<span className="text-xs text-muted-foreground">Runs the real 7-stage pipeline and records the execution + QC evaluation</span>}>
         <div className="grid gap-3 lg:grid-cols-3">
-          <label className="text-sm">
-            <span className="text-muted-foreground">Product</span>
-            <select className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground" value={product} onChange={(e) => setProduct(e.target.value as typeof product)}>
-              {PRODUCT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          </label>
-          <label className="text-sm">
-            <span className="text-muted-foreground">Document category (optional — otherwise classified automatically)</span>
-            <select className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
-              <option value="">Auto-classify</option>
-              {DOCUMENT_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
-            </select>
-          </label>
+          <Select
+            label="Product"
+            value={product}
+            onChange={(e) => setProduct(e.target.value as typeof product)}
+            options={PRODUCT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
+          <Select
+            label="Document category (optional — otherwise classified automatically)"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as typeof category)}
+            options={[{ value: '', label: 'Auto-classify' }, ...DOCUMENT_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))]}
+          />
           <div className="text-sm">
             <span className="text-muted-foreground">Pipeline stages</span>
             <p className="mt-1 text-xs leading-6 text-muted-foreground">Task understanding → Classification → Knowledge retrieval → Planning → Draft generation → Quality review → Finalisation</p>
           </div>
         </div>
-        <textarea
-          className="min-h-24 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+        <Textarea
+          label="Drafting instruction"
           placeholder="Drafting instruction, e.g. Draft an affidavit of service for the court bailiff in Adeyemi v. State"
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
+          className="min-h-24"
         />
-        <button
+        <Button
           type="button"
-          className={btnPrimary}
-          disabled={busy === 'pipeline' || instructions.trim().length < 10}
+          variant="primary"
+          loading={busy === 'pipeline'}
+          disabled={instructions.trim().length < 10}
           onClick={() => guard('pipeline', async () => {
             const result = await runPipeline({
               task: { instructions: instructions.trim(), product, documentCategory: category || null },
-              userEmail: email,
+              ...sessionArgs,
             });
             setPipeline(result as PipelineResult & { executionId?: string });
           })}
         >
-          {busy === 'pipeline' ? 'Running pipeline…' : 'Run pipeline'}
-        </button>
+          Run pipeline
+        </Button>
 
         {pipeline ? (
           <div className="space-y-3 rounded-2xl bg-muted/30 p-4">
@@ -312,12 +295,12 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               </div>
               <div className="flex shrink-0 gap-2">
                 {p.status === 'proposed' ? (
-                  <button type="button" className={btn} disabled={busy === `review-${p._id}`} onClick={() => guard(`review-${p._id}`, async () => { await startReview({ proposalId: p._id, userEmail: email }); }, 'Proposal moved to review.')}>Start review</button>
+                  <Button type="button" variant="secondary" loading={busy === `review-${p._id}`} onClick={() => guard(`review-${p._id}`, async () => { await startReview({ proposalId: p._id, ...sessionArgs }); }, 'Proposal moved to review.')}>Start review</Button>
                 ) : null}
                 {(p.status === 'proposed' || p.status === 'under_review') ? (
                   <>
-                    <button type="button" className={btnPrimary} disabled={busy === `approve-${p._id}`} onClick={() => guard(`approve-${p._id}`, async () => { await approveProposal({ proposalId: p._id, userEmail: email }); }, 'Proposal approved and applied.')}>Approve</button>
-                    <button type="button" className={btn} disabled={busy === `reject-${p._id}`} onClick={() => guard(`reject-${p._id}`, async () => { await rejectProposal({ proposalId: p._id, reviewNote: 'Rejected from the agent dashboard.', userEmail: email }); }, 'Proposal rejected.')}>Reject</button>
+                    <Button type="button" variant="primary" loading={busy === `approve-${p._id}`} onClick={() => guard(`approve-${p._id}`, async () => { await approveProposal({ proposalId: p._id, ...sessionArgs }); }, 'Proposal approved and applied.')}>Approve</Button>
+                    <Button type="button" variant="secondary" loading={busy === `reject-${p._id}`} onClick={() => guard(`reject-${p._id}`, async () => { await rejectProposal({ proposalId: p._id, reviewNote: 'Rejected from the agent dashboard.', ...sessionArgs }); }, 'Proposal rejected.')}>Reject</Button>
                   </>
                 ) : null}
               </div>
@@ -325,20 +308,21 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           ))}
         </ul>
         <div className="grid gap-2 border-t border-border pt-3">
-          <input className="rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Proposal title" value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} />
-          <input className="rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Problem (the recurring weakness)" value={proposalProblem} onChange={(e) => setProposalProblem(e.target.value)} />
-          <textarea className="min-h-16 rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Proposed change" value={proposalText} onChange={(e) => setProposalText(e.target.value)} />
-          <button
+          <Input label="Proposal title" value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} />
+          <Input label="Problem (the recurring weakness)" value={proposalProblem} onChange={(e) => setProposalProblem(e.target.value)} />
+          <Textarea label="Proposed change" value={proposalText} onChange={(e) => setProposalText(e.target.value)} className="min-h-16" />
+          <Button
             type="button"
-            className={btn}
-            disabled={busy === 'create-proposal' || !proposalTitle.trim() || !proposalProblem.trim() || !proposalText.trim()}
+            variant="secondary"
+            loading={busy === 'create-proposal'}
+            disabled={!proposalTitle.trim() || !proposalProblem.trim() || !proposalText.trim()}
             onClick={() => guard('create-proposal', async () => {
-              await createProposal({ title: proposalTitle, problem: proposalProblem, proposal: proposalText, agentKey: 'drafting', userEmail: email });
+              await createProposal({ title: proposalTitle, problem: proposalProblem, proposal: proposalText, agentKey: 'drafting', ...sessionArgs });
               setProposalTitle(''); setProposalProblem(''); setProposalText('');
             }, 'Proposal created.')}
           >
             Create proposal
-          </button>
+          </Button>
         </div>
       </Card>
     </div>

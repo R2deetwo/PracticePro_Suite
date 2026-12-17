@@ -9,7 +9,12 @@
  */
 
 import type * as addonCatalog from "../addonCatalog.js";
+import type * as agentDirectory from "../agentDirectory.js";
+import type * as agentExecution from "../agentExecution.js";
+import type * as agentImprovement from "../agentImprovement.js";
+import type * as agentSystemShared from "../agentSystemShared.js";
 import type * as ai from "../ai.js";
+import type * as knowledgeSystem from "../knowledgeSystem.js";
 import type * as aiAudit from "../aiAudit.js";
 import type * as aiModels from "../aiModels.js";
 import type * as alox from "../alox.js";
@@ -152,7 +157,12 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   addonCatalog: typeof addonCatalog;
+  agentDirectory: typeof agentDirectory;
+  agentExecution: typeof agentExecution;
+  agentImprovement: typeof agentImprovement;
+  agentSystemShared: typeof agentSystemShared;
   ai: typeof ai;
+  knowledgeSystem: typeof knowledgeSystem;
   aiAudit: typeof aiAudit;
   aiModels: typeof aiModels;
   alox: typeof alox;

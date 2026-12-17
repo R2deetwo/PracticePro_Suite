@@ -880,6 +880,7 @@ const SettingsViewInner: React.FC = () => {
         security: 'Security',
         templates: isProperty ? 'Portfolio Configuration' : 'Firm Configuration',
         agents: 'AI Settings',
+        agentSystem: 'Agents & Knowledge',
         help: 'Help',
         data: 'Data & Export',
         changelog: "What's New",

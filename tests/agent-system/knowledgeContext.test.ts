@@ -8,7 +8,7 @@ import {
   type KnowledgeCandidate,
 } from '../../src/agent-system/knowledgeContext.ts';
 
-function item(partial: Partial<KnowledgeCandidate> & { id: string; title: string }): KnowledgeCandidate & { folderId?: string | null } {
+function item(partial: Partial<KnowledgeCandidate> & { id: string; title: string; folderId?: string | null }): KnowledgeCandidate & { folderId?: string | null } {
   return {
     status: 'approved',
     authorityRank: 5,

@@ -1,18 +1,19 @@
 {
-  "_doc": "ROUND 2 — Workstream D6: the parties narrow register. matters.parties is a TYPED field (v.array(litigationPartyValidator) — the LitigationParty contract). Every convex file mentioning parties is registered here with an honest disposition: a gated writer (imports the contract module, validates on every write), the validator home, a registered read, or unrelated prose. The guard (scripts/checkPartiesWriters.mjs, wired into npm run lint) fails CI in BOTH directions and verifies the narrow + the writer gates in source.",
+  "_doc": "ROUND 2 \u2014 Workstream D6: the parties narrow register. matters.parties is a TYPED field (v.array(litigationPartyValidator) \u2014 the LitigationParty contract). Every convex file mentioning parties is registered here with an honest disposition: a gated writer (imports the contract module, validates on every write), the validator home, a registered read, or unrelated prose. The guard (scripts/checkPartiesWriters.mjs, wired into npm run lint) fails CI in BOTH directions and verifies the narrow + the writer gates in source.",
   "convex": {
-    "schema": "the NARROW — matters.parties carries litigationPartyValidator (the typed LitigationParty shape replaces the v.any(); the widen was implicit: v.any was maximally wide, the recipe went straight to migrate→narrow)",
-    "litigationPartyContract": "the validator home — the dependency-free contract (normalizeLitigationParty/normalizeLitigationParties/litigationPartyValidator/stableStringify) every writer imports",
-    "litigationParties": "writer — setMatterParties (the sanctioned whole-array replacement, D4) + backfillMatterParties (the D6 MIGRATE: lenient rewrite, idempotent by the stableStringify check) + getMatterParties (the read)",
-    "myFunctions": "writer — the generic paths gated: createItem (the D6 create gate) and updateItem (the D4 gate + the D6 post-strip re-normalize)",
-    "matterLifecycle": "writer — the restore gate: an OLD archive snapshot's parties normalize LENIENTLY before the re-insert (a restore is never blocked by its archive's age)",
-    "contactIntegrity": "writer — the merge sweep keeps parties typed through the contactId remap (lenient normalize before the patch)",
-    "conflictCheck": "read — the conflict scan iterates m.parties (never writes)",
-    "voiceCapture": "read — the extraction projection reads m.parties for the briefing prompt (the extraction's own parties vocabulary is unrelated strings)",
-    "voiceCaptureInternal": "read — the gated extraction projection carries the matter's parties",
-    "voxSessions": "read — an unrelated session/case structure carrying an empty parties field",
-    "landingChat": "unrelated — landing-page prompt prose containing the word",
-    "legalCorpus": "unrelated — corpus prose strings containing the word",
-    "reminderUtils": "unrelated — reminder audience filtering prose/types (never writes matters.parties)"
+    "schema": "the NARROW \u2014 matters.parties carries litigationPartyValidator (the typed LitigationParty shape replaces the v.any(); the widen was implicit: v.any was maximally wide, the recipe went straight to migrate\u2192narrow)",
+    "litigationPartyContract": "the validator home \u2014 the dependency-free contract (normalizeLitigationParty/normalizeLitigationParties/litigationPartyValidator/stableStringify) every writer imports",
+    "litigationParties": "writer \u2014 setMatterParties (the sanctioned whole-array replacement, D4) + backfillMatterParties (the D6 MIGRATE: lenient rewrite, idempotent by the stableStringify check) + getMatterParties (the read)",
+    "myFunctions": "writer \u2014 the generic paths gated: createItem (the D6 create gate) and updateItem (the D4 gate + the D6 post-strip re-normalize)",
+    "matterLifecycle": "writer \u2014 the restore gate: an OLD archive snapshot's parties normalize LENIENTLY before the re-insert (a restore is never blocked by its archive's age)",
+    "contactIntegrity": "writer \u2014 the merge sweep keeps parties typed through the contactId remap (lenient normalize before the patch)",
+    "conflictCheck": "read \u2014 the conflict scan iterates m.parties (never writes)",
+    "voiceCapture": "read \u2014 the extraction projection reads m.parties for the briefing prompt (the extraction's own parties vocabulary is unrelated strings)",
+    "voiceCaptureInternal": "read \u2014 the gated extraction projection carries the matter's parties",
+    "voxSessions": "read \u2014 an unrelated session/case structure carrying an empty parties field",
+    "landingChat": "unrelated \u2014 landing-page prompt prose containing the word",
+    "legalCorpus": "unrelated \u2014 corpus prose strings containing the word",
+    "reminderUtils": "unrelated \u2014 reminder audience filtering prose/types (never writes matters.parties)",
+    "agentExecution": "read \u2014 the drafting-pipeline matter-facts projection reads m.parties for the prompt (never writes matters.parties; also feeds the AST hydrator MatterLike parties)"
   }
 }
