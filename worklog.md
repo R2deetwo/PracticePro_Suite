@@ -26539,3 +26539,20 @@ Files touched: docs/proposals/aloa-phase-x-brief.md (NEW), worklog.md.
 Stage Summary:
 - Phase X now has an owner-reviewable plan that a future session can execute step-by-step with the gates built in from X-0; the three persistence systems stay untouched until the owner approves the sequencing.
 - ALOA overhaul state: R shipped → A core shipped → C shipped → V core shipped → X briefed. Remaining A/V medium items and the deferred Phase V slicer stay queued with the audit as the map.
+
+### Task deps-cleanup — dead dependencies + the second lockfile
+Task ID: deps-cleanup
+Agent: Main agent (Super Z) — queued-work session
+Task: Dependency hygiene (repo-health audit findings): dead type packages, the redundant react-router twin, and the dual lockfile.
+
+Work Log:
+- REMOVED @types/quill (zero quill imports anywhere — the editor has been tiptap since DraftPro; grep-verified) and @types/uuid (uuid v14 ships its own types; grep-verified the code imports only 'uuid').
+- REMOVED the bare react-router entry (7.18.7): every surface imports react-router-dom (main.tsx, UIContext, admin, hub, vega sites — grep-verified zero 'react-router' imports); react-router-dom carries it transitively. react-router-dom stays.
+- REMOVED bun.lock (CI installs exclusively via npm ci — tests.yml verified; a second committed lockfile is a drift hazard, the repo-health audit's dual-lockfile finding).
+- DELIBERATELY KEPT: firebase-admin in dependencies (the hygiene audit flagged it as odd for a client app, but convex/pushNotification code runs it server-side inside Convex deploys — moving it to devDependencies would break the Convex bundle; not actually misplaced). Version bumps (date-fns 4, Vite 8, Tailwind 4) stay with roadmap R6 per the audit-dedicated-rounds doc.
+- package-lock.json refreshed via --package-lock-only (53-line deletion diff — no version churn); npm ci re-run clean; root tsc 0; vitest 6,164 + 1 skipped unchanged; production build clean (52b659c2).
+
+Files touched: package.json (-3 entries), package-lock.json (regenerated), bun.lock (DELETED), worklog.md.
+
+Stage Summary:
+- One lockfile, no dead type packages, no phantom router twin — the supply-chain surface shrank and `npm ci` semantics stayed byte-identical for everything that remains.
