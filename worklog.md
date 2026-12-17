@@ -1,4 +1,60 @@
 ---
+Task ID: draftpro-pipeline-integration (DraftPro -> shared seven-stage drafting pipeline)
+Agent: Super Z (main)
+Date: 2026-12-17
+
+Task: Connect DraftPro's native generation to the ALREADY-IMPLEMENTED
+seven-stage pipeline (src/agent-system/draftingPipeline.ts +
+convex/agentExecution.runDraftingPipeline) — investigation first, then
+integration, verification and the bypass removal. Explicitly scoped:
+reuse, no rebuild, no second engine.
+
+Work Log:
+- PHASE 1 (investigation, no code changes): confirmed the pipeline, AST
+  engine, QC profiles and execution ledger were complete and tested —
+  the ONLY missing piece was client wiring. Three direct `streamDraft`
+  bypasses found: DraftProEditor in-editor drafting + Redraft (primary),
+  DocumentForm "Draft with AI", AloaChat background packet pre-drafting.
+  The ALOA selection rewrite (improve/expand/summarise/explain) was
+  classified as legitimate passage editing and kept.
+- PHASE 2 (integration): new pure helper buildDraftProTask in
+  src/agent-system/client.ts (product mapping, matter facts + firm
+  blueprint track as reference data, signer; jurisdiction deliberately
+  server-derived). DraftProEditor's drafting effect now submits through
+  runDraftingPipelineAction with the linked matter id + session bearer;
+  prompt enrichments preserved (practice-blueprint track -> reference
+  data; citation sources -> instructions). Honest non-streaming UI: page
+  filled once from the completed result, GenerationOverlay unchanged,
+  cancel discards (ledger still records the server run), 180s race
+  timeout + 185s force-clear. QC surfaced: describePipelineResult toast
+  + explicit requiresRevision findings; pipeline failures render
+  honestly (incl. the agent-disabled refusal from the round-4 boundary).
+- MATTER-ID BRIDGE: client surfaces pass the CUSTOM matter id (m.id);
+  loadPipelineInputs now resolves via resolveMatterAnyId (custom id OR
+  Convex _id, firm-scoped; stale ids degrade to instructions-only
+  instead of failing the draft); action args widened to v.string(); the
+  ledger stores the resolved _id — agentExecutions.matterId column
+  contract unchanged.
+- PHASES 3-4 (paths): blueprint path (alias -> slots -> hydrate ->
+  validate -> assemble -> HTML) and prose fallback verified by the
+  existing agent-system battery + new tests; both run through stages 6-7.
+- PHASE 5: findings/revision/conflicts surfaced; failed generation never
+  writes an apparently-complete document; retry re-uses draftingPromptRef
+  guard (no duplicate triggers; one execution per run).
+- PHASES 6-7: new generationRouting guard (vitest) pins: editor effect
+  has zero streamDraft and exactly one file-level call — the selection
+  rewrite; DocumentForm/AloaChat zero; server resolves both id shapes
+  and keeps the ledger contract. Full gates green: tsc 0, vitest
+  6,093 passed + 1 skipped (+7), agent-system 67 passed, design-token
+  gate green, lint 0 (ratchet held 2131), production build green.
+
+Result: DraftPro's primary generation workflow uses the shared seven-stage
+pipeline; supported types take the structured AST route, everything else
+free prose; both pass QC, finalisation, persistence and the existing
+editor workflow. NOT deployed (owner authorises promotes).
+
+---
+---
 Task ID: workflow-intelligence-deploy (production promotion of Workflow Intelligence & Orchestration)
 Agent: Super Z (main)
 Date: 2026-12-17
