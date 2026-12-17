@@ -32,6 +32,7 @@
  */
 
 import { isNativePlatform } from './capacitor';
+import { cachedUserStorageKey } from './authStorage';
 
 // ─── Boot grace ────────────────────────────────────────────────────────────
 // How long we hold the splash for the server before engaging the offline
@@ -46,7 +47,7 @@ export function bootGraceMs(): number {
 }
 
 // ─── Storage keys (single source of truth) ─────────────────────────────────
-export const CACHED_USER_KEY = 'practicepro_cached_user';
+export const CACHED_USER_KEY = cachedUserStorageKey();
 export const CACHED_APPSTATE_KEY = 'practicepro_cached_appstate';
 
 // ─── Cached user ───────────────────────────────────────────────────────────

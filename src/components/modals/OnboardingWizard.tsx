@@ -15,6 +15,9 @@ import { getTiersForProduct, DISPLAY_TIER_IDS, ProductMode, TierId, TierDef, for
 // corrupted value ("[object Object]" from the click-event leak) made Convex's
 // v.union validator THROW and broke onboarding entirely for affected users.
 import { normalizeSignupProduct } from '../../utils/signupProduct';
+// 2026-11-24 — colleague invite: the join link's parked code opens the
+// wizard directly on "Join Existing", prefilled.
+import { readPendingInviteCode, takePendingInviteCode } from '../../utils/colleagueInvite';
 import { NIGERIAN_STATES, PORTFOLIO_TYPE_OPTIONS, ATRIUM_FOCUS_OPTIONS } from '../../utils/jurisdictionConfig';
 // PROFESSIONAL IDENTITY (user feedback 2026-09-16): the "How should you
 // appear in correspondence?" card (professional title + legal form) moved
@@ -25,6 +28,12 @@ import { NIGERIAN_STATES, PORTFOLIO_TYPE_OPTIONS, ATRIUM_FOCUS_OPTIONS } from '.
 // the first app load (reflected in the header, emails and receipts).
 import { getProfessionalTitles, LEGAL_ENTITY_TYPES, savePendingIdentity } from '../../utils/professionalIdentity';
 import { FirmSpecialty } from '../../types';
+// NON-BLOCKING SETUP (owner brief §4, 2026-12-16): the practice blueprint
+// (contact types, document folders, checklists, templates) used to run as a
+// blocking await before the user could enter the workspace. It now runs in
+// the BACKGROUND through this module-level runner, surfaced by the
+// SetupProgressIndicator pill ("Setting up your office… → ready").
+import { runSetupInBackground } from '../../utils/setupProgress';
 // PRACTICE-PROFILE ENGINE — pre-populates the firm's configuration (matter
 // types with sub-categories & stages, contact types, document folders,
 // event types, starter checklists) from the practice areas / portfolio
@@ -42,15 +51,40 @@ import { Button } from '../ui';
 
 import { Z_CLASS } from '../../overlays/constants';
 // SETUP WIZARD EXTENSION (Steps 3-5):
-// Channel-relevance copy for Step 3 (Communication Channels).
+// Channel-relevance copy for Step 4 (Communication Channels).
 // IMPORTANT: per user spec, we ask the user which channels they INTEND to use
 // and explain why each matters — but we do NOT collect phone numbers,
 // WhatsApp Business API tokens, or Brevo/Sendgrid API keys during onboarding.
 // Those credentials are configured later in Settings → Integrations.
-const WHATSAPP_RELEVANCE =
-  'Rent reminders, overdue notices, and lease-expiry nudges to tenants. Matter status updates, court-date alerts, and document-signing requests to clients. Best for time-sensitive, two-way conversations — most Nigerian recipients read WhatsApp within minutes.';
-const EMAIL_RELEVANCE =
-  'Invoice delivery, monthly statements, formal letters, and engagement letters. Best for documents the recipient needs to keep on file. Email is also the fallback channel when WhatsApp is undelivered.';
+//
+// PRODUCT-SPLIT COPY (owner brief §2, 2026-12-16): the old single copy block
+// BLENDED Vega legal examples into the Atrium step ("Matter status updates,
+// court-date alerts, and document-signing requests to clients" appeared on
+// the property-manager flow). Each product now reads only its own examples,
+// and every SKIPPED channel carries a concrete impact note (what may not
+// work or may be delayed without it).
+const WHATSAPP_RELEVANCE: Record<string, string> = {
+  Atrium: 'Rent reminders, overdue-rent notices, service-charge updates and lease-expiry nudges to tenants; maintenance and security broadcasts to residents. Best for time-sensitive, two-way conversations — most Nigerian tenants read WhatsApp within minutes.',
+  Vega: 'Hearing reminders, matter status updates, court-date alerts and document-signing requests to clients. Best for time-sensitive, two-way conversations — most Nigerian clients read WhatsApp within minutes.',
+  Komplete: 'Rent reminders, service-charge updates and lease-expiry nudges to tenants; hearing reminders, matter status updates and document-signing requests to clients. Best for time-sensitive, two-way conversations — most Nigerian recipients read WhatsApp within minutes.',
+};
+const EMAIL_RELEVANCE: Record<string, string> = {
+  Atrium: 'Invoices, service-charge statements, formal tenancy letters and renewal notices — documents a landlord or tenant keeps on file. Email is also the fallback channel when WhatsApp is undelivered.',
+  Vega: 'Engagement letters, invoices, monthly statements and formal opinions — documents a client keeps on file. Email is also the fallback channel when WhatsApp is undelivered.',
+  Komplete: 'Invoices, service-charge statements and formal tenancy letters alongside engagement letters and monthly statements — documents the recipient keeps on file. Email is also the fallback channel when WhatsApp is undelivered.',
+};
+// CONCRETE IMPACT NOTES (owner brief §2): each product states exactly what
+// may be missed or delayed when that channel is opted out of.
+const WHATSAPP_IMPACT: Record<string, string> = {
+  Atrium: 'Without WhatsApp: rent reminders, service-charge updates and maintenance broadcasts fall back to email or in-app only — tenants may see them hours later, and two-way tenant chats (the fastest way to resolve issues) are unavailable.',
+  Vega: 'Without WhatsApp: hearing reminders, court-date alerts and document-signing requests fall back to email or in-app only — clients may see them hours later, and two-way client chats are unavailable.',
+  Komplete: 'Without WhatsApp: rent reminders, service-charge updates, hearing reminders and document-signing requests fall back to email or in-app only — recipients may see them hours later, and two-way chats are unavailable.',
+};
+const EMAIL_IMPACT: Record<string, string> = {
+  Atrium: 'Without Email: invoices, service-charge statements and formal letters can only be delivered in-app — landlords, bank officers and tenants who need documents on file may never receive them, and WhatsApp fallback delivery is unavailable.',
+  Vega: 'Without Email: invoices, statements and formal letters can only be delivered in-app — clients, registries and counsel who need documents on file may never receive them, and WhatsApp fallback delivery is unavailable.',
+  Komplete: 'Without Email: invoices, statements and formal letters can only be delivered in-app — recipients who need documents on file may never receive them, and WhatsApp fallback delivery is unavailable.',
+};
 
 interface OnboardingWizardProps {
   onComplete: () => void;
@@ -148,8 +182,15 @@ const PlanCard: React.FC<{
           </div>
         )}
 
-        {/* Features — scrollable if tall */}
+        {/* Features — scrollable if tall. 2026-11-23: the no-repetition
+            model — the tier below rides wholesale via baseLine ("Everything
+            in Growth, plus:") and the bullets list only what this tier adds. */}
         <ul className="space-y-1.5 flex-grow overflow-y-auto custom-scrollbar text-left pr-1" style={{ maxHeight: '180px' }}>
+          {tier.baseLine && (
+            <li className="text-2xs font-black text-slate-900 dark:text-white leading-snug pb-1.5 border-b border-slate-100 dark:border-zinc-700">
+              {tier.baseLine}
+            </li>
+          )}
           {tier.features.map((f, i) => (
             <li key={i} className="text-2xs text-slate-500 font-medium flex items-start gap-1.5 leading-snug">
               <CheckIcon className="w-3 h-3 text-emerald-500 mt-0.5 flex-shrink-0" />
@@ -206,7 +247,13 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
     // Resuming a wizard that already created the firm → skip workspace/plan.
     return (currentUser?.firmId && readWizardFlag()) ? 3 : 1;
   });
-  const [mode, setMode] = useState<'create' | 'join'>('create');
+  // 2026-11-24 — COLLEAGUE INVITE: a join link shared by a chambers
+  // colleague or co-counsel (/signup?invite=INV-1234, parked in Signup)
+  // opens the wizard directly on "Join Existing" with the code prefilled —
+  // the invited lawyer never types the code. The parked value survives
+  // wizard re-mounts in the same tab (read, not take) and is cleared on a
+  // SUCCESSFUL join below.
+  const [mode, setMode] = useState<'create' | 'join'>(() => (readPendingInviteCode() ? 'join' : 'create'));
   const [firmName, setFirmName] = useState('');
   // TASK 54: userProduct is null when absent/corrupted — the 'legal' fallback
   // here predates the incident and only fires for records with NO product.
@@ -220,7 +267,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
   // the cheapest tier and keeps the trial button visible. Either way the
   // first thing a free-first user sees is now the most affordable option.
   const [selectedTierId, setSelectedTierId] = useState<TierId>('Core');
-  const [inviteCode, setInviteCode] = useState('');
+  const [inviteCode, setInviteCode] = useState(() => readPendingInviteCode() || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDataMigration, setIsDataMigration] = useState(false);
   // R12 FIX (overlap bug): the "What's included" expansion is now React state
@@ -243,15 +290,28 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
   // invite code on Step 4 even before DataProvider has finished syncing).
   const [createdFirmId, setCreatedFirmId] = useState<string | null>(null);
   // Communication channel intent — recorded to firmDetails.settings on Step 5.
-  const [useWhatsapp, setUseWhatsapp] = useState<boolean | null>(null);
-  const [useEmail, setUseEmail] = useState<boolean | null>(null);
+  // CHANNEL DEFAULTS (owner brief §2, 2026-12-16): Email is the STANDARD
+  // channel and arrives PRE-SELECTED (true); WhatsApp is an explicit OPT-IN
+  // (false until the user adds it). The old `null` tri-state forced every
+  // user to answer two questions before the Next button unlocked.
+  const [useWhatsapp, setUseWhatsapp] = useState<boolean>(false);
+  const [useEmail, setUseEmail] = useState<boolean>(true);
   // "Will anyone else be working in this workspace?" (Step 5)
   const [willInviteTeam, setWillInviteTeam] = useState<boolean | null>(null);
+  // NON-BLOCKING COMPLETION: isSavingFinal now only covers the fast
+  // firm-settings write — blueprint seeding runs in the background after
+  // onComplete() (see startBlueprintInBackground / setupProgress.ts).
   const [isSavingFinal, setIsSavingFinal] = useState(false);
-  // ROUND 9 — live setup-stage label while the practice blueprint is being
-  // applied on wizard completion ("Setting up contact types… (4/9)") so the
-  // user sees what is actually happening instead of a frozen spinner.
-  const [setupStageLabel, setSetupStageLabel] = useState<string | null>(null);
+
+  // ── VERTICAL POSITIONING FIX (owner brief §1, 2026-12-16) ──────────
+  // The wizard's scroll container kept the PREVIOUS step's scroll offset
+  // when the user advanced — Step 3 ("What kind of properties do you
+  // manage?") opened PARTWAY DOWN the page instead of cleanly at the top.
+  // Reset the scroll to the top on every step change.
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [step]);
 
   // ── PRACTICE PROFILE (Step 3) ─────────────────────────────────────────
   // "What kind of practice are you running?" — captures the practice-type
@@ -367,6 +427,9 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
     try {
       const fid = await joinFirm(cleanCode);
       if (fid) {
+        // 2026-11-24: the colleague-invite parking is consumed on a
+        // successful join so a later wizard re-run never re-joins.
+        takePendingInviteCode();
         setTimeout(() => window.location.reload(), 800);
       } else {
         throw new Error('Invalid Invite Code or Firm not found.');
@@ -448,28 +511,34 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
   }, [blueprint, isAtrium, product, portfolioTypes, focusAreas, practiceAreas]);
 
   /**
-   * Apply the practice blueprint, then prune the generic seeded
+   * NON-BLOCKING BLUEPRINT (owner brief §4, 2026-12-16): apply the practice
+   * blueprint in the BACKGROUND, then prune the generic seeded
    * contact/document categories that the curated profile does not use
    * (WIZARD-ONLY — this runs seconds after createFirm, so nothing can
    * reference the seeded rows yet; the Settings modal never prunes).
-   * Returns true when the blueprint was applied (created or merged > 0).
+   *
+   * The old flow AWAITED this whole routine (dozens of sequential addItem
+   * mutations) before the user could enter the workspace — up to a minute
+   * of "Configuring your workspace…". Now the user enters immediately and
+   * progress surfaces through the SetupProgressIndicator pill.
    */
-  const applyBlueprint = async (): Promise<boolean> => {
-    if (!lookupFirmId) return false;
+  const startBlueprintInBackground = () => {
+    if (!lookupFirmId) return;
     const hasSelection =
       practiceAreas.length > 0 || portfolioTypes.length > 0 || focusAreas.length > 0;
-    if (!blueprintPlan || !hasSelection) return false;
-    try {
-      const res = await blueprint.applyPlan(blueprintPlan, lookupFirmId, (p) => {
-        setSetupStageLabel(
-          p.completed
-            ? 'Finishing up…'
-            : p.total > 0
-              ? `${p.label} (${p.done}/${p.total})`
-              : p.label,
-        );
+    if (!blueprintPlan || !hasSelection) return;
+    // Capture everything the background task needs NOW. The wizard unmounts
+    // the moment onComplete() lands; closures over the DataActions, the
+    // blueprint engine and the stock-row snapshot keep working afterwards.
+    const plan = blueprintPlan;
+    const firmId = lookupFirmId;
+    const applyPlan = blueprint.applyPlan;
+    const stockContacts = ((appState as any).contactCategories || []) as any[];
+    const stockDocs = ((appState as any).documentCategories || []) as any[];
+    runSetupInBackground(async (report) => {
+      const res = await applyPlan(plan, firmId, (p) => {
+        report(p.completed ? 'Finishing up…' : p.label, p.done, p.total);
       });
-      const applied = res.created + res.merged > 0;
 
       // PRUNE: remove seeded (isSystem) contact/document categories the
       // curated plan does NOT contain. The plan's items cover both "new"
@@ -477,20 +546,20 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
       // absent from the plan is a stock default the profile doesn't want
       // — e.g. "Court Staff"/"Judiciary" for a property manager.
       const planContacts = new Set(
-        blueprintPlan.items
+        plan.items
           .filter(i => i.table === 'contactCategories')
           .map(i => (i.label || '').trim().toLowerCase()),
       );
       const planDocs = new Set(
-        blueprintPlan.items
+        plan.items
           .filter(i => i.table === 'documentCategories')
           .map(i => (i.label || '').trim().toLowerCase()),
       );
       const prunable: { table: string; id: string; name: string }[] = [
-        ...((appState as any).contactCategories || [])
+        ...stockContacts
           .filter((c: any) => c.isSystem === true && !planContacts.has(String(c.name || '').trim().toLowerCase()))
           .map((c: any) => ({ table: 'contactCategories', id: c.id, name: c.name })),
-        ...((appState as any).documentCategories || [])
+        ...stockDocs
           .filter((d: any) => d.isSystem === true && !planDocs.has(String(d.name || '').trim().toLowerCase()))
           .map((d: any) => ({ table: 'documentCategories', id: d.id, name: d.name })),
       ];
@@ -501,8 +570,8 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
         } catch { /* non-blocking — a leftover stock row is cosmetic */ }
       }
 
-      if (applied) {
-        const c = blueprintPlan.counts;
+      if (res.created + res.merged > 0) {
+        const c = plan.counts;
         addToast?.(
           `Workspace pre-configured: ${c.matterTypes} matter types (${c.subCategories} sub-categories), ${c.contactTypes} contact types, ${c.documentCategories} document folders, ${c.checklists} checklists, ${c.documentTemplates} document templates.`,
           { type: 'success', duration: 8000 },
@@ -511,13 +580,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
       if (res.errors.length > 0) {
         console.warn('[OnboardingWizard] blueprint apply errors:', res.errors);
       }
-      return applied;
-    } catch (e) {
-      // Non-blocking: the firm can always apply the blueprint later from
-      // Settings → Firm Configuration (the checklist links there too).
-      console.warn('[OnboardingWizard] blueprint apply failed:', e);
-      return false;
-    }
+    });
   };
 
   // Step 5 handler — persists the communication channel intent AND the
@@ -543,10 +606,14 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
   // than perpetually incomplete.
   const handleCompleteWizard = async () => {
     setIsSavingFinal(true);
-    // PRACTICE BLUEPRINT: apply BEFORE the firm-settings save so the
-    // blueprintAppliedAt flag (which the Getting-Started checklist reads)
-    // can be persisted in the same single write. Non-blocking on failure.
-    const blueprintApplied = await applyBlueprint();
+    // NON-BLOCKING COMPLETION (owner brief §4, 2026-12-16): only the FAST
+    // firm-settings write is awaited. The heavy practice-blueprint seeding
+    // (contact types, folders, checklists, templates — dozens of mutations)
+    // runs in the BACKGROUND after the user has entered the workspace.
+    // The old flow awaited the whole blueprint first — up to a minute of
+    // "Configuring your workspace…" before the app was usable.
+    const hasBlueprintSelection =
+      practiceAreas.length > 0 || portfolioTypes.length > 0 || focusAreas.length > 0;
     try {
       if (handleUpdateFirmDetails && lookupFirmId) {
         const now = Date.now();
@@ -567,10 +634,13 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
             completedAt: new Date().toISOString(),
             // Blueprint applied by the Practice Profile Engine — the Getting
             // Started checklist's "Pre-configure your practice/portfolio"
-            // item reads this flag (getGettingStartedChecklist). If this run
-            // didn't apply anything, preserve any earlier applied timestamp
-            // (resumed wizard / idempotent re-run) instead of wiping it.
-            blueprintAppliedAt: blueprintApplied
+            // item reads this flag (getGettingStartedChecklist). The blueprint
+            // now runs in the BACKGROUND (after this write), so we stamp
+            // OPTIMISTICALLY when a profile selection exists — the apply is
+            // additive + idempotent and re-runnable from Settings → Firm
+            // Configuration. If this run didn't select a profile, preserve
+            // any earlier applied timestamp (resumed wizard / re-run).
+            blueprintAppliedAt: hasBlueprintSelection && blueprintPlan
               ? new Date().toISOString()
               : (firmBasicInfo as any)?.practiceProfile?.blueprintAppliedAt,
           },
@@ -617,7 +687,11 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
         ...(legalEntityType === 'Other' ? { legalEntityCustom } : {}),
       });
       setIsSavingFinal(false);
+      // ENTER THE WORKSPACE NOW — the blueprint seeding continues in the
+      // background under the SetupProgressIndicator pill (owner brief §4:
+      // "Let the user enter the workspace immediately").
       onComplete();
+      startBlueprintInBackground();
     }
   };
 
@@ -633,9 +707,12 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
   };
 
   return (
-    <div className="flex flex-col items-center h-full w-full bg-white overflow-y-auto scroll-smooth py-20 px-6">
+    <div ref={scrollContainerRef} className="flex flex-col items-center h-full w-full bg-white overflow-y-auto scroll-smooth py-10 sm:py-12 px-6">
       {/* Force light theme — onboarding should always be white with green PracticePro branding,
-          regardless of system dark mode preference. */}
+          regardless of system dark mode preference. VERTICAL POSITIONING FIX (owner brief §1):
+          py-20 pushed the first heading ~80px+ down so steps appeared mid-page; py-10/12
+          starts each step cleanly near the top of the viewport, and the scroll-to-top
+          effect above resets any offset left by the previous step. */}
       {/* SETUP WIZARD EXTENSION: hide the Sign Out button once the firm has
           been created (Steps 3-5) — signing out mid-wizard would lose the
           freshly-created firm's local state and confuse the user. */}
@@ -790,11 +867,15 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               </p>
             </div>
 
-            {/* Product switcher — only if no product was pre-selected from signup */}
+            {/* Product switcher — only if no product was pre-selected from
+                signup (a legacy/no-product account). 2026-11-25: Vega and
+                Atrium only — Komplete is never a choice during initial
+                signup/onboarding; it is reached later (the Vega page's
+                "Explore Komplete" bundle cross-sell or an in-app upgrade). */}
             {!userProduct && (
               <div className="flex justify-center gap-3">
-                {(['legal', 'property', 'unified'] as ProductMode[]).map(p => {
-                  const name = p === 'legal' ? 'Vega' : p === 'property' ? 'Atrium' : 'Komplete';
+                {(['legal', 'property'] as ProductMode[]).map(p => {
+                  const name = p === 'legal' ? 'Vega' : 'Atrium';
                   const active = product === p;
                   return (
                     <button key={p} onClick={() => setProduct(p)} className={`px-5 py-2 text-2xs font-black uppercase tracking-widest rounded-full border-2 transition-all ${active ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30 text-primary-700 ' : 'border-slate-200  text-slate-400 hover:border-slate-300'}`}>
@@ -1025,7 +1106,21 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                     variant="bare"
                     onClick={() => {
                       if (isFreeTier) { setPaymentAction(null); handleCreate(false); }
-                      else { setPaymentAction('pay_now'); setShowPaymentModal(true); }
+                      else {
+                        // P0 AUDIT FIX (2026-12-10): the paid-tier flow previously
+                        // opened the payment modal BEFORE the firm existed and passed
+                        // NO subscriptionContext — so the confirm step was never
+                        // offered and the modal dead-ended on bank instructions with
+                        // no way to record the payment or continue onboarding.
+                        // Now: create the workspace FIRST (at Core), then open the
+                        // payment modal with a REAL subscription context so
+                        // createSubscriptionRequest writes the pending request row
+                        // (reference PP-{firmId}-…). The wizard advances to Step 3
+                        // underneath the modal; the user completes payment on top.
+                        setPaymentAction('pay_now');
+                        handleCreate(false);
+                        setShowPaymentModal(true);
+                      }
                     }}
                     disabled={isSubmitting || !hasAgreed}
                     className={`w-full py-4 text-white font-black text-xs uppercase tracking-wide-label rounded-2xl shadow-xl justify-center items-center gap-2 transition-all ${isSubmitting || !hasAgreed ? 'bg-slate-200 cursor-not-allowed shadow-none' : 'bg-primary-600 hover:bg-primary-700 shadow-primary-600/20'}`}
@@ -1079,42 +1174,11 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
             })()}
 
             {/* CRO AUDIT FIX (Track A — A3): replaced the stub "Payment Reported"
-                modal with the real PaymentGatewayModal component. Users now see
-                actual bank details, amount, and a generated transaction reference.
-                The modal calls createSubscriptionRequest to write a pending row
-                (no immediate plan flip) — the founder admin or Paystack webhook
-                activates the subscription after verification. */}
-            {paymentAction === 'pay_now' && showPaymentModal && (
-              <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50`}>
-                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-                  <PaymentGatewayModal
-                    amount={(() => {
-                      const isKompleteTier = isKomplete(product);
-                      // CRO AUDIT FIX: Komplete is annual-only at ₦2.5M/yr (no monthly option).
-                      const planPrice = isKompleteTier
-                        ? (tiers.Core?.annualPrice || 0)
-                        : (tiers[selectedTierId]?.[billingCycle === 'annual' ? 'annualPrice' : 'monthlyPrice'] || 0);
-                      return planPrice;
-                    })()}
-                    email={currentUser?.email || ''}
-                    title={`Confirm Plan — ${isKomplete(product) ? 'Komplete' : selectedTierId}`}
-                    description={`${isKomplete(product) ? 'Annual' : (billingCycle === 'annual' ? 'Annual' : 'Monthly')} subscription — ${firmName}`}
-                    forcePracticeProAccount={true}
-                    // No subscriptionContext for onboarding — the firm doesn't exist yet.
-                    // The user pays AFTER workspace creation via the in-app SubscriptionSettings.
-                    // For onboarding, "Confirm Plan" just creates the firm at Core (or trial).
-                    onSuccess={() => {
-                      setShowPaymentModal(false);
-                      // After the user reports payment, create the firm at Core.
-                      // The founder admin will see the pending payment and activate
-                      // the requested plan once verified.
-                      handleCreate(false);
-                    }}
-                    onClose={() => setShowPaymentModal(false)}
-                  />
-                </div>
-              </div>
-            )}
+                modal with the real PaymentGatewayModal component. P0 AUDIT FIX
+                (2026-12-10): this block was MOVED out of the Step 2 conditional so
+                it survives handleCreate advancing the wizard to Step 3, and it now
+                carries a real subscriptionContext (firm created first) so the
+                pending request row is actually written. */}
           </div>
         )}
 
@@ -1136,11 +1200,18 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               </p>
             </div>
 
-            {/* ── State(s) of operation — ALL products ── */}
+            {/* ── State(s) of operation — ALL products ──
+                PROPERTY-SCOPE WORDING (owner brief §1, 2026-12-16): Atrium
+                asks a PROPERTY question (where the property/estate sits;
+                whether they manage or have properties in other states),
+                NOT the legal "Also operate in…" jurisdiction framing —
+                that stays Vega-only. */}
             <div className="max-w-lg mx-auto space-y-4">
               <div>
                 <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
-                  Primary State of Operation
+                  {isAtrium
+                    ? 'Primary State — where your main property or estate is located'
+                    : 'Primary State of Operation'}
                 </label>
                 <select
                   value={primaryState}
@@ -1165,7 +1236,9 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
 
               <div>
                 <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
-                  Also operate in… <span className="normal-case font-medium">(optional — pick all that apply)</span>
+                  {isAtrium
+                    ? <>Do you manage or have properties in other states? <span className="normal-case font-medium">(optional — multi-state portfolio)</span></>
+                    : <>Also operate in… <span className="normal-case font-medium">(optional — pick all that apply)</span></>}
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {NIGERIAN_STATES.filter(s => s.key !== primaryState).slice(0, 12).map(s => (
@@ -1183,7 +1256,9 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 </div>
                 {additionalStates.length > 0 && (
                   <p className="text-2xs text-emerald-600 font-bold mt-2 ml-1">
-                    ✓ Multi-state mode: drafts will switch to the correct state\u2019s rules when a matter or property is located there.
+                    {isAtrium
+                      ? '✓ Multi-state portfolio: rent logic and notices will follow the correct state\u2019s tenancy law for each property.'
+                      : '✓ Multi-state mode: drafts will switch to the correct state\u2019s rules when a matter or property is located there.'}
                   </p>
                 )}
               </div>
@@ -1299,49 +1374,24 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
             clarify the relevance of both, and do NOT ask for their phone
             number, WhatsApp Business API token, or Brevo/Sendgrid API key.
             We record intent only — credentials are configured later in
-            Settings → Integrations. */}
+            Settings → Integrations.
+            OWNER BRIEF §2 (2026-12-16): Email is the STANDARD channel and
+            arrives pre-selected; WhatsApp is an explicit OPT-IN. Each card
+            shows only its OWN product's examples, and a skipped channel
+            carries a concrete impact note (what may be missed/delayed). */}
         {step === 4 && (
           <div className="space-y-6">
             <div className="text-center">
               <h2 className="text-3xl font-bold text-slate-900 tracking-tight">
-                How will you reach {productName === 'Atrium' ? 'tenants' : productName === 'Vega' ? 'clients' : 'clients & tenants'}?
+                How will you reach {productName === 'Atrium' ? 'tenants & residents' : productName === 'Vega' ? 'clients' : 'clients & tenants'}?
               </h2>
               <p className="text-slate-500 mt-2 text-sm font-medium max-w-md mx-auto">
                 Pick the channels you intend to use. You can connect credentials later from <span className="font-bold text-slate-700">Settings → Integrations</span> — we'll send a friendly reminder in 7 days if you haven't.
               </p>
             </div>
 
-            {/* WhatsApp channel card */}
-            <div className={`max-w-md mx-auto p-5 rounded-2xl border-2 transition-all ${useWhatsapp === true ? 'border-emerald-400 bg-emerald-50/40' : useWhatsapp === false ? 'border-slate-100 opacity-60' : 'border-slate-100'}`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <svg className="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.967-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.872.118.571-.085 1.758-.719 2.006-1.413.247-.694.247-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.27 9.27 0 01-4.726-1.293l-.339-.202-3.511.921.938-3.426-.219-.351a9.264 9.264 0 01-1.421-4.951c.002-5.12 4.165-9.282 9.286-9.282 2.481 0 4.811.967 6.563 2.721a9.244 9.244 0 012.72 6.569c-.002 5.118-4.165 9.282-9.286 9.282"/></svg>
-                    <h3 className="text-base font-bold text-slate-900">WhatsApp</h3>
-                  </div>
-                  <p className="text-xs text-slate-500 font-medium leading-relaxed mt-1.5">
-                    {WHATSAPP_RELEVANCE}
-                  </p>
-                </div>
-              </div>
-              <div className="flex gap-2 mt-4">
-                <button
-                  onClick={() => setUseWhatsapp(true)}
-                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${useWhatsapp === true ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
-                >
-                  Yes — I'll use WhatsApp
-                </button>
-                <button
-                  onClick={() => setUseWhatsapp(false)}
-                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${useWhatsapp === false ? 'bg-slate-200 text-slate-700' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
-                >
-                  Not yet
-                </button>
-              </div>
-            </div>
-
-            {/* Email channel card */}
-            <div className={`max-w-md mx-auto p-5 rounded-2xl border-2 transition-all ${useEmail === true ? 'border-blue-400 bg-blue-50/40' : useEmail === false ? 'border-slate-100 opacity-60' : 'border-slate-100'}`}>
+            {/* Email channel card — STANDARD, pre-selected (owner brief §2) */}
+            <div className={`max-w-md mx-auto p-5 rounded-2xl border-2 transition-all ${useEmail ? 'border-blue-400 bg-blue-50/40' : 'border-slate-100 opacity-60'}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
@@ -1349,28 +1399,69 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                     <h3 className="text-base font-bold text-slate-900">Email</h3>
                   </div>
                   <p className="text-xs text-slate-500 font-medium leading-relaxed mt-1.5">
-                    {EMAIL_RELEVANCE}
+                    {EMAIL_RELEVANCE[productName]}
                   </p>
                 </div>
+                <span className="flex-shrink-0 px-2 py-0.5 bg-blue-100 text-blue-700 text-3xs font-black uppercase tracking-widest rounded-full border border-blue-200">Standard — selected</span>
               </div>
               <div className="flex gap-2 mt-4">
                 <button
                   onClick={() => setUseEmail(true)}
-                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${useEmail === true ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
+                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${useEmail ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
                 >
-                  Yes — I'll use Email
+                  {useEmail ? 'Using Email' : 'Use Email'}
                 </button>
                 <button
                   onClick={() => setUseEmail(false)}
-                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${useEmail === false ? 'bg-slate-200 text-slate-700' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
+                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${!useEmail ? 'bg-slate-200 text-slate-700' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
                 >
-                  Not yet
+                  Skip Email
                 </button>
               </div>
+              {!useEmail && (
+                <p className="text-2xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2.5 mt-3 font-semibold leading-relaxed">
+                  {EMAIL_IMPACT[productName]}
+                </p>
+              )}
+            </div>
+
+            {/* WhatsApp channel card — OPT-IN (owner brief §2) */}
+            <div className={`max-w-md mx-auto p-5 rounded-2xl border-2 transition-all ${useWhatsapp ? 'border-emerald-400 bg-emerald-50/40' : 'border-slate-100'}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <svg className="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.967-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.872.118.571-.085 1.758-.719 2.006-1.413.247-.694.247-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.27 9.27 0 01-4.726-1.293l-.339-.202-3.511.921.938-3.426-.219-.351a9.264 9.264 0 01-1.421-4.951c.002-5.12 4.165-9.282 9.286-9.282 2.481 0 4.811.967 6.563 2.721a9.244 9.244 0 012.72 6.569c-.002 5.118-4.165 9.282-9.286 9.282"/></svg>
+                    <h3 className="text-base font-bold text-slate-900">WhatsApp</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 font-medium leading-relaxed mt-1.5">
+                    {WHATSAPP_RELEVANCE[productName]}
+                  </p>
+                </div>
+                <span className="flex-shrink-0 px-2 py-0.5 bg-slate-100 text-slate-500 text-3xs font-black uppercase tracking-widest rounded-full border border-slate-200">Optional — opt in</span>
+              </div>
+              <div className="flex gap-2 mt-4">
+                <button
+                  onClick={() => setUseWhatsapp(true)}
+                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${useWhatsapp ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
+                >
+                  {useWhatsapp ? 'Using WhatsApp' : 'Add WhatsApp'}
+                </button>
+                <button
+                  onClick={() => setUseWhatsapp(false)}
+                  className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-md transition-all ${!useWhatsapp ? 'bg-slate-200 text-slate-700' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}
+                >
+                  Not now
+                </button>
+              </div>
+              {!useWhatsapp && (
+                <p className="text-2xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2.5 mt-3 font-semibold leading-relaxed">
+                  {WHATSAPP_IMPACT[productName]}
+                </p>
+              )}
             </div>
 
             {/* Soft note if both are skipped */}
-            {useWhatsapp === false && useEmail === false && (
+            {!useWhatsapp && !useEmail && (
               <p className="text-center text-2xs text-slate-500 font-medium max-w-md mx-auto">
                 No problem — we'll send in-app notifications only. You can connect WhatsApp and Email anytime from <span className="font-bold text-slate-700">Settings → Integrations</span>.
               </p>
@@ -1379,8 +1470,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
             <div className="max-w-md mx-auto pt-2 space-y-3">
               <button
                 onClick={() => setStep(5)}
-                disabled={useWhatsapp === null || useEmail === null}
-                className="w-full py-4 bg-primary-600 text-white font-black text-xs uppercase tracking-wide-label rounded-2xl shadow-xl shadow-primary-600/20 hover:bg-primary-700 hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50 disabled:translate-y-0 disabled:shadow-none"
+                className="w-full py-4 bg-primary-600 text-white font-black text-xs uppercase tracking-wide-label rounded-2xl shadow-xl shadow-primary-600/20 hover:bg-primary-700 hover:-translate-y-0.5 transition-all active:scale-95"
               >
                 Next: Team Setup
               </button>
@@ -1417,7 +1507,18 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-bold text-slate-900">Yes — invite my team</p>
-                    <p className="text-2xs text-slate-500 font-medium mt-0.5">Lawyers, paralegals, property officers, accountants — anyone who'll work in ${productName}.</p>
+                    {/* ROLE-COPY FIX (owner brief §3, 2026-12-16): the old line
+                        was plain JSX text — the template-literal `${productName}`
+                        rendered LITERALLY ("…work in $Atrium"), and the example
+                        roles were Vega-flavoured on every product. Product-aware
+                        roles + a real {productName} expression now. */}
+                    <p className="text-2xs text-slate-500 font-medium mt-0.5">
+                      {productName === 'Atrium'
+                        ? "Property managers, facility managers, accountants, site supervisors — anyone who'll work in Atrium."
+                        : productName === 'Vega'
+                        ? "Lawyers, paralegals, litigation secretaries, accountants — anyone who'll work in Vega."
+                        : "Lawyers, property managers, facility managers, accountants — anyone who'll work in Komplete."}
+                    </p>
                   </div>
                   {willInviteTeam === true && <CheckIcon className="w-5 h-5 text-primary-600 flex-shrink-0" />}
                 </div>
@@ -1443,11 +1544,13 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               <div className="max-w-md mx-auto p-5 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-2xs font-black text-slate-400 uppercase tracking-widest">Your Workspace Invite Code</p>
+                    <p className="text-2xs font-black text-slate-400 uppercase tracking-widest">Workspace Invite Code</p>
+                    {/* CLEAN COPY (owner brief §3): focused on the one job —
+                        copy & share. */}
                     <p className="text-2xs text-slate-500 font-medium mt-0.5">
                       {willInviteTeam
-                        ? 'Share this code with your team — they enter it on the signup page to join your workspace.'
-                        : 'Save this code in case you want to invite someone later.'}
+                        ? 'Share this code — teammates enter it on the signup page to join.'
+                        : 'Keep this code to invite someone later.'}
                     </p>
                   </div>
                 </div>
@@ -1465,7 +1568,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 </div>
                 {willInviteTeam && (
                   <p className="text-2xs text-slate-500 font-medium leading-relaxed">
-                    Team members join with the role <span className="font-bold">Lawyer</span> by default — you can change roles and permissions from <span className="font-bold">Settings → Team</span> once they're in.
+                    Team members join as <span className="font-bold">{productName === 'Vega' ? 'Lawyers' : 'Team Members'}</span> by default — you can change roles and permissions from <span className="font-bold">Settings → Team</span> once they're in.
                   </p>
                 )}
               </div>
@@ -1556,7 +1659,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 <div className="px-5 py-4 border-b border-slate-50 bg-emerald-50/40">
                   <p className="text-2xs font-black text-emerald-600 uppercase tracking-widest">Workspace Blueprint</p>
                   <p className="text-2xs text-slate-500 font-medium mt-1 leading-relaxed">
-                    When you press finish we pre-configure your workspace — nothing to do manually. You can refine everything later.
+                    When you press finish we pre-configure your workspace in the background — you'll be working right away, nothing to wait for. You can refine everything later.
                   </p>
                   <div className="flex flex-wrap gap-1.5 mt-1.5">
                     {blueprintPlan.counts.matterTypes > 0 && (
@@ -1631,16 +1734,21 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 {isSavingFinal ? (
                   <span className="flex items-center gap-2">
                     <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    {setupStageLabel || 'Configuring your workspace…'}
+                    Entering your workspace…
                   </span>
                 ) : (
                   'Start using ' + productName
                 )}
               </button>
-              {isSavingFinal && (
+              {isSavingFinal ? (
                 <p className="text-center text-2xs text-slate-400 font-medium">
-                  Keep this page open — we are creating your matter types, contact
-                  types, folders and checklists. This usually takes under a minute.
+                  Saving your setup — a moment only. Workspace seeding now runs in
+                  the background after you enter, so you can start working right away.
+                </p>
+              ) : (
+                <p className="text-center text-2xs text-slate-400 font-medium">
+                  You'll enter your workspace right away — we'll finish setting up your
+                  office in the background (a quiet progress note appears at the bottom).
                 </p>
               )}
               <button
@@ -1650,6 +1758,52 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               >
                 ← Back
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── PAYMENT MODAL (hoisted to wizard root) ─────────────────────
+            CRO AUDIT FIX (Track A — A3): replaced the stub "Payment Reported"
+            modal with the real PaymentGatewayModal component. P0 AUDIT FIX
+            (2026-12-10): moved OUT of the Step 2 conditional so it survives
+            handleCreate advancing the wizard to Step 3, and now carries a
+            REAL subscriptionContext — the firm is created BEFORE the modal
+            opens, so createSubscriptionRequest writes the pending request
+            row (reference PP-{firmId}-…) that the founder admin verifies.
+            No immediate plan flip: the founder admin or the Paystack
+            webhook activates the subscription after verification. */}
+        {paymentAction === 'pay_now' && showPaymentModal && (
+          <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50`}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
+              <PaymentGatewayModal
+                amount={(() => {
+                  const isKompleteTier = isKomplete(product);
+                  // CRO AUDIT FIX: Komplete is annual-only at ₦2.5M/yr (no monthly option).
+                  const planPrice = isKompleteTier
+                    ? (tiers.Core?.annualPrice || 0)
+                    : (tiers[selectedTierId]?.[billingCycle === 'annual' ? 'annualPrice' : 'monthlyPrice'] || 0);
+                  return planPrice;
+                })()}
+                email={currentUser?.email || ''}
+                title={`Confirm Plan — ${isKomplete(product) ? 'Komplete' : selectedTierId}`}
+                description={`${isKomplete(product) ? 'Annual' : (billingCycle === 'annual' ? 'Annual' : 'Monthly')} subscription — ${firmName}`}
+                forcePracticeProAccount={true}
+                // P0 AUDIT FIX: real subscription context. The firm was already
+                // created by the Confirm Plan button (handleCreate sets
+                // createdFirmId), so the request row is bound to the firm and
+                // the reference prefix check (PP-{firmId}-) passes server-side.
+                subscriptionContext={{
+                  firmId: createdFirmId || currentUser?.firmId || '',
+                  requestedPlan: isKomplete(product) ? String(SubscriptionPlan.Komplete) : String(tierToSubscriptionPlan[selectedTierId]),
+                  requestedProduct: product === 'property' || product === 'atrium' ? 'property' : product === 'legal' || product === 'vega' ? 'legal' : undefined,
+                  billingInterval: (isKomplete(product) || billingCycle === 'annual') ? 'annual' : 'monthly',
+                }}
+                // P0 AUDIT FIX: the firm already exists — onSuccess only closes.
+                // (The old callback called handleCreate(false) AGAIN, which would
+                // have created a SECOND firm for the same user.)
+                onSuccess={() => setShowPaymentModal(false)}
+                onClose={() => setShowPaymentModal(false)}
+              />
             </div>
           </div>
         )}

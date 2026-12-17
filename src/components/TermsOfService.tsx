@@ -133,6 +133,7 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                     <p>In these Terms, the terms below mean:</p>
                                     <div className="space-y-8 pl-4 border-l-2 border-slate-100">
                                         {isVega && <p><strong>"ALOA"</strong> or <strong>"ALOA™"</strong> means Advanced Legal Office Assistant — the AI agent (powered by Google's Gemini API) for conversation, research, drafting, voice control, and proactive intelligence.</p>}
+                                        {isVega && <p><strong>"ALOA Vox"</strong> or <strong>"Vox"</strong> means the voice-first capture feature of ALOA — speech recording, transcription into the hybrid Legal Pad, and multi-speaker labelling — available on Growth-tier subscriptions and above.</p>}
                                         {isProperty && <p><strong>"ARIA"</strong> or <strong>"ARIA™"</strong> means Asset & Revenue Intelligence Assistant — the AI agent inside Atrium OS that monitors rent collection, resident compliance, and portfolio revenue.</p>}
                                         <p><strong>"AI Agents"</strong> means the AI-powered parts of the Platform: ALOA™/ARIA™ (whichever applies), Jurisdiction Scout, ALDIA, DraftPro, Court Rules Agent, Privacy Shield Agent, and Scale Expert Agent.</p>
                                         <p><strong>"ALDIA"</strong> means Advanced Legal Document Intelligence Agent — summarises documents, analyses risk, extracts metadata, and identifies clauses.</p>
@@ -315,7 +316,7 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                     </ul>
                                     <p>Your consent decision is recorded with a timestamp to your user profile, for audit trail purposes under NDPA 2023 Section 25.</p>
                                     <p>You may withdraw your AI processing consent at any time via the AI Settings panel in your account. Withdrawing consent turns off all AI Agent features for your account.</p>
-                                    <p><strong>AI conversation persistence:</strong> Your interactions with {isVega ? 'ALOA™' : 'ARIA™'} are stored in a database only your firm can see. This keeps conversation context across sessions and improves AI response quality within your firm. These conversations are <strong>not</strong> used to train AI models. You can ask for your AI conversation history to be deleted at any time by contacting your firm administrator or dpo@practicepro.ng.</p>
+                                    <p><strong>AI conversation persistence:</strong> Your interactions with {isVega ? 'ALOA™' : 'ARIA™'} are stored in a database only your firm can see. This keeps conversation context across sessions and improves AI response quality within your firm. These conversations are <strong>not</strong> used to train AI models. You can ask for your AI conversation history to be deleted at any time by contacting your firm administrator or practiceproindex@gmail.com.</p>
                                 </div>
                             </div>
                         </section>
@@ -465,7 +466,7 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                     <ul className="list-disc pl-8 space-y-4">
                                         <li>Not sharing your password with anyone;</li>
                                         <li>Logging out when using shared or public devices; and</li>
-                                        <li>Telling us immediately at dpo@practicepro.ng if you suspect unauthorised access to your account.</li>
+                                        <li>Telling us immediately at practiceproindex@gmail.com if you suspect unauthorised access to your account.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -736,7 +737,7 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                     <p><strong>Company:</strong> PracticePro Systems Limited</p>
                                     <p><strong>Address:</strong> No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria</p>
                                     <p><strong>General enquiries:</strong> <a href="mailto:practiceprosystems@gmail.com" className="text-primary-600 no-underline hover:underline">practiceprosystems@gmail.com</a></p>
-                                    <p><strong>Data protection / privacy:</strong> <a href="mailto:dpo@practicepro.ng" className="text-primary-600 no-underline hover:underline">dpo@practicepro.ng</a></p>
+                                    <p><strong>Data protection / privacy:</strong> <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 no-underline hover:underline">practiceproindex@gmail.com</a></p>
                                 </div>
                                 <p>We aim to respond to all formal notices and complaints within 5 business days.</p>
                             </div>
@@ -764,6 +765,61 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                 <div id="23-5" className="space-y-8">
                                     <h3 className="text-xl font-bold">23.5 Portal access as a privilege</h3>
                                     <p>Access to the Portal is granted at the discretion of the User's {isVega ? 'legal service provider' : 'property manager'} and PracticePro. Portal access may be suspended or terminated in line with the Portal Terms and Section 18 of these Terms.</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* 2026-12-15 (owner brief): HSE & physical security,
+                            per-estate licensing, and product scope /
+                            platform disclaimer — the operating documentation
+                            clauses. Written against what SHIPS, nothing
+                            aspirational. */}
+                        <section id="section-24" className="mb-20">
+                            <h2 className="text-3xl font-bold mb-8 transition-colors">24. Health, Safety &amp; Physical Security (HSE)</h2>
+                            <div className="space-y-8">
+                                <div id="24-1" className="space-y-8">
+                                    <h3 className="text-xl font-bold">24.1 Operational safety responsibilities</h3>
+                                    <p>Where you use the Platform to manage physical estates, the Operational tools (duty matrices, cadence checklists, maintenance and security workflows) support your own health, safety and environment obligations — fire equipment readiness, emergency drills, electrical and fuel safety, perimeter and access readiness, and incident logging. You remain responsible for operating your estate in compliance with all applicable safety laws and standards.</p>
+                                </div>
+                                <div id="24-2" className="space-y-8">
+                                    <h3 className="text-xl font-bold">24.2 Hazard and incident reporting</h3>
+                                    <p>Reports, tickets and logs you record (including gatehouse and security logs) are your operational records. Log hazards and incidents promptly and accurately; the Platform retains them per Section 7 of the Privacy Policy and your configured retention window.</p>
+                                </div>
+                                <div id="24-3" className="space-y-8">
+                                    <h3 className="text-xl font-bold">24.3 No replacement of statutory or emergency services</h3>
+                                    <p>The Platform is a management tool. It does not replace statutory or emergency services, and it does not constitute professional safety, engineering, structural, electrical or fire-protection inspection or certification. Where a certification or inspection is required by law or prudent practice, obtain it from a qualified professional.</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section id="section-25" className="mb-20">
+                            <h2 className="text-3xl font-bold mb-8 transition-colors">25. Multi-Estate &amp; Per-Estate Licensing</h2>
+                            <div className="space-y-8">
+                                <div id="25-1" className="space-y-8">
+                                    <h3 className="text-xl font-bold">25.1 Flat per-estate scoping</h3>
+                                    <p>Each estate (property) you deploy is licensed individually at a flat per-estate rate, regardless of how many residents use it — whether one resident or one thousand. Resident count never changes what a deployment costs.</p>
+                                </div>
+                                <div id="25-2" className="space-y-8">
+                                    <h3 className="text-xl font-bold">25.2 One estate, one license — no cross-estate stretching</h3>
+                                    <p>A single estate's license never extends to any other estate. Activating an additional estate requires its own per-estate entitlement and billing. Cross-estate bundling, shared credentials to reach an unbilled estate, or any arrangement that lets one estate's deployment carry another is a material breach of these Terms.</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section id="section-26" className="mb-20">
+                            <h2 className="text-3xl font-bold mb-8 transition-colors">26. Product Scope, Role Boundaries &amp; Platform Disclaimer</h2>
+                            <div className="space-y-8">
+                                <div id="26-1" className="space-y-8">
+                                    <h3 className="text-xl font-bold">26.1 Product boundaries</h3>
+                                    <p>PracticePro ships as Vega (legal practice management), Atrium (property/estate management) and Komplete (the combined bundle). Features are scoped to their product: legal-only capabilities (for example voice capture in court mode, legal research panes) do not appear in a standalone Atrium account, and deep estate operations belong to Atrium (Komplete carries a balanced property bridge for real-estate lawyers without the full day-to-day estate-operations surface).</p>
+                                </div>
+                                <div id="26-2" className="space-y-8">
+                                    <h3 className="text-xl font-bold">26.2 Co-equal operational roles</h3>
+                                    <p>Where you run shared peer operating roles, the Platform treats Property Management and Facilities Management as co-equal domain leads — neither ranks above the other. Sensitive actions (operating-model changes, financial and security settings) are audit-logged with actor, timestamp and estate scope.</p>
+                                </div>
+                                <div id="26-3" className="space-y-8">
+                                    <h3 className="text-xl font-bold">26.3 General operational tooling disclaimer</h3>
+                                    <p>The Platform is operational tooling: checklists, matrices, logs, messaging and records. It is not legal, engineering, accounting or safety advice, and it does not supervise your staff or vendors. The judgments, approvals and communications that make your practice or estate run remain yours.</p>
                                 </div>
                             </div>
                         </section>

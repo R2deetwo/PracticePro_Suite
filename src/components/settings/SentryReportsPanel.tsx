@@ -21,11 +21,12 @@
  * ui-primitives ratchet stays held.
  */
 import React, { useMemo, useState } from 'react';
-import { useQuery, useMutation } from 'convex/react';
+import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { Button, Input, Select } from '../ui';
 import { useAuth } from '../../contexts/AuthContext';
-import { GateIcon, SearchIcon, ClockIcon, UserIcon, MapPinIcon } from '../../constants';
+import { SearchIcon, ClockIcon, UserIcon, MapPinIcon } from '../../constants';
+import { useGatehouseProperties } from '../../hooks/useGatehouseProperties';
 
 type ReportKind = 'daily' | 'onsite' | 'historical' | 'security';
 
@@ -61,11 +62,11 @@ export const SentryReportsPanel: React.FC = () => {
     const [pulling, setPulling] = useState(false);
     const [lastPulledAt, setLastPulledAt] = useState<number | null>(null);
 
-    // Estate picker (same minimal public directory the gatehouse uses)
-    const properties = useQuery(
-        api.visitorManagement.getGatekeeperProperties,
-        firmId ? { firmId } : 'skip'
-    );
+    // Estate picker (same minimal public directory the gatehouse uses).
+    // ROUND 20: the directory is a mutation now (its throttle writes,
+    // which a read-only query can never do) — loaded once via the
+    // shared hook instead of useQuery.
+    const properties = useGatehouseProperties(firmId);
 
     // ─── The four pulls (mutations: each writes its audit row first) ────
     const pullDaily = useMutation(api.visitorManagement.getSentryDailyReport);
@@ -113,16 +114,11 @@ export const SentryReportsPanel: React.FC = () => {
     ];
 
     return (
-        <div className="bg-white dark:bg-zinc-800 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-zinc-700">
-            <div className="flex items-center gap-3 mb-2">
-                <div className="w-10 h-10 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg flex items-center justify-center">
-                    <GateIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div>
-                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">Sentry Reports</h2>
-                    <p className="text-2xs text-slate-500 dark:text-zinc-400">Daily logs · on-site · historical access · denied entries and rejected passes</p>
-                </div>
-            </div>
+        // The Security & Access page mounts this panel inside a
+        // DisclosureGroup accordion (owner brief 2026-12-15: actionable
+        // sections first, each collapsible) — the accordion header carries
+        // the title, so the panel renders its controls and results only.
+        <div>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mb-4 leading-relaxed">
                 Each pull is authenticated, firm-scoped, and audit-logged before the data is
                 returned (who pulled what, when, at what scope). Nothing here is reachable

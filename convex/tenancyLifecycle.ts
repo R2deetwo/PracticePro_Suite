@@ -48,6 +48,7 @@ import { requireStaffCaller } from "./callerAuth";
 import { createUnitResolver, ResolvedUnitRef } from "./unitLookup";
 import { assertNonNegativeAmount, roundMoney } from "./moneyUtils";
 import { isActiveFinancialRecord } from "./financialIntegrity";
+import { dispatchWorkflowEvent } from "./workflowEvents";
 
 const RENT_FREQUENCIES = ["Annually", "Bi-Annually", "Quarterly", "Monthly"];
 const END_REASONS = ["move_out", "terminated", "other"];
@@ -559,6 +560,30 @@ export const allocateTenant = mutation({
       `Tenancy recorded: ${name} allocated to ${snap.unitLabel} (lease from ${start}${end ? ` to ${end}` : ""}).`
     );
 
+    // Workflow Intelligence: a tenancy allocation is a recorded lifecycle
+    // event (execution-history ledger; rules once the tenancy_allocated
+    // trigger ships). Previously tenancy transitions fired NOTHING outside
+    // the property timeline. Non-blocking.
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId,
+        type: "tenancy_allocated",
+        entityType: "tenancy",
+        entityId: String(tenancyId),
+        title: `${name} — ${snap.unitLabel}`,
+        detail: "Tenancy allocated",
+        meta: { unitKey, unitLabel: snap.unitLabel, tenantName: name, startDate: start, endDate: end ?? null },
+        ruleEvent: {
+          triggerType: "tenancy_allocated",
+          value: "any",
+          entityId: String(tenancyId),
+          tenancy: { unitKey, unitLabel: snap.unitLabel, tenantName: name, propertyName: ref.label || null },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[tenancyLifecycle] allocated event dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { tenancyId, unitKey, replayed: false as const };
   },
 });
@@ -749,6 +774,27 @@ export const renewTenancy = mutation({
       }
     }
 
+    // Workflow Intelligence: recorded lifecycle event (see allocateTenant).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId,
+        type: "tenancy_renewed",
+        entityType: "tenancy",
+        entityId: String(newId),
+        title: `${t.tenantName || "Resident"} — ${t.unitName || "Unit"}`,
+        detail: "Lease renewed",
+        meta: { previousTenancyId: String(t._id), startDate: start, endDate: end ?? null },
+        ruleEvent: {
+          triggerType: "tenancy_renewed",
+          value: "any",
+          entityId: String(newId),
+          tenancy: { unitKey: t.unitKey || null, unitLabel: t.unitName || null, tenantName: t.tenantName || null },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[tenancyLifecycle] renewed event dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { oldTenancyId: String(t._id), tenancyId: String(newId) };
   },
 });
@@ -810,6 +856,32 @@ export const endTenancy = mutation({
           `Tenancy ended (${String(args.endReason).replace("_", " ")}): ${t.tenantName || "the resident"} left ${t.unitName || "the unit"} (effective ${end}). Payment and ledger history preserved.`
         );
       }
+    }
+
+    // Workflow Intelligence: recorded lifecycle event (see allocateTenant).
+    try {
+      await dispatchWorkflowEvent(ctx, {
+        firmId,
+        type: "tenancy_ended",
+        entityType: "tenancy",
+        entityId: String(t._id),
+        title: `${t.tenantName || "Resident"} — ${t.unitName || "Unit"}`,
+        detail: `Tenancy ended (${String(args.endReason).replace("_", " ")})`,
+        meta: { endReason: String(args.endReason), endedAt: end },
+        ruleEvent: {
+          triggerType: "tenancy_ended",
+          value: String(args.endReason || "any"),
+          entityId: String(t._id),
+          tenancy: {
+            unitKey: t.unitKey || null,
+            unitLabel: t.unitName || null,
+            tenantName: t.tenantName || null,
+            endReason: String(args.endReason || ""),
+          },
+        },
+      });
+    } catch (evtErr: any) {
+      console.warn("[tenancyLifecycle] ended event dispatch failed (non-blocking):", evtErr?.message);
     }
 
     return { tenancyId: String(t._id), unitVacated: vacate };

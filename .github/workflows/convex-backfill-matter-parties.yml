@@ -1,0 +1,54 @@
+# Runs the D6 parties backfill on the Convex production deployment.
+#
+# ROUND 2 (D6, 2026-12-10): matters.parties is now a TYPED field (the
+# LitigationParty validator — the narrow). The backfill is the MIGRATE step
+# of the widen→migrate→narrow recipe: it rewrites every stored parties array
+# LENIENTLY into the typed shape (legacy junk coerced, unfixable rows
+# dropped-and-counted, never invented).
+#
+# Safe to re-run: rows whose content is already the normalized shape are
+# never rewritten (the key-sorted stableStringify stability check) — running
+# it twice migrates zero the second time. batch_size bounds one invocation's
+# sweep (default 5000); re-run until migrated === 0 for a full sweep.
+
+name: Convex Backfill Matter Parties (D6)
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: 'Max matters swept per invocation (re-run until migrated is 0)'
+        type: number
+        default: 5000
+
+concurrency:
+  group: convex-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run backfillMatterParties mutation
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+        run: |
+          echo "Running parties backfill (batchSize=${BATCH_SIZE}) against production deployment gregarious-malamute-537"
+          npx convex run litigationParties:backfillMatterParties "{\"batchSize\":${BATCH_SIZE}}"

@@ -2,12 +2,14 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { useMutation, useConvex, useQuery } from 'convex/react';
+import { useMutation, useConvex, useQuery, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { translateError } from '../../utils/errorTranslator';
 import { MSG_TYPE_LABELS } from '../../utils/messageTypes';
 import { FirmTemplateMapping, TemplateVarField } from '../../utils/deliveryErrors';
 import { RefreshCw, Send, Trash2 } from 'lucide-react';
+// ROUND 54 (WhatsApp pipeline): ui/ primitives (ADR-0004 — no raw buttons).
+import { Button } from '../ui';
 
 const WhatsAppIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -17,21 +19,47 @@ const WhatsAppIcon = ({ className = "w-4 h-4" }) => (
 
 // Message types that make sense to map to a WhatsApp template. `custom` is
 // excluded — a custom message has no stable content to map variables to.
+// The Vega (legal practice) types (2026-11-24) ride the same registry:
+// their templates are created on the platform WABA by createVegaTemplates
+// and auto-mapped like the Atrium ones. court_reminder is already a live
+// server flow (proactive.ts schedules it for matters with a hearing date).
 const MAPPABLE_TYPES = [
   'rent_reminder', 'late_notice', 'payment_receipt', 'service_charge_alert',
   'access_restriction', 'penalty_notice', 'lease_renewal', 'welcome_note',
   'promotion', 'vendor_update', 'general_announcement', 'maintenance_update',
+  // Vega (legal):
+  'court_reminder', 'invoice_reminder', 'document_ready',
+  'appointment_reminder', 'engagement_followup',
+  // VMS (2026-11-24 gap set): the server's TYPE_KEYWORDS/auto-mapper has
+  // carried visitor_pass since the gap templates landed — the manual
+  // mapping editor here omitted it, hiding a live mappable type from
+  // the settings UI.
+  'visitor_pass',
 ] as const;
 
 const VAR_FIELD_LABELS: Record<string, string> = {
-  tenantName: 'Tenant name',
-  amount: 'Rent amount',
+  tenantName: 'Tenant / client name',
+  amount: 'Amount',
   totalPayable: 'Total payable',
   serviceCharge: 'Service charge',
   address: 'Unit / address',
   firmName: 'Firm name',
   dueDate: 'Due date',
   messageText: 'Message text',
+  // Payment slots (2026-11-24) — filled at send time with the firm's
+  // DEFAULT bank account from Settings → Financial Configuration.
+  bankName: 'Bank name (firm default account)',
+  accountName: 'Account name (firm default account)',
+  accountNumber: 'Account number (firm default account)',
+  paymentKind: 'Payment kind (rent / service charge / invoice)',
+  daysOverdue: 'Days overdue',
+  // VMS visitor-pass fields (2026-11-24 gap set) — the visitorManagement
+  // fallback fills these for the visitor_pass template.
+  visitorName: 'Visitor name',
+  estateName: 'Estate name',
+  tokenCode: 'Visitor code',
+  visitDate: 'Visit date',
+  validUntil: 'Valid until',
 };
 
 const LANGUAGES = ['en', 'en_US', 'en_GB', 'fr', 'pt_BR', 'es', 'hi', 'id', 'pt'];
@@ -74,6 +102,27 @@ const IntegrationSettings: React.FC = () => {
   ) ?? undefined) as FirmTemplateMapping[] | undefined;
   const saveMapping = useMutation(api.whatsappTemplates.saveWhatsAppTemplateMapping);
   const deleteMapping = useMutation(api.whatsappTemplates.deleteWhatsAppTemplateMapping);
+  // ROUND 54 (WhatsApp pipeline): the typed template registry's live status
+  // (the six canonical templates + the firm's Meta approval state) + the
+  // authed creation wrapper (createTemplatesAdmin set: 'registry').
+  const registryStatus = useQuery(
+    api.whatsappTemplateRegistry.getRegistryStatus,
+    authArgs ?? 'skip'
+  );
+  const createRegistryTemplates = useAction(api.whatsappTemplates.createTemplatesAdmin);
+  const [creatingRegistry, setCreatingRegistry] = useState(false);
+  // ── ROUND 55 (owner report 2026-12-08): the create/sync flows give CLEAR
+  // progress + completion feedback — a visible CREATING… phase (never a
+  // hang or ambiguity), per-template outcome lines, an automatic refresh
+  // sync after creation, and a final summary that says exactly what
+  // happened (created · already present · failed + the refreshed approval
+  // state).
+  const [registryCreateState, setRegistryCreateState] = useState<{
+    phase: 'creating' | 'done' | 'error';
+    title: string;
+    lines: string[];
+    summary: string;
+  } | null>(null);
   // Connection snapshot: the REAL sending number + WABA, verified live from
   // the gateway at the last sync (replaces the placeholder inputs).
   const waSettings = useQuery(
@@ -115,6 +164,48 @@ const IntegrationSettings: React.FC = () => {
       addToast(translateError(e, "save settings"), { type: 'error' });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  // ── ROUND 55: ONE shared creation runner for the registry set, the
+  // missing-coverage set, and the visitor_pass resubmit — inline progress,
+  // per-template outcome lines, auto re-sync, completion summary.
+  const runTemplateCreation = async (opts: { set: 'registry' | 'coverage' | 'gaps'; names?: string; title: string }) => {
+    if (!authArgs) { addToast('Sign in to create templates.', { type: 'error' }); return; }
+    setCreatingRegistry(true);
+    setRegistryCreateState({ phase: 'creating', title: opts.title, lines: [], summary: '' });
+    try {
+      const res: any = await createRegistryTemplates({ ...authArgs, set: opts.set, ...(opts.names ? { names: opts.names.split(',').map((n) => n.trim()).filter(Boolean) } : {}) });
+      const results: any[] = res?.results || [];
+      const lines = results.map((r) => `${r.name}: ${String(r.outcome).toUpperCase()}${r.status ? ` · ${r.status}` : ''}${r.error ? ` — ${String(r.error).slice(0, 110)}` : ''}`);
+      const created = results.filter((r) => r.outcome === 'created').length;
+      const exists = results.filter((r) => r.outcome === 'exists').length;
+      const failed = results.filter((r) => r.outcome === 'failed').length;
+      // Auto-refresh from Meta so the approval table reflects what was just
+      // created — no hanging ambiguity about what to do next.
+      let syncNote = '';
+      let syncErr = '';
+      try {
+        const sres: any = await convex.action(api.whatsappTemplates.syncWhatsAppTemplates, authArgs);
+        if (sres?.success) {
+          const approved = (sres.templates || []).filter((t: any) => String(t.status).toUpperCase() === 'APPROVED').length;
+          const autoNote = sres.autoMappedCount ? ` · ${sres.autoMappedCount} message type(s) auto-mapped` : '';
+          syncNote = ` Registry refreshed: ${(sres.templates || []).length} template(s) synced — ${approved} approved${autoNote}.`;
+        } else syncErr = String(sres?.error || 'sync failed');
+      } catch (e: any) { syncErr = translateError(e, 'sync templates'); }
+      setRegistryCreateState({
+        phase: 'done',
+        title: opts.title,
+        lines,
+        summary: `${created} created · ${exists} already present${failed ? ` · ${failed} failed` : ''}.${syncNote}${syncErr ? ` (refresh sync failed: ${syncErr} — press "Sync from Meta")` : ''}`,
+      });
+      addToast(`${opts.title}: ${created} created, ${exists} already present${failed ? `, ${failed} failed` : ''}.`, { type: failed ? 'warning' : 'success', duration: 7000 });
+    } catch (e: any) {
+      const msg = translateError(e, 'create templates');
+      setRegistryCreateState({ phase: 'error', title: opts.title, lines: [], summary: msg });
+      addToast(msg, { type: 'error' });
+    } finally {
+      setCreatingRegistry(false);
     }
   };
 
@@ -236,10 +327,22 @@ const IntegrationSettings: React.FC = () => {
     try {
       const tpl = selectedTemplateFor(type);
       const varCount = tpl?.variableCount ?? edit.varOrder.length;
+      // The firm's DEFAULT bank account (isDefault first, then the first
+      // listed) — exactly what the server injects at send time, so the
+      // test send shows a recipient-true preview. When the firm has NOT
+      // set an account, the same "contact the office" copy the server
+      // would send fills the slots — the test is honest about that too.
+      const firmAccounts = coreState.firmDetails?.bankAccounts || [];
+      const defaultAccount = firmAccounts.find((a: any) => a?.isDefault) || firmAccounts[0] || null;
       const sample: Record<string, string> = {
         tenantName: 'Chigozie', amount: '1,400,000', totalPayable: '1,780,000',
         serviceCharge: '40,000', address: 'Unit 1', firmName: coreState.firmDetails?.name || 'Management',
         dueDate: '01/10/2026', messageText: 'This is a test message.',
+        bankName: defaultAccount?.bankName || 'Not yet set',
+        accountName: defaultAccount?.accountName || 'Please contact the office',
+        accountNumber: defaultAccount?.accountNumber || 'for transfer details',
+        paymentKind: 'payment',
+        daysOverdue: '7',
       };
       const vars = edit.varOrder.slice(0, Math.max(varCount, 0)).map((f) => sample[f] ?? '');
       const res = await convex.action(api.whatsappTemplates.testWhatsAppTemplate, {
@@ -428,6 +531,93 @@ const IntegrationSettings: React.FC = () => {
             </div>
           )}
 
+          {/* ─── ROUND 54 (WhatsApp pipeline): the TYPED TEMPLATE REGISTRY ──
+              The six canonical templates with their ordered parameters and
+              the firm's LIVE Meta status. Unapproved/missing templates are
+              the APPROVAL TABLE — an unapproved template NEVER sends (the
+              24h-window fallback needs an approved copy), so these rows are
+              the admin's to-do. */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h4 className="text-xs font-black text-slate-500 uppercase tracking-widest">Template registry (6 canonical templates)</h4>
+              <Button
+                variant="bare"
+                disabled={creatingRegistry || !authArgs}
+                onClick={() => { void runTemplateCreation({ set: 'registry', title: 'Registry templates' }); }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                icon={RefreshCw}
+              >
+                {creatingRegistry && registryCreateState?.phase === 'creating' ? 'Creating…' : 'Create registry templates'}
+              </Button>
+            </div>
+            {registryCreateState && (
+              <div className={`p-3 rounded-lg border text-xs leading-relaxed ${
+                registryCreateState.phase === 'creating'
+                  ? 'border-sky-800/60 bg-sky-950/20 text-sky-300'
+                  : registryCreateState.phase === 'error'
+                    ? 'border-rose-800/60 bg-rose-950/20 text-rose-300'
+                    : 'border-emerald-800/60 bg-emerald-950/20 text-emerald-300'}`}>
+                <p className="font-black uppercase tracking-widest text-2xs mb-1 flex items-center gap-2">
+                  {registryCreateState.phase === 'creating' && <RefreshCw className="w-3 h-3 animate-spin" />}
+                  {registryCreateState.phase === 'creating' ? 'CREATING…' : `${registryCreateState.title} — done`}
+                </p>
+                {registryCreateState.phase === 'creating' && (
+                  <p className="text-2xs opacity-80">Submitting the template set to Meta and refreshing the registry — this takes a few seconds. You will see a per-template summary here.</p>
+                )}
+                {registryCreateState.phase !== 'creating' && (
+                  <>
+                    {registryCreateState.lines.length > 0 && (
+                      <ul className="space-y-0.5 my-1.5 font-mono text-2xs">
+                        {registryCreateState.lines.map((l, i) => <li key={i}>{l}</li>)}
+                      </ul>
+                    )}
+                    <p className="text-2xs opacity-90">{registryCreateState.summary}</p>
+                  </>
+                )}
+              </div>
+            )}
+            {registryStatus === undefined ? (
+              <div className="text-xs text-slate-500 py-2">Loading the registry…</div>
+            ) : (
+              <div className="space-y-2">
+                {registryStatus.map((entry: any) => {
+                  const approved = entry.status === 'APPROVED';
+                  return (
+                    <div
+                      key={entry.key}
+                      className={`p-3 rounded-lg border ${
+                        approved
+                          ? 'bg-slate-100 dark:bg-zinc-800/40 border-slate-200 dark:border-zinc-800'
+                          : 'bg-amber-50/70 dark:bg-amber-900/10 border border-amber-300 dark:border-amber-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white font-mono">{entry.name}</span>
+                        <span className={`text-2xs font-black uppercase px-1.5 py-0.5 rounded ${
+                          approved ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                          : entry.status === 'MISSING' ? 'bg-rose-500/20 text-rose-500'
+                          : 'bg-amber-500/20 text-amber-600 dark:text-amber-400'}`}>
+                          {entry.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">{entry.purpose}</p>
+                      <p className="text-2xs text-sky-600 dark:text-sky-400 mt-1 font-mono">
+                        {entry.orderedParams.map((p: string, i: number) => `{{${i + 1}}}:${p}`).join('  ')}
+                      </p>
+                      {!approved && (
+                        <p className="text-2xs text-amber-700 dark:text-amber-400 mt-1.5 leading-relaxed">
+                          {entry.status === 'MISSING'
+                            ? 'Not created yet — press "Create registry templates", then approve it in WhatsApp Manager.'
+                            : `Awaiting Meta approval (${entry.status}) — open WhatsApp Business Manager → Message Templates and approve "${entry.name}" (${entry.language}). Unapproved templates never send.`}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* ─── Message-type mappings ─────────────────────────────────── */}
           <div className="space-y-3">
             <h4 className="text-xs font-black text-slate-500 uppercase tracking-widest">Message-type mappings</h4>
@@ -478,6 +668,7 @@ const IntegrationSettings: React.FC = () => {
                             <span className="font-mono text-slate-700 dark:text-zinc-300 font-normal normal-case tracking-normal">{healthy}/{MAPPABLE_TYPES.length} automation types send-ready</span>
                         </p>
                         {issues.length > 0 ? (
+                            <>
                             <ul className="space-y-1">
                                 {issues.map(r => (
                                     <li key={r.type} className="text-2xs leading-snug flex gap-1.5">
@@ -490,6 +681,34 @@ const IntegrationSettings: React.FC = () => {
                                     </li>
                                 ))}
                             </ul>
+                            {/* ── ROUND 55 (owner report 2026-12-08): no more
+                                dangling unmapped entries — the coverage set
+                                (rent/late/service-charge/access/penalty/
+                                welcome/promotion/vendor templates) is created
+                                right here, auto-mapped by the refresh sync. */}
+                            <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-amber-900/40">
+                                <Button
+                                    variant="bare"
+                                    onClick={() => { void runTemplateCreation({ set: 'coverage', title: 'Missing coverage templates' }); }}
+                                    disabled={creatingRegistry || !authArgs}
+                                    className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white transition-colors"
+                                >{creatingRegistry ? 'Working…' : 'Create missing templates'}</Button>
+                                {(() => {
+                                    const vp = issues.find((r) => r.type === 'visitor_pass');
+                                    if (!vp) return null;
+                                    return (
+                                        <Button
+                                            variant="bare"
+                                            onClick={() => { void runTemplateCreation({ set: 'gaps', names: 'visitor_pass', title: 'Visitor pass template' }); }}
+                                            disabled={creatingRegistry || !authArgs}
+                                            className="px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white transition-colors"
+                                            title="Meta REJECTED the first visitor_pass cut (code-style wording read as AUTHENTICATION). This re-submits the reworked 'pass number' body for review — Meta evaluates edited templates again."
+                                        >Resubmit visitor pass</Button>
+                                    );
+                                })()}
+                                <span className="text-2xs text-slate-500">creation + refresh sync + auto-mapping run together — the summary appears above</span>
+                            </div>
+                            </>
                         ) : (
                             <p className="text-2xs text-emerald-300/80">Every mapped template is approved and resolves by exact name + language. Re-sync after approving new templates in Meta.</p>
                         )}

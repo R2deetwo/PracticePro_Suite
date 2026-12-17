@@ -46,8 +46,6 @@ export const AboutSection: React.FC<{ onContactSales: () => void }> = ({ onConta
     // copy (the old single-block reveal read as bland).
     const leftRef = useScrollReveal<HTMLDivElement>();
     const cardRef = useScrollReveal<HTMLDivElement>();
-    // R33: cache-busted like every landing asset (VITE_BUILD_SHA).
-    const buildSha = (import.meta as any).env?.VITE_BUILD_SHA || Date.now();
     return (
         <section id="about" className="py-16 sm:py-24" style={{ background: 'var(--color-paper)' }}>
             <div className="container mx-auto px-4 sm:px-6 lg:px-8">
@@ -74,31 +72,58 @@ export const AboutSection: React.FC<{ onContactSales: () => void }> = ({ onConta
                                 business needs something that doesn&apos;t exist yet, we build that too.
                             </p>
                     </div>
-                    {/* R33: the people — the team's photograph above the
-                        record. Selling to real people starts with showing
-                        them. Scrim caption composed ON the image (the
-                        Atrium hero's legibility treatment, not decoration). */}
+                    {/* Lagos identity card — brand-tinted architectural visual.
+                        Replaces the former team photograph (removed per owner
+                        direction: no stock/unaffiliated people presented as
+                        staff). Keeps the same visual slot and scrim treatment. */}
                     <div ref={cardRef} className="w9-reveal flex flex-col" style={{ '--w9-d': '420ms' } as React.CSSProperties}>
                         <div className="relative rounded-2xl overflow-hidden border border-slate-200 shadow-sm mb-6">
-                            <img
-                                src={`/assets/landing/people/hub-team.jpg?v=${buildSha}`}
-                                alt="The PracticePro Systems team collaborating around a table in the Lagos office"
-                                loading="lazy"
-                                decoding="async"
-                                className="w-full h-64 sm:h-72 object-cover"
-                            />
-                            {/* Photographic scrim — legibility, never decoration */}
+                            {/* Lagos skyline — inline SVG, no external asset needed */}
+                            <div className="w-full h-64 sm:h-72 bg-gradient-to-br from-slate-900 via-primary-900 to-emerald-900 flex items-end overflow-hidden">
+                                <svg
+                                    viewBox="0 0 800 320"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    preserveAspectRatio="xMidYMax meet"
+                                    className="w-full absolute inset-0 h-full object-cover opacity-40"
+                                    aria-hidden="true"
+                                >
+                                    {/* Skyline silhouette — stylised Lagos high-rises */}
+                                    <rect x="30"  y="140" width="40"  height="180" fill="currentColor" className="text-emerald-400"/>
+                                    <rect x="35"  y="100" width="30"  height="40"  fill="currentColor" className="text-emerald-400"/>
+                                    <rect x="80"  y="80"  width="55"  height="240" fill="currentColor" className="text-primary-400"/>
+                                    <rect x="88"  y="40"  width="10"  height="40"  fill="currentColor" className="text-primary-300"/>
+                                    <rect x="145" y="110" width="45"  height="210" fill="currentColor" className="text-emerald-500"/>
+                                    <rect x="200" y="60"  width="70"  height="260" fill="currentColor" className="text-primary-500"/>
+                                    <rect x="215" y="20"  width="12"  height="40"  fill="currentColor" className="text-primary-300"/>
+                                    <rect x="280" y="120" width="38"  height="200" fill="currentColor" className="text-slate-400"/>
+                                    <rect x="328" y="90"  width="52"  height="230" fill="currentColor" className="text-emerald-400"/>
+                                    <rect x="390" y="50"  width="65"  height="270" fill="currentColor" className="text-primary-400"/>
+                                    <rect x="400" y="10"  width="10"  height="40"  fill="currentColor" className="text-primary-300"/>
+                                    <rect x="465" y="130" width="40"  height="190" fill="currentColor" className="text-slate-400"/>
+                                    <rect x="515" y="70"  width="58"  height="250" fill="currentColor" className="text-emerald-500"/>
+                                    <rect x="583" y="100" width="45"  height="220" fill="currentColor" className="text-primary-400"/>
+                                    <rect x="638" y="140" width="35"  height="180" fill="currentColor" className="text-slate-400"/>
+                                    <rect x="683" y="80"  width="60"  height="240" fill="currentColor" className="text-emerald-400"/>
+                                    <rect x="693" y="40"  width="10"  height="40"  fill="currentColor" className="text-primary-300"/>
+                                    <rect x="753" y="120" width="47"  height="200" fill="currentColor" className="text-primary-500"/>
+                                    {/* Waterline */}
+                                    <rect x="0" y="300" width="800" height="20" fill="currentColor" className="text-primary-900" opacity="0.5"/>
+                                </svg>
+                                {/* Subtle grid overlay — product-craft texture */}
+                                <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,0.1) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.1) 1px,transparent 1px)', backgroundSize: '40px 40px' }} />
+                            </div>
+                            {/* Scrim — same legibility treatment as the former photo */}
                             <div
-                                className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-5 pt-14"
+                                className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5 pt-14"
                                 aria-hidden="true"
                             />
                             <div className="absolute inset-x-0 bottom-0 p-5">
                                 <p className="text-white text-sm font-bold tracking-tight">
-                                    The team in Lagos
+                                    Built in Lagos, Nigeria
                                 </p>
                                 <p className="text-white/85 text-xs leading-relaxed mt-1">
-                                    Design, engineering and support — the people your business
-                                    will actually work with.
+                                    Software that runs real legal and property operations —
+                                    built, operated and improved in Lagos every working day.
                                 </p>
                             </div>
                         </div>

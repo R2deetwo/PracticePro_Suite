@@ -11,6 +11,9 @@ const Type = {
     NUMBER: 'NUMBER' as GeminiType.NUMBER,
     OBJECT: 'OBJECT' as GeminiType.OBJECT,
     ARRAY: 'ARRAY' as GeminiType.ARRAY,
+    // PHASE C: the engines' tools carry boolean flags (death-sentence
+    // exception, immovable-sale, stamp/seal/NIN records).
+    BOOLEAN: 'BOOLEAN' as GeminiType.BOOLEAN,
 };
 import { AppState, User, HistoryEntry, AloaMessage, Matter, TaskStatus, MatterStatus, FirmDetails, SubscriptionPlan, FirmActivity, FileDetails, Lead, Contact, WorkflowDefinition, ArchivedItem, InvoiceLineItem, BankAccount, InvoiceStatus, AttorneyNote, Email, Property, IntakeFormTemplate, AutomationRule, TaskPriority, ExternalCounselInvite, ResearchNotebook, StudioAnalysisResult, AriaChatContext, AiSettings } from '../types';
 import { SignerContext } from '../contexts/ProductContext';
@@ -23,6 +26,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import { processAttachments } from '../utils/attachmentProcessor';
 import { buildJurisdictionContextBlock, buildJurisdictionalReasoning } from '../utils/jurisdictionConfig';
+import { bearerStorageKey } from '../utils/authStorage';
 
 const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || "https://gregarious-malamute-537.convex.cloud";
 const convex = new ConvexHttpClient(CONVEX_URL);
@@ -31,8 +35,8 @@ const convex = new ConvexHttpClient(CONVEX_URL);
 // bearer (same gate as /ai/stream). Shared read helper — never stored,
 // never logged.
 const readSessionBearer = (): string | undefined =>
-    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('practicepro_session_bearer'))
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('practicepro_session_bearer'))
+    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(bearerStorageKey()))
+    || (typeof localStorage !== 'undefined' && localStorage.getItem(bearerStorageKey()))
     || undefined;
 
 export enum ModalType {
@@ -77,17 +81,17 @@ export const tools: FunctionDeclaration[] = [
     },
     {
         name: "create_event",
-        description: "Opens the New Event/Meeting form. Extract details like title, date, time, matterId, type, etc. ONLY call this when the user actually asks to schedule something — never for greetings or small talk.",
+        description: "Opens the New Event/Meeting form. Extract details like title, date, time, matterId, type, etc. ONLY call this when the user actually asks to schedule something — never for greetings or small talk. TITLE RULE (Nigerian litigation practice): a court/hearing event title is matter-anchored — '<Client / Party / Matter name> — <Proceeding>' (e.g. 'Femi Owolabi & Rashid — Arraignment'), never a vague 'Adjourned — ...' title; the adjournment goes in the description as 'Matter adjourned to <Weekday, DD Month YYYY>'. Represent parties with the actual counsel's name (never 'represented by us') and name opposing counsel when stated.",
         parameters: {
             type: Type.OBJECT,
             properties: {
-                title: { type: Type.STRING },
+                title: { type: Type.STRING, description: "Matter-anchored title for court events: '<Client/Party/Matter name> — <Proceeding>'" },
                 date: { type: Type.STRING, description: "ISO Date string" },
                 time: { type: Type.STRING },
                 matterId: { type: Type.STRING },
-                type: { type: Type.STRING, enum: ["Court Hearing", "Meeting", "Deadline", "Task"] },
+                type: { type: Type.STRING, enum: ["Court Hearing", "Meeting", "Deadline", "Task"], description: "Court appearances (hearing, mention, arraignment, trial, adjourned date) are 'Court Hearing'" },
                 location: { type: Type.STRING },
-                description: { type: Type.STRING }
+                description: { type: Type.STRING, description: "Concise action summary; include 'Matter adjourned to <Weekday, DD Month YYYY>' when a date was adjourned" }
             }
         }
     },
@@ -245,6 +249,18 @@ export const tools: FunctionDeclaration[] = [
         }
     },
     {
+        name: "get_workflow_history",
+        description: "Reads a matter's LIVE orchestration history from the firm's workflow event ledger — every recorded lifecycle transition in order: matter created, stage moves (with the exact stages), task completions, documents uploaded, lead conversion, closure/reopening/archiving, invoices issued. Use this when the user asks 'what has happened on this matter?', 'when did we last act on it?', 'what is the story so far?', 'has this matter gone quiet?', or 'walk me through the timeline'. Requires the matter's ID (resolve it first with query_firm_data category='matters'). Every entry you cite MUST come from this tool's results — never invent dates or stages. This is also the right tool BEFORE recommending next steps on a matter: the recent transitions show what has actually been done, not just what the dashboard snapshot shows.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                matterId: { type: Type.STRING, description: "The matter's ID (from query_firm_data). Never guess it." },
+                limit: { type: Type.NUMBER, description: "Optional max entries (default 30, max 100)." }
+            },
+            required: ["matterId"]
+        }
+    },
+    {
         name: "query_financials",
         description: "Reads the firm's REAL financial books — live, server-computed figures for the whole portfolio (property management firms). Use this whenever the user asks about money: income or revenue ('how much have we collected?'), rent owed or arrears ('who owes rent?', 'who is behind on service charge?', 'how old are the debts?'), the rent roll ('what's the rent on each unit?'), collections by category, revenue by type, payment history, month-vs-month comparison ('are we doing better than last month?'), or a specific resident's bill statement ('what does Adaeze owe?', 'show me the bill for unit B2'). Report names: 'overview' (headline cash-flow + collections + service-charge outstanding + queues), 'arrears_aging' (who owes, bucketed 0-30/31-60/61-90/90+ days), 'rent_roll' (every unit with rent/lease state), 'collections' (service-charge collections by category), 'revenue_by_type', 'payment_history', 'period_comparison' (this month vs previous), 'resident_bill' (one resident's full statement — requires unitId; find it first with query_firm_data category='properties'). EVERY figure you quote MUST come from this tool's results — never compute, estimate or recall amounts yourself.",
         parameters: {
@@ -260,6 +276,14 @@ export const tools: FunctionDeclaration[] = [
                 tenantUserId: { type: Type.STRING, description: "Optional: the resident's user ID, when known." }
             },
             required: ["report"]
+        }
+    },
+    {
+        name: "tax_compliance_preflight",
+        description: "Checks only tax-record completeness for the active firm: missing profile fields, unverified configured rules, and the number of ledger entries marked for review. Use when asked whether tax records have missing TINs, supporting evidence, or outstanding review flags. This tool does NOT calculate tax, determine legal treatment, approve credits, infer statutory rates, or confirm a tax liability. Never do tax math yourself; present only its returned counts and flags.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {},
         }
     },
     {
@@ -379,6 +403,133 @@ export const tools: FunctionDeclaration[] = [
     }
 ];
 
+// ─── PHASE C (ALOA audit §6/§174) — THE FIVE LEGAL ENGINES AS TOOLS ──────
+// Deterministic, citation-carrying, pure — the model CALLS them and quotes
+// their output, exactly like run_legal_compliance_check. Until now these
+// tested library surfaces had zero production consumers (dead code per the
+// audit); the tool layer + the ASSISTANT_ENGINE_ACCESS gate below make
+// them live for ALOA surfaces only (ARIA's map entry forbids every one of
+// these engine paths — property surfaces never see them).
+export const legalEngineToolDeclarations: FunctionDeclaration[] = [
+    {
+        name: "check_sc_filing_window",
+        description: "Supreme Court Order 4 Rule 15 filing-window ladder (2024 Rules): computes WHERE a process sits in the prescribed window plus the three automatic extension windows, and whether the time is spent (foreclosed) — with the exact rule text. Call this when a Supreme Court process is late or near its deadline; NEVER guess the window math yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                prescribedPeriodDays: { type: Type.NUMBER, description: "The rule-prescribed filing window for this process, in whole days." },
+                originalDueDate: { type: Type.STRING, description: "ISO date (YYYY-MM-DD) of the ORIGINAL last day of the prescribed window." },
+                extensionsUsed: { type: Type.NUMBER, description: "How many of the three automatic windows are already spent: 0, 1, 2 or 3." },
+                appealAgainstDeathSentence: { type: Type.BOOLEAN, description: "True when the appeal is against a death sentence (the sole statutory exception)." },
+            },
+            required: ["prescribedPeriodDays", "originalDueDate", "extensionsUsed"],
+        },
+    },
+    {
+        name: "compute_frep_timeline",
+        description: "Fundamental Rights (Enforcement Procedure) Rules 2009 urgent-track calendar: every step from the filing (and service) date with due dates, the service window and the limitation exemption — citations included. Call this whenever a FREP/ fundamental-rights matter is filed or time-sensitive; never compute the urgent-track deadlines yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                filingDate: { type: Type.STRING, description: "ISO date (YYYY-MM-DD) the fundamental-rights action was filed." },
+                servedOn: { type: Type.STRING, description: "ISO date (YYYY-MM-DD) the process was served, if different from filing." },
+            },
+            required: ["filingDate"],
+        },
+    },
+    {
+        name: "plan_enforcement",
+        description: "Sheriffs and Civil Process Act enforcement chains — step-by-step plans with forms, due dates and the statutory gates: garnishee (Form 25/26, 14-day service gate before the order-absolute hearing), writ of FiFa (attachment → 14-day sale notice → 21-day absolute-sale window for immovables), committal (Form 48 → Form 49 with the strict TWO-CLEAR-DAYS gate). Call this before advising any execution step; never estimate the chain yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                kind: { type: Type.STRING, enum: ["garnishee", "fifa", "committal"], description: "The enforcement route." },
+                nisiServedOn: { type: Type.STRING, description: "Garnishee: ISO date the order nisi was served on the garnishee." },
+                attachedOn: { type: Type.STRING, description: "FiFa: ISO date the sheriff attached (levied on) the goods." },
+                immovable: { type: Type.BOOLEAN, description: "FiFa: true when the sale is against immovable property (21-day absolute-sale window applies)." },
+                form48ServedOn: { type: Type.STRING, description: "Committal: ISO date Form 48 (order with penal notice) was served." },
+                form49ServedOn: { type: Type.STRING, description: "Committal: ISO date Form 49 (notice of the committal application) was served, if it has been." },
+            },
+            required: ["kind"],
+        },
+    },
+    {
+        name: "compute_post_judgment_interest",
+        description: "Post-judgment interest at the statutory 10% per annum (FCT HC Order 39 Rule 4), pro-rated by days and computed in exact kobo integers. Call this instead of doing any interest arithmetic yourself — money is never estimated.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                judgmentDebtNaira: { type: Type.NUMBER, description: "The judgment debt in naira (whole naira; converted to exact kobo internally)." },
+                days: { type: Type.NUMBER, description: "Whole days from the judgment date to the payment/valuation date." },
+            },
+            required: ["judgmentDebtNaira", "days"],
+        },
+    },
+    {
+        name: "strip_argumentative_content",
+        description: "Evidence Act affidavit gate: scans draft affidavit text and strips argumentative/subjective content the Evidence Act forbids, returning the cleaned text plus what was removed and why (s.115 hearsay discipline, s.119(5) alteration jurat awareness). Call this BEFORE presenting any affidavit draft; never edit the deponent's facts yourself.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                text: { type: Type.STRING, description: "The draft affidavit body text to scan." },
+            },
+            required: ["text"],
+        },
+    },
+    {
+        name: "check_lawyer_filing_readiness",
+        description: "Filing-readiness gate for one lawyer: NBA stamp & seal, NIN and CPD checks with rule citations — readyToFiling is true only when every hard blocker passes. Call this before telling counsel a process is ready to file.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                lawyerName: { type: Type.STRING, description: "The lawyer's full name." },
+                hasStampAndSeal: { type: Type.BOOLEAN, description: "Does the firm hold the lawyer's NBA stamp & seal on record?" },
+                hasNinOnFile: { type: Type.BOOLEAN, description: "Is the lawyer's NIN on file?" },
+                cpdHoursThisYear: { type: Type.NUMBER, description: "CPD hours logged in the current professional year (advisory below the 5-hour minimum)." },
+            },
+            required: ["lawyerName", "hasStampAndSeal", "hasNinOnFile", "cpdHoursThisYear"],
+        },
+    },
+];
+
+/** The engine path each legal-engine tool reads — the key into
+ *  ASSISTANT_ENGINE_ACCESS so the map is the ONE live contract. */
+export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
+    check_sc_filing_window: 'src/legal/courtRules.ts',
+    compute_frep_timeline: 'src/legal/frep.ts',
+    plan_enforcement: 'src/legal/enforcement.ts',
+    compute_post_judgment_interest: 'src/legal/enforcement.ts',
+    strip_argumentative_content: 'src/legal/affidavits.ts',
+    check_lawyer_filing_readiness: 'src/legal/ethics.ts',
+};
+
+/**
+ * PHASE C: the payload's tool list, gated by ASSISTANT_ENGINE_ACCESS.
+ * ALOA (legal surfaces) receives the five engines' tools; ARIA (property
+ * surfaces) never does — her map entry forbids every one of these engine
+ * paths. Every gate decision reads the map, never a hand-maintained list.
+ */
+export function buildToolDeclarations(assistantKey: 'aloa' | 'aria'): FunctionDeclaration[] {
+    const access = ASSISTANT_ENGINE_ACCESS[assistantKey];
+    const engines = new Set(access.engines as readonly string[]);
+    const forbidden = new Set(access.forbidden as readonly string[]);
+    const allowed = legalEngineToolDeclarations.filter(tool => {
+        const engine = LEGAL_ENGINE_TOOL_ENGINES[tool.name as string];
+        return engine && engines.has(engine) && !forbidden.has(engine);
+    });
+    return assistantKey === 'aloa'
+        ? [...tools, ...allowed]
+        : tools;
+}
+
+// PHASE C (ALOA audit §6/§174, 2026-12-17): ASSISTANT_ENGINE_ACCESS is
+// now a LIVE contract — the legal-engine tool declarations below are gated
+// by the map (engine path must be in the assistant's engines list and not
+// in its forbidden list), so the five Blueprint engines the audit found
+// dead in production finally have a production consumer, and the map can
+// never silently drift from the payload again (pinned by tests).
+import { ASSISTANT_ENGINE_ACCESS } from '../constants/loadPrompts';
+
 // getSystemInstruction is now imported from AgencyHub;
 
 export const sendMessage = async (
@@ -400,6 +551,12 @@ export const sendMessage = async (
         // TASK 64 — account/tier/onboarding context: product, plan, trial
         // state and remaining Getting Started steps (built in AloaChat).
         accountContext?: string | null;
+        // Workflow Intelligence (2026-12-17): the firm's APPROVED agent
+        // knowledge (convex/knowledgeSystem.getAgentKnowledge →
+        // renderKnowledgeContext), fetched in AloaChat and injected into the
+        // system instruction. Until now only the server drafting pipeline
+        // read the knowledge system — chat ignored it entirely.
+        knowledgeContext?: string | null;
     },
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
     signal?: AbortSignal
@@ -464,7 +621,15 @@ export const sendMessage = async (
         context.proactiveInsights,
         legalKnowledgeContext,
         context.accountContext ?? undefined
-    ) + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`;
+    ); 
+
+    // Workflow Intelligence: approved firm knowledge (authority-ranked,
+    // sanitised server-side) rides AFTER the persona/protocol blocks so it
+    // cannot displace the identity guardrail.
+    const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
+    const systemInstructionWithKnowledge = context.knowledgeContext
+        ? `${systemInstructionBase}\n\n${context.knowledgeContext}`
+        : systemInstructionBase;
 
     // Inject research-mode protocol if applicable
     const researchSuffix = modelPreference === 'research'
@@ -515,6 +680,14 @@ IMPORTANT:
         AI_CONFIG.gemini.defaultModel;
 
     const contents: Content[] = [];
+    // PHASE C: the assistant key drives the tool list through the
+    // ASSISTANT_ENGINE_ACCESS gate — property surfaces never receive the
+    // legal-engine tools (the audit's live-contract fix).
+    const isPropertyViewForTools = ['properties', 'propertyDetail'].includes((context.currentHistoryEntry?.view as string) || '');
+    const isPropertyProductForTools = (context.appState as any)?.firmDetails?.product === 'property'
+        || (context.appState as any)?.firmDetails?.product === 'atrium';
+    const assistantKeyForTools: 'aloa' | 'aria' = (isPropertyViewForTools || isPropertyProductForTools) ? 'aria' : 'aloa';
+    const activeTools = buildToolDeclarations(assistantKeyForTools);
     for (const msg of history) {
         if (msg.role === 'tool' && msg.toolResult) {
             contents.push({
@@ -627,8 +800,8 @@ IMPORTANT:
             try {
                 const directResponse = await providerGenerateContent(providerCfg, modelName, {
                         contents,
-                        systemInstruction: { parts: [{ text: stripPII(systemInstruction + researchSuffix) }] },
-                        tools: [{ functionDeclarations: tools }],
+                        systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
+                        tools: [{ functionDeclarations: activeTools }],
                         generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
                         safetySettings: [
                             { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
@@ -643,6 +816,20 @@ IMPORTANT:
                     const candidate = data?.candidates?.[0];
                     const rawText = candidate?.content?.parts?.find((p: any) => p.text)?.text || '';
                     const functionCalls = candidate?.content?.parts?.filter((p: any) => p.functionCall)?.map((p: any) => p.functionCall) || undefined;
+
+                    // ── 2026-11-20 (ALOA empty-response fix) ── blocked or
+                    // recitation-filtered generations arrive as HTTP 200 with
+                    // EMPTY candidates. Treat as failure → next model on the
+                    // ladder. A silent { text: '' } success is what produced
+                    // "thinking… then nothing" in the chat.
+                    const blockReason: string =
+                        String(data?.promptFeedback?.blockReason || '') ||
+                        String(candidate?.finishReason || '');
+                    if (!rawText && !functionCalls?.length) {
+                        const why = blockReason && blockReason !== 'STOP'
+                            ? ` (${blockReason})` : '';
+                        throw new Error(`The model returned an empty response${why}.`);
+                    }
 
                     // ─── Capture thought_signature ──────────────────────────
                     // Gemini API includes a thoughtSignature in the response
@@ -681,9 +868,19 @@ IMPORTANT:
             const response = await convex.action(api.ai.generateContent, {
                 modelName,
                 contents,
-                systemInstruction: { parts: [{ text: stripPII(systemInstruction + researchSuffix) }] },
-                tools: [{ functionDeclarations: tools }],
+                systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
+                tools: [{ functionDeclarations: activeTools }],
                 generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
+                // 2026-11-20: safety parity with the direct path — the action
+                // forwards these to Google. Without them, default filters
+                // emptied substantive legal answers.
+                safetySettings: [
+                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_NONE" },
+                ],
                 // S2: only the user's OWN key is passed (BYO). Firm keys
                 // resolve server-side — never through this arg again.
                 firmGeminiApiKey: providerCfg?.viaServerProxy ? undefined : clientKey,
@@ -693,6 +890,24 @@ IMPORTANT:
             const candidate = response?.candidates?.[0];
             const rawText = candidate?.content?.parts?.find((p: any) => p.text)?.text || '';
             const functionCalls = candidate?.content?.parts?.filter((p: any) => p.functionCall)?.map((p: any) => p.functionCall) || undefined;
+
+            // ── 2026-11-20 (ALOA empty-response fix) ── a "successful" HTTP
+            // call can still carry NO answer: promptFeedback.blockReason
+            // (prompt blocked before generation) or finishReason SAFETY /
+            // RECITATION / PROHIBITED_CONTENT / EMPTY (generation blocked
+            // mid-flight). Returning that as { text: '' } made AloaChat
+            // silently drop the turn ("thinking ended, no response"). Treat
+            // it as a model failure so the ladder advances / the caller
+            // falls back — and say WHY.
+            const blockReason: string =
+                String(response?.promptFeedback?.blockReason || '') ||
+                String(candidate?.finishReason || '');
+            const blockedEmpty = !rawText && !functionCalls?.length;
+            if (blockedEmpty) {
+                const why = blockReason && blockReason !== 'STOP'
+                    ? ` (${blockReason})` : '';
+                throw new Error(`The model returned an empty response${why}.`);
+            }
 
             // Capture thought_signature (same as direct path above)
             const thoughtPart = candidate?.content?.parts?.find((p: any) => p.thought === true || p.thoughtSignature);
@@ -740,6 +955,12 @@ export const streamMessage = async (
         // TASK 64 — account/tier/onboarding context: product, plan, trial
         // state and remaining Getting Started steps (built in AloaChat).
         accountContext?: string | null;
+        // Workflow Intelligence (2026-12-17): the firm's APPROVED agent
+        // knowledge (convex/knowledgeSystem.getAgentKnowledge →
+        // renderKnowledgeContext), fetched in AloaChat and injected into the
+        // system instruction. Until now only the server drafting pipeline
+        // read the knowledge system — chat ignored it entirely.
+        knowledgeContext?: string | null;
     },
     onChunk: (text: string) => void,
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
@@ -792,7 +1013,15 @@ export const streamMessage = async (
         context.proactiveInsights,
         legalKnowledgeContext,
         context.accountContext ?? undefined
-    ) + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`;
+    ); 
+
+    // Workflow Intelligence: approved firm knowledge (authority-ranked,
+    // sanitised server-side) rides AFTER the persona/protocol blocks so it
+    // cannot displace the identity guardrail.
+    const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
+    const systemInstructionWithKnowledge = context.knowledgeContext
+        ? `${systemInstructionBase}\n\n${context.knowledgeContext}`
+        : systemInstructionBase;
 
     // Inject research-mode protocol (same as sendMessage)
     const researchSuffix = modelPreference === 'research'
@@ -814,6 +1043,14 @@ You are operating in RESEARCH MODE. Apply these rules:
         AI_CONFIG.gemini.defaultModel;
 
     const contents: Content[] = [];
+    // PHASE C: the assistant key drives the tool list through the
+    // ASSISTANT_ENGINE_ACCESS gate — property surfaces never receive the
+    // legal-engine tools (the audit's live-contract fix).
+    const isPropertyViewForTools = ['properties', 'propertyDetail'].includes((context.currentHistoryEntry?.view as string) || '');
+    const isPropertyProductForTools = (context.appState as any)?.firmDetails?.product === 'property'
+        || (context.appState as any)?.firmDetails?.product === 'atrium';
+    const assistantKeyForTools: 'aloa' | 'aria' = (isPropertyViewForTools || isPropertyProductForTools) ? 'aria' : 'aloa';
+    const activeTools = buildToolDeclarations(assistantKeyForTools);
     for (const msg of history) {
         // ── Tool-message support (ported from sendMessage) ─────────────
         // Required now that the stream path also carries tool loops:
@@ -903,10 +1140,10 @@ You are operating in RESEARCH MODE. Apply these rules:
         : preferredModelName;
     const response = await providerStreamGenerateContent(providerCfg, streamModel, {
         contents,
-        systemInstruction: { parts: [{ text: stripPII(systemInstruction + researchSuffix) }] },
+        systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
         // Same tool declarations as sendMessage — the stream is now the
         // primary path for ALL messages, tool-capable or not.
-        tools: [{ functionDeclarations: tools }],
+        tools: [{ functionDeclarations: activeTools }],
         generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
         safetySettings: [
             { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -928,6 +1165,16 @@ You are operating in RESEARCH MODE. Apply these rules:
     let fullText = '';
     const collectedToolCalls: any[] = [];
     let collectedThoughtSignature: string | undefined;
+    // ── 2026-11-20 (ALOA empty-response fix) ──────────────────────────
+    // The reader used to treat ANY well-formed SSE stream as success. A
+    // blocked prompt (promptFeedback.blockReason) or a recitation/safety-
+    // filtered generation (finishReason SAFETY / RECITATION / …) streams
+    // ZERO text parts — streamMessage "succeeded" with an empty string,
+    // AloaChat removed the placeholder bubble and the user saw thinking
+    // end into NOTHING. We now track why the stream ended and THROW on
+    // text-less, tool-less streams so the caller's fallbacks (blocking
+    // call, other ladder models, visible error + Retry) actually fire.
+    let streamBlockReason = '';
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
@@ -946,8 +1193,30 @@ You are operating in RESEARCH MODE. Apply these rules:
             if (!dataStr || dataStr === '[DONE]') continue;
             try {
                 const data = JSON.parse(dataStr);
+                // Prompt-level block: Gemini answers with promptFeedback
+                // instead of candidates. Capture it — no parts will follow.
+                if (data?.promptFeedback?.blockReason) {
+                    streamBlockReason = String(data.promptFeedback.blockReason);
+                }
+                if (data?.error?.message) {
+                    // Provider seam errors surface as error chunks.
+                    streamBlockReason = streamBlockReason || String(data.error.message);
+                }
                 const chunkParts = data?.candidates?.[0]?.content?.parts || [];
+                const chunkFinish = data?.candidates?.[0]?.finishReason;
+                if (chunkFinish && chunkFinish !== 'STOP' && chunkFinish !== 'MAX_TOKENS') {
+                    streamBlockReason = streamBlockReason || String(chunkFinish);
+                }
                 for (const p of chunkParts) {
+                    // Thought parts (thinking models) are internal reasoning —
+                    // never shown, never mixed into the answer text. Only
+                    // their signature is collected for tool-call continuity.
+                    if (p.thought === true) {
+                        if (p.thoughtSignature && !collectedThoughtSignature) {
+                            collectedThoughtSignature = p.thoughtSignature;
+                        }
+                        continue;
+                    }
                     if (p.text) {
                         fullText += p.text;
                         onChunk(p.text);
@@ -961,6 +1230,15 @@ You are operating in RESEARCH MODE. Apply these rules:
                 }
             } catch { /* skip */ }
         }
+    }
+
+    // Empty-stream guard: no text AND no tool calls is a failure, never a
+    // silent success. Throwing lets AloaChat run its fallback chain
+    // (blocking sendMessage → direct conversational retry → visible error
+    // card with a Retry button) instead of vanishing the turn.
+    if (!fullText.trim() && collectedToolCalls.length === 0) {
+        const why = streamBlockReason ? ` (${streamBlockReason})` : '';
+        throw new Error(`The model returned an empty response${why}.`);
     }
 
     const sanitized = validateAIResponse(fullText, agent === 'ARIA');
@@ -1194,9 +1472,9 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
         try {
             const streamUrl = CONVEX_URL.replace('.cloud', '.site') + '/ai/stream';
             // ROUND A (H18): the proxy now requires a session bearer.
-            // The login gateway persists it under 'practicepro_session_bearer'.
-            const streamBearer = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('practicepro_session_bearer'))
-                || (typeof localStorage !== 'undefined' && localStorage.getItem('practicepro_session_bearer'))
+            // The login gateway persists it under bearerStorageKey().
+            const streamBearer = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(bearerStorageKey()))
+                || (typeof localStorage !== 'undefined' && localStorage.getItem(bearerStorageKey()))
                 || undefined;
             const response = await fetch(streamUrl, {
                 method: "POST",
@@ -1566,12 +1844,14 @@ export const transcribeAudio = async (
     const prompt = buildTranscriptionPrompt(domain, options?.continuationTail);
 
     // Models to try in order, sourced from the central registry.
-    // R32: the 2.0 models are retired by Google (404 for new keys) —
-    // the chain now runs 2.5-flash → flash-latest → 3.8-flash.
+    // R32: the 2.0 models are retired by Google (404 for new keys).
+    // 2026-11-18 live probe: flash-latest + 3.8-flash 503 on the free
+    // tier — the chain now runs 2.5-flash → 3.5-flash-lite →
+    // 3-flash-preview (all probe-verified working).
     const modelsToTry = [
         AI_CONFIG.gemini.defaultModel,        // 'gemini-2.5-flash'
-        'gemini-flash-latest',
-        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3-flash-preview',
     ];
     // Deduplicate
     const uniqueModels = [...new Set(modelsToTry)];
@@ -1735,5 +2015,64 @@ Now generate the search query for the context above:`;
         console.warn('[generateResearchQuery] failed:', e.message);
         // Fallback: use the raw context truncated
         return context.substring(0, 120).replace(/\s+/g, ' ').trim();
+    }
+};
+
+// ─── VOICE → DRAFTPRO PIPELINE (owner spec 2026-11-19, §5b) ──────────────────
+
+/**
+ * fillProseSlots — the LLM's ONLY job in the blueprint pipeline: filling the
+ * BOUNDED prose slots of one document. Structure (captions, parties blocks,
+ * jurats, franking) is deterministic code — this call never writes it, and
+ * every fill is validated + citation-scrubbed by the caller (assemble.ts
+ * validateProseFill) before it can reach the AST.
+ *
+ * One batched strict-JSON call per document keeps latency and cost sane for
+ * bundles (motion + affidavit + written address = 3 calls, not ~10).
+ */
+export const fillProseSlots = async (
+    args: {
+        system: string;
+        user: string;
+        apiKey?: string;
+        aiSettings?: AiSettings | null;
+        signal?: AbortSignal;
+    }
+): Promise<Record<string, string>> => {
+    const apiKey = args.apiKey || getGeminiApiKey();
+    if (!apiKey && !args.aiSettings) return {};
+    const controller = args.signal ? undefined : new AbortController();
+    const signal = args.signal || controller?.signal;
+    const timeoutId = setTimeout(() => controller?.abort(), 90_000);
+    try {
+        const providerCfg: ProviderConfig =
+            resolveProvider(args.aiSettings) || { provider: 'gemini', apiKey: apiKey || '' };
+        const model = resolveModelLadder(providerCfg, 'draft')[0] || AI_CONFIG.gemini.defaultModel;
+        const response = await providerGenerateContent(providerCfg, model, {
+            contents: [{ role: 'user', parts: [{ text: args.user }] }],
+            systemInstruction: { parts: [{ text: args.system }] },
+            generationConfig: {
+                temperature: 0.35,
+                maxOutputTokens: 8192,
+                responseMimeType: 'application/json',
+            },
+        }, signal);
+        if (!response.ok) return {};
+        const data = await response.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const first = raw.indexOf('{');
+        const last = raw.lastIndexOf('}');
+        if (first === -1 || last <= first) return {};
+        const parsed = JSON.parse(raw.slice(first, last + 1)) as Record<string, unknown>;
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+        }
+        return out;
+    } catch (e: any) {
+        console.warn('[fillProseSlots] failed:', e?.message || e);
+        return {};
+    } finally {
+        clearTimeout(timeoutId);
     }
 };

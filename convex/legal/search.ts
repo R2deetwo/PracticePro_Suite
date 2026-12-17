@@ -205,9 +205,14 @@ export const hybridSearch = action({
     const top = fused.slice(0, topK);
 
     // ── 5. Hydrate + warnings ───────────────────────────────────────────
-    const hydrated = await ctx.runQuery(internal.legal.search.hydrateChunks, {
+    // Cast pins the element type: hydrateChunks is reached through
+    // internal.legal.search (this same module), and that self-referential
+    // route through the generated api now exceeds TS's inference budget,
+    // degrading `hydrated` to any/{} (TS7006/TS2339). The handler on the
+    // other side returns Array<Doc<"legal_chunks">> — same shape.
+    const hydrated = (await ctx.runQuery(internal.legal.search.hydrateChunks, {
       ids: top.map((t) => t.id),
-    });
+    })) as Array<Doc<"legal_chunks">>;
     const byId = new Map(hydrated.map((c) => [c._id, c]));
     const results = top
       .map((t) => {
@@ -223,6 +228,10 @@ export const hybridSearch = action({
           text: chunk.text,
           citations: chunk.citations,
           warnings: chunk.warnings,
+          // Workstream B (2026-11-24): the chunk-level currency badge the
+          // consumer surfaces (defaults to unverified_archive when absent —
+          // legacy rows until the backfill runs).
+          currencyStatus: chunk.currencyStatus ?? "unverified_archive",
           sourceUrl: chunk.sourceUrl,
           sha256: chunk.rawDocumentHash,
           lastVerifiedAt: chunk.lastVerifiedAt,
@@ -451,6 +460,7 @@ export const searchAsOperator = query({
       heading: r.heading,
       snippet: r.text.slice(0, 240),
       warnings: r.warnings,
+      currencyStatus: r.currencyStatus ?? "unverified_archive",
       sourceUrl: r.sourceUrl,
     }));
   },

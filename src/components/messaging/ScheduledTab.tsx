@@ -39,6 +39,12 @@ import { MSG_TYPE_LABELS } from '../../utils/messageTypes';
 import { isDueNow } from '../../messaging/sections';
 import { renderMergeFields, hasMergeFields, nextRentDueTs, MERGE_FIELD_TAGS } from '../../utils/mergeFields';
 import { AutomationWorkflows } from './AutomationWorkflows';
+import { useIsProperty, useIsUnified } from '../../contexts/ProductContext';
+// 2026-12-17 (owner brief): property automated messages (rent reminders,
+// WhatsApp templates, billing policies) moved here from Financials →
+// "Reminder Rules". Conversations → Scheduled is THE automation area:
+// matter workflows above, property messaging rules below.
+import AutomationCenter from '../atrium/AutomationCenter';
 import { BoltIcon, PauseIcon, PlayIcon, ChevronDownIcon } from './ScheduledTabIcons';
 import { SectionErrorBoundary } from '../ui/SectionErrorBoundary';
 import {
@@ -106,6 +112,12 @@ export const ScheduledTab: React.FC<ScheduledTabProps> = ({ firmId }) => {
   const { coreState } = useCoreState();
   const sessionToken = (bearerToken ?? undefined) || undefined;
   const auth = { userEmail: currentUser?.email, sessionToken };
+  // 2026-12-17: property automated messages (the former Financials →
+  // "Reminder Rules" tab) render below the matter workflows for
+  // property / unified firms only.
+  const stIsProperty = useIsProperty();
+  const stIsUnified = useIsUnified();
+  const showPropertyAutomations = stIsProperty || stIsUnified;
 
   // ── Data ─────────────────────────────────────────────────────────────────
   // Demo sessions (DEV demo mode) have no verified bearer — server-authed
@@ -711,6 +723,20 @@ export const ScheduledTab: React.FC<ScheduledTabProps> = ({ firmId }) => {
 
           {/* ── 1. Automation workflows ── */}
           <AutomationWorkflows firmId={firmId} />
+
+          {/* ── 1b. Property automated messages (2026-12-17 move) ──
+              Rent reminders, WhatsApp/email templates and billing policies.
+              Formerly the Financials → "Reminder Rules" tab; this is the
+              automation home the owner brief asked for. Wrapped in the
+              section boundary so a backend version skew degrades to one
+              card instead of killing the whole tab. */}
+          {showPropertyAutomations && (
+            <SectionErrorBoundary sectionName="Property automated messages">
+              <div className="rounded-lg border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900">
+                <AutomationCenter />
+              </div>
+            </SectionErrorBoundary>
+          )}
 
           {/* ── 2. Live queue (automation dispatches) ── */}
           <section>

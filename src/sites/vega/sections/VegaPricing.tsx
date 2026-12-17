@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PrimaryButton, GhostButton } from '../../shared/ctas';
-import { VEGA_TIERS, formatTierPrice, type TierId } from '../../../constants/tiers';
+import { VEGA_TIERS, formatTierPrice, annualSavingsPct, type TierId } from '../../../constants/tiers';
 
 /**
  * VegaPricing — R56: the light-enterprise pricing band.
@@ -12,9 +12,13 @@ import { VEGA_TIERS, formatTierPrice, type TierId } from '../../../constants/tie
  * the navy border ring.
  *
  * The FAQ band (VegaFAQInk, retired as a standalone section in the R56
- * consolidation) folds in here in compact form — the cost answer carries
- * the 30-day money-back guarantee promise (pinned by refunds.test.ts),
- * the reminder cadence and the security answer.
+ * consolidation) folds in here — expanded 2026-11-22 to nine practical
+ * questions (cost/tiers, onboarding, workflows, data-in, security/NDPA,
+ * exit, support), each grounded in what the system does today (WhatsApp
+ * reminder channel, the ingestion wizard, in-app feedback with replies,
+ * the 60-day export window in the Privacy Policy). The cost answer
+ * carries the 30-day money-back guarantee promise (pinned by
+ * refunds.test.ts).
  */
 
 const ORDER: TierId[] = ['Core', 'Growth', 'Pro', 'Enterprise'];
@@ -22,15 +26,39 @@ const ORDER: TierId[] = ['Core', 'Growth', 'Pro', 'Enterprise'];
 const FAQS = [
     {
         q: 'How much does Vega cost?',
-        a: 'Vega for law firms starts free — the Free plan carries the core practice management. Paid plans start at \u20A645,000/mo (annual saves 20%), and every paid plan includes a 30-day money-back guarantee.',
+        a: 'Vega for law firms starts free — the Free plan carries the core practice management. Paid plans start at \u20A645,000/mo (annual saves 20%), and annual plans include a 30-day money-back guarantee.',
+    },
+    {
+        q: 'What does the free plan include?',
+        a: 'Core practice management for a sole practitioner: up to 10 active matters, 1 GB of case-file storage, legal billing and ledger record-keeping, and the standard DraftPro contract analyzer. Move up as the practice grows.',
+    },
+    {
+        q: 'How long does it take to get started?',
+        a: 'You can be working in the app the same day. Create the firm, open the first matter, and the in-app Getting Started checklist walks documents, billing and team setup step by step. Existing files come along through the matter ingestion wizard — drop your folders and Vega reads them in.',
     },
     {
         q: 'How do court date reminders reach me?',
-        a: 'Automated reminders are sent 7, 3, and 1 day before each hearing to assigned lawyers by email and in-app notification. Client-facing reminders are opt-in per matter.',
+        a: 'On paid plans, automated reminders go out 7, 3, and 1 day before each hearing to the lawyers assigned to the matter, delivered on WhatsApp. Clients are not reminded of court dates — they are sensitive — while client-facing milestones, documents and KYC ride the client portal.',
+    },
+    {
+        q: 'Does Vega handle litigation and transactional work alike?',
+        a: 'Yes. Litigation matters run on court-rule deadlines, the hearing diary, and pleading and motion practice; transactional matters run on preset engagement checklists — CAC incorporation, share-purchase due diligence, Governor\u2019s consent — with deal events and closing dates on the firm calendar.',
+    },
+    {
+        q: 'Can I bring my existing matters and documents?',
+        a: 'Yes. Upload your files — PDF, Word, Excel, images — to each matter\u2019s vault, and the matter ingestion wizard reads dropped folders into matters, parties and documents. Version history starts from the first upload.',
     },
     {
         q: 'Is my data secure?',
-        a: 'Yes — NDPA 2023 compliant, TLS 1.3 in transit, data encrypted at rest, and client data never trains a model.',
+        a: 'Yes — NDPA 2023-aligned safeguards, TLS 1.3 in transit, encryption at rest, firm-level data isolation with role-based access controls, and client data never trains a model. The full commitments are in our Privacy Policy and Terms of Service.',
+    },
+    {
+        q: 'What happens to my data if I leave?',
+        a: 'Your data stays yours. If you close your account you can export it within 60 days; after that it is permanently deleted, except records we are legally required to keep. Data protection questions go to practiceproindex@gmail.com.',
+    },
+    {
+        q: 'How do support and updates work?',
+        a: 'Support runs in-app — send feedback from the app and receive replies — plus email for account and privacy matters (practiceproindex@gmail.com). Product updates arrive continuously, and the Resources page carries the changelog.',
     },
 ];
 
@@ -52,12 +80,11 @@ export const VegaPricing: React.FC<{
             className="py-20 md:py-28 bg-white border-t border-slate-200/70"
         >
             <div className="container mx-auto px-4 sm:px-6 lg:px-8" data-vg-reveal>
-                {/* Section head */}
+                {/* Section head — R80: the eyebrow pill is gone (owner:
+                    "That pill that says plans and add-ons. Let's get rid
+                    of it. I don't like the AI-ness of it."), the heading
+                    leads. */}
                 <div className="max-w-3xl mb-10 md:mb-14">
-                    <p className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 font-mono text-2xs font-medium uppercase tracking-[0.18em] text-indigo-700 mb-6">
-                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-indigo-500" aria-hidden="true" />
-                        Plans & Add-ons
-                    </p>
                     <h2
                         id="vega-pricing-heading"
                         className="font-display text-3xl md:text-4xl lg:text-5xl font-semibold leading-[1.12] tracking-tight text-slate-900 mb-5"
@@ -68,7 +95,7 @@ export const VegaPricing: React.FC<{
                     <p className="text-base md:text-lg leading-[1.75] text-slate-600 max-w-2xl">
                         Every plan carries the core: full practice management, billing, case
                         tracking — and standard AI contract analysis. The Regulatory
-                        Cross-Referencing engine rides with Enterprise, or as an add-on.
+                        Cross-Referencing engine rides with the Enterprise plan.
                     </p>
                 </div>
 
@@ -78,6 +105,17 @@ export const VegaPricing: React.FC<{
                         const t = VEGA_TIERS[id];
                         const { price, per } = formatTierPrice(t, 'monthly');
                         const isReco = !!t.recommended;
+                        // TRS-14: the savings badge is computed from the tier's own
+                        // prices (see annualSavingsPct) — it can no longer drift from
+                        // the matrix, and the Free card no longer claims a discount.
+                        const savingsPct = annualSavingsPct(t);
+                        const badge = id === 'Enterprise'
+                            ? 'Custom — sized to the firm'
+                            : savingsPct
+                                ? `Annual saves ${savingsPct}%`
+                                : t.monthlyPrice === 0
+                                    ? 'Free to start — no annual'
+                                    : 'Billed annually';
                         return (
                             <div key={id} className={isReco ? CARD_RECO : CARD_PLAIN}>
                                 {isReco && (
@@ -91,9 +129,20 @@ export const VegaPricing: React.FC<{
                                     {per && <span className="text-sm text-slate-500 ml-1.5">{per === 'Per Annum' ? '/yr' : per}</span>}
                                 </p>
                                 <p className="font-mono text-2xs tracking-widest text-slate-400 mb-5">
-                                    {id === 'Enterprise' ? 'Custom — sized to the firm' : 'Annual saves 20%'}
+                                    {badge}
                                 </p>
                                 <ul className="space-y-2.5">
+                                    {/* 2026-11-23 (owner direction): the no-repetition
+                                        model — every tier above Free carries the tier
+                                        below it wholesale ("Everything in Growth,
+                                        plus:") and lists ONLY what it adds. No feature
+                                        is repeated across cards (Aloa Vox lives on the
+                                        Pro card alone). */}
+                                    {t.baseLine && (
+                                        <li className="text-sm font-semibold text-slate-900 leading-[1.5] pb-1 border-b border-slate-100">
+                                            {t.baseLine}
+                                        </li>
+                                    )}
                                     {t.features.map((f) => (
                                         <li key={f} className="flex items-start gap-2.5 text-sm text-slate-600 leading-[1.6]">
                                             <span className="mt-[7px] inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full bg-indigo-500" aria-hidden="true" />
@@ -107,9 +156,22 @@ export const VegaPricing: React.FC<{
                                             Talk to Sales
                                         </GhostButton>
                                     ) : (
-                                        <PrimaryButton onClick={onSignup} tone="vega" className="w-full text-sm px-6 py-3">
-                                            {id === 'Core' ? 'Start free' : `Choose ${t.label}`}
-                                        </PrimaryButton>
+                                        <>
+                                            <PrimaryButton onClick={onSignup} tone="vega" className="w-full text-sm px-6 py-3">
+                                                {id === 'Core' ? 'Start free' : `Choose ${t.label}`}
+                                            </PrimaryButton>
+                                            {/* 2026-11-23 (owner direction): the money-back
+                                                guarantee surfaced directly beneath the paid
+                                                plan CTAs, not buried in the FAQ. "Annual
+                                                plans" matches Terms of Service §12.3 (the
+                                                guarantee is as-of-right on annual plans;
+                                                monthly refunds are discretionary). */}
+                                            {id !== 'Core' && (
+                                                <p className="mt-3 text-center text-2xs text-slate-500">
+                                                    30-day money-back guarantee on annual plans
+                                                </p>
+                                            )}
+                                        </>
                                     )}
                                 </div>
                             </div>
@@ -126,11 +188,14 @@ export const VegaPricing: React.FC<{
                         <span className="text-indigo-400">·</span>
                         <span className="font-semibold">Regulatory Compliance Cross-Referencing</span>
                         <span className="text-indigo-400">·</span>
-                        <span>Included with Enterprise. Available as an add-on.</span>
+                        <span>Included with the Enterprise plan.</span>
                     </p>
                 </div>
 
-                {/* The compact FAQ — the retired FAQ band's load-bearing answers. */}
+                {/* The FAQ — practical questions prospective firms ask
+                    (2026-11-22 expansion): cost/tiers, onboarding,
+                    workflows, bringing data in, security/NDPA, exit,
+                    support. Every answer describes the system as it runs. */}
                 <div className="max-w-3xl">
                     <h3 className="font-display text-2xl md:text-3xl font-semibold tracking-tight text-slate-900 mb-6">
                         Questions? Answered.

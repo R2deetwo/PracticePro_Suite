@@ -2,6 +2,7 @@ import { query, mutation, action, internalQuery } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { v } from "convex/values";
 import { requireStaffCaller, requireFounderCaller } from "./callerAuth";
+import { deriveCurrencyStatus } from "./legal/currency";
 
 /**
  * legalKnowledge — the Legal Knowledge Engine service (Task 51).
@@ -75,10 +76,15 @@ export const searchKnowledge = action({
       ...provisionRows.map((p: any) => p.instrumentKey),
       ...formRows.map((f: any) => f.instrumentKey).filter(Boolean),
     ]);
-    const instruments = await ctx.runQuery(internal.legalKnowledge.fetchInstrumentsByKeys, {
+    // Cast pins the row type: fetchInstrumentsByKeys is reached through
+    // internal.legalKnowledge (this same module), and that self-referential
+    // route through the generated api now exceeds TS's inference budget,
+    // degrading the rows (and the Map built from them) to {} (TS2339 on
+    // instrument?.title etc. below).
+    const instruments = (await ctx.runQuery(internal.legalKnowledge.fetchInstrumentsByKeys, {
       keys: Array.from(instrumentKeys),
-    });
-    const instrumentMap = new Map(instruments.map((i: any) => [i.key, i]));
+    })) as any[];
+    const instrumentMap = new Map<string, any>(instruments.map((i: any) => [i.key, i]));
 
     const pScores = new Map(provisionResults.map((r: any) => [r._id, r._score]));
     const fScores = new Map(formResults.map((r: any) => [r._id, r._score]));
@@ -99,6 +105,14 @@ export const searchKnowledge = action({
           instrumentTitle: instrument?.title ?? p.instrumentKey,
           instrumentVersion: instrument?.versionLabel ?? null,
           lastVerifiedAt: instrument?.lastVerifiedAt ?? null,
+          // Workstream B (2026-11-24): the ONE currency vocabulary, derived
+          // from the parent instrument's status + verification signal —
+          // consumers (ALOA grounding text) append the caveat for
+          // anything that is not active_verified.
+          currencyStatus: deriveCurrencyStatus({
+            status: instrument?.status ?? null,
+            verified: instrument?.verificationStatus === "founder_reviewed" || Boolean(instrument?.lastVerifiedAt),
+          }),
         };
       }),
       ...formRows.map((f: any) => {
@@ -117,6 +131,10 @@ export const searchKnowledge = action({
           instrumentTitle: instrument?.title ?? null,
           institutionKey: f.institutionKey,
           lastVerifiedAt: instrument?.lastVerifiedAt ?? null,
+          currencyStatus: deriveCurrencyStatus({
+            status: instrument?.status ?? null,
+            verified: instrument?.verificationStatus === "founder_reviewed" || Boolean(instrument?.lastVerifiedAt),
+          }),
         };
       }),
     ];

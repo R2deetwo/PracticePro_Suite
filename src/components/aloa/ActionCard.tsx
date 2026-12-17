@@ -160,7 +160,7 @@ export const ActionCard: React.FC<ActionCardProps> = ({
                             {displayInsights.map((hint, idx) => (
                                 <div key={idx} className={`flex gap-2 p-2 rounded-lg text-2xs font-medium leading-relaxed ${
                                     hint.type === 'error' ? 'bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400' :
-                                    hint.type === 'warning' ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400' :
+                                    hint.type === 'warning' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/20 dark:text-amber-400' :
                                     'bg-blue-50 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400'
                                 }`}>
                                     <span className="text-xs">{hint.icon}</span>
@@ -173,7 +173,7 @@ export const ActionCard: React.FC<ActionCardProps> = ({
             )}
 
             {args && args.context && (args.context.title || args.context.subCategoryName) && !isExpanded && (
-                <p className="text-2xs text-center text-slate-400 mt-2 italic px-2">
+                <p className="text-2xs text-center text-slate-600 dark:text-zinc-400 mt-2 italic px-2">
                     Ref: {args.context.title || args.context.subCategoryName}
                 </p>
             )}

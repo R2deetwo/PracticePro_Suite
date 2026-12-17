@@ -14,7 +14,9 @@
  *
  * Features:
  *   - Strict FIFO ordering (no parallel AI calls)
- *   - 15-second AbortController timeout per request
+ *   - AbortController timeout per request (120 s default, constructor-tunable —
+ *     PHASE R: the timeout copy is templated from this real value; it used to
+ *     claim "15 seconds" while users actually waited 120)
  *   - API key pre-flight validation before any network payload
  *   - Graceful error propagation per task
  */
@@ -158,9 +160,12 @@ export class AIRequestQueue {
         } catch (err: any) {
             clearTimeout(task.timeoutId);
             // If aborted by timeout, give a clearer message
+            // PHASE R: the copy states the REAL deadline (templated from the
+            // queue's configured timeout), not a hardcoded — and wrong — 15 s.
             if (task.controller.signal.aborted || err?.name === 'AbortError') {
+                const timeoutSeconds = Math.max(1, Math.round(this.timeoutMs / 1000));
                 const timeoutError = new Error(
-                    'Request timed out after 15 seconds. Please check your connection and try again.'
+                    `Request timed out after ${timeoutSeconds} seconds. Please check your connection and try again.`
                 );
                 task.onError(timeoutError);
             } else {

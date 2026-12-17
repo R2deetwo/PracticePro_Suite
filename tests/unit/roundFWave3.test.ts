@@ -163,7 +163,12 @@ const TENANT_SESSION = { token: 'tok-tenant-abc', userId: 'u-tenant-1' };
 
 const NOW = Date.now();
 // Deterministic months: this month and the previous one, both in-window.
+// MONTH-BOUNDARY FLAKE (2026-12-01): the "this month" ledger rows used
+// NOW-relative timestamps (NOW − 5d) — on the first days of a month those
+// land in the PREVIOUS bucket and the whole revenue suite reds out. Anchor
+// them to mid-month timestamps instead: same intent, stable on any date.
 const THIS_MONTH = new Date(NOW);
+const MID_THIS_MONTH = new Date(THIS_MONTH.getFullYear(), THIS_MONTH.getMonth(), 15, 12).getTime();
 const PREV_MONTH = new Date(THIS_MONTH.getFullYear(), THIS_MONTH.getMonth() - 1, 15);
 const thisKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const KEY_NOW = thisKey(THIS_MONTH);
@@ -193,8 +198,8 @@ function reportTables(extra: Record<string, Row[]> = {}): Record<string, Row[]> 
     ],
     ledger_entries: [
       // This month: cleared rent 250k + pending fee 12.5k.
-      { _id: 'led_now_rent', firmId: 'firm-1', propertyId: 'p1', unitId: 'p1', tenantId: 'u-tenant-1', amount: 250000.25, type: 'rent', status: 'cleared', timestamp: NOW - 5 * 86400000, txHash: 'T1', channel: 'Rent collection', paymentRef: 'REC-00001' },
-      { _id: 'led_now_fee', firmId: 'firm-1', propertyId: 'p1', unitId: 'p1', amount: 12500, type: 'management_fee', status: 'pending', timestamp: NOW - 4 * 86400000, txHash: 'T2' },
+      { _id: 'led_now_rent', firmId: 'firm-1', propertyId: 'p1', unitId: 'p1', tenantId: 'u-tenant-1', amount: 250000.25, type: 'rent', status: 'cleared', timestamp: MID_THIS_MONTH, txHash: 'T1', channel: 'Rent collection', paymentRef: 'REC-00001' },
+      { _id: 'led_now_fee', firmId: 'firm-1', propertyId: 'p1', unitId: 'p1', amount: 12500, type: 'management_fee', status: 'pending', timestamp: MID_THIS_MONTH + 3600000, txHash: 'T2' },
       // Previous month: cleared SC 80k.
       { _id: 'led_prev_sc', firmId: 'firm-1', propertyId: 'p1', unitId: 'p1', amount: 80000, type: 'service_charge', status: 'cleared', timestamp: PREV_MONTH.getTime(), txHash: 'T3', channel: 'Wallet Auto-Deduct' },
       // Excluded annotations.

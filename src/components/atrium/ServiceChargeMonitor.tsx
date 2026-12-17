@@ -31,6 +31,7 @@ import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
+import { useUI } from '../../contexts/UIContext';
 import { useMatterState } from '../../contexts/MatterContext';
 import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { resolveServiceChargeAmount } from '../../utils/serviceCharge';
@@ -38,7 +39,10 @@ import { ComposeModalPrefill } from './ComposeModal';
 import { ServiceCharge, ServiceChargeCategory } from '../../types';
 import { formatLargeNumber } from '../../utils/formatting';
 import { useUnitDropdownOptions, usePropertyGroups } from '../../hooks/usePropertyGroups';
-import { chargeTypeOptions, ChargeTypeOption } from '../../utils/chargeTypeUtils';
+import { chargeTypeOptions, chargeTypeLabel, ChargeTypeOption } from '../../utils/chargeTypeUtils';
+import { FilterChipBar } from '../ui/FilterChipBar';
+import { Button as UiButton, Input as UiInput, Select as UiSelect } from '../ui';
+import { isActiveFinancialRecord } from '../../utils/financialLifecycle';
 
 import { Z_CLASS } from '../../overlays/constants';
 import { Skeleton } from '../ui/Skeleton';
@@ -167,9 +171,24 @@ export interface AddChargePrefill {
 
 const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: AddChargePrefill }> = ({ firmId, onClose, prefill }) => {
   const upsert = useMutation(api.sentry.upsertServiceCharge);
+  // 2026-12-17 (owner brief §5.1): Add Charge covers BOTH charge kinds —
+  // recurring service charges (enforced here) and one-time / ledger
+  // charges (rent bookings, caution deposits, management fees) booked
+  // straight onto the unit ledger.
+  const addLedgerEntry = useMutation(api.sentry.addLedgerEntry);
   const createChargeType = useMutation(api.chargeTypes.createChargeType);
   const { currentUser, bearerToken } = useAuth();
   const { coreState } = useCoreState();
+  const [chargeKind, setChargeKind] = useState<'service' | 'ledger'>('service');
+  const [ledgerForm, setLedgerForm] = useState({
+    unitId: prefill?.unitId || '',
+    type: 'rent',
+    amount: prefill?.amount != null ? String(prefill.amount) : '',
+    status: 'cleared' as 'cleared' | 'pending',
+    description: '',
+  });
+  const [ledgerSaving, setLedgerSaving] = useState(false);
+  const [ledgerError, setLedgerError] = useState('');
   const [form, setForm] = useState({
     unitId: prefill?.unitId || '',
     category: prefill?.category || 'Diesel' as ServiceChargeCategory,
@@ -187,6 +206,8 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
   // custom service-charge types the firm has added (Settings → Charge Types).
   const chargeTypeRegistry = useQuery(api.chargeTypes.getChargeTypes, { firmId, kind: 'service', userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined }) as ChargeTypeOption[] | undefined;
   const categoryOptions = chargeTypeOptions('service', chargeTypeRegistry);
+  const ledgerTypeRegistry = useQuery(api.chargeTypes.getChargeTypes, { firmId, kind: 'ledger', userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined }) as ChargeTypeOption[] | undefined;
+  const ledgerTypeOptions = chargeTypeOptions('ledger', ledgerTypeRegistry);
 
   const handleCreateType = async () => {
     const label = newTypeLabel.trim();
@@ -217,13 +238,78 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
     } finally { setLoading(false); }
   };
 
+  // 2026-12-17: one-time / ledger charge path — books a rent, deposit,
+  // management-fee or custom ledger row for the unit (idempotent: a retried
+  // submit with the same key can never double-book).
+  const handleLedgerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLedgerError('');
+    if (!ledgerForm.unitId || !ledgerForm.amount) return;
+    const amount = parseFloat(ledgerForm.amount);
+    if (!Number.isFinite(amount) || amount < 0) {
+      setLedgerError('Enter a valid amount.');
+      return;
+    }
+    setLedgerSaving(true);
+    try {
+      await addLedgerEntry({
+        firmId,
+        unitId: ledgerForm.unitId,
+        amount,
+        type: ledgerForm.type,
+        status: ledgerForm.status,
+        channel: 'Manual',
+        description: ledgerForm.description || `${chargeTypeLabel(ledgerForm.type, ledgerTypeRegistry)} — added from Charges & Fees`,
+        idempotencyKey: uuidv4(),
+        userEmail: currentUser?.email,
+        sessionToken: (bearerToken ?? undefined),
+      });
+      onClose();
+    } catch (err: any) {
+      setLedgerError(err?.message || 'The ledger charge could not be saved.');
+    } finally { setLedgerSaving(false); }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-2xl w-full max-w-lg shadow-2xl my-4 sm:my-0">
         <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-zinc-800">
-          <h3 className="font-bold text-slate-900 dark:text-white text-lg">Add Service Charge</h3>
+          <h3 className="font-bold text-slate-900 dark:text-white text-lg">Add Charge</h3>
           <button onClick={onClose} className="text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white text-xl">×</button>
         </div>
+        {/* Charge-kind segmented control (2026-12-17 owner brief §5.1):
+            recurring service charge vs one-time ledger charge. ui/ primitives
+            only — no raw interactive elements (ADR-0004 ratchet). */}
+        <div className="px-5 pt-5">
+          <div className="flex bg-slate-100 dark:bg-zinc-800 rounded-lg p-1 border border-slate-200 dark:border-zinc-700" role="tablist" aria-label="Charge kind">
+            <UiButton
+              type="button"
+              variant={chargeKind === 'service' ? 'secondary' : 'ghost'}
+              size="sm"
+              className={`flex-1 ${chargeKind === 'service' ? 'shadow-sm' : 'text-slate-500 dark:text-zinc-400'}`}
+              onClick={() => setChargeKind('service')}
+              aria-pressed={chargeKind === 'service'}
+            >
+              Recurring (service charge)
+            </UiButton>
+            <UiButton
+              type="button"
+              variant={chargeKind === 'ledger' ? 'secondary' : 'ghost'}
+              size="sm"
+              className={`flex-1 ${chargeKind === 'ledger' ? 'shadow-sm' : 'text-slate-500 dark:text-zinc-400'}`}
+              onClick={() => setChargeKind('ledger')}
+              aria-pressed={chargeKind === 'ledger'}
+            >
+              One-time (ledger charge)
+            </UiButton>
+          </div>
+          <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1.5">
+            {chargeKind === 'service'
+              ? 'Tracked here every cycle — reminders, defaulter alerts and portal dues follow it.'
+              : 'Booked once onto the unit ledger — rent, caution deposit, management fee or another charge type.'}
+          </p>
+        </div>
+        {chargeKind === 'service' ? (
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
             <label className="block text-xs text-slate-500 mb-1 uppercase tracking-wider">Unit</label>
@@ -287,6 +373,61 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
             </button>
           </div>
         </form>
+        ) : (
+        <form onSubmit={handleLedgerSubmit} className="p-5 space-y-4">
+          <UiSelect
+            label="Unit"
+            value={ledgerForm.unitId}
+            onChange={e => setLedgerForm(f => ({ ...f, unitId: e.target.value }))}
+            required
+            placeholder="Select unit..."
+            options={units.map(u => ({ value: u.id, label: u.label }))}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <UiSelect
+                label="Charge type"
+                value={ledgerForm.type}
+                onChange={e => setLedgerForm(f => ({ ...f, type: e.target.value }))}
+                options={ledgerTypeOptions.map(t => ({ value: t.key, label: `${t.label}${t.isSystem ? '' : ' ★'}${t.refundable ? ' (refundable)' : ''}` }))}
+              />
+              <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1">Rent, deposits and fees keep their own settlement treatment.</p>
+            </div>
+            <UiSelect
+              label="Status"
+              value={ledgerForm.status}
+              onChange={e => setLedgerForm(f => ({ ...f, status: e.target.value as 'cleared' | 'pending' }))}
+              options={[
+                { value: 'cleared', label: 'Cleared — money received' },
+                { value: 'pending', label: 'Pending — booked, not yet received' },
+              ]}
+            />
+          </div>
+          <UiInput
+            label="Amount (₦)"
+            type="number"
+            value={ledgerForm.amount}
+            onChange={e => setLedgerForm(f => ({ ...f, amount: e.target.value }))}
+            required
+            min="0"
+            step="0.01"
+            placeholder="0"
+          />
+          <UiInput
+            label="Description (optional)"
+            value={ledgerForm.description}
+            onChange={e => setLedgerForm(f => ({ ...f, description: e.target.value }))}
+            placeholder="e.g. Initial caution deposit"
+          />
+          {ledgerError && <p className="text-xs text-rose-500 dark:text-rose-400">{ledgerError}</p>}
+          <div className="flex gap-3 pt-2">
+            <UiButton type="button" variant="secondary" className="flex-1" onClick={onClose}>Cancel</UiButton>
+            <UiButton type="submit" variant="primary" className="flex-1" disabled={ledgerSaving}>
+              {ledgerSaving ? 'Saving...' : 'Book Charge'}
+            </UiButton>
+          </div>
+        </form>
+        )}
       </div>
     </div>
   );
@@ -443,6 +584,8 @@ const ServiceChargeMonitor: React.FC<{
 }> = ({ onComposeCharge }) => {
   const { currentUser, bearerToken } = useAuth();
   const { coreState } = useCoreState();
+  // 2026-12-17: the ledger-charges preview links into Payments & Receipts.
+  const { navigateTo } = useUI();
   const firmId = coreState.firmDetails?.id || currentUser?.firmId || '';
 
   const allCharges = coreState.serviceCharges || [];
@@ -458,6 +601,10 @@ const ServiceChargeMonitor: React.FC<{
   const [partialAmount, setPartialAmount] = useState('');
   const [toast, setToast] = useState('');
   const [filter, setFilter] = useState<'all' | 'defaulters' | 'critical' | 'partial'>('all');
+  // 2026-12-17 (owner brief §5.1): charge-CATEGORY filter — the monitor spans
+  // every property charge category (service charges + the firm's custom
+  // types), not just the four payment-status views.
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [bridging, setBridging] = useState(false);
   // Session-scoped dismissal of the lease-bridge banner (re-appears next
   // session while still actionable — it is a task, not decoration).
@@ -472,6 +619,52 @@ const ServiceChargeMonitor: React.FC<{
   const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(''), 3000); };
 
   const { unitById } = usePropertyGroups(coreState.properties || []);
+
+  // ── 2026-12-17 (owner brief §5.1): category chips + ledger-charge preview ──
+  // The firm's service-charge type registry feeds the category filter; the
+  // property LEDGER (rent, caution deposits, management fees, penalties and
+  // other booked charges) renders below the recurring rows so the ONE
+  // monitor answers "what does this portfolio bill, and where from?".
+  const categoryRegistry = useQuery(api.chargeTypes.getChargeTypes, { firmId, kind: 'service', userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined }) as ChargeTypeOption[] | undefined;
+  const ledgerRegistry = useQuery(api.chargeTypes.getChargeTypes, { firmId, kind: 'ledger', userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined }) as ChargeTypeOption[] | undefined;
+
+  const categoryChipOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    (allCharges || []).forEach((c: any) => {
+      const key = String(c.category || 'Other');
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    const keys = Array.from(counts.keys()).sort();
+    return [
+      { key: 'all', label: 'All categories', count: (allCharges || []).length },
+      ...keys.map((k) => ({ key: k, label: chargeTypeLabel(k, categoryRegistry), count: counts.get(k) || 0 })),
+    ];
+  }, [allCharges, categoryRegistry]);
+
+  // Active ledger charges only (voided/test rows are annotations, not
+  // money — same predicate as every other financial surface).
+  const ledgerCharges = useMemo(() => {
+    const entries = ((coreState as any).ledgerEntries || [] as any[])
+      .filter((e: any) => isActiveFinancialRecord(e.recordStatus)) as any[];
+    return entries.sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0));
+  }, [(coreState as any).ledgerEntries]);
+
+  const ledgerSummary = useMemo(() => {
+    const byType = new Map<string, { count: number; amount: number; outstanding: number }>();
+    let pendingTotal = 0;
+    ledgerCharges.forEach((e: any) => {
+      const key = String(e.type || 'other');
+      const cur = byType.get(key) || { count: 0, amount: 0, outstanding: 0 };
+      cur.count += 1;
+      cur.amount += Number(e.amount || 0);
+      if (e.status === 'pending') {
+        cur.outstanding += Number(e.amount || 0);
+        pendingTotal += Number(e.amount || 0);
+      }
+      byType.set(key, cur);
+    });
+    return { byType, pendingTotal, total: ledgerCharges.length };
+  }, [ledgerCharges]);
 
   const getUnitLabel = (unitId: string): string => {
     // 1. Try the smart label from usePropertyGroups (includes unit name + property address)
@@ -522,11 +715,14 @@ const ServiceChargeMonitor: React.FC<{
     !!charge.tenantId || unitHasTenantInfo(charge.unitId);
 
   const charges = useMemo(() => {
-    if (filter === 'defaulters') return allCharges.filter(c => c.isDefaulter);
-    if (filter === 'critical') return allCharges.filter(c => (c.daysOverdue ?? 0) > 14);
-    if (filter === 'partial') return allCharges.filter(c => c.serviceChargeStatus === 'PARTIALLY_PAID');
-    return allCharges;
-  }, [allCharges, filter]);
+    let rows = allCharges as any[];
+    if (filter === 'defaulters') rows = rows.filter(c => c.isDefaulter);
+    else if (filter === 'critical') rows = rows.filter(c => (c.daysOverdue ?? 0) > 14);
+    else if (filter === 'partial') rows = rows.filter(c => c.serviceChargeStatus === 'PARTIALLY_PAID');
+    // 2026-12-17: category filter stacks on top of the payment-status view.
+    if (categoryFilter !== 'all') rows = rows.filter(c => String(c.category || 'Other') === categoryFilter);
+    return rows;
+  }, [allCharges, filter, categoryFilter]);
 
   // ── R28 — PROJECTIONS (claims-audit A-2): "the defaulter dashboard is
   // present-tense; add 30/60/90-day projections (data already in the
@@ -793,10 +989,10 @@ const ServiceChargeMonitor: React.FC<{
       <div className="flex-shrink-0 px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Service Charge Monitor</h2>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Service Charge & Property Fees</h2>
             {critical.length > 0 && <span className="flex items-center gap-1 text-2xs font-bold bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-400 px-2 py-0.5 rounded-full border border-rose-200 dark:border-rose-800 animate-pulse"><AlertIcon className="w-3 h-3" />{critical.length} CRITICAL</span>}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">Automated defaulter tracking & enforcement</p>
+          <p className="text-xs text-slate-500 mt-0.5">Service charges, base rent, caution deposits and other property fees — tracking & enforcement</p>
         </div>
         <button onClick={() => { setAddPrefill(undefined); setShowAddModal(true); }} className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold rounded-lg transition-colors sm:w-auto w-full">
           <PlusIcon /> Add Charge
@@ -910,8 +1106,23 @@ const ServiceChargeMonitor: React.FC<{
         ))}
       </div>
 
+      {/* Charge-category filter (2026-12-17 owner brief §5.1) — registry-
+          driven chips spanning the firm's service-charge categories (Diesel,
+          Security, Cleaning, Water, Other + custom types). Stacks on top of
+          the payment-status filter above. */}
+      {categoryChipOptions.length > 2 && (
+        <div className="flex-shrink-0 px-6 pb-3">
+          <FilterChipBar
+            ariaLabel="Filter charges by category"
+            options={categoryChipOptions}
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+          />
+        </div>
+      )}
+
       {/* Charges List */}
-      <div className="flex-1 sm:overflow-y-auto px-4 sm:px-6 pb-44 sm:pb-6 space-y-2 custom-scrollbar scroll-smooth-ios">
+      <div className="flex-1 sm:overflow-y-auto px-4 sm:px-6 pb-6 space-y-2 custom-scrollbar scroll-smooth-ios">
         {!allCharges ? (
           [...Array(6)].map((_, i) => <Skeleton key={i} className="h-16" />)
         ) : charges.length === 0 ? (
@@ -934,6 +1145,78 @@ const ServiceChargeMonitor: React.FC<{
               onPartialPayment={() => { setPartialPaymentCharge(charge); setPartialAmount(''); }}
             />
           ))
+        )}
+      </div>
+
+      {/* ── Ledger charges — base rent, caution deposits & other booked fees
+          (2026-12-17 owner brief §5.1). The recurring service-charge rows
+          above are OBLIGATIONS; these are the one-off / ledger-booked
+          charges (initial deposits, penalties, management fees, rent
+          bookings). Read-only preview — the full ledger lives in Payments
+          & Receipts, one tab over. Accounting distinctions preserved: rent,
+          deposits, service charges and fees keep their own types and
+          settlement treatment. ── */}
+      <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 px-4 sm:px-6 py-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              Ledger charges — rent, deposits &amp; other fees
+            </p>
+            <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              {ledgerSummary.total} booked charge{ledgerSummary.total === 1 ? '' : 's'}
+              {ledgerSummary.pendingTotal > 0 ? <> · <span className="font-bold text-amber-600 dark:text-amber-400">{formatLargeNumber(ledgerSummary.pendingTotal)} pending</span></> : null}
+              {' '}· deposits stay refundable; rent and fees are income
+            </p>
+          </div>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            onClick={() => navigateTo('billing', null, { billingTab: 'payments' })}
+            title="Open the full Financial Ledger in Payments & Receipts"
+          >
+            Open Financial Ledger
+          </UiButton>
+        </div>
+        {ledgerSummary.byType.size === 0 ? (
+          <p className="text-2xs text-slate-400 dark:text-zinc-500">
+            No booked charges yet — rent, caution deposits and one-off fees appear here once they are booked on a unit's ledger.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {Array.from(ledgerSummary.byType.entries())
+              .sort((a, b) => b[1].amount - a[1].amount)
+              .map(([type, s]) => (
+                <span
+                  key={type}
+                  className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-2xs font-semibold text-slate-600 dark:text-zinc-300"
+                  title={`${s.count} ${chargeTypeLabel(type, ledgerRegistry)} ledger charge${s.count === 1 ? '' : 's'} · ${formatLargeNumber(s.amount)} booked${s.outstanding > 0 ? ` · ${formatLargeNumber(s.outstanding)} pending` : ''}`}
+                >
+                  {chargeTypeLabel(type, ledgerRegistry)} · {s.count} · ₦{formatLargeNumber(s.amount)}
+                  {s.outstanding > 0 ? <span className="text-amber-600 dark:text-amber-400"> (₦{formatLargeNumber(s.outstanding)} pending)</span> : null}
+                </span>
+              ))}
+          </div>
+        )}
+        {ledgerCharges.length > 0 && (
+          <div className="space-y-1">
+            {ledgerCharges.slice(0, 4).map((e: any) => (
+              <div key={String(e._id || e.id || e.txHash)} className="flex items-center justify-between gap-3 text-2xs text-slate-500 dark:text-zinc-400">
+                <span className="truncate">
+                  {chargeTypeLabel(String(e.type || 'other'), ledgerRegistry)} · {getUnitLabel(String(e.unitId || ''))}
+                  {e.period ? ` · covers ${e.period}` : ''}
+                </span>
+                <span className="flex items-center gap-2 flex-shrink-0">
+                  <span className={`font-bold ${e.status === 'cleared' ? 'text-emerald-600 dark:text-emerald-400' : e.status === 'pending' ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    {e.status === 'cleared' ? 'cleared' : e.status === 'pending' ? 'pending' : 'defaulted'}
+                  </span>
+                  <span className="font-bold text-slate-700 dark:text-zinc-200">₦{formatLargeNumber(Number(e.amount || 0))}</span>
+                </span>
+              </div>
+            ))}
+            {ledgerCharges.length > 4 && (
+              <p className="text-2xs text-slate-400 dark:text-zinc-500">+ {ledgerCharges.length - 4} more in the Financial Ledger</p>
+            )}
+          </div>
         )}
       </div>
 

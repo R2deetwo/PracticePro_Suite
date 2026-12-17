@@ -1,0 +1,59 @@
+# Runs the event-creator backfill (ROUND 48, 2026-12-03) on the Convex
+# production deployment.
+#
+# WHY: events.created_by was never stamped by any client creation path
+# (Vox quick-capture dictations, EventForm, Court Mode NEXT DATE) and
+# createItem did not stamp it server-side — so My-diary ownership matching
+# (CHECK DATES, ALOA Court Mode) had nothing to key on and the viewer's own
+# dictated entries appeared in Firm Diary but vanished from My Diary.
+# createItem now stamps the creator server-side; this backfill stamps the
+# rows that predate the fix, resolving each author from the linked
+# voiceCaptures row (capture.userId; matches the event's client-UUID id
+# and its Convex _id string).
+#
+# Modelled on convex-backfill.yml (same CONVEX_DEPLOY_KEY secret path).
+# Safe to re-run: the mutation is idempotent (rows already carrying a
+# created_by are never touched; events with no capture link are reported
+# and left untouched).
+
+name: Convex Backfill — Event Creators
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (report what would change, write nothing)'
+        type: boolean
+        default: true
+
+concurrency:
+  group: convex-backfill-event-creators
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run backfillEventCreators mutation
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          echo "Running backfill (dryRun=${DRY_RUN}) against the production deployment"
+          npx convex run migrations:backfillEventCreators "{\"dryRun\":${DRY_RUN}}"

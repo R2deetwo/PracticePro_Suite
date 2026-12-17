@@ -31,17 +31,38 @@ import { Z_CLASS } from '../../../overlays/constants';
  * The panel is honest about being a preview (a small mono chip) without
  * narrating itself. All state is local; nothing leaves the browser.
  *
- * GEOMETRY (unchanged from R69/R71, measured on the 1440 captures):
- * the stack pins into the app header's bell→profile gap — right 8.55cqw,
- * top 1.25cqw — inside the capture frame's container-type: inline-size
- * wrapper, so it tracks the image at every render width (suite card,
- * hero dashboard card, lightbox). cqw sizes carry no px fallback class
- * here beyond the trigger hit-area, matching the shipped R71 stack.
+ * GEOMETRY (R78 re-measure on the current 1440 captures, 2026-11-22):
+ * the header's right cluster is bell icon x 85.76–86.74%, divider
+ * ~90.7%, "Demo User" text x 91.53%+. The R69 seat (right 8.55cqw →
+ * right edge 91.45%) filled the gap EDGE-TO-EDGE — zero breathing
+ * room, hugging the profile text (the owner's "too prominent /
+ * floating awkwardly" report). The stack is now smaller (1.6cqw
+ * avatars, was 1.95) and sits INSIDE the gap with clearance on both
+ * sides: right edge 90.9cqw (0.6cqw clear of the text), left edge
+ * ~87.1% (0.35cqw clear of the bell). All cqw, inside the capture
+ * frame's container-type: inline-size wrapper, so it tracks the image
+ * at every render width (suite card, hero dashboard card, lightbox).
  *
  * INTERACTION (R71 contract, kept): the trigger never enlarges, never
- * gains a plate, shows no hover state — only the keyboard focus ring.
- * The whole gap zone stays ONE ui/Button (ADR-0004); the click roster
- * and keyboard focus ring stay.
+ * gains a plate — the stack sits in the header as quiet, always-on
+ * chrome; only the keyboard focus ring (focus-visible) remains.
+ *
+ * R80 (owner spec 2026-11-22): inside the interactive preview the
+ * monikers are HIDDEN at rest and appear exactly as they always
+ * rendered when the gap is hovered — "if you hover over the monikers,
+ * then the monikers look just like this, the way they look now." The
+ * `revealed` prop (default true) drives a plain opacity fade, and the
+ * trigger reports its own hover/focus up via `onHoverChange` so the
+ * preview can dim the rest of the capture and float the hint. On the
+ * suite cards nothing changes — revealed defaults to true, the stack
+ * stays quiet chrome (R71).
+ *
+ * GEOMETRY (R78 measure, R80 correction): the header's right cluster is
+ * bell icon x 85.76–86.74%, divider ~90.7%, "Demo User" text x 91.53%+.
+ * The stack (avatars + the +5 chip, ≈3.8% wide) centers in the gap with
+ * clearance on both sides. All cqw, inside the capture frame's
+ * container-type: inline-size wrapper, so it tracks the image at every
+ * render width (suite card, lightbox).
  */
 
 export interface CollabTeammate {
@@ -81,13 +102,17 @@ const DemoChip: React.FC = () => (
 );
 
 export const CollabPresence: React.FC<{
-    /** Scales the stack: 1 in the cards, 1.3 in the lightbox where the
-     *  header strip has more room to carry bigger initials. */
-    scale?: number;
+    /** R80: hide the stack until the zone is hovered (the interactive
+     *  preview's reveal model). Default true — the quiet-chrome contract
+     *  on the suite cards is unchanged. */
+    revealed?: boolean;
+    /** R80: the trigger reports its own hover/focus so the interactive
+     *  preview can dim the rest of the capture and float the hint. */
+    onHoverChange?: (hovering: boolean) => void;
     /** "Start free" hand-off for the sent view — provided by sections
      *  that own a signup callback (VegaSuite/VegaHero). Omitted elsewhere. */
     onSignup?: () => void;
-}> = ({ scale = 1, onSignup }) => {
+}> = ({ revealed = true, onHoverChange, onSignup }) => {
     const btnRef = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
     const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
@@ -120,7 +145,7 @@ export const CollabPresence: React.FC<{
         setOpen((v) => !v);
     };
 
-    const s = (v: number) => `${(v * scale).toFixed(3)}cqw`;
+    const s = (v: number) => `${v.toFixed(3)}cqw`;
 
     const toggleSelected = (initials: string) => {
         setSelected((prev) => {
@@ -151,33 +176,39 @@ export const CollabPresence: React.FC<{
                 aria-expanded={open}
                 data-collab-trigger
                 onClick={openMenu}
-                className="absolute z-20 flex items-center justify-end rounded-md focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
+                onMouseEnter={() => onHoverChange?.(true)}
+                onMouseLeave={() => onHoverChange?.(false)}
+                onFocus={() => onHoverChange?.(true)}
+                onBlur={() => onHoverChange?.(false)}
+                className={`absolute z-20 flex items-center justify-end rounded-md focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 transition-opacity duration-200 ${revealed ? 'opacity-100' : 'opacity-0'}`}
                 style={{
-                    // The measured gap: right edge 8.55% of image width,
-                    // top 1.25cqw, height 1.95cqw (the header strip's
-                    // content band), width 5.6cqw (the gap + margin).
-                    top: '1.25cqw', right: '8.55cqw', height: '1.95cqw', width: '5.6cqw',
+                    // R78: the measured gap on the current captures — bell
+                    // ends 86.74%, "Demo User" starts 91.53%. The stack
+                    // (avatars + the +5 chip, ≈3.8% wide incl. the button's
+                    // own padding) CENTERS in the gap.
+                    top: '0.9cqw', right: '8.75cqw', height: '3.9cqw', width: '4.2cqw',
                 }}
             >
                 {/* R71: the static stack — three avatars + the "+5"
                     chip, exactly as it reads in the app header. Nothing
-                    here responds to hover. */}
-                <span className="relative flex items-center" style={{ height: '1.95cqw' }}>
+                    here responds to hover. R78: quieter — 1.6cqw avatars
+                    (was 1.95), gentler overlap, smaller chip. */}
+                <span className="relative flex items-center" style={{ height: '1.6cqw' }}>
                     {COLLAB_ROSTER.slice(0, 3).map((m, i) => (
                         <span
                             key={m.initials}
                             className={`relative flex items-center justify-center rounded-full ring-2 ring-white shadow-sm font-bold ${m.avatarClass}`}
                             style={{
-                                height: s(1.95), width: s(1.95),
-                                marginLeft: i === 0 ? 0 : s(-0.58),
-                                fontSize: s(0.78),
+                                height: s(1.6), width: s(1.6),
+                                marginLeft: i === 0 ? 0 : s(-0.5),
+                                fontSize: s(0.62),
                                 zIndex: 3 - i,
                             }}
                         >
                             {m.initials}
                             {i === 2 && (
                                 <span
-                                    className="absolute font-bold rounded-full bg-slate-900 text-white ring-2 ring-white flex items-center justify-center"
+                                    className="absolute font-bold rounded-full bg-slate-800 text-white ring-2 ring-white flex items-center justify-center"
                                     style={{
                                         // The "+5" corner chip on the last
                                         // avatar — adds no stack width, and
@@ -186,9 +217,10 @@ export const CollabPresence: React.FC<{
                                         // already stops short of the
                                         // profile text; the first VLM pass
                                         // caught a hanging chip clipping
-                                        // "Demo User").
-                                        top: s(-0.45), right: 0,
-                                        height: s(1.05), minWidth: s(1.05), padding: `0 ${s(0.18)}`, fontSize: s(0.62),
+                                        // "Demo User"). R78: smaller
+                                        // (0.92cqw, was 1.05) — quieter.
+                                        top: s(-0.4), right: 0,
+                                        height: s(0.92), minWidth: s(0.92), padding: `0 ${s(0.16)}`, fontSize: s(0.52),
                                     }}
                                 >
                                     +5

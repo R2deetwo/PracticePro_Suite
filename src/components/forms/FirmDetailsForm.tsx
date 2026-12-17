@@ -24,7 +24,6 @@ const FirmDetailsForm: React.FC<FirmDetailsFormProps> = ({ firmDetails, onUpdate
   const [letterheadUrl, setLetterheadUrl] = useState(firmDetails.letterheadUrl || '');
   const [revenueTarget, setRevenueTarget] = useState(firmDetails.monthlyRevenueTarget || 5000000);
   const [headerTextColor, setHeaderTextColor] = useState(firmDetails.headerTextColor || '#111827'); // Default dark slate
-  const [vatRateInput, setVatRateInput] = useState(firmDetails.taxSettings?.vatRate ? (firmDetails.taxSettings.vatRate * 100).toString() : '7.5');
   // LEGAL FORM (user feedback 2026-09-12): the firm name alone "seems a
   // little unprofessional cause there is not LTD or Cooperative or The
   // Estate of X" — the legal form rides on the name in the app header and
@@ -53,10 +52,6 @@ const FirmDetailsForm: React.FC<FirmDetailsFormProps> = ({ firmDetails, onUpdate
     if (isSubmitting) return;
     if (!name.trim()) { addToast('Firm name is required.', { type: 'error' }); return; }
 
-    // Parse VAT rate
-    let newVatRate = parseFloat(vatRateInput) / 100;
-    if (isNaN(newVatRate)) newVatRate = 0.075;
-
     setIsSubmitting(true);
     try {
         onUpdateFirmDetails({
@@ -70,10 +65,6 @@ const FirmDetailsForm: React.FC<FirmDetailsFormProps> = ({ firmDetails, onUpdate
             monthlyRevenueTarget: revenueTarget,
             headerTextColor,
             defaultStateOfPractice,
-            taxSettings: {
-                ...firmDetails.taxSettings,
-                vatRate: newVatRate
-            }
         });
         onClose();
     } finally {
@@ -199,19 +190,9 @@ const FirmDetailsForm: React.FC<FirmDetailsFormProps> = ({ firmDetails, onUpdate
                 <p className="text-xs text-slate-500 dark:text-dim-400 mt-1">For financial reporting targets.</p>
               </div>
               
-               <div>
-                <label htmlFor="vatRate" className="block text-sm font-medium text-slate-700 dark:text-dim-300 mb-1">VAT Rate (%)</label>
-                <input autoComplete="off" data-lpignore="true"  
-                    type="number" 
-                    id="vatRate" 
-                    value={vatRateInput} 
-                    onChange={e => setVatRateInput(e.target.value)} 
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    className={commonInputClass} 
-                />
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">Default tax rate applied to new invoices.</p>
+               <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
+                <p className="font-semibold">Tax configuration moved to Financials → Tax &amp; Compliance.</p>
+                <p className="mt-1 text-xs">This form no longer assigns a default VAT rate. Existing invoice tax values are retained as historical records and should be reconciled against a reviewed rule.</p>
               </div>
 
               {/* ─── Default State of Practice ─── */}

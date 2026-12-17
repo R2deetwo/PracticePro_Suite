@@ -10,17 +10,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Komplete — the Twin Coins: the burnt-orange Vega disc and the
-         emerald Atrium disc, overlapping; where they overlap, a fused
-         lens (the shared workspace). -->
+    <!-- Komplete — the Twin Coins (Unified Pass 2026-12-15 recolor): the
+         Atrium disc in its warm amber-orange and the Vega disc in its deep
+         navy / royal blue, overlapping; where they overlap, a fused lens
+         in the two registers' true 50/50 blend (the shared workspace). -->
     <group
         android:scaleX="1.5" android:scaleY="1.5"
         android:translateX="18" android:translateY="18">
-        <path android:fillColor="#E07A3F"
+        <path android:fillColor="#F59E0B"
             android:pathData="M18.5,14 A10.5,10.5 0 1,0 18.5,35 A10.5,10.5 0 1,0 18.5,14 Z"/>
-        <path android:fillColor="#0C7A57"
+        <path android:fillColor="#2563EB"
             android:pathData="M29.5,14 A10.5,10.5 0 1,0 29.5,35 A10.5,10.5 0 1,0 29.5,14 Z"/>
-        <path android:fillColor="#3D5A3A"
+        <path android:fillColor="#7C5948"
             android:pathData="M24,15.56 A10.5,10.5 0 0,1 24,33.44 A10.5,10.5 0 0,1 24,15.56 Z"/>
     </group>
 </vector>

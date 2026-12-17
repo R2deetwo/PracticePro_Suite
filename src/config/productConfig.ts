@@ -166,7 +166,7 @@ export const COMPANY = {
   shortName: 'PracticePro',
   location: 'Lagos, Nigeria',
   email: 'practiceprosystems@gmail.com',
-  founderEmail: 'founder@practicepro.ng',
+  founderEmail: 'practiceprosystems@gmail.com',
   website: 'https://practice-pro-vega.vercel.app',
   established: '2026',
 };

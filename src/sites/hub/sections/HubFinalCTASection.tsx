@@ -1,17 +1,14 @@
 /**
- * HubFinalCTASection — the aurora close, rebuilt R33 with a technical
- * stage (owner: "make it look more tech… keep my PracticePro Systems
- * brand colors").
+ * HubFinalCTASection — the institutional close (recomposed 2026-12-12).
  *
- * The close now ends the way the page began — on geometry. Behind the
- * argument: a BLUEPRINT GROUND — an SVG grid of hairline construction
- * lines (major + minor rulings like drafting paper) with two slow
- * elements that never fight the copy:
- *   1. a large hairline ring, dashed like a compass construction,
- *      rotating once a minute — the drafting instrument's arc;
- *   2. the aurora itself (kept from W18 — the brand's emerald breath).
- * The copy column settles in with the page's staggered reveal, and the
- * headline's gradient words stay exactly the brand mint/emerald ramp.
+ * The close ends the way the page began — on geometry: the blueprint
+ * ground (drafting-paper rulings), the compass ring, the aurora. The
+ * content is now the institutional close the brief asks for: the argument
+ * (the owner's copy, word for word), the walkthrough booking as the
+ * primary action, and a hairline-topped PATHWAY STRIP — Explore Atrium,
+ * Explore Vega, Ask about Komplete — the clear routes off the parent page
+ * (hijack fix 2026-12-15: product links open IN THIS TAB — new-tab links
+ * were captured by any installed same-origin PWA).
  *
  * Reduced motion holds a static composed frame (grid + ring, no spin).
  */
@@ -21,13 +18,17 @@ import { useScrollReveal } from '../hooks';
 
 // ─── HUB FINAL CTA (corporate hub) ─────────────────────────────────────────
 
-export const HubFinalCTASection: React.FC<{ onContactSales: () => void; scrollTo: (id: string) => void }> = ({ onContactSales, scrollTo }) => {
+export const HubFinalCTASection: React.FC<{
+    onContactSales: () => void;
+    scrollTo: (id: string) => void;
+    onOpenProduct: (p: 'vega' | 'atrium') => void;
+}> = ({ onContactSales, scrollTo, onOpenProduct }) => {
     const ref = useScrollReveal<HTMLDivElement>();
     return (
     <section className="relative py-20 md:py-28 overflow-hidden w7-dark">
-        <div className="absolute inset-0 bg-[#0A101C]" aria-hidden="true" />
+        <div className="absolute inset-0 bg-[#11181C]" aria-hidden="true" />
 
-        {/* R33: the blueprint ground — drafting-paper rulings on the night
+        {/* R33: the blueprint ground — drafting-paper rulings on the ink
             ground. Two densities (100 / 20 unit cells), emerald hairlines
             at 4–6% so the grid reads as structure, never noise. */}
         <div className="absolute inset-0 opacity-100" aria-hidden="true">
@@ -44,7 +45,7 @@ export const HubFinalCTASection: React.FC<{ onContactSales: () => void; scrollTo
                 <rect width="100%" height="100%" fill="url(#hub-cta-grid-major)" />
             </svg>
             {/* The grid dissolves toward the edges — the stage, lit center */}
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(10,16,28,0.55)_62%,#0A101C_100%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(17,24,28,0.55)_62%,#11181C_100%)]" />
         </div>
 
         {/* R33: the construction ring — a compass arc, dashed, rotating
@@ -76,13 +77,13 @@ export const HubFinalCTASection: React.FC<{ onContactSales: () => void; scrollTo
             <p className="font-mono text-2xs sm:text-xs tracking-[0.3em] uppercase text-emerald-400/80 mb-6">
                 Next build — yours
             </p>
-            <h2 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white font-display">
+            <h2 className="text-3xl md:text-5xl font-bold tracking-[-0.02em] text-white font-display">
                 Have a process that should{' '}
                 <span className="text-transparent bg-clip-text inline-block" style={{ backgroundImage: 'linear-gradient(to right, #6EE7B7, #34D399)' }}>
                     run itself?
                 </span>
             </h2>
-            <p className="text-lg text-slate-400 mt-4 max-w-2xl mx-auto">
+            <p className="text-lg text-slate-300 mt-4 max-w-2xl mx-auto">
                 Tell us how your business works today — we&apos;ll show you what its system could
                 look like. If one of the two products already fits, we&apos;ll say so. If it
                 doesn&apos;t, we&apos;ll build the one that does.
@@ -91,21 +92,57 @@ export const HubFinalCTASection: React.FC<{ onContactSales: () => void; scrollTo
                 <Button
                     variant="bare"
                     onClick={onContactSales}
-                    className="bg-white text-slate-900 px-8 py-4 rounded-2xl font-semibold hover:bg-slate-100 transition-all duration-150 active:scale-[0.98] shadow-lg shadow-black/30"
+                    className="bg-white text-[#11181C] px-8 py-4 rounded-full font-semibold hover:bg-slate-100 transition-all duration-150 active:scale-[0.98] shadow-lg shadow-black/30"
                 >
-                    Tell us what you need
+                    Book a walkthrough
                 </Button>
                 <Button
                     variant="bare"
                     onClick={() => scrollTo('ourWork')}
-                    className="bg-transparent border border-white/20 text-white px-8 py-4 rounded-2xl font-semibold hover:bg-white/10 hover:border-white/30 transition-all duration-150 active:scale-[0.98]"
+                    className="bg-transparent border border-white/20 text-white px-8 py-4 rounded-full font-semibold hover:bg-white/10 hover:border-white/30 transition-all duration-150 active:scale-[0.98]"
                 >
                     Explore both products
                 </Button>
             </div>
-            <p className="text-sm text-slate-500 mt-6">
-                We reply within 24 hours.
+            <p className="text-sm text-slate-400 mt-6">
+                We reply within one business day.
             </p>
+        </div>
+
+        {/* The pathway strip — the clear routes off the parent page: the
+            estate (Atrium), the practice (Vega), the suite (Komplete). R29
+            register: Komplete is the two together, never a third product;
+            its route is the conversation. */}
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative mt-14 md:mt-16">
+            <div className="max-w-3xl mx-auto border-t border-white/10 pt-8 grid sm:grid-cols-3 gap-6 sm:gap-4">
+                <Button
+                    variant="bare"
+                    onClick={() => onOpenProduct('atrium')}
+                    className="group text-center sm:text-left"
+                    aria-label="Explore Atrium — opens its page"
+                >
+                    <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The estate</span>
+                    <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Atrium</span>
+                </Button>
+                <Button
+                    variant="bare"
+                    onClick={() => onOpenProduct('vega')}
+                    className="group text-center sm:text-left"
+                    aria-label="Explore Vega — opens its page"
+                >
+                    <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The practice</span>
+                    <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Vega</span>
+                </Button>
+                <Button
+                    variant="bare"
+                    onClick={onContactSales}
+                    className="group text-center sm:text-left"
+                    aria-label="Ask about Komplete — Vega and Atrium on one workspace"
+                >
+                    <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The suite</span>
+                    <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Ask about Komplete</span>
+                </Button>
+            </div>
         </div>
     </section>
     );

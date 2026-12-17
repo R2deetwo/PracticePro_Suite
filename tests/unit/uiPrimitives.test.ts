@@ -102,6 +102,22 @@ describe('Button — safety contracts', () => {
         expect(stripComments(buttonSrc)).toContain('iconOnly requires aria-label');
     });
 
+    // iconOnly-RENDERS-CHILDREN (2026-11-30): `iconOnly` used to suppress
+    // children (`iconOnly ? null : children`), so any caller that passed the
+    // icon as JSX children — the natural instinct — painted an empty,
+    // invisible square. Round 36's matter-card actions hit exactly this:
+    // the review bell (InlineMatterReview) and close/reopen (MatterList)
+    // were iconOnly+children, so the owner's Matters list showed ONLY the
+    // raw-<button> delete ("where is the review matter button? where is
+    // the close matter button?" — screenshot 2026-11-30). The primitive now
+    // renders children unconditionally; iconOnly is a shape, not a content
+    // suppressor.
+    it('iconOnly is a shape, not a content suppressor — children always render', () => {
+        const src = stripComments(buttonSrc);
+        expect(src).not.toContain('iconOnly ? null : children');
+        expect(src).toMatch(/\{children\}/);
+    });
+
     it('sets aria-busy and disables while loading', () => {
         const src = stripComments(buttonSrc);
         expect(src).toContain('aria-busy={loading || undefined}');

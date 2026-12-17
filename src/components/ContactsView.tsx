@@ -62,10 +62,21 @@ const ContactListContent: React.FC<{
     const containerRef = useRef<HTMLDivElement>(null);
     useHighlight(containerRef, 'contacts');
     const { coreState, isDataLoaded } = useCoreState();
-    const { openModal: openQuickLook } = useUI();
+    const { openModal: openQuickLook, currentHistoryEntry } = useUI();
     // Default to 'Contacts' if not passed (back-compat).
     const label = contactsLabel || 'Contacts';
     const [searchTerm, setSearchTerm] = useState('');
+
+    // ROUND 53 (Sent tab "Manage recipient" fallback): navigating to Contacts
+    // with { contactsSearch: "<recipient>" } prefills the search box, so an
+    // unlinked recipient from Messages → Sent lands on a filtered list —
+    // find their existing record or add a new contact to link them.
+    useEffect(() => {
+        const prefill = (currentHistoryEntry as any)?.context?.contactsSearch;
+        if (typeof prefill === 'string' && prefill.trim()) {
+            setSearchTerm(prefill.trim());
+        }
+    }, [currentHistoryEntry]);
 
     const filteredContacts = useMemo(() => {
         const safeContacts = contacts || [];
@@ -80,7 +91,9 @@ const ContactListContent: React.FC<{
             const lowerSearch = searchTerm.toLowerCase();
             list = list.filter(c =>
                 (c.name || '').toLowerCase().includes(lowerSearch) ||
-                (c.email || '').toLowerCase().includes(lowerSearch)
+                (c.email || '').toLowerCase().includes(lowerSearch) ||
+                (c.phone || '').toLowerCase().includes(lowerSearch) ||
+                (String(c.phone || '').replace(/\D/g, '').endsWith(lowerSearch.replace(/\D/g, '')) && lowerSearch.replace(/\D/g, '').length >= 7)
             );
         }
 
@@ -110,12 +123,26 @@ const ContactListContent: React.FC<{
         }
     }, [selectedIndex]);
 
+    // CHUNK 5: the active filter pill must NEVER hide/drop its label — the
+    // pill strip is a no-scrollbar overflow row, so auto-scroll the selected
+    // pill into view whenever the category changes.
+    const pillsRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const activePill = pillsRef.current?.querySelector('[data-active="true"]');
+        if (activePill) {
+            activePill.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+        }
+    }, [activeCategory]);
+
     if (!isDataLoaded) return <ContactsSkeleton />;
 
     return (
         <div ref={containerRef} className="flex flex-col h-full bg-white dark:bg-zinc-900 border-r border-slate-200 dark:border-zinc-800">
-            {/* Header Section */}
-            <div className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-100 dark:border-zinc-800">
+            {/* Header Section — flat px-4: this view lives in a ~340–440px
+                master pane, where the old sm:px-6 lg:px-8 viewport paddings
+                over-indented the header/search/pills relative to the content
+                edge. Header, search and pills now share ONE left edge. */}
+            <div className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 shadow-sm border-b border-slate-100 dark:border-zinc-800">
                 <div className="flex items-center justify-between mb-4">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{label}</h2>
                     <div className="flex items-center gap-2">
@@ -141,17 +168,18 @@ const ContactListContent: React.FC<{
                     />
                 </div>
 
-                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                <div ref={pillsRef} className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
                     {categoriesForFilter.map(category => (
                         <button key={category} onClick={() => onCategoryChange(category)}
-                            className={`${category === activeCategory ? 'bg-slate-800 text-white dark:bg-white dark:text-slate-900' : 'text-slate-500 bg-slate-100 dark:bg-zinc-800 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-700'} whitespace-nowrap px-3 py-1 rounded-full text-xs font-bold transition-all`}>
+                            data-active={category === activeCategory || undefined}
+                            className={`${category === activeCategory ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-500 bg-slate-100 dark:bg-zinc-800 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-700'} whitespace-nowrap px-3 py-1 rounded-full text-xs font-bold transition-all flex-shrink-0`}>
                             {category}
                         </button>
                     ))}
                 </div>
             </div>
 
-            <div className="flex-grow overflow-y-auto scroll-smooth-ios custom-scrollbar p-2 pb-nav">
+            <div className="flex-grow overflow-y-auto scroll-smooth-ios custom-scrollbar px-4 pt-2 pb-nav">
                 {filteredContacts.length > 0 ? (
                     <div className="space-y-0.5">
                         {filteredContacts.map((contact, index) => (

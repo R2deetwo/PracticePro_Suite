@@ -47,15 +47,22 @@ describe('Brand Clarity S1/S2 — the splash ends on the product being opened', 
             expect(card.mark).toBe(p);
             expect(card.name).toBeTruthy();
             expect(card.attribution).toBe(COMPANY_ATTRIBUTION);
-            expect(card.lockup).toBe(false);
         }
     });
 
-    it('the company card carries the product lockup instead of a product mark (Gate A, option b)', () => {
+    it('the company card carries NO lockup — the multi-icon strip is retired (owner brief 2026-11-25)', () => {
         const card = resolveSplashEndCard('practicepro');
         expect(card.mark).toBe('practicepro');
         expect(card.name).toBeNull();
-        expect(card.lockup).toBe(true);
+        // The retired “Vega · Atrium · Komplete” row must not come back: the
+        // end-card CONTRACT no longer carries a lockup flag at all (the
+        // docstring may say the word, the interface may not).
+        const source = read('src/components/splashEndCard.ts');
+        expect(source).not.toContain('lockup:');
+        expect(source).not.toContain('lockup: boolean');
+        const splash = read('src/components/SplashScreen.tsx');
+        expect(splash).not.toContain('endCard.lockup');
+        expect(splash).not.toContain('splash-lockup');
     });
 
     it('App.tsx resolves the splash product through the normalizer (S2 fix)', () => {
@@ -76,23 +83,63 @@ describe('Brand Clarity S1/S2 — the splash ends on the product being opened', 
         expect(splash).toContain('KompleteMark');
     });
 
-    it('the Komplete mark exists and mirrors the favicon register (S4)', () => {
+    it('the two-stage sequence is black-first with timing guardrails (owner brief 2026-11-25)', () => {
+        const splash = read('src/components/SplashScreen.tsx');
+        // Pure black start — the old dark-zinc ground is gone.
+        expect(splash).toContain("backgroundColor: '#000000'");
+        const css = read('src/components/SplashScreen.css');
+        // The green ambient shimmer + dark-zinc reveal layers (the premature
+        // bright-green flash) are retired.
+        expect(css).not.toContain('splashAmbientBreath');
+        expect(css).not.toContain('splashBgReveal');
+        expect(css).not.toContain('radial-gradient(circle at center, rgba(22, 163, 74');
+        expect(css).toContain('background-color: #000000');
+        // The stage machine: black → amber → green → blackout → product.
+        expect(splash).toContain("'emergence' | 'amber' | 'green' | 'blackout' | 'product'");
+        // The boot chain (native + plugin + HTML loader) is black too.
+        const idx = read('index.html');
+        expect(idx).toContain('#pp-boot-overlay');
+        expect(idx).toMatch(/#pp-boot-overlay[^}]*background: #000000/s);
+        for (const cfg of ['capacitor.config.ts', 'capacitor.vega.config.ts', 'capacitor.atrium.config.ts', 'capacitor.komplete.config.ts']) {
+            const c = read(cfg);
+            expect(c).toContain("backgroundColor: '#000000'");
+            expect(c).not.toContain("backgroundColor: '#16A34A'");
+        }
+        // The founder/admin app keeps its own sequence.
+        const admin = read('capacitor.admin.config.ts');
+        expect(admin).toContain("backgroundColor: '#16A34A'");
+    });
+
+    it('the Komplete mark exists and mirrors the favicon register (S4; Unified Pass 2026-12-15 recolor)', () => {
         const marks = read('src/components/marketing/brand/ProductMarks.tsx');
         expect(marks).toContain('export const KompleteMark');
         // Resolved hex, deliberately NOT tokens — the R60 pin bans the
-        // retired burnt-orange value from index.css, and the committed
-        // favicon (public/brand/komplete/favicon.svg) carries the same
-        // raw register. The mark mirrors that static asset exactly.
-        expect(marks).toContain('#E07A3F');
-        expect(marks).toContain('#0C7A57');
-        expect(marks).toContain('#3D5A3A');
+        // komplete coin values from index.css, and the committed favicon
+        // (public/brand/komplete/favicon.svg) carries the same raw register.
+        // The mark mirrors that static asset exactly. Unified Pass: the LEFT
+        // coin is Atrium's warm amber-orange, the RIGHT coin is Vega's deep
+        // navy / royal blue, and the lens blends the two edge registers.
+        expect(marks).toContain('#F59E0B');
+        expect(marks).toContain('#2563EB');
+        expect(marks).toContain('#7C5948');
+        // The static asset mirrors the SAME register.
+        const favicon = read('public/brand/komplete/favicon.svg');
+        expect(favicon).toContain('#F59E0B');
+        expect(favicon).toContain('#2563EB');
+        expect(favicon).toContain('#7C5948');
         // ProductMark covers all three products.
         expect(marks).toContain("product: 'vega' | 'atrium' | 'komplete'");
-        // The komplete orange never re-enters the shared token file
+        // The komplete coin values never re-enter the shared token file
         // (aligns with the R60 pin in websiteRepositioning.test.ts).
         const css = read('src/index.css');
         expect(css).not.toContain('224 122 63');
         expect(css).not.toContain('--color-komplete-vega-coin');
+        expect(css).not.toContain('--color-komplete-atrium-coin');
+        // The Android launcher foreground carries the same recolor.
+        const launcher = read('android/branding/komplete/res/drawable/ic_launcher_foreground.xml');
+        expect(launcher).toContain('#F59E0B');
+        expect(launcher).toContain('#2563EB');
+        expect(launcher).toContain('#7C5948');
     });
 });
 

@@ -10,9 +10,18 @@ import { useMutation, useQuery, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { DownloadIcon, TrashIcon, SearchIcon, ShieldCheckIcon, ComputerDesktopIcon, LockClosedIcon } from '../../constants';
 import { useProduct } from '../../contexts/ProductContext';
+// DATA PORTABILITY (owner brief 2026-12-15): CSV/ZIP exports instead of raw
+// .json — single-category chips + the full ZIP bundle both come from the
+// shared entity catalog in utils/dataPortabilityExport.
+import { Button } from '../ui';
+import { PORTABILITY_ENTITIES, type PortabilityEntityDef } from '../../utils/dataPortabilityExport';
+// HONEST SIMPLE/ADVANCED (Chunk 4, panelManifest: data → ['danger-zone']):
+// the destructive Danger Zone groups behind ONE "Advanced options"
+// disclosure in Simple mode — advanced users see it inline as before.
+import { AdvancedDisclosure } from './AdvancedDisclosure';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; className?: string; onTitleClick?: () => void }> = ({ title, children, className, onTitleClick }) => (
-    <div className={`relative overflow-hidden bg-white dark:bg-zinc-900 dark:bg-[#1f2937] border border-slate-200 dark:border-dim-700 rounded-lg shadow-md p-6 ${className || ''}`}>
+    <div className={`relative overflow-hidden bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg shadow-md p-6 ${className || ''}`}>
         <div className="relative z-10">
             <h3
                 className={`text-xl font-bold text-slate-900 dark:text-white mb-4 ${onTitleClick ? 'cursor-pointer select-none active:text-primary-500' : ''}`}
@@ -33,7 +42,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
     const { matterState } = useMatterState();
     const { documentState } = useDocumentState();
     const { coreState, isDataLoaded } = useCoreState();
-    const { deleteItem, handleExportData, handleResetPracticeData, handleRestoreItem, handlePermanentDeleteFromArchive } = useDataActions();
+    const { deleteItem, handleExportData, handleExportCategory, handleResetPracticeData, handleRestoreItem, handlePermanentDeleteFromArchive } = useDataActions();
     const { openModal, closeModal, addToast } = useUI();
     const { deleteAccount, currentUser, login, switchFirm, leaveFirm, deleteFirm, bearerToken } = useAuth();
     
@@ -43,6 +52,14 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
         // session-scoped server-side now.
         sessionToken: (bearerToken ?? undefined),
     });
+
+    // SET-06 (2026-12-10): Database Repair Mode is admin/firm-founder only in
+    // the UI, matching the new server gate on forceDeleteItem. The opaque-ID
+    // "nuclear option" is additionally development-build-only — bypassing
+    // cascade deletes on opaque IDs in production support is how corrupted
+    // ledgers get made, not fixed.
+    const isRepairAdmin = ['Admin', 'Founder'].includes(String(currentUser?.role || ''));
+    const IS_DEV = import.meta.env.DEV;
 
     const handleSwitchFirm = async (id: string) => {
         if (id === currentUser?.firmId) return;
@@ -92,6 +109,16 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
     const [searchTerm, setSearchTerm] = useState('');
     const { isProperty, isLegal } = useProduct();
     const [dangerClickCount, setDangerClickCount] = useState(0);
+
+    // Single-category export chips: the core record categories, filtered to
+    // the product (matters/time entries are legal-only; properties are
+    // property-only). Secondary categories (notes, research, templates)
+    // travel in the full ZIP bundle — keeping the chip row uncluttered.
+    const SINGLE_EXPORT_KEYS = ['matters', 'contacts', 'properties', 'invoices', 'tasks', 'timeEntries', 'expenses', 'documents', 'events'];
+    const singleExportCategories: PortabilityEntityDef[] = PORTABILITY_ENTITIES.filter((e) =>
+        SINGLE_EXPORT_KEYS.includes(e.key) &&
+        (!e.product || (e.product === 'legal' ? isLegal : isProperty))
+    );
 
     // Manual ID Deletion State
     const [manualDeleteId, setManualDeleteId] = useState('');
@@ -397,19 +424,40 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                 </div>
             </SettingsCard>
 
-            {/* 1. Data Portability */}
+            {/* 1. Data Portability — CSV/ZIP (owner brief 2026-12-15): raw
+                .json dumps are useless to lawyers. The full archive is a
+                .zip of categorized CSVs + README.txt; each category can
+                also be exported on its own as a single clean .csv. */}
             <SettingsCard title="Data Portability">
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div className="text-sm text-slate-600 dark:text-zinc-400">
                         <p className="font-semibold text-slate-900 dark:text-white mb-1">Backup Your Practice</p>
-                        <p>Download a complete archive (.zip) containing CSV spreadsheets for Excel and a JSON backup file.</p>
+                        <p>Download a complete archive (.zip) of categorized CSV spreadsheets — one file per category (matters.csv, contacts.csv, invoices.csv, …) plus a README.txt explaining each file. Opens directly in Microsoft Excel and Google Sheets.</p>
                     </div>
-                    <button
-                        onClick={handleExportData}
-                        className="flex-shrink-0 flex items-center gap-2 px-6 py-3 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 text-slate-700 dark:text-zinc-200 rounded-lg font-bold hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors shadow-sm"
+                    <Button
+                        variant="outline"
+                        onClick={() => { addToast('Building your archive…', { type: 'info' }); handleExportData(); }}
+                        className="flex-shrink-0 px-6 py-3 rounded-lg shadow-sm"
                     >
                         <DownloadIcon className="w-5 h-5 text-primary-600" /> Download Archive
-                    </button>
+                    </Button>
+                </div>
+                <div className="mt-5 pt-4 border-t border-slate-100 dark:border-zinc-800">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white mb-2">Export a single category</p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mb-3">Downloads that category alone as a clean .csv spreadsheet.</p>
+                    <div className="flex flex-wrap gap-2">
+                        {singleExportCategories.map((entity) => (
+                            <Button
+                                key={entity.key}
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleExportCategory(entity.key)}
+                                title={entity.description}
+                            >
+                                {entity.label}
+                            </Button>
+                        ))}
+                    </div>
                 </div>
             </SettingsCard>
 
@@ -441,7 +489,10 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                 </div>
             </SettingsCard>
 
-            {/* 2. Repair Tools (Renamed) */}
+            {/* 2. Repair Tools — SET-06 (2026-12-10): admin-only in the UI (the
+               server gate is Admin/Founder too); the opaque-ID nuclear delete
+               inside is development-build-only. */}
+            {isRepairAdmin && (
             <SettingsCard title="Database Repair Mode" className="border-yellow-200 dark:border-yellow-900/50">
                 <div className="mb-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg border border-yellow-100 dark:border-yellow-900 flex gap-3 items-start">
                     <ShieldCheckIcon className="w-5 h-5 text-yellow-600 dark:text-yellow-500 flex-shrink-0 mt-0.5" />
@@ -453,8 +504,8 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     </div>
                 </div>
 
-                {/* MANUAL OVERRIDE SECTION */}
-                <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+                {/* MANUAL OVERRIDE SECTION — development builds only (SET-06) */}
+                {IS_DEV && (<div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
                     <h4 className="text-sm font-bold text-red-700 dark:text-red-300 mb-2">Manual Override (Nuclear Option)</h4>
                     <p className="text-xs text-slate-500 mb-3">If an item is so corrupted it doesn't appear in lists but throws errors, paste its ID here to delete it blindly.</p>
                     <div className="flex gap-2">
@@ -484,6 +535,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                         </button>
                     </div>
                 </div>
+                )}
 
                 <div className="flex gap-2 mb-4 border-b border-slate-200 dark:border-zinc-700 pb-1">
                     {(['matters', 'contacts', 'documents', 'properties'] as const).filter(t => t !== 'matters' || isLegal).map(tab => (
@@ -558,8 +610,11 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     )}
                 </div>
             </SettingsCard>
+            )}
 
-            {/* 4. Danger Zone */}
+            {/* 4. Danger Zone — advanced-only in Simple mode (panelManifest
+                declares ['danger-zone'], so the footer hint is truthful) */}
+            <AdvancedDisclosure label="Danger Zone — destructive tools">
             <SettingsCard title="Danger Zone" className="border-red-200 dark:border-red-900/50" onTitleClick={handleDangerTitleClick}>
                 <div className="space-y-6">
                     {/* Clear Operational Data */}
@@ -598,6 +653,7 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     </div>
                 </div>
             </SettingsCard>
+            </AdvancedDisclosure>
 
             {/* Content Protection has been moved to Settings → Security */}
         </div>

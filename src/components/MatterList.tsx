@@ -165,66 +165,78 @@ const MatterCardItem: React.FC<{
     return (
         <div
             onClick={() => selectionMode && onSelect ? onSelect(matter.id, !isSelected) : navigateTo('matterDetail', matter.id)}
-            className={`group relative p-3.5 mb-2 rounded-lg border-l-4 cursor-pointer transition-all duration-300 hover:shadow-lg hover:bg-slate-50 dark:hover:bg-zinc-800 min-h-[48px] ${isActive ? 'border-l-primary-600 bg-primary-50 dark:bg-primary-950/30' : isSelected ? 'border-l-indigo-500 bg-indigo-50 dark:bg-indigo-950/30' : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'}`}
+            className={`group relative px-3 py-2 mb-1.5 rounded-lg border-l-4 cursor-pointer transition-all duration-200 hover:shadow-md hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
+                // UNIFORM SELECTION (owner brief 2026-11-24): selected rows
+                // share the Documents-list treatment (primary highlight +
+                // primary border) — previously Matters used indigo.
+                isActive ? 'border-l-primary-600 bg-primary-50 dark:bg-primary-950/30'
+                : isSelected ? 'border-l-primary-500 bg-primary-50 dark:bg-primary-950/30 ring-1 ring-primary-400/40 dark:ring-primary-700/60'
+                : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'
+            }`}
         >
-            <div className="flex items-start gap-2">
-                {/* Checkbox — visible on hover or when selection mode active */}
-                {/* V7 (E: touch target + keyboard): the checkbox was a 14px
-                    dummy input (onChange no-op — the wrapper div handled clicks,
-                    so keyboard users could not select matters at all) and the
-                    row actions were 22px taps. The input is now the real
-                    control at the WCAG 2.2 AA minimum (24px), and the icon
-                    buttons carry ≥26px hit areas with proper labels. */}
-                <div
-                    className={`flex-shrink-0 mt-0.5 transition-opacity ${selectionMode ? 'opacity-100' : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'}`}
-                >
+            <div className="flex items-center gap-2">
+                <div className="shrink-0 flex items-center">
                     <input autoComplete="off" data-lpignore="true"
                         type="checkbox"
                         checked={!!isSelected}
                         onChange={() => { onSelect?.(matter.id, !isSelected); }}
                         onClick={e => e.stopPropagation()}
                         aria-label={`Select ${matter.title}`}
-                        className="w-6 h-6 rounded border-dim-300 text-primary-600 focus:ring-primary-500 focus:ring-2 cursor-pointer"
+                        className="shrink-0 w-6 h-6 rounded border-dim-300 text-primary-600 focus:ring-primary-500 focus:ring-2 cursor-pointer"
                     />
                 </div>
                 <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-start mb-1">
-                        <div className="flex-1 min-w-0 pr-2">
-                            <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-tight">{matter.title}</h3>
-                            <div className="flex items-center gap-2 mt-0.5">
-                                <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[120px]">
-                                    {/* TASK 64: clearer copy than the old "Deleted Client" —
-                                    an unresolvable id can also mean a legacy link (pre stable-id
-                                    era) or an offline-created matter whose client hasn't synced
-                                    yet; the Orphaned chip below carries the actionable hint. */}
-                                {client?.name || 'Client not linked'}
+                    <div className="flex justify-between items-center gap-2">
+                        <div className="flex-1 min-w-0">
+                            <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-snug">{matter.title}</h3>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">
+                                    {client?.name || 'Client not linked'}
                                 </span>
                                 {client?.isArchived && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="This client has been archived — restore from Contacts to reactivate.">
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="This client has been archived — restore from Contacts to reactivate.">
                                         Archived
                                     </span>
                                 )}
                                 {!client && matter.clientId && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400" title="The client record was deleted. Use the 'Link Client' action on the matter detail page to reassign.">
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400" title="The client record was deleted. Use the 'Link Client' action on the matter detail page to reassign.">
                                         Orphaned
                                     </span>
                                 )}
-                                <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300">{matter.stage}</span>
+                                <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300">{matter.stage}</span>
                                 {matter.nextAdjournedDate && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center gap-1">
                                         <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                                         {new Date(matter.nextAdjournedDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}
                                     </span>
                                 )}
                                 {overdueTasks.length > 0 && (
-                                    <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">{overdueTasks.length} overdue</span>
+                                    <span className="px-1.5 py-0 text-3xs font-bold uppercase rounded bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">{overdueTasks.length} overdue</span>
                                 )}
                             </div>
+                            {/* Assignee avatars on their OWN consistent line below the
+                                stage/date row — every card wraps identically no matter
+                                how long the title is (owner report: long titles like
+                                "Femi Owolabi & Toheeb Rashid — Criminal Arraignment"
+                                made avatars wrap unpredictably when inline). */}
+                            {assignedUsers.length > 0 && (
+                                <div className="flex items-center mt-1">
+                                    <span className="flex -space-x-1" aria-label={`${assignedUsers.length} assigned`}>
+                                        {assignedUsers.slice(0, 4).map((user: any) => (
+                                            <div key={user.id} className={`w-4 h-4 rounded-full border border-white dark:border-zinc-800 flex items-center justify-center text-[7px] text-white font-bold ${getUserColor(user.name)}`}>{getInitials(user.name)}</div>
+                                        ))}
+                                    </span>
+                                </div>
+                            )}
                         </div>
-                        <div className="flex items-center gap-1">
-                            <InlineMatterReview matter={matter} />
-                            {/* V3 (V-MATTER-3): close/reopen reachable from the
-                                card itself — reopening previously had NO UI. */}
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                            {/* HOVER-REVEAL (2026-12-15, owner brief): row actions
+                                hide at rest and appear on card hover / keyboard
+                                focus — with the touch escape hatch so touch
+                                WebViews and phones always see them (the
+                                TOUCH-VISIBILITY lesson). Each control carries
+                                the reveal itself so InlineMatterReview's ACTIVE
+                                reminder badge can stay visible at rest. */}
                             {isClosed ? (
                                 <Button
                                     variant="bare"
@@ -232,7 +244,7 @@ const MatterCardItem: React.FC<{
                                     aria-label="Reopen this closed matter"
                                     onClick={(e) => { e.stopPropagation(); handleReopenMatter(matter.id).catch(() => {}); }}
                                     title="Reopen this closed matter"
-                                    className="p-1.5 text-slate-300 hover:text-emerald-500 transition-colors"
+                                    className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-emerald-500 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                                 >
                                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
                                 </Button>
@@ -243,28 +255,22 @@ const MatterCardItem: React.FC<{
                                     aria-label="Close this matter (checks for unbilled work first)"
                                     onClick={(e) => { e.stopPropagation(); openModal('closeMatter', matter.id); }}
                                     title="Close this matter (checks for unbilled work first)"
-                                    className="p-1.5 text-slate-300 hover:text-primary-600 transition-colors"
+                                    className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                                 >
                                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
                                 </Button>
                             )}
+                            <InlineMatterReview matter={matter} />
                             <button
                                 onClick={handleDelete}
                                 title={canArchiveMatters ? 'Delete / archive matter' : 'Requires Administrator role'}
                                 aria-label={canArchiveMatters ? `Delete or archive matter: ${matter.title}` : 'Requires Administrator role'}
-                                className={`p-1.5 transition-colors ${canArchiveMatters ? 'text-slate-300 hover:text-red-500 opacity-100 md:opacity-0 md:group-hover:opacity-100' : 'text-slate-200 dark:text-zinc-700 cursor-not-allowed'}`}
+                                className={`p-1.5 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 ${canArchiveMatters ? 'text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800' : 'text-slate-200 dark:text-zinc-700 cursor-not-allowed'}`}
                             >
                                 <TrashIcon className="w-3.5 h-3.5" />
                             </button>
                         </div>
                     </div>
-                    {assignedUsers.length > 0 && (
-                        <div className="flex -space-x-1 mt-1.5 pt-1.5 border-t border-slate-100 dark:border-zinc-700/50">
-                            {assignedUsers.slice(0, 4).map((user: any) => (
-                                <div key={user.id} className={`w-4 h-4 rounded-full border border-white dark:border-zinc-800 flex items-center justify-center text-[7px] text-white font-bold ${getUserColor(user.name)}`}>{getInitials(user.name)}</div>
-                            ))}
-                        </div>
-                    )}
                 </div>
             </div>
         </div>
@@ -435,7 +441,7 @@ export const MatterList: React.FC<MatterListProps> = ({ viewMode: propViewMode, 
         <div ref={mattersContainerRef} className="flex flex-col h-full bg-slate-50/50 dark:bg-zinc-950 border-r border-slate-200 dark:border-zinc-800">
 
             {/* ── Header ── */}
-            <div className="sticky top-0 pt-safe z-30 flex-shrink-0 py-2.5 px-4 glass border-b border-slate-100 dark:border-zinc-800 shadow-sm space-y-3">
+            <div className="sticky top-0 z-30 flex-shrink-0 py-2.5 px-4 glass border-b border-slate-100 dark:border-zinc-800 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Matters</h2>
                     <div className="flex items-center gap-1.5">
@@ -501,7 +507,7 @@ export const MatterList: React.FC<MatterListProps> = ({ viewMode: propViewMode, 
                         <select
                             value={typeFilter}
                             onChange={(e) => setTypeFilter(e.target.value)}
-                            className="bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-slate-700 dark:text-zinc-300 font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
+                            className="ml-auto bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-slate-700 dark:text-zinc-300 font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
                         >
                             <option value="all">All Practice Areas</option>
                             {uniqueTypes.map((type: any) => (

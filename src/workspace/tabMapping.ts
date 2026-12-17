@@ -1,0 +1,87 @@
+/**
+ * Tab mapping — descriptor helpers that translate the app's navigation
+ * (view + selectedId) into a stable workspace tab, and a tab back into
+ * navigation.
+ *
+ * A record tab is a SEPARATE tab from its app's list tab (Odoo model):
+ *   matters:root   → the Matters list
+ *   matters:m1     → Matter m1's detail
+ * The key encodes both, so the tab strip can never confuse them, and the
+ * stored `view` is the exact navigation target (no re-derivation on
+ * restore — Round 3 persistence round-trips through this struct).
+ */
+import type { View } from '../types';
+import { WorkspaceApp, WorkspaceAppId } from './appRegistry';
+
+/** Views that show ONE record (selectedId). Everything else is a root. */
+const DETAIL_VIEWS = new Set<View>([
+  'matterDetail',
+  'contactDetail',
+  'documentDetail',
+  'propertyDetail',
+  'invoiceDetail',
+]);
+
+/** The detail view each app opens when a record tab is activated. */
+const DETAIL_VIEW_BY_APP: Partial<Record<WorkspaceAppId, View>> = {
+  matters: 'matterDetail',
+  contacts: 'contactDetail',
+  documents: 'documentDetail',
+  properties: 'propertyDetail',
+  billing: 'invoiceDetail',
+};
+
+/** A closed tab, kept for the recently-closed restore menu. */
+export interface ClosedTab {
+  tab: WorkspaceTab;
+  closedAt: number;
+}
+
+export interface WorkspaceTab {
+  /** Stable identity: `${appId}:${recordId ?? 'root'}` */
+  key: string;
+  appId: WorkspaceAppId;
+  /** The exact navigation target for this tab. */
+  view: View;
+  recordId: string | null;
+  title: string;
+  isPinned: boolean;
+}
+
+/** True when the view shows a single record (detail view + selectedId). */
+export function isRecordView(view: View, selectedId: string | null | undefined): boolean {
+  return DETAIL_VIEWS.has(view) && !!selectedId;
+}
+
+/**
+ * Build the tab descriptor for the CURRENT navigation. Returns null for
+ * views the workspace does not tab (quickCapture, editor, portals, …).
+ */
+export function buildTabDescriptor(
+  app: WorkspaceApp,
+  view: View,
+  selectedId: string | null | undefined,
+  title: string
+): WorkspaceTab | null {
+  const isRecord = isRecordView(view, selectedId);
+  const recordId = isRecord ? String(selectedId) : null;
+  const tabView: View = isRecord ? (DETAIL_VIEW_BY_APP[app.id] ?? app.view) : app.view;
+  return {
+    key: `${app.id}:${recordId ?? 'root'}`,
+    appId: app.id,
+    view: tabView,
+    recordId,
+    title,
+    isPinned: false,
+  };
+}
+
+/** Map a tab back into navigation (view + selectedId). */
+export function tabToNavigation(tab: WorkspaceTab): { view: View; selectedId: string | null } {
+  return { view: tab.view, selectedId: tab.recordId ?? null };
+}
+
+/** Keep pinned tabs a stable prefix, preserving relative order per group. */
+export function normalizeTabOrder(tabs: WorkspaceTab[]): WorkspaceTab[] {
+  return [...tabs.filter((t) => t.isPinned), ...tabs.filter((t) => !t.isPinned)];
+}

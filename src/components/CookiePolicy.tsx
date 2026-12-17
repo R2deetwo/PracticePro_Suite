@@ -151,9 +151,9 @@ const CookiePolicy: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                                 </tr>
                                 <tr className="bg-slate-50/40">
                                     <td className="px-4 py-3 text-slate-900 font-mono text-xs align-top">analytics_id</td>
-                                    <td className="px-4 py-3 text-slate-600 align-top">Anonymised identifier used to group page views for reliability reporting.</td>
+                                    <td className="px-4 py-3 text-slate-600 align-top">A salted-hash identifier used only if product analytics is configured AND you have acknowledged this notice (or accepted our Terms as a signed-in user) — it is never set for unconsented visits, and it contains no email, name or account number.</td>
                                     <td className="px-4 py-3 text-slate-600 align-top"><span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-2xs font-bold uppercase tracking-wider">Analytics</span></td>
-                                    <td className="px-4 py-3 text-slate-600 align-top">Up to 12 months.</td>
+                                    <td className="px-4 py-3 text-slate-600 align-top">Deleted when you sign out (identifier reset); events retained up to 90 days.</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -214,7 +214,7 @@ const CookiePolicy: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <p>
                         <strong>PracticePro Systems Limited</strong><br />
                         Data Compliance Desk<br />
-                        Email: <a href="mailto:compliance@practicepro.esq" className="text-primary-600 hover:text-primary-700 underline">compliance@practicepro.esq</a>
+                        Email: <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 hover:text-primary-700 underline">practiceproindex@gmail.com</a>
                     </p>
 
                     <p className="text-xs text-slate-400 italic mt-12 pt-6 border-t border-slate-100">

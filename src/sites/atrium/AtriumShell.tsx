@@ -180,7 +180,9 @@ export const AtriumNavBar: React.FC<{
                 </button>
             </nav>
 
-            {/* Right Actions — Log In / Start Free Trial on product pages. */}
+            {/* Right Actions — Log In / Get Started on product pages. One
+                honest primary CTA (2026-11-25): the same Atrium-scoped signup
+                the hero opens — the competing trial-button label is retired. */}
             <div className="flex items-center gap-2">
                 <div className="hidden lg:block h-4 w-px mx-1 bg-slate-200" />
                 <button
@@ -195,7 +197,7 @@ export const AtriumNavBar: React.FC<{
                     tone="atrium"
                     className="!px-3 !py-2 sm:!px-3 sm:!py-1.5 !rounded-sm !text-xs sm:!text-2xs ml-1 lg:ml-2 lg:!text-sm lg:!px-5 lg:!py-2.5 lg:!rounded-sm"
                 >
-                    Start Free Trial
+                    Get Started
                 </PrimaryButton>
 
                 {/* Mobile hamburger button — shown below lg (1024px). */}
@@ -241,7 +243,7 @@ export const AtriumNavBar: React.FC<{
                     <div className="h-px my-3 bg-slate-200" />
                     <button onClick={() => handleNavClick(onLogin)} className={`w-full text-left px-4 py-3 rounded-sm text-sm font-semibold ${menuItemCls}`}>Log In</button>
                     <PrimaryButton onClick={() => handleNavClick(onSignup)} className="!w-full !py-3 !rounded-sm !text-sm mt-2">
-                        Start Free Trial
+                        Get Started
                     </PrimaryButton>
                     <p className="text-2xs text-slate-400 text-center mt-4">No credit card required · 30-day free trial</p>
                 </nav>
@@ -258,8 +260,7 @@ export const AtriumFooter: React.FC<{
     onUsageClick: () => void;
     onResources: () => void;
     onContactSales: () => void;
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
-}> = ({ onPrivacyClick, onTermsClick, onCookieClick, onUsageClick, onResources, onContactSales, onOpenProduct }) => (
+}> = ({ onPrivacyClick, onTermsClick, onCookieClick, onUsageClick, onResources, onContactSales }) => (
     <footer className="bg-slate-950 border-t border-white/5 py-10 md:py-16 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-16">
         <div className="container mx-auto px-4 sm:px-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 md:gap-10 mb-12">
@@ -275,14 +276,6 @@ export const AtriumFooter: React.FC<{
                         </span>
                     </div>
                     <p className="text-slate-500 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — two products, Vega and Atrium, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
-                    <div className="mt-4 flex items-center gap-3">
-                        <button
-                            onClick={() => onOpenProduct('vega')}
-                            className="text-2xs font-bold uppercase tracking-widest flex items-center gap-1.5 py-1 px-2 rounded-lg border transition-all text-emerald-400 hover:text-emerald-300 border-emerald-400/30 hover:bg-emerald-400/10"
-                        >
-                            Open Vega <span className="text-xs">↗</span>
-                        </button>
-                    </div>
                 </div>
                 {/* Product */}
                 <div>
@@ -299,6 +292,10 @@ export const AtriumFooter: React.FC<{
                     <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Portals</p>
                     <div className="flex flex-col gap-2.5">
                         <a href="/portal/tenant/login" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Residents' Portal</a>
+                        {/* SENTRY PORTAL (CSO brief, 2026-12-15): the gatehouse/CSO
+                            entry — Atrium landing page ONLY (strict isolation: never the
+                            hub, never Vega). */}
+                        <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">SentryPass Portal</a>
                     </div>
                 </div>
                 {/* Company */}
@@ -310,15 +307,18 @@ export const AtriumFooter: React.FC<{
                         <span onClick={onCookieClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Cookie Policy</span>
                         <span onClick={onUsageClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Usage Policy</span>
                         <span onClick={onContactSales} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Contact Sales</span>
-                        <a href="mailto:dpo@practicepro.ng" className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
+                        <a href="mailto:practiceprosystems@gmail.com" className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
                         <span onClick={onResources} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Security</span>
                     </div>
                 </div>
             </div>
-            <div className="border-t border-white/5 pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-                <p className="text-xs text-slate-400">© {new Date().getFullYear()} PracticePro Systems Limited Lagos, Nigeria.</p>
-                <p className="text-xs text-slate-500 order-last md:order-none">Vega &amp; Atrium · Built by PracticePro</p>
-                <p className="text-xs text-slate-500">NDPA 2023 Compliant · TLS 1.3 Encrypted · *Encryption provided by infrastructure</p>
+            {/* The close — mirrors the Vega footer's 2026-11-22 cleanup: one
+                clean © line, no cross-sell button, no built-by line, no
+                NDPA/TLS strip (the product trust bands carry the
+                aligned-safeguards statement; the hub footer keeps the
+                company-level one). */}
+            <div className="flex items-center">
+                <p className="text-xs text-slate-400">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
             </div>
         </div>
     </footer>
@@ -340,7 +340,7 @@ export const AtriumMobileStickyCTA: React.FC<{ onSignup: () => void; onContactSa
             onClick={() => onSignup()}
             className="flex-[1.5] py-3 rounded-lg text-sm font-semibold transition-colors bg-atrium-emerald hover:bg-emerald-700 active:bg-emerald-800 text-white"
         >
-            Start Free Trial
+            Get Started
         </button>
     </div>
 );

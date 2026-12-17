@@ -42,7 +42,13 @@ import {
 import type { InboxSectionId } from '../messaging/sections';
 import { ListItemSkeleton } from './ui/Skeleton';
 import { useConfirm } from './ui/ConfirmDialog';
+import { Button } from './ui/Button';
+// §9.2 (post-polish round 2026-12-16): the ticket status/assignment controls
+// moved off the bulky inline <select> row into a clean `...` action menu.
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from './ui/Menu';
 import { AutoExpandingChatInput } from './ui/AutoExpandingChatInput';
+import { useStreamingVox } from '../hooks/useStreamingVox';
+import { VoxTrigger } from './vox/VoxTrigger';
 import { InlineTicketReply } from './messaging/InlineTicketReply';
 import { ChatMessageBubble } from './ui/ChatMessageBubble';
 
@@ -193,13 +199,107 @@ const SectionHeader: React.FC<{
 );
 
 // ══════════════════════════════════════════════════════════════════════════
+// TicketActionsMenu — §9.2 (post-polish round 2026-12-16): ONE compact `...`
+// control owning the ticket's status transitions and assignment, replacing
+// the old bulky inline <select> row. The status reads as a small pill
+// (Received / In Progress / Addressed / Closed, plus the assignee when set);
+// the menu carries the logical transitions — forward-only by convention but
+// every state stays reachable — and the assignee list.
+// ══════════════════════════════════════════════════════════════════════════
+const TICKET_STATUS_FLOW: { value: 'open' | 'in_progress' | 'resolved' | 'closed'; label: string; dot: string }[] = [
+    { value: 'open', label: 'Received', dot: 'bg-amber-400' },
+    { value: 'in_progress', label: 'In Progress', dot: 'bg-blue-500' },
+    { value: 'resolved', label: 'Addressed', dot: 'bg-emerald-500' },
+    { value: 'closed', label: 'Closed', dot: 'bg-slate-400' },
+];
+
+const TicketActionsMenu: React.FC<{
+    status: string;
+    assignedTo?: string;
+    assignees: { id: string; name: string }[];
+    isMe: boolean;
+    onStatus: (status: 'open' | 'in_progress' | 'resolved' | 'closed') => void;
+    onAssign: (userId: string, userName: string) => void;
+}> = ({ status, assignedTo, assignees, isMe, onStatus, onAssign }) => {
+    const [open, setOpen] = useState(false);
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const current = TICKET_STATUS_FLOW.find(s => s.value === status) || TICKET_STATUS_FLOW[0];
+    const assigneeName = assignedTo
+        ? (assignees.find(a => a.id === assignedTo)?.name || 'Assigned')
+        : null;
+    return (
+        <div className="inline-flex items-center gap-1.5 min-w-0">
+            {/* Status pill — read-only; the … menu does the changing */}
+            <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-2xs font-bold whitespace-nowrap ${
+                    isMe
+                        ? 'bg-primary-500/20 text-primary-100 border border-primary-400/50'
+                        : 'bg-slate-100 dark:bg-zinc-700/70 text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-600'
+                }`}
+                title={assigneeName ? `Assigned to ${assigneeName}` : 'Not assigned yet'}
+            >
+                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${current.dot}`} aria-hidden="true" />
+                {current.label}
+                {assigneeName && <span className="opacity-60">· {assigneeName}</span>}
+            </span>
+            <button
+                type="button"
+                ref={triggerRef}
+                onClick={(e) => { e.stopPropagation(); setOpen(o => !o); }}
+                className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors ${
+                    isMe
+                        ? 'text-primary-200 hover:bg-primary-500/30'
+                        : 'text-slate-400 hover:text-slate-600 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-700'
+                } ${open ? 'bg-slate-100 dark:bg-zinc-700' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label="Ticket actions — status and assignment"
+                title="Ticket actions"
+            >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
+                </svg>
+            </button>
+            <Menu anchorRef={triggerRef} open={open} onClose={() => setOpen(false)} align={isMe ? 'end' : 'start'} minWidth={230} maxWidth={300} ariaLabel="Ticket actions">
+                <MenuLabel>Status</MenuLabel>
+                {TICKET_STATUS_FLOW.map(s => (
+                    <MenuItem
+                        key={s.value}
+                        icon={<span className={`w-2 h-2 rounded-full ${s.dot}`} aria-hidden="true" />}
+                        active={s.value === status}
+                        disabled={s.value === status}
+                        onClick={() => { setOpen(false); if (s.value !== status) onStatus(s.value); }}
+                    >
+                        {s.label}
+                    </MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuLabel>Assign to</MenuLabel>
+                {assignees.length === 0 ? (
+                    <MenuLabel>No team members available</MenuLabel>
+                ) : assignees.map(member => (
+                    <MenuItem
+                        key={member.id}
+                        active={member.id === assignedTo}
+                        disabled={member.id === assignedTo}
+                        onClick={() => { setOpen(false); onAssign(member.id, member.name); }}
+                    >
+                        {member.name}
+                    </MenuItem>
+                ))}
+            </Menu>
+        </div>
+    );
+};
+
+// ══════════════════════════════════════════════════════════════════════════
 // Unified MessagesView — Conversations / Notices / Scheduled
 // ══════════════════════════════════════════════════════════════════════════
 const MessagesView: React.FC = () => {
     const { coreState, isDataLoaded } = useCoreState();
     const { matterState } = useMatterState();
     const { currentUser, bearerToken } = useAuth();
-    const { retryMessage, handleMarkNotificationsRead, handleSendMessage, handleEditMessage, handleDeleteMessage, handleDeleteChat, addItem: actionsAddItem } = useDataActions();
+    const { handleMarkNotificationsRead, handleEditMessage, handleDeleteMessage, handleDeleteChat } = useDataActions();
     const { openModal, closeModal, navigateTo, currentHistoryEntry, addToast, activePeers } = useUI();
     const { isProperty, isLegal, isUnified, hasPropertyFeatures } = useProduct();
 
@@ -272,14 +372,29 @@ const MessagesView: React.FC = () => {
         }
         // If navigating to inbox with a specific inbound message ID, select it
         if (hint === 'inbox' && currentHistoryEntry.context?.selectedInboxId) {
-            setSelectedInboxId(currentHistoryEntry.context.selectedInboxId);
+            setSelectedInboxId(String(currentHistoryEntry.context.selectedInboxId));
             // Also set the inbox section if provided (e.g. 'team' for team chat
-            // notifications). Legacy contexts carry the OLD inbox-type strings;
-            // mapLegacyInboxType() converts them to the collapsed taxonomy.
+            // notifications, 'conversation' for portal threads).
             const legacyType = currentHistoryEntry.context?.selectedInboxType;
             const section = mapLegacyInboxType(legacyType);
             if (section) {
                 setSelectedSection(section);
+                if (section === 'client_tenant') {
+                    setCollapsedSections(prev => {
+                        const next = new Set(prev);
+                        next.delete('portal_residents');
+                        next.delete('portal_clients');
+                        return next;
+                    });
+                    defaultsAppliedRef.current = true;
+                } else if (section === 'team') {
+                    setCollapsedSections(prev => {
+                        const next = new Set(prev);
+                        next.delete('team');
+                        return next;
+                    });
+                    defaultsAppliedRef.current = true;
+                }
             }
         }
         // ─── System Inbox auto-open ───────────────────────────────────
@@ -316,6 +431,53 @@ const MessagesView: React.FC = () => {
         }
     }, [currentHistoryEntry.context?.initialTab, currentHistoryEntry.context?.selectedInboxId, currentHistoryEntry.context?.selectedInboxType, currentHistoryEntry.context?.contactName]);
 
+    // ── OPEN-CHAT DEEP-LINK: actually OPEN the conversation asked for ────
+    // navigateTo('messaging', null, { activeConversationId }) used to drop
+    // that key on the floor — every "Open Chat" / "Start Chat" / channel
+    // compose landed on the Messages page with whatever conversation was
+    // last open instead of the requested thread (owner report 2026-12-10:
+    // "it just took me to the messages page rather than opening the
+    // conversation"). Depends on the ENTRY (not the id string) so a second
+    // deep-link to the SAME conversation re-fires after the user has
+    // wandered to another thread. Mirrors the row-click behavior:
+    // inbox tab, team section, accordion open, unread badges cleared.
+    useEffect(() => {
+        const ctx = currentHistoryEntry.context as any;
+        const convId = ctx?.activeConversationId;
+        if (!convId || ctx?.systemInbox === true) return;
+        const idStr = String(convId);
+        setActiveTab('inbox');
+        setSelectedInboxId(idStr);
+        const explicitSection = mapLegacyInboxType(ctx?.selectedInboxType);
+        if (explicitSection === 'client_tenant') {
+            setSelectedSection('client_tenant');
+            setCollapsedSections(prev => {
+                const next = new Set(prev);
+                next.delete('portal_residents');
+                next.delete('portal_clients');
+                return next;
+            });
+        } else {
+            setSelectedSection('team');
+            setCollapsedSections(prev => {
+                const next = new Set(prev);
+                next.delete('team');
+                return next;
+            });
+        }
+        defaultsAppliedRef.current = true;
+        // Same mark-read the accordion row click performs — arriving via the
+        // link counts as reading this conversation's unread badges.
+        const myId = String(currentUser?.id || currentUser?._id || '');
+        const notifIds = (coreState.notifications || [])
+            .filter((n: any) => !n.isRead && n.userId === myId &&
+                n.link?.view === 'messaging' &&
+                (n.link?.id === idStr || n.link?.context?.activeConversationId === idStr || n.link?.context?.selectedInboxId === idStr))
+            .map((n: any) => n.id);
+        if (notifIds.length > 0) handleMarkNotificationsRead(notifIds);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentHistoryEntry]);
+
     // ── Team DM state (team chat renders inside the Conversations inbox) ──
     // V1-B (SEC-9): forward the verified bearer — feedback replies are
     // session-scoped server-side now.
@@ -346,6 +508,21 @@ const MessagesView: React.FC = () => {
     const [showCompose, setShowCompose] = useState(false);
     const [showTeamMessage, setShowTeamMessage] = useState(false);
     const [teamReplyText, setTeamReplyText] = useState('');
+    // Live mirrors for the Vox engine (read at start/stop, never a stale closure).
+    const teamReplyRef = useRef(teamReplyText);
+    useEffect(() => { teamReplyRef.current = teamReplyText; }, [teamReplyText]);
+    // ── ALOA VOX in the team composer (ROUND 42): dictate the message —
+    //    words stream into the composer live and, on Stop, the message
+    //    pass shapes them into clean natural copy for review. NEVER
+    //    auto-sends: Send stays the user's own action, and an existing
+    //    rough draft can be reformatted in place.
+    const teamVox = useStreamingVox({
+        surface: 'message',
+        entityContext: [{ key: 'Channel', value: 'Team conversation' }],
+        getText: () => teamReplyRef.current,
+        onText: (text) => setTeamReplyText(text),
+        onError: (message, opts) => addToast(message, opts),
+    });
     const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
     const [teamAttachments, setTeamAttachments] = useState<{ storageId: string; name: string }[]>([]);
     const teamFileInputRef = useRef<HTMLInputElement>(null);
@@ -363,6 +540,31 @@ const MessagesView: React.FC = () => {
     // after the founder has responded. The input is permanently mounted
     // at the bottom of the System Inbox thread.
     const userReplyToFeedback = useMutation(api.feedback.userReplyToFeedback);
+    // ─── DELETE ONE'S OWN SUPPORT MESSAGE (ROUND 37, 2026-11-30) ──────
+    // The user can delete their own messages in the PracticePro Team /
+    // Support Channel thread (root post or their replies). Soft-delete
+    // server-side (audit trail preserved); the founder's messages stay.
+    const deleteFeedbackMessage = useMutation(api.feedback.deleteFeedbackMessage);
+    const handleDeleteSupportMessage = async (feedbackId: string, replyTimestamp?: number) => {
+        const ok = await confirm({
+            title: 'Delete this message?',
+            message: 'This message will be removed from your support thread. PracticePro may retain a copy for audit purposes.',
+            confirmLabel: 'Delete',
+            cancelLabel: 'Cancel',
+            danger: true,
+        });
+        if (!ok) return;
+        try {
+            await deleteFeedbackMessage({
+                feedbackId: feedbackId as any,
+                replyTimestamp,
+                sessionToken: (bearerToken ?? undefined),
+            });
+            addToast('Message deleted.', { type: 'success', duration: 2500 });
+        } catch (e: any) {
+            addToast(e?.message || 'Failed to delete message.', { type: 'error' });
+        }
+    };
     // ─── START A NEW SUPPORT THREAD ───────────────────────────────────
     // 2026-09-14: the PracticePro Team section now always renders; users
     // without an existing thread get this compose box in the System Inbox
@@ -432,6 +634,11 @@ const MessagesView: React.FC = () => {
     const [selectedInboxId, setSelectedInboxId] = useState<string | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) return ctx.selectedInboxId;
+        // OPEN-CHAT DEEP-LINK (owner report 2026-12-10): "Open Chat" in the
+        // new-DM form, a fresh "Start Chat", the channel composer and
+        // ComposeModal links all arrive with { activeConversationId } —
+        // open that conversation on FIRST PAINT, not one effect-tick later.
+        if (ctx?.activeConversationId) return String(ctx.activeConversationId);
         return null;
     });
     // ONE selection union (collapsed from the old selectedInboxType string
@@ -441,12 +648,25 @@ const MessagesView: React.FC = () => {
     const [selectedSection, setSelectedSection] = useState<InboxSection | null>(() => {
         const ctx = currentHistoryEntry.context;
         if (ctx?.initialTab === 'inbox' && ctx?.selectedInboxId) {
-            return mapLegacyInboxType(ctx?.selectedInboxType as string);
+            return mapLegacyInboxType(ctx?.selectedInboxType as string) || 'client_tenant';
         }
+        if (ctx?.selectedInboxType === 'conversation') return 'client_tenant';
+        if (ctx?.activeConversationId) return 'team';
         return null;
     });
     const [inboxReply, setInboxReply] = useState('');
     const [isSendingReply, setIsSendingReply] = useState(false);
+    // ── ALOA VOX in the inbox reply composer (ROUND 42) — same streaming
+    //    contract as the team composer; nothing sends behind the user's back.
+    const inboxReplyRef = useRef(inboxReply);
+    useEffect(() => { inboxReplyRef.current = inboxReply; }, [inboxReply]);
+    const inboxVox = useStreamingVox({
+        surface: 'message',
+        entityContext: [{ key: 'Channel', value: 'Inbox reply' }],
+        getText: () => inboxReplyRef.current,
+        onText: (text) => setInboxReply(text),
+        onError: (message, opts) => addToast(message, opts),
+    });
 
     // ── TASK 15: Multi-select for bulk conversation deletion ──
     // Tracks which conversation IDs the user has checked. When non-empty,
@@ -670,14 +890,50 @@ const MessagesView: React.FC = () => {
             });
     }, [conversations, messages, users, currentUser, activePeers, coreState.notifications]);
 
+    // ── Reactive deep-link resolver (portal vs team + auto-expand accordion) ──
+    useEffect(() => {
+        if (!selectedInboxId) return;
+        const idStr = String(selectedInboxId);
+        const portalMatch = (portalConversations as any[]).find((c: any) => String(c._id) === idStr);
+        if (portalMatch) {
+            if (selectedSection !== 'client_tenant') {
+                setSelectedSection('client_tenant');
+            }
+            const targetAccordion: InboxSectionId = portalMatch.participantRole === 'Client' ? 'portal_clients' : 'portal_residents';
+            setCollapsedSections(prev => {
+                if (!prev.has(targetAccordion)) return prev;
+                const next = new Set(prev);
+                next.delete(targetAccordion);
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+            return;
+        }
+        const teamMatch = teamConversationsForInbox.find((t: any) => String(t.conversationId) === idStr);
+        if (teamMatch) {
+            if (selectedSection !== 'team') {
+                setSelectedSection('team');
+            }
+            setCollapsedSections(prev => {
+                if (!prev.has('team')) return prev;
+                const next = new Set(prev);
+                next.delete('team');
+                return next;
+            });
+            defaultsAppliedRef.current = true;
+        }
+    }, [selectedInboxId, portalConversations, teamConversationsForInbox, selectedSection]);
+
     // ── Portal conversation messages (when a conversation is selected) ──
     const conversationMessages = useQuery(
         api.portals.getConversationMessages,
         (selectedSection === 'client_tenant' && selectedInboxId && !mvIsDemo) ? { conversationId: selectedInboxId, sessionToken: bearerToken ?? undefined } : 'skip'
     );
 
-    // ── Admin file upload for replies ──
+    // ── Admin file upload for replies + Sentry Pass quick-action mutation ──
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    const decideResidentSentryPass = useMutation(api.portals.decideResidentSentryPassRequest);
+    const [decidingSentryMsgId, setDecidingSentryMsgId] = useState<string | null>(null);
     const [adminAttachments, setAdminAttachments] = useState<{ storageId: string; name: string }[]>([]);
     const adminFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -691,6 +947,36 @@ const MessagesView: React.FC = () => {
     // Failed sends badge on the Outbox tab — draws attention to delivery
     // problems the moment they exist (was invisible before this round).
     const failedSendsCount = useMemo(() => (automationLogs as any[]).filter((l: any) => l.status === 'failed' && l.direction !== 'inbound').length, [automationLogs]);
+
+    // ── ROUND 53: automation digest activity, surfaced INSIDE Messages ──
+    // The "Automation sent N message(s)" bell/notification rows (type
+    // "automation_digest") used to be visible ONLY on the outer Messages nav
+    // badge + the notifications popover — nothing inside Messages pointed at
+    // them and nothing in the view could clear them, so the sidebar badge sat
+    // stale at ≥1 with a fully-read inbox. Now the Sent tab (where the digest
+    // links to, and where the delivery history actually lives) carries the
+    // unread digest count as an amber activity badge, and VISITING the
+    // Scheduled or Sent tab marks those notifications read — the sidebar
+    // badge drops the moment the user looks at where the activity happened.
+    const myUnreadDigests = useMemo(
+        () => (coreState.notifications || []).filter((n: any) =>
+            n.userId === (currentUser?.id || currentUser?._id) &&
+            !n.isRead &&
+            n.type === 'automation_digest' &&
+            n.link?.view === 'messaging'),
+        [coreState.notifications, currentUser]
+    );
+    const automationDigestUnread = myUnreadDigests.length;
+
+    // Visiting Scheduled or Sent = looking at the automation activity — mark
+    // the digest rows read (the same handleMarkNotificationsRead path team DM
+    // rows use). Old digest rows still deep-link to 'scheduled'; new ones to
+    // 'outbox' — clearing on BOTH visits means no stale badge either way.
+    useEffect(() => {
+        if ((activeTab === 'outbox' || activeTab === 'scheduled') && myUnreadDigests.length > 0) {
+            handleMarkNotificationsRead(myUnreadDigests.map((n: any) => String(n.id || n._id || '')));
+        }
+    }, [activeTab, myUnreadDigests, handleMarkNotificationsRead]);
 
     // ── Inbox: compute unread counts ──
     const inboundUnreadCount = atriumInbound.filter((m: any) => !m.isRead).length;
@@ -822,7 +1108,12 @@ const MessagesView: React.FC = () => {
             : api.portals.getServiceRequestById;
         const argKey = ticketInfo.kind === 'maintenance' ? 'ticketId' : 'requestId';
         try {
-            const rec = await convex.query(queryFn, { [argKey]: ticketInfo.id } as any);
+            // STRICT-IDENTITY FIX (messaging audit): getTicketById/
+            // getServiceRequestById auth-first — without the bearer this
+            // refresh always threw "Unauthenticated" (silently caught),
+            // so the inline status select showed the PRE-update status
+            // until a full reload.
+            const rec = await convex.query(queryFn, { [argKey]: ticketInfo.id, sessionToken: (bearerToken ?? undefined) || undefined } as any);
             setLinkedTicketRecords(prev => ({ ...prev, [ticketInfo.id]: rec }));
         } catch {}
     };
@@ -857,7 +1148,8 @@ const MessagesView: React.FC = () => {
                     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) || undefined,
                 });
             }
-            addToast(`Status updated to "${newStatus.replace('_', ' ')}".`, { type: 'success' });
+            const statusLabel = TICKET_STATUS_FLOW.find(s => s.value === newStatus)?.label || newStatus.replace(/_/g, ' ');
+            addToast(`Status updated to "${statusLabel}".`, { type: 'success' });
             await refreshTicketRecord(ticketInfo);
             // Trigger visual highlight on the message card that owns this ticket
             const cardEl = document.querySelector(`[data-ticket-id="${ticketInfo.id}"]`);
@@ -896,15 +1188,119 @@ const MessagesView: React.FC = () => {
     // (Auto-scroll for the team-DM thread is now owned by MessageThread —
     // the old teamChatEndRef effect was removed with it.)
 
-    const renderSidebarPreview = (msg: ChatMessage | undefined) => {
-        if (!msg) return 'No messages yet';
-        if (msg.content?.startsWith('[FILE:')) {
-            return <span className="flex items-center text-slate-600 dark:text-zinc-400">{msg.authorId === currentUser?.id ? 'You: ' : ''}<DocumentIcon className="w-3 h-3 inline mr-1 text-slate-400" /> File</span>;
-        }
-        return <span className={(msg as any).status === 'failed' ? 'text-red-500 italic' : ''}>{msg.authorId === currentUser?.id ? 'You: ' : ''}{msg.content}</span>;
-    }
+    // AUDIT CLEANUP: renderSidebarPreview (dead — no caller since the
+    // inbox preview moved to stored lastMessagePreview fields) and the
+    // unused retryMessage/handleSendMessage/actionsAddItem destructures
+    // were removed with this pass.
 
     // ── TASK 15: Bulk conversation deletion + Mark all as read ──
+
+    // Shared cascade for deleting ONE conversation (soft-delete every
+    // message for compliance, then hard-delete the conversation record
+    // so it leaves the list). Used by both the bulk flow and the single
+    // thread-header trash button.
+    const deleteConversationCascade = async (convId: string) => {
+        // Fetch messages for this conversation and soft-delete them
+        const msgs: any = await convex.query(api.portals.getConversationMessages, { conversationId: convId, sessionToken: bearerToken ?? undefined });
+        if (Array.isArray(msgs)) {
+            for (const msg of msgs) {
+                try {
+                    await adminDeletePortalMsg({
+                        messageId: String(msg._id),
+                        adminId: currentUser?.id || '',
+                        firmId: currentUser?.firmId || '',
+                        // ROUND A2: server verifies the staff session.
+                        sessionToken: bearerToken ?? undefined,
+                    });
+                } catch { /* message may already be deleted */ }
+            }
+        }
+        // Delete the conversation record itself
+        try {
+            await hardDeleteConv({ conversationId: convId, sessionToken: bearerToken ?? undefined });
+        } catch { /* may not exist */ }
+    };
+
+    // ── SINGLE-THREAD DELETE (thread header trash) ──────────────────────
+    // ROUTES BY TYPE (messaging audit): the old handler always called
+    // deleteInboundMessage — whose validator only accepts
+    // atrium_inbound_messages ids. On a client/resident conversation it
+    // rejected the conversation id (unhandled rejection, nothing visibly
+    // happened); on a legacy portal message the failure was silently
+    // swallowed. Each type now reaches the mutation that actually
+    // deletes it.
+    const handleDeleteThread = async () => {
+        if (!selectedInboundMsg) return;
+        if (selectedInboundMsg._inboxType === 'conversation') {
+            const conv = (portalConversations as any[]).find((c: any) => String(c._id) === String(selectedInboxId));
+            const name = conv?.participantName || 'this contact';
+            const ok = await confirm({
+                title: 'Delete this conversation?',
+                message: `The conversation with ${name} and all its messages will be permanently removed. This action cannot be undone.`,
+                confirmLabel: 'Delete',
+                cancelLabel: 'Cancel',
+                danger: true,
+            });
+            if (!ok) return;
+            try {
+                await deleteConversationCascade(String(selectedInboxId));
+                addToast('Conversation deleted.', { type: 'success' });
+                setSelectedConvIds(prev => {
+                    const next = new Set(prev);
+                    next.delete(String(selectedInboxId));
+                    return next;
+                });
+                setSelectedInboxId(null);
+                setSelectedSection(null);
+            } catch (err: any) {
+                addToast(err?.message || 'Failed to delete conversation.', { type: 'error' });
+            }
+            return;
+        }
+        if (selectedInboundMsg._inboxType === 'portal') {
+            const ok = await confirm({
+                title: 'Delete this message?',
+                message: 'This message will be removed from the inbox. A record will be retained for compliance.',
+                confirmLabel: 'Delete',
+                cancelLabel: 'Cancel',
+                danger: true,
+            });
+            if (!ok) return;
+            try {
+                // Legacy portal message → the portal soft-delete (NOT the
+                // inbound-message delete, which rejected this id).
+                await adminDeletePortalMsg({
+                    messageId: String(selectedInboundMsg._id),
+                    adminId: currentUser?.id || '',
+                    firmId: currentUser?.firmId || '',
+                    sessionToken: bearerToken ?? undefined,
+                });
+                addToast('Message deleted.', { type: 'success' });
+                setSelectedInboxId(null);
+                setSelectedSection(null);
+            } catch (err: any) {
+                addToast(err?.message || 'Failed to delete message.', { type: 'error' });
+            }
+            return;
+        }
+        // Inbound WhatsApp/Email row — the only type the old code handled.
+        const ok = await confirm({
+            title: 'Delete this message?',
+            message: 'This message will be permanently removed from the inbox.',
+            confirmLabel: 'Delete',
+            cancelLabel: 'Cancel',
+            danger: true,
+        });
+        if (!ok) return;
+        try {
+            await deleteInboundMessage({ messageId: selectedInboundMsg._id as any, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+            addToast('Message deleted.', { type: 'success' });
+            setSelectedInboxId(null);
+            setSelectedSection(null);
+        } catch (err: any) {
+            addToast(err?.message || 'Failed to delete message.', { type: 'error' });
+        }
+    };
 
     // Toggle a conversation's selection checkbox
     const toggleConvSelection = (convId: string, e: React.MouseEvent) => {
@@ -917,14 +1313,14 @@ const MessagesView: React.FC = () => {
         });
     };
 
-    // Select all conversations
+    // Select all conversations — both Client and Resident rows carry the
+    // selection checkbox and the bulk cascade is role-agnostic, so the
+    // old `participantRole !== 'Client'` exclusion (dead code from Task 15's
+    // first cut) only made "Select all" silently skip client threads.
     const selectAllConversations = () => {
-        const allConvIds = new Set<string>(
-            (portalConversations as any[])
-                .filter((c: any) => c.participantRole !== 'Client')
-                .map((c: any) => String(c._id))
-        );
-        setSelectedConvIds(allConvIds);
+        setSelectedConvIds(new Set<string>(
+            (portalConversations as any[]).map((c: any) => String(c._id))
+        ));
     };
 
     // Clear selection
@@ -943,29 +1339,9 @@ const MessagesView: React.FC = () => {
         if (!ok) return;
         setIsBulkDeleting(true);
         try {
-            // Delete each conversation's messages, then the conversation itself.
-            // We use adminDeletePortalMessage for each message (cross-firm guarded).
             for (const convId of selectedConvIds) {
                 try {
-                    // Fetch messages for this conversation and delete them
-                    const msgs: any = await convex.query(api.portals.getConversationMessages, { conversationId: convId, sessionToken: bearerToken ?? undefined });
-                    if (Array.isArray(msgs)) {
-                        for (const msg of msgs) {
-                            try {
-                                await adminDeletePortalMsg({
-                                    messageId: String(msg._id),
-                                    adminId: currentUser?.id || '',
-                                    firmId: currentUser?.firmId || '',
-                                    // ROUND A2: server verifies the staff session.
-                                    sessionToken: bearerToken ?? undefined,
-                                });
-                            } catch { /* message may already be deleted */ }
-                        }
-                    }
-                    // Delete the conversation record itself
-                    try {
-                        await hardDeleteConv({ conversationId: convId, sessionToken: bearerToken ?? undefined });
-                    } catch { /* may not exist */ }
+                    await deleteConversationCascade(convId);
                 } catch (e) {
                     console.warn('[MessagesView] Bulk delete failed for conversation:', convId, e);
                 }
@@ -1021,6 +1397,13 @@ const MessagesView: React.FC = () => {
                     attachments: adminAttachments.length > 0 ? adminAttachments.map(a => a.storageId) : undefined,
                     attachmentNames: adminAttachments.length > 0 ? adminAttachments.map(a => a.name) : undefined,
                     threadTicketId: activeThreadTicketId || undefined,
+                    // STRICT-IDENTITY FIX (messaging audit): this call went out
+                    // WITHOUT the bearer — requireStaffCaller rejected every
+                    // general conversation reply with "Unauthenticated" while
+                    // ticket-thread replies worked (InlineTicketReply passed
+                    // it). Same Round A2 pattern as every other call here.
+                    userEmail: currentUser?.email,
+                    sessionToken: (bearerToken ?? undefined) || undefined,
                 });
                 addToast('Reply sent.', { type: 'success' });
                 setInboxReply('');
@@ -1046,13 +1429,23 @@ const MessagesView: React.FC = () => {
             const integrationStatus = coreState.firmDetails?.automationSettings?.chakra?.isActive ? 'connected' : 'simulated';
             if (integrationStatus === 'connected') {
                 const channel = selectedInboundMsg.channel as any;
+                // HANDOFF, not a send: the actual delivery happens in the
+                // compose modal (channel routing, template fallback, per-
+                // recipient logging). The text the user ALREADY typed carries
+                // over — previously it was silently discarded here (the modal
+                // opened empty) while the toast below claimed "Reply sent".
                 setComposePrefill({
                     tenantName: selectedInboundMsg.senderName,
                     tenantEmail: channel === 'email' ? selectedInboundMsg.senderContact : undefined,
                     tenantPhone: channel === 'whatsapp' ? selectedInboundMsg.senderContact : undefined,
                     channel,
+                    message: inboxReply.trim() || undefined,
                 });
                 setShowCompose(true);
+                // Keep the composer text as the user's draft — if they cancel
+                // the compose modal nothing is lost.
+                addToast('Continue in the compose window — your message carried over. Review and send.', { type: 'info', duration: 5000 });
+                return;
             } else {
                 // Save to audit log so reply is not lost
                 try {
@@ -1072,8 +1465,12 @@ const MessagesView: React.FC = () => {
                         triggeredBy: 'manual_reply_offline',
                     });
                 } catch (e) { console.warn('[Inbox] Could not save reply to audit log:', e); }
+                // HONEST FEEDBACK (messaging audit): the reply was NOT
+                // delivered — WhatsApp/Email isn't configured, so it was
+                // only logged for manual delivery. The old "Reply sent."
+                // success toast lied about what happened.
+                addToast('Saved to your send log — the channel is not connected, so the reply was not delivered. Finish it from the Sent tab.', { type: 'info', duration: 6000 });
             }
-            addToast('Reply sent.', { type: 'success' });
             setInboxReply('');
         } catch (e: any) {
             addToast(e.message || 'Failed to send reply.', { type: 'error' });
@@ -1090,9 +1487,9 @@ const MessagesView: React.FC = () => {
     return (
         <div className="flex flex-col h-full w-full bg-white dark:bg-zinc-900 border-x border-slate-200 dark:border-zinc-800">
             {/* ── Page Header (matches Documents/Contacts pattern) ── */}
-            <div className="flex-shrink-0 sticky top-0 pt-safe z-30 glass py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-100 dark:border-zinc-800">
+            <div className="flex-shrink-0 sticky top-0 z-30 glass py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-100 dark:border-zinc-800">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Messages</h2>
+                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Conversations</h2>
                     <div className="flex items-center gap-2">
                         <button
                             onClick={() => setShowCompose(true)}
@@ -1106,10 +1503,13 @@ const MessagesView: React.FC = () => {
             {/* ── Top Tab Bar ── */}
             <div className="flex-shrink-0 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 sm:px-4 pt-2">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap">
-                    {/* Conversations Tab (was "Inbox") — live 2-way chat threads
-                        with clients/residents via the portal. Renamed to avoid
-                        conceptual overlap with "WhatsApp & Email" (which handles
-                        external-channel communications). */}
+                    {/* Messages Tab (was "Conversations" / "Inbox") — live 2-way
+                        chat threads with clients/residents via the portal.
+                        2026-12-17 (owner spec, ChatGPT brief): the PAGE is
+                        "Conversations" (matching the nav item); this first
+                        sub-tab is "Messages", so the tab bar reads
+                        Messages | Notices | Scheduled | Sent. Internal keys
+                        ('inbox') and routes are untouched. */}
                     <button
                         onClick={() => setActiveTab('inbox')}
                         className={`flex-shrink-0 flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition-colors ${
@@ -1122,7 +1522,7 @@ const MessagesView: React.FC = () => {
                             <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
                             <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
                         </svg>
-                        <span className="hidden sm:inline">Conversations</span>
+                        <span className="hidden sm:inline">Messages</span>
                         {totalInboxUnread > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-red-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {totalInboxUnread > 9 ? '9+' : totalInboxUnread}
@@ -1186,6 +1586,19 @@ const MessagesView: React.FC = () => {
                     >
                         <SendIcon className="w-4 h-4" />
                         <span className="hidden sm:inline">Sent</span>
+                        {/* ROUND 53: unread automation-digest notifications — new
+                            automation activity ("Automation sent 3 messages…"),
+                            the same rows the outer Messages badge counts. Surfaced
+                            HERE so the activity is visible on the tab it concerns,
+                            and cleared the moment this tab is visited. */}
+                        {automationDigestUnread > 0 && (
+                            <span
+                                title={`${automationDigestUnread} new automation update${automationDigestUnread === 1 ? '' : 's'} — delivery history is in this tab.`}
+                                className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm"
+                            >
+                                {automationDigestUnread > 9 ? '9+' : automationDigestUnread}
+                            </span>
+                        )}
                         {failedSendsCount > 0 && (
                             <span className="min-w-[18px] h-[18px] bg-rose-600 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {failedSendsCount > 9 ? '9+' : failedSendsCount}
@@ -1248,9 +1661,22 @@ const MessagesView: React.FC = () => {
                             {selectedConvIds.size > 0 && (
                                 <div className="flex-shrink-0 py-2 px-4 border-b border-slate-200 dark:border-zinc-800 bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-between gap-2">
                                     <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                                        {selectedConvIds.size} selected
+                                        {selectedConvIds.size} of {(portalConversations as any[]).length} selected
                                     </span>
                                     <div className="flex items-center gap-1.5">
+                                        {/* Select all / adjust the bulk selection in-bar (was dead
+                                            code until this round — selectAllConversations existed
+                                            but nothing invoked it). Button primitive per ADR-0004. */}
+                                        {selectedConvIds.size < (portalConversations as any[]).length && (
+                                            <Button
+                                                variant="bare"
+                                                onClick={selectAllConversations}
+                                                className="px-2 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 transition-colors"
+                                                title="Select every conversation for bulk deletion"
+                                            >
+                                                Select all
+                                            </Button>
+                                        )}
                                         <button
                                             onClick={clearSelection}
                                             className="px-2 py-1 text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white transition-colors"
@@ -1294,6 +1720,17 @@ const MessagesView: React.FC = () => {
                                             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                                         </button>
                                     )}
+                                    {/* Bulk-manage entry point: select every conversation
+                                        (and every row checkbox) in one tap. Button primitive
+                                        per ADR-0004. */}
+                                    <Button
+                                        variant="bare"
+                                        onClick={selectAllConversations}
+                                        className="px-2 py-1 text-2xs font-bold text-slate-500 hover:text-primary-600 dark:text-zinc-400 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
+                                        title="Select all conversations for bulk delete"
+                                    >
+                                        Select all
+                                    </Button>
                                 </div>
                             )}
 <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col">
@@ -1399,7 +1836,7 @@ const MessagesView: React.FC = () => {
                                                             handleMarkNotificationsRead(systemNotifs.map((n: any) => String(n.id || n._id || '')));
                                                         }
                                                     }}
-                                                    className={`py-2 px-3 border-b border-slate-100 dark:border-zinc-800 cursor-pointer transition-all duration-200 hover:bg-primary-950/40 hover:border-primary-500/30 border-l-2 ${selectedInboxId === 'system-inbox' ? 'bg-primary-50 dark:bg-primary-900/20 border-l-primary-500' : 'border-l-transparent'}`}
+                                                    className={`py-2 px-3 border-b border-slate-100 dark:border-zinc-800 cursor-pointer transition-all duration-200 hover:bg-slate-50 dark:hover:bg-zinc-800 hover:border-primary-500/30 border-l-2 ${selectedInboxId === 'system-inbox' ? 'bg-primary-50 dark:bg-primary-900/20 border-l-primary-500' : 'border-l-transparent'}`}
                                                 >
                                                     <div className="flex justify-between items-start mb-1">
                                                         <div className="flex items-center gap-2 min-w-0">
@@ -1409,8 +1846,8 @@ const MessagesView: React.FC = () => {
                                                                 </svg>
                                                             </div>
                                                             <div className="min-w-0">
-                                                                <p className="text-sm font-bold text-slate-100 dark:text-slate-100 font-semibold truncate">PracticePro Team</p>
-                                                                <p className="text-2xs text-primary-400 dark:text-primary-400 font-medium uppercase tracking-wider">Support Channel</p>
+                                                                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 font-semibold truncate">PracticePro Team</p>
+                                                                <p className="text-2xs text-primary-600 dark:text-primary-400 font-medium uppercase tracking-wider">Support Channel</p>
                                                             </div>
                                                         </div>
                                                         {(coreState.notifications || []).filter(n =>
@@ -1844,7 +2281,9 @@ const MessagesView: React.FC = () => {
                                     // conversation ID (e.g., from a notification deep-link),
                                     // show a loading spinner instead of the misleading
                                     // "Select a conversation" placeholder.
-                                    const teamConvsLoading = !(coreState.chatConversations && coreState.chatConversations.length > 0) && !isDataLoaded;
+                                    const portalMatchLoading = portalConversationsResult === undefined ||
+                                        (portalConversations as any[]).some((c: any) => String(c._id) === String(selectedInboxId));
+                                    const teamConvsLoading = portalMatchLoading || (!(coreState.chatConversations && coreState.chatConversations.length > 0) && !isDataLoaded);
                                     return (
                                         <div className="flex-1 flex flex-col items-center justify-center text-slate-400 dark:text-zinc-600 p-8 text-center">
                                             {teamConvsLoading ? (
@@ -1984,7 +2423,7 @@ const MessagesView: React.FC = () => {
                                             )}
                                         />
                                         {/* Reply input — uses .chat-input-dock for correct bottom-nav spacing */}
-                                        <div className="flex-shrink-0 p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
+                                        <div className="flex-shrink-0 p-2 sm:p-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 chat-input-dock">
                                             {/* Hidden file input for attachments */}
                                             <input
                                                 type="file"
@@ -1993,7 +2432,7 @@ const MessagesView: React.FC = () => {
                                                     const file = e.target.files?.[0];
                                                     if (!file) return;
                                                     try {
-                                                        const postUrl = await generateUploadUrl({});
+                                                        const postUrl = await generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined });
                                                         const res = await fetch(postUrl, { method: 'POST', body: file });
                                                         if (!res.ok) throw new Error(`Upload failed: ${res.status} ${res.statusText}`);
                                                         const { storageId } = await res.json();
@@ -2007,51 +2446,21 @@ const MessagesView: React.FC = () => {
                                                 multiple
                                                 className="hidden"
                                             />
-                                            {/* Pending attachment chips */}
-                                            {teamAttachments.length > 0 && (
-                                                <div className="flex flex-wrap gap-2 mb-2">
-                                                    {teamAttachments.map((att, i) => (
-                                                        <div key={i} className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-700 rounded-lg px-2.5 py-1.5 text-xs max-w-full min-w-0">
-                                                            <DocumentIcon className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                                            <span className="max-w-[120px] truncate text-slate-700 dark:text-zinc-300 min-w-0">{att.name}</span>
-                                                            <button onClick={() => setTeamAttachments(prev => prev.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500 ml-0.5 flex-shrink-0">
-                                                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
                                             <AutoExpandingChatInput
                                                     value={teamReplyText}
                                                     onChange={setTeamReplyText}
+                                                    leadingSlot={
+                                                        <VoxTrigger
+                                                            vox={teamVox}
+                                                            ariaLabelPrefix="Team message"
+                                                            reformatAvailable={!!teamReplyText.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
+                                                        />
+                                                    }
                                                     attachments={teamAttachments}
                                                     onRemoveAttachment={(i) => setTeamAttachments(prev => prev.filter((_, j) => j !== i))}
                                                     onAttachClick={() => teamFileInputRef.current?.click()}
-                                                    showVoiceButton={true}
-                                                    onVoiceRecorded={async (blob, duration) => {
-                                                        try {
-                                                            const postUrl = await generateUploadUrl({});
-                                                            const res = await fetch(postUrl, { method: 'POST', body: blob });
-                                                            if (res.ok) {
-                                                                const { storageId } = await res.json();
-                                                                if (storageId && selectedInboxId) {
-                                                                    await sendChatMessageMutation({
-                                                                        conversationId: selectedInboxId,
-                                                                        content: `🎤 Voice note (${duration}s)`,
-                                                                        authorId: currentUser?._id || currentUser?.id || '',
-                                                                        authorName: currentUser?.name || '',
-                                                                        userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
-                                                                        attachments: [storageId],
-                                                                        attachmentNames: [`voice-note-${duration}s.webm`],
-                                                                        idempotencyKey: uuidv4(),
-                                                                    });
-                                                                    addToast('Voice note sent.', { type: 'success' });
-                                                                }
-                                                            }
-                                                        } catch (e: any) {
-                                                            surfaceUploadError(addToast, { name: `voice-note-${duration}s.webm`, size: blob.size }, e);
-                                                        }
-                                                    }}
                                                     onSend={async () => {
                                                         if (!teamReplyText.trim() && teamAttachments.length === 0) return;
                                                         if (!selectedInboxId) { addToast('No conversation selected. Please select a conversation first.', { type: 'info' }); return; }
@@ -2085,7 +2494,7 @@ const MessagesView: React.FC = () => {
                                                     sendDisabled={!teamReplyText.trim() && teamAttachments.length === 0}
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send team message"
-                                                    containerClassName="flex-1"
+                                                    containerClassName="flex-1 min-w-0"
                                                 />
                                         </div>
                                     </>
@@ -2131,24 +2540,10 @@ const MessagesView: React.FC = () => {
                                                 </span>
                                             )}
                                             <button
-                                                onClick={async () => {
-                                                    const ok = await confirm({
-                                                        title: 'Delete this message?',
-                                                        message: 'This message will be permanently removed from the inbox.',
-                                                        confirmLabel: 'Delete',
-                                                        cancelLabel: 'Cancel',
-                                                        danger: true,
-                                                    });
-                                                    if (!ok) return;
-                                                    if (selectedInboundMsg._inboxType === 'portal') {
-                                                        await deleteInboundMessage({ messageId: selectedInboundMsg._id as any, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) }).catch(() => {});
-                                                    } else {
-                                                        await deleteInboundMessage({ messageId: selectedInboundMsg._id as any, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
-                                                    }
-                                                    setSelectedInboxId(null);
-                                                }}
+                                                onClick={handleDeleteThread}
                                                 className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors flex-shrink-0"
-                                                title="Delete message"
+                                                title={selectedInboundMsg._inboxType === 'conversation' ? 'Delete this conversation' : 'Delete this message'}
+                                                aria-label={selectedInboundMsg._inboxType === 'conversation' ? 'Delete this conversation' : 'Delete this message'}
                                             >
                                                 <TrashIcon className="w-4 h-4" />
                                             </button>
@@ -2230,7 +2625,7 @@ const MessagesView: React.FC = () => {
                                                                     const wfName = AUTOMATION_WORKFLOW_LABELS[String(raw.workflowKey)] || raw.workflowKey || 'Automation';
                                                                     return (
                                                                         <div className="mb-1.5">
-                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Scheduled.`}>
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400" title={`${wfName}${raw.stepKey ? ` · step ${raw.stepKey}` : ''} — scheduled message sent automatically. Delivery history: Messages → Sent.`}>
                                                                                 <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4.09 12.97a1 1 0 00.77 1.64H9.5l-1.4 6.53a1 1 0 001.72.86l8.09-10.97a1 1 0 00-.77-1.64H12.9l1.05-4.89A1 1 0 0013 2z" /></svg>
                                                                                 Automated · {wfName}{raw.stepKey ? ` · ${raw.stepKey.replace(/_/g, ' ')}` : ''}
                                                                             </span>
@@ -2246,44 +2641,101 @@ const MessagesView: React.FC = () => {
                                                                 ) : null;
                                                             }}
                                                             renderBelowBubble={(m) => {
+                                                                const raw = (m as any).raw;
+                                                                const isSentryRequest = !m.isMe && (
+                                                                    raw?.requestActionType === 'sentry_pass_enable' ||
+                                                                    raw?.subject === 'Sentry Pass Enablement Request' ||
+                                                                    /sentry pass be enabled/i.test(m.content || '')
+                                                                );
                                                                 const msgTicketId = m.linkedTicketId || m.linkedRequestId;
-                                                                if (!msgTicketId) return null;
-                                                                const msgTicketInfo = linkedTickets.find(t => t.id === String(msgTicketId));
-                                                                const msgTicketRecord = linkedTicketRecords[String(msgTicketId)];
-                                                                const isReplyingToThis = activeThreadTicketId === String(msgTicketId);
+                                                                if (!msgTicketId && !isSentryRequest) return null;
+                                                                const actionStatus = raw?.requestActionStatus || 'pending';
+                                                                const isDecidingThis = decidingSentryMsgId === String(m.id);
+                                                                const handleSentryDecision = async (decision: 'activate' | 'decline') => {
+                                                                    if (isDecidingThis) return;
+                                                                    setDecidingSentryMsgId(String(m.id));
+                                                                    try {
+                                                                        await decideResidentSentryPass({
+                                                                            messageId: m.id as any,
+                                                                            decision,
+                                                                            firmId,
+                                                                            adminId: currentUser?.id || '',
+                                                                            adminName: currentUser?.name || 'Property Manager',
+                                                                            sessionToken: bearerToken ?? undefined,
+                                                                            userEmail: currentUser?.email,
+                                                                        });
+                                                                        addToast(
+                                                                            decision === 'activate'
+                                                                                ? 'Sentry Pass activated! The resident has been notified.'
+                                                                                : 'Sentry Pass request declined.',
+                                                                            { type: decision === 'activate' ? 'success' : 'info' }
+                                                                        );
+                                                                    } catch (err: any) {
+                                                                        addToast(err?.message || 'Failed to update Sentry Pass request.', { type: 'error' });
+                                                                    } finally {
+                                                                        setDecidingSentryMsgId(null);
+                                                                    }
+                                                                };
+                                                                const msgTicketInfo = msgTicketId ? linkedTickets.find(t => t.id === String(msgTicketId)) : undefined;
+                                                                const msgTicketRecord = msgTicketId ? linkedTicketRecords[String(msgTicketId)] : undefined;
+                                                                const isReplyingToThis = msgTicketId ? activeThreadTicketId === String(msgTicketId) : false;
                                                                 return (
                                                                     <div className="w-full">
-                                                                        {/* Ticket controls — status dropdown + assign */}
+                                                                        {isSentryRequest && (
+                                                                            <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-zinc-700 flex flex-wrap items-center gap-2">
+                                                                                {actionStatus === 'approved' ? (
+                                                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                                                                                        <CheckIcon className="w-3 h-3" /> Sentry Pass Activated{raw?.requestUnitName ? ` · Unit ${raw.requestUnitName}` : ''}
+                                                                                    </span>
+                                                                                ) : actionStatus === 'declined' ? (
+                                                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
+                                                                                        Declined{raw?.requestUnitName ? ` · Unit ${raw.requestUnitName}` : ''}
+                                                                                    </span>
+                                                                                ) : (
+                                                                                    <>
+                                                                                        <Button
+                                                                                            size="sm"
+                                                                                            variant="primary"
+                                                                                            disabled={isDecidingThis}
+                                                                                            onClick={() => handleSentryDecision('activate')}
+                                                                                        >
+                                                                                            {isDecidingThis ? 'Activating…' : 'Activate Sentry Pass'}
+                                                                                        </Button>
+                                                                                        <Button
+                                                                                            size="sm"
+                                                                                            variant="outline"
+                                                                                            disabled={isDecidingThis}
+                                                                                            onClick={() => handleSentryDecision('decline')}
+                                                                                        >
+                                                                                            Decline
+                                                                                        </Button>
+                                                                                    </>
+                                                                                )}
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onClick={() => navigateTo('settings', null, { settingsTargetId: 'portal-access' })}
+                                                                                >
+                                                                                    Portal Access Settings →
+                                                                                </Button>
+                                                                            </div>
+                                                                        )}
+                                                                        {/* §9.2: Ticket controls — the compact status pill +
+                                                                            the `...` action menu (status flow + assignment),
+                                                                            replacing the old bulky two-select row. */}
                                                                         {msgTicketInfo && msgTicketRecord && (
                                                                             <div className={`mt-2.5 pt-2 border-t ${m.isMe ? 'border-primary-500/40' : 'border-slate-200 dark:border-zinc-700'}`}>
                                                                                 {msgTicketRecord.status !== 'cancelled' ? (
-                                                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                                                        <select
-                                                                                            value={msgTicketRecord.status}
-                                                                                            onChange={(e) => handleAdvanceTicket(msgTicketInfo, e.target.value as any)}
-                                                                                            className={`text-2xs font-bold px-2 py-1 rounded-lg border cursor-pointer ${m.isMe ? 'bg-primary-500/30 text-primary-100 border-primary-400' : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-600'} focus:ring-1 focus:ring-primary-500/30`}
-                                                                                        >
-                                                                                            <option value="open">🟡 Received</option>
-                                                                                            <option value="in_progress">🔵 In Progress</option>
-                                                                                            <option value="resolved">🟢 Addressed</option>
-                                                                                            <option value="closed">⚪ Closed</option>
-                                                                                        </select>
-                                                                                        <select
-                                                                                            value={msgTicketRecord.assignedTo || ''}
-                                                                                            onChange={(e) => {
-                                                                                                const user = coreState.users?.find((u: any) => u.id === e.target.value);
-                                                                                                if (user) handleAssignTicket(msgTicketInfo, user.id, user.name || 'Team Member');
-                                                                                            }}
-                                                                                            className={`text-2xs font-bold px-2 py-1 rounded-lg border cursor-pointer ${m.isMe ? 'bg-primary-500/30 text-primary-100 border-primary-400' : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-600'} focus:ring-1 focus:ring-primary-500/30`}
-                                                                                        >
-                                                                                            <option value="">{msgTicketRecord.assignedTo ? '↻ Reassign' : '👤 Assign…'}</option>
-                                                                                            {coreState.users
-                                                                                                ?.filter((u: any) => ['Admin', 'Lawyer', 'Paralegal', 'ExternalCounsel'].includes(u.role))
-                                                                                                .map((u: any) => (
-                                                                                                    <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                                                                                                ))}
-                                                                                        </select>
-                                                                                    </div>
+                                                                                    <TicketActionsMenu
+                                                                                        status={msgTicketRecord.status}
+                                                                                        assignedTo={msgTicketRecord.assignedTo}
+                                                                                        assignees={(coreState.users || [])
+                                                                                            .filter((u: any) => ['Admin', 'Lawyer', 'Paralegal', 'ExternalCounsel', 'Founder'].includes(u.role))
+                                                                                            .map((u: any) => ({ id: u.id, name: u.name || u.email }))}
+                                                                                        isMe={!!m.isMe}
+                                                                                        onStatus={(next) => void handleAdvanceTicket(msgTicketInfo, next)}
+                                                                                        onAssign={(userId, userName) => void handleAssignTicket(msgTicketInfo, userId, userName)}
+                                                                                    />
                                                                                 ) : (
                                                                                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
                                                                                         ✕ Cancelled
@@ -2415,7 +2867,7 @@ const MessagesView: React.FC = () => {
 
                                     {/* Reply Input — sticky bottom action tray, card-based
                                         Uses .chat-input-dock for correct bottom-nav spacing. */}
-                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 chat-input-dock">
+                                    <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 sm:p-3 chat-input-dock">
                                         <div className="max-w-2xl mx-auto w-full box-border">
                                             {/* Pending file attachments for admin reply */}
                                             {adminAttachments.length > 0 && (
@@ -2462,7 +2914,7 @@ const MessagesView: React.FC = () => {
                                                                         continue;
                                                                     }
                                                                     try {
-                                                                        const postUrl = await generateUploadUrl({});
+                                                                        const postUrl = await generateUploadUrl({ sessionToken: (bearerToken ?? undefined) || undefined });
                                                                         const res = await fetch(postUrl, { method: 'POST', body: file });
                                                                         if (!res.ok) throw new Error(`Upload failed: ${res.status} ${res.statusText}`);
                                                                         const { storageId } = await res.json();
@@ -2489,6 +2941,15 @@ const MessagesView: React.FC = () => {
                                                     value={inboxReply}
                                                     onChange={setInboxReply}
                                                     onSend={handleInboxReply}
+                                                    leadingSlot={
+                                                        <VoxTrigger
+                                                            vox={inboxVox}
+                                                            ariaLabelPrefix="Inbox reply"
+                                                            reformatAvailable={!!inboxReply.trim()}
+                                                            iconOnly
+                                                            className="shrink-0"
+                                                        />
+                                                    }
                                                     placeholder={selectedInboundMsg._inboxType === 'conversation'
                                                         ? (activeThreadTicketId ? 'General conversation reply... (ticket reply is above)' : 'Reply in conversation...')
                                                         : selectedInboundMsg._inboxType === 'portal'
@@ -2498,7 +2959,7 @@ const MessagesView: React.FC = () => {
                                                     sendIcon={<SendIcon />}
                                                     sendAriaLabel="Send reply"
                                                     containerClassName="flex-1 min-w-0"
-                                                    textareaClassName="text-base px-4 py-3"
+                                                    textareaClassName="text-sm px-3 py-2"
                                                 />
                                             </div>
                                         </div>
@@ -2641,34 +3102,58 @@ const MessagesView: React.FC = () => {
                                                                 Delete thread
                                                             </button>
                                                         </div>
-                                                        {/* User's original feedback — right aligned, primary bubble */}
-                                                        <div className="flex justify-end">
-                                                            <div className="max-w-[75%] bg-primary-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm">
-                                                                {fb.title && <p className="text-2xs font-bold opacity-80 uppercase tracking-wider mb-1">{fb.type || 'Feedback'}</p>}
-                                                                <p className="text-sm leading-relaxed">{fb.message}</p>
-                                                                <p className="text-2xs opacity-70 mt-1">
+                                                        {/* User's original feedback — right aligned.
+                                                            ROUND 37 (owner spec 2026-11-30): the user's own bubble is the
+                                                            SOFT BLUE-GRAY tier (bg-sky-100/80, dark text) — calm against the
+                                                            founder's deep legal navy, per the blue legal/Vega/Komplete brand
+                                                            hierarchy. The root post is deletable by its owner (soft-delete
+                                                            server-side; the placeholder below keeps thread structure). */}
+                                                        <div className="flex items-end justify-end gap-1.5">
+                                                            <div className="max-w-[75%] bg-sky-100/80 text-slate-900 border border-sky-200/80 dark:bg-sky-900/30 dark:text-slate-100 dark:border-sky-800/60 rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm">
+                                                                {fb.title && <p className="text-2xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">{fb.type || 'Feedback'}</p>}
+                                                                {fb.userMessageDeletedAt ? (
+                                                                    <p className="text-sm italic text-slate-400 dark:text-zinc-500 leading-relaxed">You deleted this message.</p>
+                                                                ) : (
+                                                                    <p className="text-sm leading-relaxed">{fb.message}</p>
+                                                                )}
+                                                                <p className="text-2xs text-slate-500 dark:text-slate-400 mt-1">
                                                                     {fb.timestamp ? new Date(fb.timestamp).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''}
                                                                 </p>
                                                             </div>
+                                                            {!fb.userMessageDeletedAt && (
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    type="button"
+                                                                    icon={TrashIcon}
+                                                                    iconOnly
+                                                                    aria-label="Delete this message"
+                                                                    title="Delete this message"
+                                                                    onClick={() => handleDeleteSupportMessage(String(fb._id || (fb as { id?: string }).id))}
+                                                                    className="flex-shrink-0 text-slate-400 hover:text-rose-500 dark:text-zinc-500 dark:hover:text-rose-400"
+                                                                />
+                                                            )}
                                                         </div>
-                                                        {/* Founder reply — left aligned, HIGH-CONTRAST premium styling.
-                                                            Was: bg-emerald-950/30 (30% opacity — barely visible in light mode)
-                                                            Now: bg-emerald-900 dark:bg-emerald-950 (solid dark surface)
-                                                            with white text (#FFFFFF) for WCAG AAA contrast.
-                                                            Relief: border border-emerald-600/30 ring-1 ring-white/10. */}
+                                                        {/* Founder reply — left aligned, deep legal navy.
+                                                            ROUND 37 (owner spec 2026-11-30): the raw green is retired —
+                                                            the founder speaks with the authoritative navy of the
+                                                            blue legal/Vega/Komplete brand (bg-blue-950, white text),
+                                                            clearly apart from the user's soft blue-gray bubble and
+                                                            from bright UI blue. Relief: border-blue-800/60 + a
+                                                            white-on-white ring. */}
                                                         {fb.adminReply && (
                                                             <div className="flex justify-start">
                                                                 <div className="max-w-[75%]">
                                                                     <div className="flex items-center gap-1.5 mb-1">
-                                                                        <span className="text-2xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 rounded-full">
+                                                                        <span className="text-2xs font-black uppercase tracking-wider text-white bg-blue-950 px-2 py-0.5 rounded-full">
                                                                             Founder
                                                                         </span>
                                                                         <span className="text-2xs text-slate-400">Support Channel</span>
                                                                     </div>
-                                                                    <div className="bg-emerald-900 dark:bg-emerald-950 border border-emerald-600/30 shadow-sm ring-1 ring-white/10 dark:ring-black/20 text-white rounded-2xl rounded-tl-sm px-4 py-3">
+                                                                    <div className="bg-blue-950 dark:bg-blue-950 border border-blue-800/60 shadow-sm ring-1 ring-white/10 dark:ring-black/20 text-white rounded-2xl rounded-tl-sm px-4 py-3">
                                                                         <p className="text-sm leading-relaxed whitespace-pre-wrap text-white">{fb.adminReply}</p>
                                                                         {fb.replies && fb.replies.length > 0 && (
-                                                                            <p className="text-2xs text-emerald-300 mt-1">
+                                                                            <p className="text-2xs text-blue-200 mt-1">
                                                                                 {new Date(fb.replies[fb.replies.length - 1].timestamp).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
                                                                             </p>
                                                                         )}
@@ -2676,30 +3161,47 @@ const MessagesView: React.FC = () => {
                                                                 </div>
                                                             </div>
                                                         )}
-                                                        {/* Additional replies in the thread */}
-                                                        {fb.replies && fb.replies.filter((r: any) => r.adminId !== 'system_auto_reply').map((reply: any, idx: number) => (
-                                                            <div key={idx} className={`flex ${reply.isUserReply ? 'justify-end' : 'justify-start'}`}>
+                                                        {/* Additional replies in the thread.
+                                                            ROUND 37 (2026-11-30): soft-deleted replies are filtered out;
+                                                            the user's own replies carry a delete affordance (founder
+                                                            replies stay); the bubble tiers mirror the pair above —
+                                                            user soft blue-gray, founder deep legal navy. */}
+                                                        {fb.replies && fb.replies.filter((r: any) => r.adminId !== 'system_auto_reply' && !r.isDeleted).map((reply: any, idx: number) => (
+                                                            <div key={idx} className={`flex items-end gap-1.5 ${reply.isUserReply ? 'justify-end' : 'justify-start'}`}>
                                                                 <div className="max-w-[75%]">
                                                                     <div className="flex items-center gap-1.5 mb-1">
                                                                         <span className={`text-2xs font-black uppercase tracking-wider ${
                                                                             reply.isUserReply
                                                                                 ? 'text-primary-600 dark:text-primary-400 bg-primary-100 dark:bg-primary-900/40'
-                                                                                : 'text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/40'
+                                                                                : 'text-white bg-blue-950'
                                                                         } px-2 py-0.5 rounded-full`}>
                                                                             {reply.isUserReply ? 'You' : 'Founder'}
                                                                         </span>
                                                                     </div>
                                                                     <div className={`${
                                                                         reply.isUserReply
-                                                                            ? 'bg-primary-600 text-white rounded-2xl rounded-tr-sm'
-                                                                            : 'bg-emerald-900 dark:bg-emerald-950 border border-emerald-600/30 shadow-sm ring-1 ring-white/10 dark:ring-black/20 text-white rounded-2xl rounded-tl-sm'
+                                                                            ? 'bg-sky-100/80 text-slate-900 border border-sky-200/80 dark:bg-sky-900/30 dark:text-slate-100 dark:border-sky-800/60 rounded-2xl rounded-tr-sm'
+                                                                            : 'bg-blue-950 dark:bg-blue-950 border border-blue-800/60 shadow-sm ring-1 ring-white/10 dark:ring-black/20 text-white rounded-2xl rounded-tl-sm'
                                                                     } px-4 py-3`}>
-                                                                        <p className="text-sm leading-relaxed whitespace-pre-wrap text-white">{reply.message}</p>
-                                                                        <p className={`text-2xs mt-1 ${reply.isUserReply ? 'text-primary-200' : 'text-emerald-300'}`}>
+                                                                        <p className={`text-sm leading-relaxed whitespace-pre-wrap ${reply.isUserReply ? '' : 'text-white'}`}>{reply.message}</p>
+                                                                        <p className={`text-2xs mt-1 ${reply.isUserReply ? 'text-slate-500 dark:text-slate-400' : 'text-blue-200'}`}>
                                                                             {new Date(reply.timestamp).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
                                                                         </p>
                                                                     </div>
                                                                 </div>
+                                                                {reply.isUserReply && (
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        type="button"
+                                                                        icon={TrashIcon}
+                                                                        iconOnly
+                                                                        aria-label="Delete this message"
+                                                                        title="Delete this message"
+                                                                        onClick={() => handleDeleteSupportMessage(String(fb._id || (fb as { id?: string }).id), Number(reply.timestamp))}
+                                                                        className="flex-shrink-0 text-slate-400 hover:text-rose-500 dark:text-zinc-500 dark:hover:text-rose-400"
+                                                                    />
+                                                                )}
                                                             </div>
                                                         ))}
                                                     </div>

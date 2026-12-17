@@ -12,11 +12,18 @@ import {
     DashboardIcon, MattersIcon, TasksIcon, DocumentsIcon, CalendarIcon,
     ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
     ResearchIcon, OfficeBuildingIcon, ChevronDownIcon, CheckCircleIcon, PlusIcon,
-    ShieldCheckIcon, LockClosedIcon, ReportingIcon as DashboardChartIcon, ScalesIcon,
+    ShieldCheckIcon, LockClosedIcon, ReportingIcon as DashboardChartIcon,
     ArchiveIcon, HelpIcon
 } from '../constants';
+import { CalendarCheck as OperationsIcon } from 'lucide-react';
 import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
+import { useAloa } from '../contexts/AloaProvider';
+import { useHapticFeedback } from '../hooks/useHapticFeedback';
+// PASS 2 §5: the workspace switcher's diagnose call needs the bearer —
+// R16 strict identity rejects email-only calls, which is why the dropdown
+// always fell back to "No other workspaces found.".
+import { useAuth } from '../contexts/AuthContext';
 
 // V7 (A: initial payload): the onboarding checklist (~40 KB source) rode
 // the eager entry chunk via Sidebar's static import though it only renders
@@ -24,6 +31,11 @@ import { useMessagesBadge } from '../hooks/useMessagesBadge';
 // the App.tsx views. (Import placement note: lazy const must come after
 // the constants import; kept adjacent to its single render site below.)
 const GettingStartedChecklist = lazyWithReload(() => import('./GettingStartedChecklist'));
+
+// 2026-11-24: the colleague-invite panel rides the same lazy pattern —
+// owner-level users with an expanded sidebar render it, nobody else pays
+// for the bytes.
+const InviteColleagueRow = lazyWithReload(() => import('./workspace/InviteColleagueRow'));
 
 // ARIA-X inline icon
 const IndexerIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -148,6 +160,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const { isSidebarRetracted, openModal, addToast } = useUI();
     const { isLegal, isProperty, isUnified, product, hasPropertyFeatures, terminology } = useProduct();
     const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
+    const { bearerToken } = useAuth();
 
     // Data fetching for workspaces
     const diagnoseMutation = useMutation(api.myFunctions.diagnoseConnectivity);
@@ -201,14 +214,36 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const firmInitials = (coreState.firmDetails.name || 'F').substring(0, 2).toUpperCase();
     const logoUrl = coreState.firmDetails.logoUrl;
 
-    // Fetch available workspaces when dropdown opens
+    // Fetch available workspaces when dropdown opens.
+    // PASS 2 §5 (single source of truth): the call now carries the bearer
+    // session (R16 strict identity) — diagnoseConnectivity previously got
+    // ONLY the email, so resolveCaller threw Unauthenticated, the catch
+    // zeroed the list, and the dropdown showed "No other workspaces
+    // found." for everyone. The server response lists the CURRENT firm
+    // first (status 'Linked') plus every firm the user created, joined or
+    // is linked to — the dropdown therefore shows ALL workspaces with
+    // "Active" on the current one, one-click switching for the rest, and
+    // the empty message only when the user truly has no workspaces.
     useEffect(() => {
         if (isWorkspaceOpen && currentUser?.email && canUseMultiFirm) {
             setIsLoadingWorkspaces(true);
-            diagnoseMutation({ email: currentUser.email })
+            diagnoseMutation({
+                email: currentUser.email,
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser.email,
+            })
                 .then((result) => {
                     if (result.availableFirms) {
-                        setAvailableWorkspaces(result.availableFirms);
+                        // Stable order: the linked (current) firm first, then
+                        // the others oldest-created first — same ordering the
+                        // ConnectionStatus diagnostics list uses.
+                        const sorted = [...result.availableFirms].sort((a: any, b: any) => {
+                            const aLinked = a.status === 'Linked' ? 0 : 1;
+                            const bLinked = b.status === 'Linked' ? 0 : 1;
+                            if (aLinked !== bLinked) return aLinked - bLinked;
+                            return (a.createdAt || 0) - (b.createdAt || 0);
+                        });
+                        setAvailableWorkspaces(sorted);
                     }
                 })
                 .catch(() => {
@@ -216,7 +251,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 })
                 .finally(() => setIsLoadingWorkspaces(false));
         }
-    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm]);
+    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm, bearerToken]);
 
     const handleSwitchWorkspace = async (targetFirmId: string) => {
         if (targetFirmId === coreState.firmDetails.id) return;
@@ -303,16 +338,26 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                                         <button
                                             key={firm.id}
                                             onClick={() => handleSwitchWorkspace(firm.id)}
+                                            disabled={isActive}
+                                            title={isActive ? 'This is your current workspace' : `Switch to ${firm.name}`}
                                             className={`
-                                                w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors 
+                                                w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm transition-colors 
                                                 ${isActive
-                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400'
+                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400 cursor-default'
                                                     : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-700'
                                                 }
                                             `}
                                         >
                                             <span className="truncate">{firm.name}</span>
-                                            {isActive && <CheckCircleIcon className="w-3.5 h-3.5" />}
+                                            {isActive ? (
+                                                <span className="flex shrink-0 items-center gap-1 text-2xs font-bold text-primary-600 dark:text-primary-400">
+                                                    <CheckCircleIcon className="w-3.5 h-3.5" /> Active
+                                                </span>
+                                            ) : (
+                                                <span className="shrink-0 text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                                                    Switch
+                                                </span>
+                                            )}
                                         </button>
                                     );
                                 })
@@ -333,13 +378,37 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 )}
             </div>
 
+            {/* Invite Colleague (2026-11-24 owner directive) — one quiet,
+                understated row under the workspace header: copy the join
+                link or share the pre-written WhatsApp invitation. Gated to
+                the workspace owner level (solo or admin — the same level
+                that sees the code in FirmSettings); hidden when the
+                sidebar is retracted (no room, and the understated tone
+                should not become an icon shouting). */}
+            {!isSidebarRetracted && permissions.canManageFirmDetails && currentUser?.firmId && (
+                <React.Suspense fallback={null}>
+                    <InviteColleagueRow
+                        firmName={coreState.firmDetails.name || (isProperty ? 'My Agency' : 'My Firm')}
+                        inviteCode={(coreState.firmDetails as any).inviteCode}
+                        inviterName={currentUser.name || currentUser.email || ''}
+                        isLegal={isLegal}
+                        dismissKey={String(currentUser.firmId)}
+                    />
+                </React.Suspense>
+            )}
+
             {/* Getting Started Checklist — Phase 2 widget from docs/archive/specs/SETUP_WIZARD_DESIGN.md.
                 Persistent, dismissible, auto-completes items when actions are done.
-                Only shown for non-portal users (Admins and Lawyers) and only when
-                the sidebar is expanded — when retracted, the icon-only mode doesn't
-                have room for a multi-item card. */}
+                ROLE GATE (owner brief 2026-12-10): the checklist drives FIRM SETUP
+                (bank account, billing rates, portal invites, team management) —
+                admin-only actions. Invited members (Lawyer/Paralegal/External
+                Counsel) now SKIP it — they get the MemberWelcome dashboard card
+                (Help Center nudge) and the app tour instead, instead of dead-end
+                permission walls. Only Admin/Founder see the widget.
+                Only when the sidebar is expanded — when retracted, the icon-only
+                mode doesn't have room for a multi-item card. */}
             {!isSidebarRetracted && currentUser?.firmId &&
-             currentUser.role !== UserRole.Client && currentUser.role !== UserRole.Tenant && (
+             (currentUser.role === UserRole.Admin || currentUser.role === UserRole.Founder) && (
                 <React.Suspense fallback={
                     <div className="mx-3 mb-3 rounded-lg border border-black/5 dark:border-white/5 p-4 space-y-2" role="status" aria-label="Loading checklist…">
                         <Skeleton variant="text" className="h-3 w-2/3" />
@@ -361,6 +430,12 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     utilities (Tasks, Messages, Calendar, Clients). Product
                     gating and every lock are unchanged — order only. */}
                 <NavSection title="MAIN MENU" isRetracted={isSidebarRetracted}>
+
+                    {/* (ROUND 21, owner directive 2026-11-26: the sidebar
+                        Vox pill is REMOVED — voice capture is already
+                        reachable from the header mic. Voice entry points
+                        that remain: the header mic, the mobile bottom-nav
+                        Vox tab, and the in-panel chat mic.) */}
                     <NavItemLink
                         item={{ view: 'dashboard', text: 'Home', icon: <DashboardIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
@@ -377,21 +452,19 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                             setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                         />
                     )}
-                    {/* R48: DraftPro Contract Analyzer — MODULE 1 is standard on
-                        every plan (MODULE 2's statutory tab gates itself inside
-                        the view), so the item is never locked. */}
-                    {isLegal && (
-                        <NavItemLink
-                            item={{ view: 'analyzer', text: 'Contract Analyzer', icon: <ScalesIcon /> }}
-                            setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                        />
-                    )}
+                    {/* 2026-11-22: the standalone Contract Analyzer nav item is
+                        GONE — the analyzer was subsumed into Research as its
+                        third tab (owner direction: "AI Notes, Practice Notes,
+                        and Contract Analyzer"). MODULE 1 is standard on every
+                        plan (R48), so the Research item is no longer plan-
+                        locked either: Practice Notes and Contract Analyzer
+                        are open to every legal workspace, and the AI Notes
+                        tab gates itself inside the view (Growth+; Vox is
+                        Pro+). */}
                     {isLegal && (
                         <NavItemLink
                             item={{ view: 'research', text: 'Research', icon: <ResearchIcon /> }}
                             setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                            locked={!features.canUseResearchStudio}
-                            onLockedClick={() => openModal('upgradePlan')}
                         />
                     )}
                     {isHighTier && showAloaX && (
@@ -417,7 +490,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink
-                        item={{ view: 'messaging', text: 'Messages', icon: <MessagingIcon /> }}
+                        item={{ view: 'messaging', text: 'Conversations', icon: <MessagingIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink
@@ -443,6 +516,17 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         charges, payment proofs, reconciliation) — the old
                         isProperty test locked unified firms out of their own
                         property revenue. */}
+                    {/* OPERATIONS CADENCE (PM/FM/CSO, 2026-12-15 owner brief):
+                        the unified estate operations workspace — role-filtered
+                        views, operating cadence checklists, one-click tasks.
+                        Property-capable firms only (Atrium + Komplete's
+                        property bridge; standalone Vega never sees it). */}
+                    {hasPropertyFeatures && (
+                    <NavItemLink
+                        item={{ view: 'operations', text: 'Operations', icon: <OperationsIcon /> }}
+                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                    />
+                    )}
                     {permissions.canViewBilling && (
                     <NavItemLink
                         item={{ view: 'billing', text: 'Financials', icon: <BillingIcon /> }}
@@ -489,6 +573,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                 </NavSection>
 
             </div>
+
         </aside>
     );
 };

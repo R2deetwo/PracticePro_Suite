@@ -6,11 +6,34 @@
  */
 import React, { useState } from 'react';
 import { CHANGELOG, FEATURE_ICONS, ChangelogEntry } from '../WhatsNew';
+import { useAuth } from '../../contexts/AuthContext';
+import { UserRole } from '../../types';
+import { setLayoutDebugEnabled } from '../layout/LayoutDebugOverlay';
 
 const STORAGE_KEY = 'practicepro_last_seen_version';
 
 const EntryCard: React.FC<{ entry: ChangelogEntry; isLatest: boolean }> = ({ entry, isLatest }) => {
     const [expanded, setExpanded] = useState(isLatest);
+    // Hidden layout-diagnostics activation (2026-11-29, founder only):
+    // 5 rapid taps on the LATEST version chip toggle the diagnostics
+    // overlay (live viewport/inset/rect readouts — see LayoutDebugOverlay).
+    // Undiscoverable by accident; ordinary users never see anything.
+    const { currentUser } = useAuth();
+    const tapTimesRef = React.useRef<number[]>([]);
+    const [debugArmed, setDebugArmed] = useState<number | null>(null);
+    const handleVersionChipTap = () => {
+        if (!currentUser || currentUser.role !== UserRole.Founder) return;
+        const now = Date.now();
+        const taps = tapTimesRef.current.filter(t => now - t < 2500);
+        taps.push(now);
+        tapTimesRef.current = taps;
+        if (taps.length >= 5) {
+            tapTimesRef.current = [];
+            setLayoutDebugEnabled(true);
+            setDebugArmed(now);
+            window.setTimeout(() => setDebugArmed(null), 2000);
+        }
+    };
 
     return (
         <div className={`rounded-lg border transition-all duration-200 ${isLatest
@@ -22,11 +45,16 @@ const EntryCard: React.FC<{ entry: ChangelogEntry; isLatest: boolean }> = ({ ent
                 className="w-full flex items-center justify-between p-4 text-left"
             >
                 <div className="flex items-center gap-3">
-                    <div className={`px-2.5 py-0.5 rounded-full text-xs font-bold tracking-wide ${isLatest
-                            ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
-                            : 'bg-slate-100 dark:bg-zinc-700 text-slate-500 dark:text-zinc-400'
-                        }`}>
+                    <div
+                        onClick={isLatest ? handleVersionChipTap : undefined}
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold tracking-wide ${isLatest
+                                ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
+                                : 'bg-slate-100 dark:bg-zinc-700 text-slate-500 dark:text-zinc-400'
+                            }`}>
                         v{entry.version}
+                        {isLatest && debugArmed !== null && (
+                            <span className="ml-1 text-emerald-600 dark:text-emerald-400">· layout debug on</span>
+                        )}
                     </div>
                     <div>
                         <p className="font-bold text-sm text-slate-900 dark:text-white">{entry.title}</p>

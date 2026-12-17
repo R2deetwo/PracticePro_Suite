@@ -81,6 +81,20 @@ export function isUnifiedEntitledPlan(plan: string | null | undefined): boolean 
   return p === 'Komplete' || p === 'Enterprise';
 }
 
+// ─── VOX ENTITLEMENT (owner direction, 2026-11-23) ───────────────────────────
+// Vox — voice capture, multi-speaker diarization and the hybrid Legal Pad —
+// is a PRO feature: it rides with Pro, Enterprise and Komplete (and a live
+// trial of any of those). Free (Core / legacy Starter) AND Growth cannot
+// use it — the pricing matrix sells Vox on the Pro card ("It should be in
+// Pro, not in Growth anymore"). Enforced on every Vox audio upload /
+// transcription / diarization / Legal Pad action (UPGRADE_REQUIRED_FOR_VOX)
+// — mirrors src/utils/entitlements.ts canUseVox.
+const VOX_ENTITLED_PLANS = new Set(['Pro', 'Enterprise', 'Komplete']);
+
+export function canUseVox(plan: string | null | undefined): boolean {
+  return VOX_ENTITLED_PLANS.has((plan || '').trim());
+}
+
 function isUnifiedProduct(product: string | null | undefined): boolean {
   const prod = (product || '').toLowerCase().trim();
   return prod === 'unified' || prod === 'komplete';

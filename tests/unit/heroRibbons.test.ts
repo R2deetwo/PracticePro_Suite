@@ -116,7 +116,8 @@ describe('R55 the preset (src/lib/ribbons.ts)', () => {
         // the centre curve, normal and twist are computed once per ribbon
         // into typed arrays; every hairline is offset ALONG THE NORMAL, so
         // the lines stay parallel through the bows (no hatched stripes)
-        expect(lib).toContain('const N = 220');
+        // R79: N halves 220 → 120 (Nyquist-safe, raster-identical, −50% path cost)
+        expect(lib).toContain('const N = 120');
         expect(lib).toContain('nx[j] = dy / len; ny[j] = -dx / len;');
         expect(lib).toContain('const off = halfW * s * ct[j];');
         expect(lib).toContain('const x = px[j] + nx[j] * off;');
@@ -124,14 +125,14 @@ describe('R55 the preset (src/lib/ribbons.ts)', () => {
         expect(lib).toContain('ct[j] = Math.hypot(Math.cos(Math.PI * R.twist * v + R.sp * 0.8 * t + R.ph), o.floor) / norm;');
     });
 
-    it('a shared vertical fade gradient softens both ends of every line', () => {
-        // one linear gradient (transparent → solid at fade → solid →
-        // transparent) strokes all lines of a ribbon — ends melt into the
-        // ground instead of stopping dead
-        expect(lib).toContain('ctx.createLinearGradient(0, 0, 0, H)');
-        expect(lib).toContain('grad.addColorStop(o.fade,');
-        expect(lib).toContain('grad.addColorStop(1 - o.fade,');
-        expect(lib).toContain('ctx.strokeStyle = grad;');
+    it('R82: SOLID stroke colour — the end-fade is two static CSS overlays in HeroRibbons', () => {
+        // the glide pass: a gradient strokeStyle measured ~35% slower to
+        // rasterise than a solid colour stroke. The ribbon lines stroke in
+        // one solid rgb; the vertical end-fade moved to two static CSS
+        // gradient overlays in the component (same navy as the ground) at
+        // zero per-frame cost.
+        expect(lib).not.toContain('createLinearGradient');
+        expect(lib).toContain('ctx.strokeStyle = `rgb(${r},${g},${b})`');
     });
 
     it('clears each frame and takes the blend from the options', () => {
@@ -143,8 +144,31 @@ describe('R55 the preset (src/lib/ribbons.ts)', () => {
 describe('R55 the component (src/components/HeroRibbons.tsx)', () => {
     const comp = read('src', 'components', 'HeroRibbons.tsx');
 
-    it('clamps DPR to 2 on resize', () => {
-        expect(comp).toContain('Math.min(window.devicePixelRatio || 1, 2)');
+    it('R82: DPR = max(1, min(devicePixelRatio, 2) × tier.dprScale) — tier-scaled, never below 1', () => {
+        // the glide pass: quality is a tier chosen by measurement. The DPR
+        // cap returns to 2 (R79's fixed 1.5 up-scaled 1.33× on 2x displays
+        // — soft, shimmering hairlines); under load the pacer sheds dpr
+        // through the tiers instead, floored at 1.
+        expect(comp).toContain('Math.min(window.devicePixelRatio || 1, 2) * tier.dprScale');
+        expect(comp).toContain('Math.max(1,');
+    });
+
+    it('R79: the canvas is a RIGHT-SIDE CROP — 54% wide, not full-viewport', () => {
+        // the preset never reaches left of ~0.515 of the hero, so a
+        // right-crop at 46% is geometry-safe and cuts painted area ~46%
+        expect(comp).toContain('absolute top-0 right-0 h-full w-[54%]');
+    });
+
+    it('R82: scroll never freezes — paints halve to ~30fps but time keeps advancing', () => {
+        // the page scrolls in a div container — the nearest scrollable
+        // ancestor is found and, while it moves (and 150ms after), the
+        // paint gap floors at 33ms but `t` keeps accumulating: the ribbons
+        // never hold their pose, never jump on resume
+        expect(comp).toContain("addEventListener('scroll', onScroll, { passive: true })");
+        expect(comp).toContain('scrollUntil = performance.now() + 150');
+        expect(comp).toContain("scrollHost.removeEventListener('scroll', onScroll)");
+        expect(comp).toContain('Math.max(tier.minFrameMs, 33)');
+        expect(comp).not.toContain('acc = 0');
     });
 
     it('clamps frame delta to 0.1s (no jump after a tab switch)', () => {
@@ -173,18 +197,45 @@ describe('R55 the component (src/components/HeroRibbons.tsx)', () => {
         expect(comp).toContain('aria-hidden="true"');
         expect(comp).toContain('opacity-40 md:opacity-100');
     });
+
+    it('R82: the end-fade overlays — static CSS gradients in the ground colour, both ends', () => {
+        // the vertical fade the old gradient strokeStyle used to paint per
+        // frame is now two static overlay divs: linear-gradient(to bottom,
+        // ground, ground00) at the top and (to top, …) at the bottom, each
+        // fade-fraction tall, right-cropped like the canvas.
+        // 2026-12-12: the default ground is the hub hero's ivory canvas
+        // (the light editorial rebuild) — the dark-navy default retired
+        // with the navy hero.
+        expect(comp).toContain('linear-gradient(to bottom, ${ground}');
+        expect(comp).toContain('linear-gradient(to top, ${ground}');
+        expect(comp).toContain("ground = '#F7F8F6'");
+        expect(comp).toContain('const fadePct = `${RIBBON_PRESET.fade * 100}%`');
+        // and the hero ground it must match is the same ivory
+        expect(read('src', 'sites', 'hub', 'sections', 'HeroSection.tsx')).toContain("HUB_HERO_GROUND = '#F7F8F6'");
+    });
+
+    it('2026-12-12: the light-ground tone — the silk re-inks itself on ivory', () => {
+        // on the light ground the additive 'lighter' blend would wash the
+        // lines out: the component detects the light ground and re-inks —
+        // normal blend, deep emerald stroke, quieter alphas. Same geometry,
+        // same tiers, same reduced-motion contract.
+        expect(comp).toContain("blend: 'source-over'");
+        expect(comp).toContain('rgb: [4, 108, 78]');
+        expect(comp).toContain('isLightGround');
+    });
 });
 
 describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
     const hero = read('src', 'sites', 'hub', 'sections', 'HeroSection.tsx');
 
     it('renders <HeroRibbons /> as the FIRST child of the hero wrapper', () => {
-        const firstChildAt = hero.indexOf('<HeroRibbons />');
+        const firstChildAt = hero.indexOf('<HeroRibbons ground={HUB_HERO_GROUND} />');
         expect(firstChildAt).toBeGreaterThan(-1);
-        // it precedes the content column and the featured card (the exact
-        // render strings, not JSDoc mentions)
+        // it precedes the content column (the exact render strings, not
+        // JSDoc mentions). 2026-12-12 declutter: the EcosystemSwitcher is
+        // retired — the ribbons are the hero's only exhibit now.
         expect(firstChildAt).toBeLessThan(hero.indexOf('hero-stagger relative z-20 container'));
-        expect(firstChildAt).toBeLessThan(hero.indexOf('<FeaturedSolutionsCard onOpenProduct'));
+        expect(hero).not.toContain('<EcosystemSwitcher');
         // and the wrapper is relative + overflow-hidden + fills the first
         // viewport MINUS the docked ticker's 3rem base bar (R72: hero +
         // h-12 MarqueeStrip = exactly 100dvh together)
@@ -193,19 +244,31 @@ describe('R55 the hero wiring (src/sites/hub/sections/HeroSection.tsx)', () => {
 
     it('all hero content sits above the canvas (z-20)', () => {
         expect(hero).toContain('hero-stagger relative z-20');
-        expect(hero).toContain('absolute bottom-10 right-6 xl:right-10 z-20');
+        // 2026-12-12 declutter (owner direction): the switcher box — and
+        // its r42-card-in card entrance — is retired with the box; the
+        // copy column's staggered entrance (hero-stagger) is the only
+        // entrance left.
+        expect(hero).not.toContain('r42-card-in');
+        expect(hero).not.toContain('<EcosystemSwitcher');
     });
 
-    it('the hero ground colour is unchanged (#050B18, the R53 navy)', () => {
-        expect(hero).toContain("HUB_HERO_GROUND = '#050B18'");
+    it("the hero ground is the ivory canvas (2026-12-12; was #050B18, the R53 navy)", () => {
+        expect(hero).toContain("HUB_HERO_GROUND = '#F7F8F6'");
         expect(hero).toContain('style={{ background: HUB_HERO_GROUND }}');
     });
 
-    it('the old animations are fully unmounted — no bands, no swirl, no photo', () => {
+    it('the old animations are fully unmounted — no bands, no swirl, no ambient photo', () => {
         expect(hero).not.toContain('BandsBackground');
         expect(hero).not.toContain('SwirlBands');
-        expect(hero).not.toContain('<img');
+        // 2026-12-12 declutter: the ECOSYSTEM SWITCHER is retired, so the
+        // hero carries NO images at all — no ambient photograph, no
+        // video, no loop, no product captures. The exhibit is the silk
+        // ribbons alone.
+        expect(hero).not.toContain('<video');
         expect(hero).not.toContain('ambient-still');
+        expect(hero).not.toContain('autoPlay');
+        expect(hero).not.toContain('<img');
+        expect(hero).not.toContain("src: '");
     });
 });
 

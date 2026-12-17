@@ -50,7 +50,9 @@ export interface ButtonProps
   loading?: boolean;
   /** Icon component rendered before the label (or alone with iconOnly). */
   icon?: React.ComponentType<{ className?: string }>;
-  /** Square icon button — pair with aria-label. */
+  /** Square icon button — pair with aria-label. The icon may ride the `icon`
+   *  prop OR be passed as children; children are ALWAYS rendered (see the
+   *  iconOnly-rendering note at the bottom of this component). */
   iconOnly?: boolean;
   /** Enforce the 44x44 minimum touch target (Apple HIG / Material). */
   minTouchTarget?: boolean;
@@ -216,7 +218,21 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ) : (
           Icon && <Icon className={iconOnly ? 'w-4 h-4' : 'w-4 h-4 shrink-0'} aria-hidden="true" />
         )}
-        {iconOnly ? null : children}
+        {/* iconOnly renders CHILDREN TOO. Two production incidents were caused
+            by the old `iconOnly ? null : children` suppression: callers passed
+            the icon as children (the natural JSX instinct), the primitive ate
+            it, and the button painted as an empty invisible box:
+              1. sites/vega AppShotLightbox close/prev/next controls (fixed by
+                 switching to the `icon` prop — see the comment there),
+              2. Round 36's matter-card actions (owner screenshot 2026-11-30:
+                 "where is the review matter button? where is the close matter
+                 button?" — InlineMatterReview's bell and MatterList's close/
+                 reopen were iconOnly+children, i.e. invisible; only the raw-
+                 <button> delete ever painted).
+            `iconOnly` is a SHAPE (square hit box), not a content suppressor:
+            every icon-passing style must work. Sites that pass `icon` render
+            unchanged (they pass no children), so this is additive-only. */}
+        {children}
       </button>
     );
   }

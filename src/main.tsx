@@ -9,11 +9,25 @@ import GlobalErrorBoundary from './components/GlobalErrorBoundary';
 import ConvexErrorBoundary from './components/ConvexErrorBoundary';
 import App from './components/App';
 import { initSentry } from './utils/sentry';
-import { initPostHog } from './utils/analytics';
+import { installNativeSafeAreaGuard } from './utils/nativeSafeAreaGuard';
+import { installAppHeightPublisher } from './utils/appHeight';
 
-// ─── Initialize crash reporting + analytics BEFORE anything else ────────
+// ─── Initialize crash reporting BEFORE anything else ────────────────────
+// OPS-12 + TRS-12 (2026-12-10 audit): analytics (PostHog) is NO LONGER
+// initialised at boot. It is consent-gated: an authenticated session
+// initialises it in AuthContext (ToS + Privacy accepted at signup), a public
+// visitor initialises it by acknowledging the cookie bar (CookieConsent).
 initSentry();
-initPostHog();
+
+// ─── Native safe-area guard (APK layout fix 2026-11-29) ─────────────────
+// Clamps impossibly large --native-safe-* values (physical-px bug class)
+// before the app renders. No-op in plain browsers (values never set).
+installNativeSafeAreaGuard();
+
+// ─── App-height publisher (APK layout program, Phase 1.2) ───────────────
+// Publishes visualViewport.height as --app-height for .h-app (keyboard-open
+// layouts + engines without dvh). No-op-safe.
+installAppHeightPublisher();
 
 // ─── Global unhandled promise rejection handler ─────────────────────────
 // Safari/iOS shows "Application Error" and resets the app when a promise
@@ -32,7 +46,29 @@ if (!CONVEX_URL) {
 }
 
 // Initialize Client
-const convex = new ConvexReactClient(CONVEX_URL);
+//
+// unsavedChangesWarning: false — Task-74 sign-out "Leave site?" fix (2026-11-22).
+// By default the Convex client registers a `beforeunload` listener that
+// calls preventDefault (→ the browser's native "Leave site? / Changes you
+// may not be saved" dialog) whenever ANY mutation is still in flight.
+// logout() fires revokeSessionMutation + the User Logout tracking mutation
+// and then hard-navigates 200ms later (window.location.replace) — those
+// mutations are still in flight at that moment, so EVERY sign-out showed
+// the native dialog over the already-client-side-rendered landing page
+// (the "it's already been left" phantom question the owner reported).
+// Our own suppression (AuthContext's __suppressBeforeUnload flag +
+// removeAllBeforeUnloadGuards) cannot reach this listener — it is Convex's,
+// registered at construction, outside our registry.
+//
+// Disabling it is the documented option for apps that manage their own
+// unsaved-changes UX, which this app does: DraftPro's dirty-state guard
+// (installBeforeUnloadGuard) still intercepts tab close / refresh with
+// unsaved documents, and intentional hard navigations (sign-out, inactivity
+// logout, revoked-session redirect, payment-gateway handoff) no longer
+// trigger a dialog that protects nothing — the in-flight mutations are
+// abandoned by the navigation either way, and the session revoke is
+// guaranteed by logout()'s sendBeacon fallback, which survives unload.
+const convex = new ConvexReactClient(CONVEX_URL, { unsavedChangesWarning: false });
 
 // ─── Native reply endpoint discovery (WhatsApp-grade push, 2026-09-14) ────
 // PushReplyReceiver (Android) POSTs notification-shade replies to
@@ -61,7 +97,7 @@ root.render(
     <GlobalErrorBoundary>
       <ConvexProvider client={convex}>
         <ConvexErrorBoundary>
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <BrowserRouter>
             <AppProvider>
               <App />
             </AppProvider>
