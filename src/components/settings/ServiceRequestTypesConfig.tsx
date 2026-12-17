@@ -30,6 +30,10 @@ import {
   CheckCircleIcon,
 } from '../../constants';
 import { ChevronUp as ChevronUpIcon, Plus as PlusIcon } from 'lucide-react';
+// SETTINGS REDESIGN KIT (Chunk 4, brief §4.3): the long "how tickets work"
+// explainer paragraph moves to the Help Center — in its place one compact
+// HelpLinkRow (one-line note + "How this works" deep-link).
+import { HelpLinkRow } from '../ui';
 
 type PortalType = 'resident' | 'client';
 
@@ -422,7 +426,7 @@ const NewTypeForm: React.FC<{
 // ─── Main Export ────────────────────────────────────────────────────────────
 export const ServiceRequestTypesConfig: React.FC<{ portalType: PortalType }> = ({ portalType }) => {
   const { currentUser, bearerToken } = useAuth();
-  const { addToast } = useUI();
+  const { addToast, navigateTo } = useUI();
   const firmId = currentUser?.firmId || '';
 
   const allTypes = useQuery(
@@ -476,8 +480,10 @@ export const ServiceRequestTypesConfig: React.FC<{ portalType: PortalType }> = (
     }
   };
 
-  const portalLabel = portalType === 'resident' ? 'Resident' : 'Client';
-  const portalIcon = portalType === 'resident' ? 'Home' : 'Scale';
+  const PORTAL_HEADINGS: Record<PortalType, string> = {
+    resident: 'Resident Portal — Service & Request Types',
+    client: 'Client Portal — Request & Notification Types',
+  };
 
   return (
     <div className="bg-white dark:bg-zinc-900 rounded-lg border border-slate-200 dark:border-zinc-800 overflow-hidden">
@@ -488,15 +494,15 @@ export const ServiceRequestTypesConfig: React.FC<{ portalType: PortalType }> = (
         aria-expanded={isExpanded}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <span className="text-xl flex-shrink-0">{portalIcon}</span>
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">
-              {portalLabel} Portal — Service Request Types
+          {/* Home / Scale badge removed — it consumed width and pushed the heading into the clip */}
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200 truncate">
+              {PORTAL_HEADINGS[portalType]}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
               {totalCount === 0
                 ? 'No types configured yet'
-                : `${activeCount} active of ${totalCount} total — tap to manage`}
+                : `${activeCount} active of ${totalCount} types`}
             </p>
           </div>
         </div>
@@ -525,11 +531,14 @@ export const ServiceRequestTypesConfig: React.FC<{ portalType: PortalType }> = (
       {/* Expanded management UI */}
       {isExpanded && (
         <div className="border-t border-slate-200 dark:border-zinc-800 p-4 space-y-3">
-          <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-            Choose what {portalLabel.toLowerCase()}s can pick from when submitting a request. Each option creates a ticket
-            that surfaces in your Conversations inbox. Adding a new type automatically posts a pinned notice to the portal's
-            notice board so {portalLabel.toLowerCase()}s are gently notified.
-          </p>
+          {/* HELP EXTRACTION (Chunk 4, brief P3): the 3-line "how tickets
+              work" explainer paragraph is now a one-line note + a Help
+              Center deep-link — Settings keeps settings only. */}
+          <HelpLinkRow
+            note={`Each option creates a ticket in your Conversations inbox; new types also post a pinned notice to the portal's notice board.`}
+            linkLabel="How this works"
+            onClick={() => navigateTo('help', null, { activeSection: 'portals' })}
+          />
 
           {hasOnlyDefaults && (
             <div className="px-4 py-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 flex items-center justify-between gap-3 flex-wrap">

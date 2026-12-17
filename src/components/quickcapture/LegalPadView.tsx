@@ -231,7 +231,7 @@ export const LegalPadView: React.FC<{ onExit: () => void }> = ({ onExit }) => {
       </div>
 
       {/* Footer actions */}
-      <div className="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-2 pb-[calc(0.75rem+var(--safe-bottom))]">
         <Button
           variant="ghost"
           size="sm"

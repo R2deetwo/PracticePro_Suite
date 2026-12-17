@@ -2,8 +2,7 @@
 
 **Purpose:** the bus-factor fix. One page (and a map) that lets a new
 engineer — or the founder at 2am — orient in minutes. Written 2026-09-05
-(Round 17). Companion docs: `RUNBOOK.md` (ops), `SAAS_HARDENING_PLAN.md`
-(hardening program), `worklog.md` (decision log).
+(Round 17). Companion docs: `RUNBOOK.md` (ops), `worklog.md` (decision log).
 
 ## 1. What this is
 

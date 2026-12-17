@@ -259,7 +259,48 @@ crons.daily(
   {}
 );
 
-// ─── MONTHLY WHATSAPP QUOTA RESET ────────────────────────────────────────────
+// ─── ROUND 53: SCHEDULED-EVENT REMINDERS ──────────────────────────────────────
+// Daily at 6:10 UTC (7:10 AM WAT), right after the court scan. Covers every
+// non-hearing calendar event with assigned users — filing deadlines,
+// depositions, client meetings — at the same 7/3/1-day milestones. In-app
+// notification + WhatsApp (the dispatcher resolves the assigned lawyer's
+// whatsappNumber and honours notificationPreferences.whatsapp at delivery
+// time, exactly like the court rows).
+crons.daily(
+  "eventDateReminders",
+  { hourUTC: 6, minuteUTC: 10 },
+  internal.proactive.sendEventReminders,
+  {}
+);
+
+// ─── ROUND 1 — C3: ORDER-DEADLINE REMINDERS ──────────────────────────────
+// Daily at 6:15 UTC (7:15 AM WAT), right after the event scan. The third
+// sibling scan: active court orders with a computed compliance deadline
+// fire 7 / 2 / 0 days BEFORE the deadline plus an OVERDUE pass AFTER it
+// lapses unmet (docs/audit/court-orders.md — deliberately distinct from the
+// hearings' 7/3/1: a missed compliance deadline is the louder alarm).
+// In-app notification + WhatsApp to the matter's assigned lawyers, same
+// dispatcher + opt-out discipline as the court/event rows.
+crons.daily(
+  "orderDeadlineReminders",
+  { hourUTC: 6, minuteUTC: 15 },
+  internal.proactive.sendOrderDeadlineReminders,
+  {}
+);
+
+// ─── UI POLISH ROUND: FILE-REVIEW REMINDER NOTIFICATIONS ────────────────────
+// Daily at 6:20 UTC (7:20 AM WAT), right after the order scan. The fourth
+// sibling scan: matters.reviewReminder reaches the notification centre —
+// 3/2/1-day pre-due, due-day and every overdue-day passes, in-app only
+// (no WhatsApp leg, no tier gate — the notifications table is free).
+crons.daily(
+  "reviewReminders",
+  { hourUTC: 6, minuteUTC: 20 },
+  internal.proactive.sendReviewReminders,
+  {}
+);
+
+// ─── MONTHLY WHATSAPP QUOTA RESET ──────────────────────────────────────────────
 // 1st of each month at 0:15 UTC. Resets whatsappMessagesSent to 0 for all firms.
 // Fixes the bug where "per month" tier limits (100/500) were effectively lifetime
 // caps because the counter was never reset.
@@ -463,6 +504,45 @@ crons.daily(
   "purgeVoxAudioPastRetention",
   { hourUTC: 2, minuteUTC: 40 },
   internal.voxSessions.purgeExpiredVoxAudioInternal,
+  {}
+);
+
+// ─── SENTRY PORTAL (CSO brief, 2026-12-15): the hourly credential-rotation
+// sweep. Every estate on a 12h / 24h / weekly schedule whose
+// nextRotationAt has passed gets a rotation scheduled; the action re-arms
+// nextRotationAt on success (a failed run leaves it due, so the next sweep
+// retries — self-healing).
+crons.interval(
+  "sentryRotationSweep",
+  { minutes: 60 },
+  internal.sentryPortal.sweepDueRotations,
+  {}
+);
+
+// ─── GATE LOG RETENTION PURGE (PM/FM cadence brief, 2026-12-15) ─────────
+// Daily at 03:10 UTC: per estate, delete CONCLUDED visitor-pass records
+// older than the estate's retention window (default 90 days, clamped
+// 30–180). Every non-empty batch writes an audit_logs row. Residents'
+// residentClearedAt view flags never affect this clock. See
+// convex/estateOperations.ts purgeExpiredGateLogsInternal.
+crons.daily(
+  "purgeExpiredGateLogsPastRetention",
+  { hourUTC: 3, minuteUTC: 10 },
+  internal.estateOperations.purgeExpiredGateLogsInternal,
+  {}
+);
+
+// ─── FIRS ATRS FISCALIZATION QUEUE DRAIN (2026-12-17, Blueprint CHUNK 5) ─
+// Every 2 minutes: pick up queued ATRS bills (fee notes, rent demands,
+// service-charge receipts) and submit them through the OAuth2 + MD5-SID
+// signed /v1/bills/report call. Offline tolerance is statutory: while
+// ATRS_ENABLED is false or the endpoint is down, bills stay queued (3
+// attempts, 1000 ms between tries, then parked 'failed' for review —
+// the ₦200k penalty guard surfaces in the Tax console).
+crons.interval(
+  "atrsDrainQueue",
+  { minutes: 2 },
+  internal.atrsNode.atrsDrainQueue,
   {}
 );
 

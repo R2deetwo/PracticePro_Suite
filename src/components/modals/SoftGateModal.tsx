@@ -5,9 +5,11 @@ import { api } from '../../../convex/_generated/api';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatNaira } from '../../utils/formatting';
+import { annualSavingsPct } from '../../constants/tiers';
 import NairaSymbol from '../NairaSymbol';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 /**
  * SoftGateModal — CRO AUDIT Track C (C6)
  *
@@ -50,8 +52,15 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
   const { openModal, closeModal } = useUI();
   const { currentUser } = useAuth();
   const [billingInterval, setBillingInterval] = React.useState<'monthly' | 'annual'>('annual');
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  useOverlayBehavior({ isOpen: true, onClose, panelRef });
 
   const price = billingInterval === 'annual' ? annualPrice : monthlyPrice;
+
+  // TRS-14 (2026-12-10 audit): the "Save 20%" claim is COMPUTED from the
+  // prices this modal was opened with (which themselves come from tiers.ts),
+  // so the copy can never contradict the actual price pair.
+  const savingsPct = annualSavingsPct({ monthlyPrice, annualPrice });
 
   const handlePayNow = () => {
     closeModal();  // close this soft-gate modal
@@ -102,8 +111,8 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
   };
 
   return (
-    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50 animate-fade-in`}>
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5">
+    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50 animate-fade-in`} role="dialog" aria-modal="true" aria-label={`Upgrade to ${targetPlan}`}>
+      <div ref={panelRef} className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5">
         {/* Header */}
         <div className="text-center">
           <div className="w-14 h-14 bg-amber-100 dark:bg-amber-900/30 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -130,7 +139,7 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
             onClick={() => setBillingInterval('annual')}
             className={`flex-1 py-2 text-xs font-black uppercase tracking-widest rounded-lg transition-all ${billingInterval === 'annual' ? 'bg-white dark:bg-zinc-700 shadow text-primary-600' : 'text-slate-400'}`}
           >
-            Annual <span className="text-emerald-600">Save 20%</span>
+            Annual {savingsPct !== null && <span className="text-emerald-600">Save {savingsPct}%</span>}
           </button>
         </div>
 
@@ -175,7 +184,9 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
         {/* Disclaimer */}
         <p className="text-2xs text-center text-slate-400 leading-relaxed">
           {billingInterval === 'annual'
-            ? 'Annual billing saves 20% vs monthly. Cancel anytime.'
+            ? (savingsPct !== null
+                ? `Annual billing saves ${savingsPct}% vs monthly. Cancel anytime.`
+                : 'Annual billing. Cancel anytime.')
             : 'Monthly billing. Cancel anytime. No long-term commitment.'}
         </p>
       </div>

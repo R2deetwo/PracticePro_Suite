@@ -1,13 +1,19 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Task, Matter, User, TaskStatus, ChecklistTemplate, Checklist, AppMode, Document, TaskPriority } from '../../types';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 import { TasksIcon, CalendarIcon, OfficeBuildingIcon, PlusIcon, XIcon, SaveIcon, UserCircleIcon, ShieldCheckIcon } from '../../constants';
 import { inputModern } from '../../utils/formStyles';
+// §6 (post-polish round 2026-12-16): a dictated/typed Description derives a
+// concise, EDITABLE Task Title — same pattern as EventForm, never clobbering
+// a title the user set.
+import { deriveTitleFromDescription } from '../../utils/titleAutofill';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 // AloaTaskCoach import removed — the ARIA Smart Assistant panel was removed
 // from the New Task modal per user request.
 import { useProduct } from '../../contexts/ProductContext';
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
 
 interface TaskFormProps {
   matters: Matter[];
@@ -59,8 +65,61 @@ const TaskForm: React.FC<TaskFormProps> = ({
   const [priority, setPriority] = useState<TaskPriority>(TaskPriority.Medium);
   const [status, setStatus] = useState<TaskStatus>(TaskStatus.Todo);
   const [assigneeType, setAssigneeType] = useState<'team' | 'client' | 'tenant'>('team');
+  // 2026-12-16 (owner brief §1.3): when the caller scopes this task to
+  // internal operators (Estate Operations cadence), the external segments
+  // are not offered at all.
+  const [internalOnly, setInternalOnly] = useState(false);
+  // Owner brief §1.4: the cadence block rides with the task into createTask
+  // so the dispatch row (task ↔ checklist item ↔ period) is born atomically.
+  const [cadenceDispatch, setCadenceDispatch] = useState<any>(null);
 
   const isEditing = !!taskToEdit;
+
+  // ── ALOA VOX (ROUND 42 — context-aware dictation into the task form):
+  //    dictate the task — the words stream into the Description live, and
+  //    on Stop the form pass extracts the structured fields. Application is
+  //    strictly NO-CLOBBER: title / due date / assignee land only in fields
+  //    that are still empty; anything the lawyer already filled stays.
+  //    Nothing submits on its own — the user reviews and saves.
+  const descriptionRef = useRef(description);
+  useEffect(() => { descriptionRef.current = description; }, [description]);
+  // §6: smart description→title autofill. titleTouchedRef flips the first
+  // time the user types in the title field — their wording is final after
+  // that; an empty title may always be re-derived.
+  const titleTouchedRef = useRef(false);
+  const syncTitleFromDescription = (text: string) => {
+    if (isEditing) return; // an existing task keeps its own title
+    if (titleTouchedRef.current && title.trim()) return;
+    const derived = deriveTitleFromDescription(text);
+    if (derived) setTitle(derived);
+  };
+  const applyVoxFields = (fields: Record<string, string>) => {
+    if (fields.title && !title.trim()) setTitle(fields.title.slice(0, 160));
+    else if (fields.description) syncTitleFromDescription(fields.description);
+    if (fields.dueDate && !dueDate) setDueDate(fields.dueDate.slice(0, 10));
+    const spokenAssignee = (fields.assignee || '').trim().toLowerCase();
+    if (spokenAssignee) {
+      const spokenFirst = spokenAssignee.split(/\s+/)[0];
+      const match = users.find(u => {
+        const name = (u.name || '').toLowerCase();
+        return name === spokenAssignee || name.split(/\s+/)[0] === spokenFirst;
+      });
+      if (match) setAssignedUsers(prev => new Set(prev).add(match.id));
+    }
+  };
+  const taskVox = useStreamingVox({
+    surface: 'form',
+    formFields: [
+      { key: 'title', label: 'Task title', type: 'text', currentValue: title },
+      { key: 'description', label: 'Task details', type: 'longtext', currentValue: description },
+      { key: 'dueDate', label: 'Due date', type: 'date', currentValue: dueDate || '' },
+      { key: 'assignee', label: 'Assignee (person the dictation names)', type: 'text', currentValue: '' },
+    ],
+    getText: () => descriptionRef.current,
+    onText: (text) => { setDescription(text); syncTitleFromDescription(text); },
+    onFields: applyVoxFields,
+    onError: (message, opts) => addToast(message, opts),
+  });
 
     // --- EFFECT: ALOA Form Update Listener ---
     useEffect(() => {
@@ -105,6 +164,14 @@ const TaskForm: React.FC<TaskFormProps> = ({
         else setPriority(TaskPriority.Medium);
       }
 
+      // 2026-12-16 (owner brief §1.3): cadence-created tasks are INTERNAL
+      // work — the client/resident segments are hidden and the picker is
+      // scoped to the internal team, so operational tasks can never be
+      // assigned to external stakeholders by accident.
+      if (context.internalOnly === true) setInternalOnly(true);
+      if (context.assigneeType) setAssigneeType(context.assigneeType);
+      if (context.cadenceDispatch) setCadenceDispatch(context.cadenceDispatch);
+
       if (context.assignedUsers) {
         setAssignedUsers(new Set(context.assignedUsers));
       } else if (appMode === 'multi' && currentUser) {
@@ -142,6 +209,7 @@ const TaskForm: React.FC<TaskFormProps> = ({
       isSharedWithPortal: assigneeType !== 'team',
       matterId,
       priority,
+      ...(cadenceDispatch ? { cadenceDispatch } : {}),
     };
 
     setIsSubmitting(true);
@@ -215,16 +283,19 @@ const TaskForm: React.FC<TaskFormProps> = ({
             <TasksIcon className="w-3.5 h-3.5" />
             </div>
             <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Details</h3>
+            <div className="ml-auto flex items-center gap-2">
+              <VoxTrigger vox={taskVox} ariaLabelPrefix="Task details" reformatAvailable={!!description.trim()} />
+            </div>
           </div>
 
           <div className="space-y-2 group">
             <label htmlFor="taskTitle" className={labelClass}>Task Title</label>
-            <input autoComplete="off" data-lpignore="true"  type="text" id="taskTitle" value={title} onChange={e => setTitle(e.target.value)} className={commonInputClass} placeholder={isProperty ? 'e.g. Conduct Property Inspection' : 'e.g. Finalize Case Brief for High Court'} required autoFocus />
+            <input autoComplete="off" data-lpignore="true"  type="text" id="taskTitle" value={title} onChange={e => { titleTouchedRef.current = true; setTitle(e.target.value); }} className={commonInputClass} placeholder={isProperty ? 'e.g. Conduct Property Inspection' : 'e.g. Finalize Case Brief for High Court'} required autoFocus />
           </div>
 
           <div className="space-y-2 group">
             <label htmlFor="taskDescription" className={labelClass}>Description</label>
-            <textarea id="taskDescription" value={description} onChange={e => setDescription(e.target.value)} rows={4} className={`${commonInputClass} resize-none`} placeholder="Add task details here..." />
+            <textarea id="taskDescription" value={description} onChange={e => { setDescription(e.target.value); syncTitleFromDescription(e.target.value); }} rows={4} className={`${commonInputClass} resize-none`} placeholder="Add task details here..." />
           </div>
         </div>
 
@@ -293,7 +364,10 @@ const TaskForm: React.FC<TaskFormProps> = ({
                   <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Assignment</h3>
               </div>
 
-              {/* ASSIGNEE TYPE SEGMENTATION — Internal Team vs External Stakeholders */}
+              {/* ASSIGNEE TYPE SEGMENTATION — Internal Team vs External Stakeholders.
+                  Hidden entirely when the caller scoped this task to internal
+                  operators (Estate Operations cadence, owner brief §1.3). */}
+              {!internalOnly && (
               <div className="flex gap-2 py-1">
                 <button
                   type="button"
@@ -317,6 +391,7 @@ const TaskForm: React.FC<TaskFormProps> = ({
                   Resident
                 </button>
               </div>
+              )}
 
               {/* NOTIFICATION DISPATCH PREVIEW — shown when external stakeholder is selected.
                   Placed ABOVE the chips so it's never cropped by the footer. */}

@@ -452,6 +452,32 @@ export const PrivacyPolicy: React.FC<{ onBack: () => void; activeProduct?: 'vega
                                     is permanently deleted from our servers, except for records we are legally
                                     required to keep.
                                 </p>
+
+                                {/* 2026-12-15 (owner brief): the estate security-log window and
+                                    the resident view-clearing boundary. Written against what
+                                    ships — nothing aspirational. */}
+                                <div className="space-y-8">
+                                    <h3 className="text-xl font-bold">7.1 Security &amp; gatehouse log retention</h3>
+                                    <p>
+                                        Where you operate estates, security and gatehouse logs (visitor passes,
+                                        check-ins and check-outs, staff passes) are retained for a default of
+                                        <strong> 90 days</strong>, configurable per estate between 30 and 180 days.
+                                        A scheduled job purges concluded records older than your configured window,
+                                        and every purge batch is audit-logged. This aligns with the storage-limitation
+                                        principle of the NDPA 2023: logs are kept no longer than the operational
+                                        security purpose requires.
+                                    </p>
+                                </div>
+                                <div className="space-y-8">
+                                    <h3 className="text-xl font-bold">7.2 Resident history clearing vs. the security audit chain</h3>
+                                    <p>
+                                        A resident may clear their own visitor-pass history view in the Residents'
+                                        Portal at any time. Clearing is a <strong>view preference</strong>: it hides those
+                                        passes from the resident's own list only. It never deletes or edits the estate's
+                                        security log — the estate's records follow the retention window above, and the
+                                        audit trail (including the record of the clearing) stays intact.
+                                    </p>
+                                </div>
                             </div>
                         </section>
 

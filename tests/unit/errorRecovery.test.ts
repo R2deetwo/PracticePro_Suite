@@ -25,6 +25,8 @@ import {
   authSignInUrl,
   AUTH_SESSION_KEYS,
 } from "../../src/utils/sessionInvalidation";
+// UNIFIED PASS (2026-12-15): auth keys are scope-suffixed (':web' / ':pwa').
+import { scopedAuthKey } from "../../src/utils/authStorage";
 
 // ─── Classification ──────────────────────────────────────────────────────────
 
@@ -190,14 +192,15 @@ describe("sessionInvalidation — total wipe + correct landing URL", () => {
   it("tenant portal users land on THEIR login page", () => {
     sessionStub = makeStorage();
     (globalThis as any).sessionStorage = sessionStub;
-    sessionStub.setItem("practicepro_portal_type", "tenant");
+    // UNIFIED PASS (2026-12-15): auth keys are scope-suffixed (PWA vs web).
+    sessionStub.setItem(scopedAuthKey("practicepro_portal_type"), "tenant");
     expect(authSignInUrl()).toBe("/portal/tenant/login?expired=1");
   });
 
   it("client portal users land on THEIR login page", () => {
     localStub = makeStorage();
     (globalThis as any).localStorage = localStub;
-    localStub.setItem("practicepro_portal_type", "client");
+    localStub.setItem(scopedAuthKey("practicepro_portal_type"), "client");
     expect(authSignInUrl()).toBe("/portal/client/login?expired=1");
   });
 });

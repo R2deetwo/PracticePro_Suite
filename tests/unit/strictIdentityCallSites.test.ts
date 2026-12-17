@@ -72,7 +72,7 @@ describe('strict identity: guarded Convex call sites carry sessionToken', () => 
     // The audit found four silent-dead call sites in the Messages hub that
     // the original scan never covered: sendAdminReply (every general
     // conversation reply failed with "Unauthenticated"), generateUploadUrl
-    // ×3 (team attachments, voice notes, admin reply attachments), the
+    // ×2 (team and admin reply attachments), the
     // ticket-record refresh query, and NoticeBoardTab's createNotice.
     // These pins keep the bearers on those exact calls.
     it('MessagesView — sendAdminReply (general conversation replies)', () => {
@@ -83,8 +83,11 @@ describe('strict identity: guarded Convex call sites carry sessionToken', () => 
     });
     it('MessagesView — every generateUploadUrl call carries the bearer', () => {
         const src = read('src/components/MessagesView.tsx');
-        expect(src.split('await generateUploadUrl(').length - 1).toBe(3); // all three sites in one shape
-        expect(callPassesSession(src, 'await generateUploadUrl(')).toBe(true);
+        const callSites = [...src.matchAll(/await generateUploadUrl\(/g)];
+        expect(callSites).toHaveLength(2); // team and admin attachments; voice-note recording was removed
+        for (const callSite of callSites) {
+            expect(/sessionToken\s*:/.test(src.slice(callSite.index, callSite.index + 200))).toBe(true);
+        }
     });
     it('MessagesView — ticket record refresh query carries the bearer', () => {
         const src = read('src/components/MessagesView.tsx');

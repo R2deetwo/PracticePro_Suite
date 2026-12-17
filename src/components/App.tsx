@@ -28,6 +28,7 @@ import { useAccentTheme } from '../contexts/AccentThemeContext';
 
 import Sidebar from './Sidebar';
 import Header from './Header';
+import { portalTypeStorageKey, sessionLockStorageKey } from '../utils/authStorage';
 // Lazy-loaded top-level views to keep the initial bundle small.
 // Each of these is a full screen (ReportingView, ResearchView, AloaXView,
 // TimelineView) or a heavy editor (WordProcessor pulls in TipTap + ProseMirror).
@@ -57,6 +58,10 @@ const lazyWithReload = (factory: () => Promise<any>) =>
 
 const ReportingView = lazyWithReload(() => import('./ReportingView'));
 const WordProcessor = lazyWithReload(() => import('./documents/WordProcessor').then(m => ({ default: m.WordProcessor })));
+// PWA STANDALONE AUTH LANDING (Chunk 1, 2026-12-15): installed workspace
+// PWAs route directly to their surface's Login/Sign-Up screen — never the
+// marketing landing pages. Lazy like the other route-level surfaces.
+const PwaAuthLanding = lazyWithReload(() => import('./PwaAuthLanding'));
 // 2026-11-22: the Contract Analyzer no longer has its own route — it is the
 // third tab inside ResearchView (owner direction: "subsume Contract Analyzer
 // into Research — AI Notes, Practice Notes, and Contract Analyzer"). The
@@ -97,6 +102,7 @@ const NotesView = lazyWithReload(() => import('./NotesView').then(m => ({ defaul
 const HelpView = lazyWithReload(() => import('./HelpView'));
 const ArchiveView = lazyWithReload(() => import('./ArchiveView'));
 const SecurityAccessView = lazyWithReload(() => import('./SecurityAccessView'));
+const OperationalCommandCentre = lazyWithReload(() => import('./atrium/estateOps/OperationalCommandCentre'));
 const PropertyManagerView = lazyWithReload(() => import('./PropertyManagerView'));
 const PropertyDetailView = lazyWithReload(() => import('./details/PropertyDetailView'));
 const MatterDetailView = lazyWithReload(() => import('./details/MatterDetailView').then(m => ({ default: m.MatterDetailView })));
@@ -140,6 +146,14 @@ import {
 } from './ui/Skeleton';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { ModalLayer } from '../overlays/layers/ModalLayer';
+import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
+import { resolveWorkspaceApps } from '../workspace/appRegistry';
+import type { WorkspaceAppId } from '../workspace/appRegistry';
+import type { RecordSummary } from '../workspace/SplitViewPane';
+import { ModernWorkspaceShell } from '../workspace/ModernWorkspaceShell';
+import { useIsMobile } from '../hooks/use-mobile';
+import { usePermissions } from '../hooks/usePermissions';
+import { useFeatures } from '../hooks/useFeatures';
 import LockScreen from './LockScreen';
 import SplashScreen from './SplashScreen';
 import ProductReveal from './ProductReveal';
@@ -150,14 +164,21 @@ import { normalizeSplashProduct } from './splashEndCard';
 // auth resolves.
 import { getCachedSplashProduct, cacheSplashProduct } from '../utils/splashProductCache';
 import ToastContainer from './ToastContainer';
+// Non-blocking background-setup pill (owner brief §4, 2026-12-16).
+import SetupProgressIndicator from './SetupProgressIndicator';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
-import TermsAcceptance, { hasAcceptedCurrentTerms } from './TermsAcceptance';
+import InstallPromptCard from './InstallPromptCard';
+// Standalone plan Phase 2: the product-mode flag (default OFF — Atrium
+// deployments see nothing change; ON = the default route is /sentry).
+import { standaloneDefaultRoute } from '../utils/sentryStandalone';
+import TermsAcceptance, { hasAcceptedCurrentTerms, expectedTermsVersionFor, TERMS_VERSION } from './TermsAcceptance';
 
 import BottomNav from './BottomNav';
 import FullScreenSearch from './FullScreenSearch';
 import AloaFAB from './aloa/AloaFAB';
+import PwaInstallPrompt from './PwaInstallPrompt';
 import { useAppProductIdentity } from './marketing/brand/useProductBranding';
 import { useAloa } from '../contexts/AloaProvider';
 import OnboardingTour from './OnboardingTour';
@@ -177,8 +198,23 @@ const PortalTermsOfUse = lazyWithReload(() => import('./PortalTermsOfUse').then(
 const DataProcessingAgreement = lazyWithReload(() => import('./DataProcessingAgreement'));
 const CookiePolicy = lazyWithReload(() => import('./CookiePolicy'));
 const UsagePolicy = lazyWithReload(() => import('./UsagePolicy'));
-const ResourcesPage = lazyWithReload(() => import('./ResourcesPage'));
+// OWNER SPEC 2026-12-12 (Chunk 1): Resources pages are SPLIT BY PRODUCT —
+// /atrium/resources renders the Atrium (property management) page, and
+// /resources + /vega/resources render the legal page. The shared
+// "Law Firms / Property Managers" toggle is retired with the old single
+// component. Each page carries ONLY its product's content.
+const LegalResourcesPage = lazyWithReload(() => import('./resources/LegalResourcesPage'));
+const AtriumResourcesPage = lazyWithReload(() => import('./resources/AtriumResourcesPage'));
+// TRS-16 (2026-12-10 audit): the REAL sales-inquiry drawer, mounted once at
+// App level so public Resources "Talk to Sales" submits submitSalesInquiry
+// in place instead of redirecting to the product landing page.
+const ContactSalesDrawer = lazyWithReload(() => import('../sites/shared/ContactSalesDrawer'));
 const GatekeeperInterface = lazyWithReload(() => import('./portal/GatekeeperInterface').then(m => ({ default: m.GatekeeperInterface })));
+// SENTRY PORTAL (CSO brief, 2026-12-15): the standalone /sentry shell —
+// gatehouse + CSO sign-in, the Verify Visitor Pass screen and the estate
+// gate log. Public like /gatehouse; linked ONLY from the Atrium landing
+// page footer (never the hub, never Vega — strict isolation).
+const SentryPortal = lazyWithReload(() => import('./sentry/SentryPortal').then(m => ({ default: m.SentryPortal })));
 const WhatsNew = lazyWithReload(() => import('./WhatsNew'));
 
 import NotFoundView from './NotFoundView';
@@ -207,12 +243,14 @@ import { Button } from './ui'; // ADR-0004: the overflow banner's dismiss contro
 import { SectionErrorBoundary } from './ui'; // Documents crash-guard boundary (2026-11-24)
 import { useContentProtection } from '../hooks/useContentProtection';
 import { isNativePlatform } from '../utils/capacitor';
+import { isStandaloneDisplay, isWebsiteEscapeRequest } from '../utils/pwaInstall';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 
 
 import { Z_CLASS } from '../overlays/constants';
 // Startup-view preference (Settings → Display): where phones land on boot.
 import { getStartupViewPreference } from '../utils/startupViewPreference';
+import LayoutDebugOverlay from './layout/LayoutDebugOverlay';
 // ── Session idle policy (2026-11-22 owner task #4, legal-grade) ──────────
 // Vega holds confidential/privileged legal records, so EVERY staff
 // session locks on idle — including "Remember Me". Remember Me extends
@@ -247,7 +285,151 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     const { currentUser, appMode, updateCurrentUser, originalUser, revertToOriginalUser, isImpersonating, bearerToken } = useAuth();
     const ui = useUI();
     const { view, selectedId, currentHistoryEntry, isSidebarRetracted, openModal, closeModal, navigateTo, theme, goBack } = ui;
-    const { product } = useProduct();
+    // PRODUCT BOUNDARY (Atrium isolation): pure Atrium workspaces have no
+    // legal surfaces — the quickCapture (ALOA Vox) view and its boot
+    // redirect are legal-only. isProperty === pure Atrium (ARIA branding).
+    const { product, isProperty, isLegal, hasPropertyFeatures, terminology } = useProduct();
+    // MODERN WORKSPACE (Round 2): the presentation-layer switch. Classic is
+    // the default and stays byte-for-byte the existing shell; Modern is an
+    // opt-in launcher + tabs shell for desktop. Both render the same view
+    // content — this branch changes chrome only (guardrails 2, 3, 5).
+    const { isModern } = useWorkspaceMode();
+    // Synchronous first-paint check (the hook settles after mount) so no
+    // viewport flashes the wrong chrome while the media query settles.
+    // ROUND 6: this no longer gates Modern to desktop — the shell itself is
+    // responsive (rail ≥ md, app bar < md) — it only keeps first paint exact.
+    const isMobileViewport = useIsMobile() || (typeof window !== 'undefined' && window.innerWidth < 768);
+    const workspacePermissions = usePermissions();
+    const workspaceFeatures = useFeatures();
+    const [aloaXEnabled] = React.useState(() =>
+        typeof window !== 'undefined' && window.localStorage.getItem('aloax_sidebar_enabled') === 'true'
+    );
+    const modernApps = React.useMemo(() => resolveWorkspaceApps({
+        isLegal,
+        hasPropertyFeatures,
+        canViewBilling: workspacePermissions.canViewBilling,
+        canViewArchive: workspacePermissions.canViewArchive,
+        canUseAdvancedBilling: workspaceFeatures.canUseAdvancedBilling,
+        canUseReportGenerator: workspaceFeatures.canUseReportGenerator,
+        isHighTier: workspaceFeatures.currentPlan === 'Enterprise' || workspaceFeatures.currentPlan === 'Komplete',
+        showAloaX: aloaXEnabled,
+    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseAdvancedBilling, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
+
+    // MODERN WORKSPACE Round 3: resolve record titles for the tab strip.
+    // Lookups are best-effort — an unloaded/deleted record falls back to the
+    // app label and the title refreshes when data hydrates.
+    const resolveRecordTitle = React.useCallback((appId: WorkspaceAppId, recordId: string): string | undefined => {
+        switch (appId) {
+            case 'matters': {
+                const matter = matterState.matters.find((m: any) => m.id === recordId || m._id === recordId);
+                return matter?.title;
+            }
+            case 'contacts': {
+                const contact = matterState.contacts.find((c: any) => c.id === recordId || c._id === recordId);
+                return contact?.name;
+            }
+            case 'properties': {
+                const property = coreState.properties.find((p: any) => p.id === recordId || p._id === recordId);
+                return property?.name || property?.address;
+            }
+            case 'documents': {
+                const doc = documentState.documents.find((d: any) => d.id === recordId || d._id === recordId);
+                return doc?.title;
+            }
+            case 'billing': {
+                const invoice = financeState.invoices.find((inv: any) => inv.id === recordId || inv._id === recordId);
+                return invoice?.invoiceNumber;
+            }
+            default:
+                return undefined;
+        }
+    }, [matterState.matters, matterState.contacts, coreState.properties, documentState.documents, financeState.invoices]);
+
+    // ROUND 4 (split compare pane): read-only record summaries built from
+    // state the app ALREADY subscribes to — the pane mounts no new view
+    // tree, so no duplicate subscriptions and no second selectedId context.
+    const describeRecord = React.useCallback((appId: WorkspaceAppId, recordId: string): RecordSummary | null => {
+        const row = (label: string, value: React.ReactNode): [string, string] | null =>
+            value == null || value === '' ? null : [label, String(value)];
+        switch (appId) {
+            case 'matters': {
+                const m: any = matterState.matters.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!m) return null;
+                const client: any = matterState.contacts.find((c: any) => c.id === m.clientId || c._id === m.clientId);
+                return {
+                    title: m.title,
+                    appLabel: 'Matters',
+                    rows: [
+                        row('Reference', m.referenceNumber),
+                        row('Status', m.status),
+                        row('Stage', m.stage),
+                        row('Court', m.court),
+                        row('Client', client?.name),
+                        row('Next hearing', m.nextAdjournedDate),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'contacts': {
+                const c: any = matterState.contacts.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!c) return null;
+                return {
+                    title: c.name,
+                    appLabel: 'Clients',
+                    rows: [
+                        row('Email', c.email),
+                        row('Phone', c.phone),
+                        row('Role', c.jobTitle),
+                        row('Company', c.companyName),
+                        row('Type', c.contactType),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'properties': {
+                const p: any = coreState.properties.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!p) return null;
+                return {
+                    title: p.name || p.address,
+                    appLabel: 'Properties',
+                    rows: [
+                        row('Address', p.address),
+                        row('Category', p.category),
+                        row('Type', p.propertyType),
+                        row('Ownership', p.ownershipType),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'documents': {
+                const d: any = documentState.documents.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!d) return null;
+                return {
+                    title: d.title,
+                    appLabel: 'Documents',
+                    rows: [
+                        row('Matter', d.matter?.title),
+                        row('Property', d.property?.title),
+                        row('Filed', d.dateFiled),
+                        row('Type', d.tag || d.processType),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            case 'billing': {
+                const inv: any = financeState.invoices.find((x: any) => x.id === recordId || x._id === recordId);
+                if (!inv) return null;
+                return {
+                    title: inv.invoiceNumber,
+                    appLabel: 'Financials',
+                    rows: [
+                        row('Client', inv.client?.name),
+                        row('Status', inv.status),
+                        row('Issued', inv.issueDate),
+                        row('Due', inv.dueDate),
+                    ].filter(Boolean) as Array<[string, string]>,
+                };
+            }
+            default:
+                return null;
+        }
+    }, [matterState.matters, matterState.contacts, coreState.properties, documentState.documents, financeState.invoices]);
 
     useBrainAutoIndex();
 
@@ -285,7 +467,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         if (flowState !== 'app') return;
         bootRedirectDone.current = true;
         const preference = getStartupViewPreference(currentUser.id);
-        if (preference !== 'capture') return; // 'auto' | 'office' → full office first
+        // PRODUCT BOUNDARY: the capture startup preference is a legal
+        // surface — never honored in pure Atrium (even if a stale
+        // preference survived a product switch, Atrium boots the office).
+        if (preference !== 'capture' || isProperty) return; // 'auto' | 'office' → full office first
         const isPhone =
             window.innerWidth < 768 ||
             /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -360,6 +545,19 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         openModal(target.modal as ModalType);
     }, [currentUser?.firmId, isDataLoaded, view, navigateTo, openModal]);
 
+    // ── PRODUCT BOUNDARY (Atrium isolation) — legal deep-link guard ──────
+    // /quick-capture (ALOA Vox) is a legal-practice surface. A pure Atrium
+    // workspace that lands on it (typed URL, stale bookmark from a legal
+    // session, or any stray navigateTo) is redirected to the Atrium Home
+    // dashboard — never the legal capture view. Court Mode has no URL route
+    // (it opens through the panel, which guards its own initial mode), so
+    // this covers the complete legal deep-link surface.
+    useEffect(() => {
+        if (isProperty && view === 'quickCapture') {
+            navigateTo('dashboard');
+        }
+    }, [isProperty, view, navigateTo]);
+
     const renderView = () => {
         // Portal users (Client/Tenant) load data from dedicated portal queries — they
         // must NEVER be blocked by the core-data skeleton, which tracks admin-side data
@@ -367,7 +565,9 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         // This was the root cause of "Residents portal stuck on skeleton" — the skeleton
         // gate ran before the portal-user checks, so TenantPortal never rendered.
         if (isClient) {
-            document.title = "Vega — Client Portal";
+            // UNIFIED PASS (2026-12-15): the Clients' Portal is branded Vega
+            // standalone — title included.
+            document.title = "Clients' Portal | Vega";
             if (view === 'matterDetail' && selectedId) {
                 return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><ClientMatterDetailView /></React.Suspense></ViewWrapper>;
             }
@@ -376,7 +576,9 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         }
 
         if (isTenant) {
-            document.title = "Atrium — Residents' Portal";
+            // UNIFIED PASS (2026-12-15): the Residents' Portal is branded
+            // Atrium standalone — title included.
+            document.title = "Residents' Portal | Atrium";
             return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><TenantPortal /></React.Suspense></ViewWrapper>;
         }
 
@@ -385,7 +587,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         // NEVER gated on the core-data skeleton — a lawyer walking into
         // court must be able to hit record within a second of opening the
         // app. Its own lazy chunk keeps it out of the dashboard bundle.
-        if (view === 'quickCapture') {
+        // PRODUCT BOUNDARY: legal-only view — a pure Atrium workspace that
+        // lands on it (stale /quick-capture deep link) is intercepted here
+        // and falls through to the office dashboard. Vega/Komplete unchanged.
+        if (view === 'quickCapture' && !isProperty) {
             document.title = "ALOA Vox — PracticePro";
             return <React.Suspense fallback={<GenericSkeleton />}><QuickCaptureView /></React.Suspense>;
         }
@@ -511,6 +716,18 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     <ViewWrapper>
                         <SplitMasterDetail
                             title="Document Preview"
+                            // APK layout (2026-11-29): DocumentDetailView owns its
+                            // compact MobileDetailHeader (with the back chevron) —
+                            // suppress the generic mobile Back bar so exactly ONE
+                            // back affordance shows. Only when a detail view exists.
+                            detailOwnsMobileHeader={!!selectedId}
+                            resizable
+                            storageKey="documents"
+                            collapseControlsInline
+                            defaultMaster={380}
+                            minMaster={280}
+                            maxMaster={700}
+                            detailFloor={480}
                             isDetailVisible={(view === 'documentDetail' && !!selectedId) || !!localPreviewDoc}
                             onCloseDetail={() => {
                                 if (localPreviewDoc) setLocalPreviewDoc(null);
@@ -542,9 +759,13 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                         <FeatureGuard requiredProduct="property">
                             <SplitMasterDetail
                                 title="Property Details"
+                                resizable
+                                storageKey="properties"
+                                defaultMaster={400}
+                                collapseControlsInline
                                 isDetailVisible={view === 'propertyDetail' && !!selectedId}
                                 onCloseDetail={() => navigateTo('properties')}
-                                sidebarContent={<React.Suspense fallback={<GenericSkeleton />}><PropertyManagerView contacts={matterState.contacts} onViewDetails={(id: string) => navigateTo('propertyDetail', id)} openModal={openModal} isCompact={true} /></React.Suspense>}
+                                sidebarContent={<React.Suspense fallback={<GenericSkeleton />}><PropertyManagerView contacts={matterState.contacts} onViewDetails={(id: string) => navigateTo('propertyDetail', id)} openModal={openModal} isCompact={true} onJumpToExpiredUnits={(id: string) => navigateTo('propertyDetail', id, { tab: 'units', reason: 'lease_expired', highlight: 'overdue', unitsFilter: 'expired' })} /></React.Suspense>}
                                 detailContent={selectedId ? <React.Suspense fallback={<GenericSkeleton />}><PropertyDetailView key={selectedId} /></React.Suspense> : null}
                             />
                         </FeatureGuard>
@@ -606,7 +827,33 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             // scope, so an authed user opening /vega/resources would have hit
             // a ReferenceError. Authed users now get the same public
             // ResourcesPage via the intercept in App's render flow.
-            case 'securityAccess': return <React.Suspense fallback={<GenericSkeleton />}><SecurityAccessView onBack={goBack} /></React.Suspense>;
+            // VMS ENTITLEMENT (2026-11-27): Vega (legal-only) workspaces
+            // cannot hold VMS — SecurityAccessView itself renders the
+            // Forbidden screen, and the direct route short-circuits the
+            // same way so no VMS UI mounts at all on legal products.
+            // OPERATIONS CADENCE WORKSPACE (PM/FM/CSO, 2026-12-15 owner
+            // brief): ONE unified workspace with role-filtered views — never
+            // separate PM/FM pages. Deep property tooling (Atrium + Komplete's
+            // property bridge); standalone Vega is blocked by the guard.
+            case 'operations':
+                // COMMAND CENTRE PHASE 2 (estate-ops audit §7.2, 2026-12-17):
+                // the route now hosts the Operational Command Centre shell —
+                // the cadence workspace lives on as its Inspections pane,
+                // preserved verbatim. Same FeatureGuard: standalone Vega
+                // never mounts this surface.
+                return (
+                    <ViewWrapper>
+                        <FeatureGuard requiredProduct="property">
+                            <React.Suspense fallback={<GenericSkeleton />}>
+                                <OperationalCommandCentre />
+                            </React.Suspense>
+                        </FeatureGuard>
+                    </ViewWrapper>
+                );
+
+            case 'securityAccess': return product === 'vega'
+                ? <NotFoundView />
+                : <React.Suspense fallback={<GenericSkeleton />}><SecurityAccessView onBack={goBack} /></React.Suspense>;
             default: return <NotFoundView />;
         }
     };
@@ -696,16 +943,49 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         );
     }
 
+    // ── WORKSPACE CONTENT (Classic + Modern share this node) ──────────
+    // The Modern shell changes only the chrome around the view; the view
+    // subtree (and its Convex subscriptions) is the same node in both modes.
+    const workspaceContent = currentUser ? (
+        /* VOX SHELL (owner bug report 2026-11-24): the capture view is a
+           fixed full-viewport shell — its own header, stage and bottom tab
+           bar with their own safe-area insets and its own internal scrolling.
+           1. overflow-hidden (NOT overflow-y-auto): the mobile bottom-nav
+              spacing rule targets .overflow-y-auto and would lift the whole
+              Vox screen 56px off the bottom edge.
+           2. no pb-* at all: the Vox view renders its own bottom tab bar
+              flush to the bottom edge. */
+        <div key={product} className={`flex-1 h-full w-full relative animate-fade-in flex flex-col isolate ${isQuickCapture ? 'overflow-hidden no-nav-pad' : 'overflow-y-auto pb-[calc(3.5rem+var(--safe-bottom))] md:pb-0'} min-h-0`}>
+            <ErrorBoundary fallback={<div className="h-full flex items-center justify-center text-rose-500 bg-slate-50 dark:bg-zinc-900 p-8"><div className="text-center"><h3 className="font-bold text-lg mb-2">View Error</h3><p className="text-sm opacity-80">Failed to render this view. Please refresh or navigate away.</p></div></div>}>
+                {renderView()}
+            </ErrorBoundary>
+            {/* NOTE: The duplicate AloaXView render was removed.
+                Previously, when view==='indexer', AloaXView was
+                rendered BOTH inside renderView() AND again here.
+                This caused double Convex subscriptions, double
+                state, and visually stacked content. */}
+        </div>
+    ) : <DashboardSkeleton />;
+
+    // ROUND 6 (mobile cutover): Modern is no longer desktop-only. The shell
+    // is responsive — the icon rail shows ≥ md and a thumb app bar (h-14,
+    // the same geometry the mobile content padding contract reserves) below
+    // md — so both chrome paths are correct on any viewport and the shared
+    // content node's bottom-nav padding stays exact. Portal users and the
+    // Vox capture shell keep their dedicated full-screen experiences.
+    const useModernShell = isModern && !!currentUser && !isPortalUser && !isQuickCapture;
+
     return (
         <div
             // SAFE-AREA OWNERSHIP (owner bug report 2026-11-24): the ALOA Vox
             // full-screen capture view owns its own safe-area insets (its header
-            // carries pt-[env(safe-area-inset-top)], its bottom tab bar
-            // pb-[calc(...+env(safe-area-inset-bottom))]) — the shell-level
+            // carries the --safe-top inset, its bottom tab bar the --safe-bottom
+            // inset, via the index.css pipeline) — the shell-level
             // pt-safe would DOUBLE the top inset on the APK and stack the
             // giant white gap under the status bar. Every other view keeps the
             // shell-level pt-safe (single inset).
             className={`${protectionEnabled ? 'app-protected' : ''} flex h-[100dvh] bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-white overflow-hidden transition-colors duration-500 ${isQuickCapture ? '' : 'pt-safe'}`}
+            data-layoutdbg="shell"
         >
             {/* Skip-to-main link: visually hidden until focused. Lets keyboard
                 + screen-reader users jump straight to the primary content area
@@ -718,55 +998,38 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     <span>Content protected</span>
                 </div>
             )}
-            {currentUser && !isPortalUser && !isQuickCapture && <Sidebar currentView={view} setView={navigateTo} currentUser={currentUser} />}
-            <div className={`flex-1 flex flex-col transition-all duration-300 relative ${currentUser && !isPortalUser && !isQuickCapture ? (isSidebarRetracted ? 'md:ml-20' : 'md:ml-64') : ''} min-w-0 h-full overflow-hidden`}>
-                {currentUser && !isPortalUser && !isQuickCapture && <Header />}
-                {/* UNIFIED BANNER SYSTEM (2026-08-31): the standalone
-                    CriticalLeaseBanner that was pinned here (between Header
-                    and content) has been retired. Critical lease/rent alerts
-                    now render INSIDE the BroadcastBanner carousel on the
-                    Dashboard — one banner system, one location, per-type
-                    styles (crimson glass for critical). Legacy dismissal
-                    state (dismissed_critical_banner_<id>) is preserved. */}
-                {/* Main content area: on desktop, fills remaining height.
-                    On mobile, the BottomNav is position:fixed and overlays
-                    the content. We add paddingBottom on mobile to ensure
-                    the last items aren't hidden behind the nav. The nav is
-                    h-14 (3.5rem = 56px). We use a CSS media query via the
-                    'pb-14 md:pb-0' class which applies 56px padding on
-                    screens < 768px (md breakpoint) and 0 on desktop. */}
-                <main id="main-content" className="flex-1 relative overflow-hidden min-h-0">
-                    {currentUser ? (
-                        /* VOX SHELL (owner bug report 2026-11-24): the capture
-                           view is a fixed full-viewport shell — its own header,
-                           stage and bottom tab bar with their own safe-area
-                           insets and its own internal scrolling. Two critical
-                           differences from every other view:
-                           1. overflow-hidden (NOT overflow-y-auto): the
-                              mobile "bottom nav spacing" CSS rule in index.css
-                              targets .overflow-y-auto with
-                              padding-bottom: 3.5rem !important on <768px — that
-                              hijacked this wrapper and lifted the ENTIRE Vox
-                              screen (tab bar included) 56px off the bottom
-                              edge, the "large white gap above the gesture bar".
-                              no-nav-pad is the CSS rule's own opt-out class,
-                              kept as belt-and-braces.
-                           2. no pb-* at all: the Vox view renders its own
-                              bottom tab bar flush to the bottom edge. */
-                        <div key={product} className={`flex-1 h-full w-full relative animate-fade-in flex flex-col isolate ${isQuickCapture ? 'overflow-hidden no-nav-pad' : 'overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'} min-h-0`}>
-                            <ErrorBoundary fallback={<div className="h-full flex items-center justify-center text-rose-500 bg-slate-50 dark:bg-zinc-900 p-8"><div className="text-center"><h3 className="font-bold text-lg mb-2">View Error</h3><p className="text-sm opacity-80">Failed to render this view. Please refresh or navigate away.</p></div></div>}>
-                                {renderView()}
-                            </ErrorBoundary>
-                            {/* NOTE: The duplicate AloaXView render was removed.
-                                Previously, when view==='indexer', AloaXView was
-                                rendered BOTH inside renderView() AND again here.
-                                This caused double Convex subscriptions, double
-                                state, and visually stacked content. */}
-                        </div>
-                    ) : <DashboardSkeleton />}
-                </main>
-                {currentUser && !isPortalUser && !isQuickCapture && <BottomNav currentView={view} setView={navigateTo} />}
-            </div>
+            {useModernShell ? (
+                <ModernWorkspaceShell
+                    apps={modernApps}
+                    currentView={view}
+                    selectedId={selectedId}
+                    resolveRecordTitle={resolveRecordTitle}
+                    describeRecord={describeRecord}
+                    navigateTo={navigateTo}
+                    currentUser={currentUser}
+                    contactsLabel={terminology.clients}
+                    header={<Header />}
+                >
+                    {workspaceContent}
+                </ModernWorkspaceShell>
+            ) : (
+                <>
+                    {currentUser && !isPortalUser && !isQuickCapture && <Sidebar currentView={view} setView={navigateTo} currentUser={currentUser} />}
+                    <div className={`flex-1 flex flex-col transition-all duration-300 relative ${currentUser && !isPortalUser && !isQuickCapture ? (isSidebarRetracted ? 'md:ml-20' : 'md:ml-64') : ''} min-w-0 h-full overflow-hidden`}>
+                        {currentUser && !isPortalUser && !isQuickCapture && <Header />}
+                        {/* UNIFIED BANNER SYSTEM (2026-08-31): the standalone
+                            CriticalLeaseBanner that was pinned here (between Header
+                            and content) has been retired. Critical lease/rent alerts
+                            now render INSIDE the BroadcastBanner carousel on the
+                            Dashboard — one banner system, one location, per-type
+                            styles (crimson glass for critical). */}
+                        <main id="main-content" className="flex-1 relative overflow-hidden min-h-0">
+                            {workspaceContent}
+                        </main>
+                        {currentUser && !isPortalUser && !isQuickCapture && <BottomNav currentView={view} setView={navigateTo} />}
+                    </div>
+                </>
+            )}
             {currentUser && flowState === 'app' && !isPortalUser && (
                 <>
                     <ContextMenu />
@@ -775,6 +1038,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                         hidden there (the ask bar already covers questions);
                         search + palette + modals remain available. */}
                     {!isQuickCapture && <AloaFAB />}
+                    {!isQuickCapture && <PwaInstallPrompt isAppActive={flowState === 'app'} />}
                     {!isQuickCapture && <React.Suspense fallback={null}><AloaPanel /></React.Suspense>}
                     <CommandPalette />
                     <FullScreenSearch />
@@ -807,7 +1071,30 @@ export const App: React.FC = () => {
     const { executionState } = useExecutionState();
     const { documentState } = useDocumentState();
     const { coreState, coreActions, isDataLoaded } = useCoreState();
-    const { startTour } = useOnboarding();
+    // TOUR RESET FIX (owner report 2026-12-10 "onboarding keeps resetting"):
+    // the auto-start effect below schedules the tour once per app entry and
+    // re-verifies its guards at FIRE time (see the effect comment). The refs
+    // let the fire-time check read LIVE guard values (view / ALOA panel /
+    // user) instead of the stale ones captured when the timer was scheduled.
+    // tourGuardRef.current is mirrored inside the auto-start effect itself —
+    // its dependency array already contains every value the fire-time check
+    // reads, so the mirror is refreshed on exactly the changes that matter.
+    const { startTour, isTourRunning } = useOnboarding();
+    const autoTourTimerRef = React.useRef<number | null>(null);
+    const isTourRunningRef = React.useRef(isTourRunning);
+    isTourRunningRef.current = isTourRunning;
+    const tourGuardRef = React.useRef<{ view: string; isAloaPanelOpen: boolean; currentUser: any }>({ view: '', isAloaPanelOpen: false, currentUser: null });
+    // Kill a pending auto-start when the login session changes (logout /
+    // account switch) or App unmounts. Deliberately NOT cleared on ordinary
+    // dependency churn — that was the reset bug (see the effect comment).
+    React.useEffect(() => {
+        return () => {
+            if (autoTourTimerRef.current !== null) {
+                clearTimeout(autoTourTimerRef.current);
+                autoTourTimerRef.current = null;
+            }
+        };
+    }, [currentUser?.id]);
     const ui = useUI();
     const { isSessionLocked, setIsSessionLocked, goBack } = ui;
     // R52 — THE ACCENT THEME ENGINE (owner bug report: "brand accents
@@ -891,12 +1178,30 @@ export const App: React.FC = () => {
     // through the same navigateTo the in-app notification bell uses, so
     // tapping "Chigozie sent you a message" opens THAT conversation.
     React.useEffect(() => {
-        const handler = (e: Event) => {
-            const detail = (e as CustomEvent).detail || {};
-            if (detail.view === 'messaging') {
-                navigateTo('messaging', detail.id, detail.context);
-            }
+        // §9.3 (post-polish round 2026-12-16): a notification tap is a DIRECT
+        // intent — the boot splash never stands between the user and the
+        // conversation they tapped. If the tap lands while the splash is
+        // still playing (cold launch), the splash fast-forwards away and the
+        // thread opens immediately; the full cinematic stays reserved for
+        // ordinary cold launches.
+        const handlePendingNavigate = (detail: any) => {
+            if (!detail || detail.view !== 'messaging') return;
+            setFlowState((prev) => (prev === 'splash' ? 'app' : prev));
+            setSplashAnimationComplete(true);
+            setHasInitialSplashFinished(true);
+            navigateTo('messaging', detail.id, detail.context);
         };
+        const handler = (e: Event) => {
+            (window as any).__ppPendingNavigate = null;
+            handlePendingNavigate((e as CustomEvent).detail || {});
+        };
+        // Drain a tap that arrived before this listener mounted (the push
+        // hook parks the payload on the window for exactly this race).
+        const parked = (window as any).__ppPendingNavigate;
+        if (parked) {
+            (window as any).__ppPendingNavigate = null;
+            handlePendingNavigate(parked);
+        }
         window.addEventListener('pp:navigate', handler);
         return () => window.removeEventListener('pp:navigate', handler);
     }, [navigateTo]);
@@ -908,7 +1213,7 @@ export const App: React.FC = () => {
     // effectiveness and conversion signals.
     const trackPageView = React.useCallback((pathname: string) => {
         try {
-            const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/apply'];
+            const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
             // /apply/<propertyId> is a public route — the exact-match list only
             // contains the bare '/apply' prefix, so match the prefix here too.
             if (!publicPaths.includes(pathname) && !pathname.startsWith('/apply/') && !pathname.startsWith('/gatehouse')) return;
@@ -948,7 +1253,7 @@ export const App: React.FC = () => {
             // Portal users need the splash screen too when their session is being restored
             const appSession = localStorage.getItem('practicepro_user_session');
             const portalSession = localStorage.getItem('practicepro_portal_session');
-            const portalType = localStorage.getItem('practicepro_portal_type');
+            const portalType = localStorage.getItem(portalTypeStorageKey());
             return !!(appSession || portalSession || portalType);
         } catch {
             return false;
@@ -963,6 +1268,9 @@ export const App: React.FC = () => {
     const [resourcesProduct, setResourcesProduct] = useState<'vega' | 'atrium'>(() => {
         try { return window.location.pathname.startsWith('/atrium') ? 'atrium' : 'vega'; } catch { return 'vega'; }
     });
+    // TRS-16: Resources "Talk to Sales" opens the sales-inquiry drawer in
+    // place (submitSalesInquiry) rather than navigating to the landing page.
+    const [resourcesSalesDrawerOpen, setResourcesSalesDrawerOpen] = useState(false);
     // R32: resources moved INTO the product pages (/vega/resources,
     // /atrium/resources). The product seed follows the URL — SPA
     // navigations between the two re-seed the page's content set.
@@ -1030,25 +1338,26 @@ export const App: React.FC = () => {
     const serverTermsRecord = useQuery(api.myFunctions.getTermsAcceptance,
         currentUser?.email ? { userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined), roleContext } : "skip");
 
-    // VERSION-GATED: The user has accepted if EITHER:
+    // VERSION-GATED (SET-11, 2026-12-10): The user has accepted if EITHER:
     //   - localStorage has the current version (fast path), OR
-    //   - The server has ANY acceptance record for this user (durable path).
-    //     This handles the case where localStorage was cleared (APK reinstall
-    //     or _refresh= cache-bust) but the user already accepted in a
-    //     previous session.
+    //   - The server has a DATED record for this role — the record's version
+    //     must MATCH what we now require (global TERMS_VERSION, or the role's
+    //     per-role version). The old code accepted ANY record for the role,
+    //     which made per-role version bumps dead letters: a stale portal-v1
+    //     record permanently satisfied a portal-v2 prompt. Still loading
+    //     (undefined) → don't block.
     //
     // DECOUPLED FROM CODE DEPLOYS: Routine code updates (version bumps,
     // _refresh params, APK updates) do NOT reset ToS acceptance. Only an
-    // explicit LEGAL_TERMS_VERSION increment in TermsAcceptance.tsx
-    // triggers re-acceptance. The server record is the source of truth.
-    //
-    // LOADING STATE: While the server query is loading (undefined),
-    // assume accepted (don't block the user). Only prompt if the query
-    // resolves and returns null (no record found).
+    // explicit version increment in TermsAcceptance.tsx triggers
+    // re-acceptance. The server record is the source of truth.
     const hasAcceptedTerms =
         hasAcceptedCurrentTerms() ||
         (serverTermsRecord === undefined) || // Still loading → don't block
-        (serverTermsRecord !== null);
+        (!!serverTermsRecord && (
+            serverTermsRecord.termsVersion === TERMS_VERSION ||
+            serverTermsRecord.roleTermsVersion === expectedTermsVersionFor(roleContext)
+        ));
 
     const isEditorMode = view === 'editor';
 
@@ -1147,16 +1456,16 @@ export const App: React.FC = () => {
         const isPortalUser = currentUser?.role === UserRole.Client || currentUser?.role === UserRole.Tenant;
         if (isPortalUser) {
             // Determine the correct login page and redirect with inactivity flag
-            const portalType = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+            const portalType = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
             const loginPath = portalType === 'client' || currentUser?.role === 'Client'
                 ? '/portal/client/login'
                 : '/portal/tenant/login';
             // Clear portal session keys (same logic as logout, but synchronous + redirect)
             sessionStorage.removeItem('practicepro_portal_session');
             localStorage.removeItem('practicepro_portal_session');
-            sessionStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_portal_type');
-            localStorage.removeItem('practicepro_session_locked');
+            sessionStorage.removeItem(portalTypeStorageKey());
+            localStorage.removeItem(portalTypeStorageKey());
+            localStorage.removeItem(sessionLockStorageKey());
             // Hard redirect to guarantee clean state
             window.location.href = `${loginPath}?inactivity=1`;
         } else {
@@ -1196,7 +1505,7 @@ export const App: React.FC = () => {
     // during the brief window while auth is loading. We detect this by checking
     // sessionStorage for a stored portal type.
     useEffect(() => {
-        const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/apply'];
+        const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
 
         // TASK 15: Redirect authenticated users away from landing-page routes
         // (/vega, /atrium, /komplet) to the dashboard. These routes are for
@@ -1210,7 +1519,7 @@ export const App: React.FC = () => {
         }
 
         // Check both sessionStorage and localStorage for portal type (Bug 11 fix)
-        const hasRememberedPortal = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+        const hasRememberedPortal = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
         const isPublicPath = publicPaths.includes(location.pathname)
             || location.pathname.startsWith('/apply/')
             || location.pathname.startsWith('/gatehouse');
@@ -1303,7 +1612,7 @@ export const App: React.FC = () => {
         if (location.pathname === '/portal/client/login' || location.pathname === '/portal/tenant/login') return; // Already on login page
 
         // Determine which portal they were using
-        const portalType = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+        const portalType = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
         const loginPath = portalType === 'client' ? '/portal/client/login' : '/portal/tenant/login';
 
         // SECURITY: Only clear the PORTAL session — NEVER touch the app user's session.
@@ -1311,8 +1620,8 @@ export const App: React.FC = () => {
         // admin's session on any other open tab, which is a security disaster.
         sessionStorage.removeItem('practicepro_portal_session');
         localStorage.removeItem('practicepro_portal_session');
-        sessionStorage.removeItem('practicepro_portal_type');
-        localStorage.removeItem('practicepro_portal_type');
+        sessionStorage.removeItem(portalTypeStorageKey());
+        localStorage.removeItem(portalTypeStorageKey());
 
         // Hard-redirect instead of SPA navigate to guarantee a complete state reset.
         // Using window.location.href ensures all React state is torn down and
@@ -1379,6 +1688,11 @@ export const App: React.FC = () => {
         const handleNotificationTap = (e: Event) => {
             const detail = (e as CustomEvent).detail;
             if (detail && detail.view) {
+                // §9.3: same direct-intent rule as FCM taps — skip any
+                // splash still in flight and open the target straight away.
+                setFlowState((prev) => (prev === 'splash' ? 'app' : prev));
+                setSplashAnimationComplete(true);
+                setHasInitialSplashFinished(true);
                 navigateTo(detail.view, detail.id, detail.context);
             }
         };
@@ -1552,26 +1866,83 @@ export const App: React.FC = () => {
         }
     }, [currentUser, visualsComplete, isDataLoaded, forceEntry, modal, closeModal]);
 
+    // TOUR AUTO-START — RESET BUG FIX (owner report 2026-12-10: "when the
+    // onboarding guide starts, it keeps resetting. ordinarily the user will
+    // keep clicking got it till the end but it never allows me to get to the
+    // end. it just resets and i have to hit skip").
+    //
+    // THE OLD BUG: this effect re-ran on EVERY currentUser/view/isAloaPanelOpen
+    // identity change (currentUser changes constantly — presence, prefs, any
+    // user-record write), and each re-run scheduled a FRESH
+    // setTimeout(() => startTour(), 5000). Once the user was mid-tour, the
+    // next re-fire called startTour() again → setStepIndex(0) → the tour
+    // YANKED itself back to step 1. Clicking "Got it" could never win the
+    // race, so the guide could never be finished without skipping.
+    //
+    // THE NEW CONTRACT:
+    //   • Schedule at most ONCE per app entry (pending-timer ref guard).
+    //   • The pending timer is NEVER cancelled by dependency churn — only by
+    //     a login-session change / unmount (the keyed effect above) or by
+    //     firing.
+    //   • Every guard is RE-VERIFIED AT FIRE TIME against live refs (view,
+    //     panel, wizard, viewport, completion flags, dismissal flag), so the
+    //     stale-closure class of bugs is gone.
+    //   • While a tour is running, no new auto-start is ever scheduled.
+    //   • An explicit dismissal (X / backdrop tap → stopTour(false)) sets
+    //     practicepro_tour_auto_dismissed for the session; the auto-start
+    //     respects it. Manual starts (Help / Settings) clear the flag.
     useEffect(() => {
-        if (flowState === 'app' && currentUser) {
-            if (forceEntry && !isDataLoaded) return;
-            // Don't auto-start the tour for portal users (Client/Tenant)
-            const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
-            if (isPortal) return;
-            // 2026-09-23 DraftPro-ambush fix: NEVER auto-start the tour on the
-            // editor (DraftPro) view. ALOA opens drafts in a DEDICATED TAB —
-            // the tour used to fire there 5s into drafting and cover the
-            // editor with a "Welcome to Vega" modal, swallowing editor clicks
-            // (Close/Save buttons dead). The tour auto-starts on the next
-            // non-editor view instead; it's always available from Help.
-            if (view === 'editor') return;
-            // Same for an open ALOA/ARIA chat panel: the tour backdrop
-            // (Z_CLASS.systemAlert) would bury the live conversation.
-            if (isAloaPanelOpen) return;
-            // Don't auto-start the tour while the OnboardingWizard is showing
-            // (user has no firm yet, or the wizard-in-progress flag is set) —
-            // previously the 5s tour timer fired BEHIND the open wizard.
-            let wizardShowing = !currentUser.firmId;
+        // Mirror the live guard values for the fire-time re-verification
+        // below. Every field read at fire time is in this effect's dep array,
+        // so the mirror is refreshed on exactly the changes that matter.
+        tourGuardRef.current = { view, isAloaPanelOpen, currentUser };
+        if (flowState !== 'app' || !currentUser) return;
+        if (forceEntry && !isDataLoaded) return;
+        // Don't auto-start the tour for portal users (Client/Tenant)
+        const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
+        if (isPortal) return;
+        // PERSISTENCE: Check BOTH localStorage (fast) AND the database
+        // (durable). The database flag (user.onboardingCompleted) is
+        // the source of truth — it survives device switches and cache
+        // clears. localStorage is only for fast initial render.
+        let hasCompletedTourLocal: string | null = null;
+        try { hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed'); } catch { /* noop */ }
+        const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
+        if (hasCompletedTourLocal === 'true' || hasCompletedTourDB) return;
+        // Respect an explicit dismissal from earlier this session (X button /
+        // backdrop tap). The tour remains available from Help → Start tour.
+        try {
+            if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
+        } catch { /* noop */ }
+        // 2026-09-23 DraftPro-ambush guards (scheduling-time bounce; the
+        // authoritative checks happen at fire time below): never schedule on
+        // the editor view (ALOA opens drafts in a DEDICATED TAB — the tour
+        // must not cover the editor, Close/Save must stay clickable) or with
+        // the ALOA/ARIA chat panel open (the tour backdrop would bury the
+        // live conversation).
+        if (view === 'editor' || isAloaPanelOpen) return;
+        // Already pending? Do NOT reset the clock. Re-scheduling here was the
+        // second half of the reset bug (dependency churn kept re-arming a
+        // fresh 5s startTour() while the user stepped through the guide).
+        if (autoTourTimerRef.current !== null) return;
+        // PHASE 1 FIX (kept): defer tour start to 5000ms (was 800ms) so it
+        // doesn't collide with the auto-open create modal (which fires
+        // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
+        // modal, making both invisible/confusing.
+        autoTourTimerRef.current = window.setTimeout(() => {
+            autoTourTimerRef.current = null;
+            // ── FIRE-TIME re-verification (up to 5s have passed) ──────────
+            const g = tourGuardRef.current;
+            const u: any = g.currentUser;
+            if (!u) return;
+            if (u.role === UserRole.Client || u.role === UserRole.Tenant) return;
+            if (isTourRunningRef.current) return;
+            if (g.view === 'editor') return;
+            if (g.isAloaPanelOpen) return;
+            // Don't fire while the OnboardingWizard is showing (user has no
+            // firm yet, or the wizard-in-progress flag is set) — previously
+            // the 5s tour timer fired BEHIND the open wizard.
+            let wizardShowing = !u.firmId;
             if (!wizardShowing) {
                 try {
                     const ts = sessionStorage.getItem('practicepro_wizard_in_progress_ts');
@@ -1579,25 +1950,22 @@ export const App: React.FC = () => {
                 } catch { /* noop */ }
             }
             if (wizardShowing) return;
-            // Don't auto-start the tour on mobile portrait — it's designed for
+            // Don't auto-start on mobile portrait — it's designed for
             // desktop/landscape. Mobile users can still start it manually from
             // Settings → Help if they want.
             if (window.innerWidth < 768 && window.innerHeight > window.innerWidth) return;
-            // PERSISTENCE: Check BOTH localStorage (fast) AND the database
-            // (durable). The database flag (user.onboardingCompleted) is
-            // the source of truth — it survives device switches and cache
-            // clears. localStorage is only for fast initial render.
-            const hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed');
-            const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
-            if (hasCompletedTourLocal !== 'true' && !hasCompletedTourDB) {
-                // PHASE 1 FIX: Defer tour start to 5000ms (was 800ms) so it
-                // doesn't collide with the auto-open create modal (which fires
-                // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
-                // modal, making both invisible/confusing.
-                const timer = setTimeout(() => startTour(), 5000);
-                return () => clearTimeout(timer);
-            }
-        }
+            try {
+                if (localStorage.getItem('practicepro_tour_completed') === 'true') return;
+                if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
+            } catch { /* noop */ }
+            if (u.onboardingCompleted === true) return;
+            startTour();
+        }, 5000);
+        // NOTE: intentionally NO cleanup-clear on dependency change. The old
+        // `return () => clearTimeout(timer)` fired on EVERY dependency change
+        // — that both deferred the start indefinitely while values churned
+        // AND (the reported bug) re-armed startTour() mid-tour, resetting
+        // stepIndex to 0.
     }, [flowState, currentUser, startTour, isDataLoaded, forceEntry, view, isAloaPanelOpen]);
 
     const isPortalUserRole = currentUser?.role === UserRole.Client || currentUser?.role === UserRole.Tenant;
@@ -1629,6 +1997,16 @@ export const App: React.FC = () => {
     const renderAppContent = () => {
         const portalRoute = parsePortalRoute(location.pathname);
 
+        // ── STANDALONE PRODUCT MODE (standalone plan Phase 2) ────────────
+        // VITE_SENTRY_STANDALONE=1: the default route becomes /sentry (the
+        // Sentry Access portal) — for anonymous visitors AND signed-in
+        // users alike. OFF by default: Atrium deployments see nothing change
+        // (every existing route keeps working; direct navigation unaffected).
+        if (location.pathname === '/' && standaloneDefaultRoute()) {
+            navigate('/sentry', { replace: true });
+            return null;
+        }
+
         // ── SECURITY: Portal user boundary guard ──
         // If a portal user (Client/Tenant) is authenticated but NOT on a portal route,
         // redirect them immediately. This prevents cross-boundary access where a portal
@@ -1642,10 +2020,28 @@ export const App: React.FC = () => {
         // public pages a LOGGED-IN portal user must still reach — the one-click reset
         // email link opens in whatever browser/tab the resident has, and bouncing
         // them to the portal before the page renders made the link a no-op.
-        const landingPaths = ['/', '/vega', '/atrium', '/komplet', '/reset-password', '/setup-password'];
+        const landingPaths = ['/', '/vega', '/atrium', '/komplet', '/reset-password', '/setup-password', '/sentry'];
         if (currentUser && isPortalUserRole && !landingPaths.includes(location.pathname)) {
             const isOnPortalRoute = location.pathname.startsWith('/portal/');
-            if (!isOnPortalRoute) {
+            // CLIENT PORTAL MATTER DETAIL (post-polish round 2026-12-16): the
+            // Clients' Portal's own matter detail renders at /matters/<id> —
+            // ClientMatterDetailView, the client-safe surface (the isClient
+            // branch of renderView), NOT the internal MatterDetailView. The
+            // boundary guard below hard-redirected that legitimate portal
+            // route (window.location.href → full reload → splash replay →
+            // back to the portal root), which read as a "splash/re-login
+            // loop that bounces back to the portal dashboard" every time a
+            // client tapped a matter card or a notification deep link. The
+            // route is allow-listed FOR CLIENT ROLE ONLY — tenants have no
+            // matter-detail surface, and every other internal route keeps
+            // the hard boundary.
+            const isClientPortalMatterDetail =
+                currentUser.role === UserRole.Client && /^\/matters\/[^/]+$/.test(location.pathname);
+            // The portal terms-of-use document is a public page an
+            // authenticated portal user must reach directly (the consent
+            // card's View button) — never hard-redirected away.
+            const isPortalTermsRoute = location.pathname === '/portal-terms-of-use';
+            if (!isOnPortalRoute && !isClientPortalMatterDetail && !isPortalTermsRoute) {
                 // Use token-based URL if the user has a portalAccessToken
                 const token = (currentUser as any).portalAccessToken;
                 const portalPath = currentUser.role === UserRole.Client
@@ -1735,13 +2131,23 @@ export const App: React.FC = () => {
           return <React.Suspense fallback={<GenericSkeleton />}><GatekeeperInterface firmId={firmId} /></React.Suspense>;
         }
 
+        // ── SENTRY PORTAL (CSO brief, 2026-12-15) ────────────────────────
+        // /sentry — standalone gatehouse/CSO sign-in + verifier + gate log.
+        // Deliberately mounted BEFORE the !currentUser gate: these sessions
+        // are NOT app users (no firm/property admin workspace access — strict
+        // least privilege by design), so app auth state is irrelevant here.
+        // /sentry?quick=<token> auto-consumes the Shift Quick-Login Link.
+        if (location.pathname === '/sentry') {
+          return <React.Suspense fallback={<GenericSkeleton />}><SentryPortal /></React.Suspense>;
+        }
+
         if (!currentUser && !isLoadingSession) {
             // Check if a portal user session is being restored — if so, show a loading
             // state instead of the LandingPage to prevent the jarring flash
             // Check both sessionStorage and localStorage (Bug 11 fix)
             const hasRememberedPortal = typeof window !== 'undefined' && (
-                sessionStorage.getItem('practicepro_portal_type') !== null ||
-                localStorage.getItem('practicepro_portal_type') !== null ||
+                sessionStorage.getItem(portalTypeStorageKey()) !== null ||
+                localStorage.getItem(portalTypeStorageKey()) !== null ||
                 sessionStorage.getItem('practicepro_portal_session') !== null ||
                 localStorage.getItem('practicepro_portal_session') !== null
             );
@@ -1766,19 +2172,19 @@ export const App: React.FC = () => {
                 setTimeout(() => {
                     setPortalRememberTimedOut(true);
                     // Clear stale portal type flags so we don't loop back here
-                    sessionStorage.removeItem('practicepro_portal_type');
-                    localStorage.removeItem('practicepro_portal_type');
+                    sessionStorage.removeItem(portalTypeStorageKey());
+                    localStorage.removeItem(portalTypeStorageKey());
                 }, 15000);
                 // Determine which product splash to show based on portal type
-                const rememberedPortalType = sessionStorage.getItem('practicepro_portal_type') || localStorage.getItem('practicepro_portal_type');
+                const rememberedPortalType = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
                 return (
                     <SplashScreen
                         isVisible={true}
                         statusMessage="Loading your portal..."
                         onForceEnter={() => {
                             setPortalRememberTimedOut(true);
-                            sessionStorage.removeItem('practicepro_portal_type');
-                            localStorage.removeItem('practicepro_portal_type');
+                            sessionStorage.removeItem(portalTypeStorageKey());
+                            localStorage.removeItem(portalTypeStorageKey());
                         }}
                         product={rememberedPortalType === 'client' ? 'vega' : 'atrium'}
                     />
@@ -1816,7 +2222,33 @@ export const App: React.FC = () => {
             // your 30-day free trial of PracticePro Atrium today"). The trial
             // CTA now carries that product into the signup modal so the copy
             // and the actual signup match.
-            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: resourcesProduct })} onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')} activeProduct={resourcesProduct} setActiveProduct={setResourcesProduct} onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')} applyDocumentIdentity /></React.Suspense>;
+            if (view === 'resources') return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'atrium' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('signup', null, { selectedProduct: 'vega' })} onContactSales={() => setResourcesSalesDrawerOpen(true)} applyDocumentIdentity />}</React.Suspense>;
+            // PWA STANDALONE SHELL (Unified Builder Pass Chunk 1): an
+            // installed PWA NEVER opens on marketing. Without an active
+            // (or remembered) session the shell routes directly to this
+            // surface's Login/Sign-Up screen. Placement matters: the legal
+            // doc views and Resources above still render (they are part of
+            // the auth flow's links, not marketing), and the native APK
+            // keeps its own auth landing below. Portal logins
+            // (/portal/tenant|client/login), Sentry/CSO (/sentry) and the
+            // gatehouse terminal (/gatehouse) are handled EARLIER in this
+            // router — each already lands on its own dedicated login screen
+            // in standalone mode.
+            // HIJACK FIX (2026-12-15): the ONE exception is the ?web=1
+            // marker — an explicit "Open website" handoff from inside a
+            // shell (openMainSiteExternal/websiteUrlForShell). When the
+            // escape lands back in a shell anyway (desktop app window,
+            // iOS standalone, a captured tab), the shell renders the
+            // MARKETING page instead of this login — so the handoff can
+            // never loop back into the PWA login screen.
+            if (!isNativePlatform() && isStandaloneDisplay() && !isWebsiteEscapeRequest(location.search)) {
+                return (
+                    <React.Suspense fallback={<div className="h-[100dvh] w-full bg-slate-950" />}>
+                        <PwaAuthLanding />
+                    </React.Suspense>
+                );
+            }
+
             // TASK: Native app behavior — when running inside the Capacitor APK,
             // show a clean auth landing screen with permanent Log In + Sign Up buttons.
             // The user explicitly requested:
@@ -1930,6 +2362,19 @@ export const App: React.FC = () => {
                         <p className="text-sm text-slate-400 mb-6">
                             You'll be automatically redirected once access is granted. No need to do anything else — just keep the app open.
                         </p>
+                        {/* JOIN-ONBOARDING (owner brief 2026-12-10): joined members
+                            never walk the owner's Getting Started checklist — tell
+                            them where help lives instead, and set the expectation
+                            that a guided tour will greet them on first entry. */}
+                        <div className="max-w-md w-full text-left bg-white border border-slate-200 rounded-lg p-4 mb-6">
+                            <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">While you wait</p>
+                            <p className="text-sm text-slate-600 leading-relaxed">
+                                Your workspace is already set up by the firm owner — there's no setup
+                                checklist for you. Once you're approved, the <strong>Help Center</strong> is the
+                                fastest way to learn the app (short guides on every module), and a guided
+                                tour will greet you on your first visit.
+                            </p>
+                        </div>
                         <button
                             onClick={() => { logout(); }}
                             className="text-sm text-slate-500 hover:text-slate-700 underline"
@@ -1990,13 +2435,25 @@ export const App: React.FC = () => {
                             <OfficeBuildingIcon className="w-10 h-10 text-amber-600 dark:text-amber-400" />
                         </div>
                         <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-3 tracking-tight">Access Pending</h2>
-                        <p className="text-slate-500 dark:text-zinc-400 mb-10 leading-relaxed text-lg">
+                        <p className="text-slate-500 dark:text-zinc-400 mb-6 leading-relaxed text-lg">
                             Your request to join <span className="font-bold text-slate-900 dark:text-white">{coreState?.firmDetails?.name || 'this workspace'}</span> is awaiting approval from {product === 'atrium' ? 'the portfolio manager' : 'a firm administrator'}.
                         </p>
-                        
+
+                        {/* JOIN-ONBOARDING (owner brief 2026-12-10): joined members
+                            never walk the owner's Getting Started checklist — point
+                            them at the Help Center now and the guided tour later. */}
+                        <div className="w-full text-left bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700 rounded-2xl p-4 mb-8">
+                            <p className="text-xs font-bold text-slate-600 dark:text-zinc-300 uppercase tracking-wider mb-1.5">While you wait</p>
+                            <p className="text-sm text-slate-500 dark:text-zinc-400 leading-relaxed">
+                                The workspace is already set up by the firm owner — there's no setup checklist
+                                for you. Once approved, the <strong className="text-slate-700 dark:text-zinc-200">Help Center</strong> is the
+                                fastest way to learn the app, and a guided tour will greet you on your first visit.
+                            </p>
+                        </div>
+
                         <div className="flex flex-col gap-4 w-full">
-                            <button 
-                                onClick={() => window.location.reload()} 
+                            <button
+                                onClick={() => window.location.reload()}
                                 className="w-full py-4 bg-green-600 hover:bg-green-700 text-white rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-green-600/20 active:scale-[0.98]"
                             >
                                 Check Approval Status
@@ -2024,20 +2481,7 @@ export const App: React.FC = () => {
         // own product identity (useAppProductIdentity) stays in charge of
         // the tab, so no document-identity prop is passed here.
         if (view === 'resources') {
-            return <React.Suspense fallback={<GenericSkeleton />}><ResourcesPage
-                onBack={goBack}
-                onPrivacyClick={() => navigateTo('privacyPolicy')}
-                onTermsClick={() => navigateTo('termsOfService')}
-                onCookieClick={() => navigateTo('cookiePolicy')}
-                onDPAClick={() => navigateTo('dataProcessingAgreement')}
-                onUsageClick={() => navigateTo('usagePolicy')}
-                onPortalTermsClick={() => navigateTo('portalTermsOfUse')}
-                onStartTrial={() => openModal('upgradePlan')}
-                onContactSales={() => navigate(resourcesProduct === 'atrium' ? '/atrium' : '/vega')}
-                activeProduct={resourcesProduct}
-                setActiveProduct={setResourcesProduct}
-                onSwitchProduct={(p: 'vega' | 'atrium') => navigate(p === 'vega' ? '/vega/resources' : '/atrium/resources')}
-            /></React.Suspense>;
+            return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} />}</React.Suspense>;
         }
 
         return (
@@ -2051,6 +2495,10 @@ export const App: React.FC = () => {
                             onEnableDevMode={() => setIsToolkitOpen(true)}
                             flowState={flowState}
                         />
+                        {/* Hidden layout diagnostics (?layoutdebug=1 or 5 taps
+                            on the changelog version, founder only). Renders
+                            nothing unless activated. */}
+                        <LayoutDebugOverlay />
                         {import.meta.env.DEV && DevTestControls && (
                             <React.Suspense fallback={null}>
                                 <DevTestControls isOpen={isToolkitOpen} onClose={() => setIsToolkitOpen(false)} />
@@ -2151,6 +2599,13 @@ export const App: React.FC = () => {
                     <ErrorBoundary fallback={null}>
                         <ToastContainer />
                     </ErrorBoundary>
+                    {/* Non-blocking background-setup pill (owner brief §4
+                        2026-12-16): shows "Setting up your office… → ready"
+                        while the onboarding blueprint seeds in the background
+                        after the wizard hands the user into the workspace. */}
+                    <ErrorBoundary fallback={null}>
+                        <SetupProgressIndicator />
+                    </ErrorBoundary>
                 </>
             )}
             {/* Onboarding Tour only shown for non-portal users; portal users get a simpler experience */}
@@ -2200,10 +2655,34 @@ export const App: React.FC = () => {
                 BULLETPROOF: Always rendered (not auth-gated) so the toast
                 shows on ALL routes including landing pages, login, and portals. */}
             <ToastRefreshNotification />
+            {/* TRS-16 (2026-12-10 audit): the Resources page "Talk to Sales"
+                CTA opens the REAL sales-inquiry drawer (submitSalesInquiry)
+                in place — the old redirect to the product landing page
+                dead-ended a high-intent visitor two clicks from the form. */}
+            {resourcesSalesDrawerOpen && (
+                <React.Suspense fallback={null}>
+                    <ContactSalesDrawer
+                        isOpen
+                        onClose={() => setResourcesSalesDrawerOpen(false)}
+                        source="Resources — Talk to Sales"
+                    />
+                </React.Suspense>
+            )}
             {/* APK update banner — native only. No-op on web. Shows update
                 prompt when a new APK build is available and verified healthy.
                 Auth-gated — only shown to logged-in users. */}
             {currentUser && <ApkUpdateBanner />}
+            {/* PWA install card (2026-12-13) — the OPPOSITE gate: web
+                browser only, never the APK. Self-gating (auth + product
+                context + installability + cooldown all live inside), but
+                it must stay MOUNTED from boot — Chromium fires
+                beforeinstallprompt before anyone signs in and the event
+                cannot be re-captured after an unmount — so `hidden` is a
+                visual mute for the splash and the Vox capture view, not
+                an unmount. Product-scoped: workspace users get "Add
+                PracticePro Atrium/Vega/Komplete…", residents and clients
+                get "Add Resident/Client Portal to Home Screen". */}
+            <InstallPromptCard hidden={isQuickCapture || flowState === 'splash'} />
             {/* V7 (B: overflow markers) — visible truncation notice. When a
                 firm table hits getFirmData's 1000-row cap the rows beyond it
                 are NOT synced; this banner says so instead of letting the
@@ -2225,10 +2704,16 @@ const TABLE_LABELS: Record<string, string> = {
     properties: 'properties', ledgerEntries: 'ledger entries', serviceCharges: 'service charges',
     archive: 'archived items', notifications: 'notifications',
 };
+// ROUND 1-A3: matters/documents/tasks are the substantive work records —
+// a truncated work list may NEVER be dismissed silently away; the notice
+// stays until the firm archives/tidies past the cap. Other tables
+// (reference/aux data) keep the dismissible form.
+const NON_DISMISSIBLE = new Set(['matters', 'documents', 'tasks']);
 const DataOverflowBanner: React.FC = () => {
     const { overflowTables } = useDataState();
     const [dismissed, setDismissed] = useState(false);
     if (!overflowTables.length || dismissed) return null;
+    const dismissible = overflowTables.every(t => !NON_DISMISSIBLE.has(t));
     const names = overflowTables
         .map(t => TABLE_LABELS[t] || t)
         .slice(0, 4)
@@ -2243,18 +2728,20 @@ const DataOverflowBanner: React.FC = () => {
             <div className="flex items-start gap-3">
                 <svg aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 <p className="flex-1">
-                    Showing the first 1,000 {names}{extra}. Records beyond that limit stay safe in
-                    your workspace but are not loaded in this view — archive or tidy old records to
-                    bring the rest into sync.
+                    Some lists are truncated — showing the first records only for {names}{extra}.
+                    Records beyond the cap stay safe in your workspace but are not loaded in this
+                    view — archive or tidy old records to bring the rest into sync.
                 </p>
-                <Button
-                    variant="bare"
-                    onClick={() => setDismissed(true)}
-                    className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-amber-100 dark:hover:bg-amber-900/60"
-                    aria-label="Dismiss data limit notice"
-                >
-                    Dismiss
-                </Button>
+                {dismissible && (
+                    <Button
+                        variant="bare"
+                        onClick={() => setDismissed(true)}
+                        className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                        aria-label="Dismiss data limit notice"
+                    >
+                        Dismiss
+                    </Button>
+                )}
             </div>
         </div>
     );

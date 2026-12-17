@@ -16,6 +16,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/Button";
+// ROUND 45: the Export menu rides the shared dropdown standard.
+import { Menu, MenuItem } from "../ui";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import {
@@ -104,15 +106,8 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
     loadRecent();
   }, [loadRecent, vox.phase]);
 
-  // Click-outside for the export menu.
-  useEffect(() => {
-    if (!exportOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (exportRef.current && !exportRef.current.contains(e.target as Node)) setExportOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [exportOpen]);
+  // (ROUND 45: the old click-outside effect for the export menu is gone —
+  //  the shared Menu handles outside-click/Escape/positioning itself.)
 
   const player = useVoxAudioPlayer(vox.session?.clientLocalId || null, vox.session?.audioSegments || [], {
     onError: (msg) => addToast(msg, { type: "info" }),
@@ -510,24 +505,28 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
                 size="sm"
                 icon={DownloadIcon}
                 onClick={() => setExportOpen((v) => !v)}
+                aria-haspopup="menu"
                 aria-expanded={exportOpen}
               >
                 Export
                 <ChevronDownIcon className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
               </Button>
-              {exportOpen ? (
-                <div className="absolute right-0 top-full mt-1.5 w-44 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg shadow-slate-900/10 flex flex-col p-1">
-                  <Button variant="ghost" size="sm" onClick={() => void handleExport("md")}>
-                    Markdown (.md)
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => void handleExport("docx")}>
-                    Word (.docx)
-                  </Button>
-                  <Button variant="ghost" size="sm" icon={ClipboardIcon} onClick={() => void handleExport("copy")}>
-                    Copy everything
-                  </Button>
-                </div>
-              ) : null}
+              {/* ROUND 45: the shared Menu primitive — portal to body + measured
+                  clamping + the one row grammar (left-aligned). */}
+              <Menu
+                anchorRef={exportRef}
+                open={exportOpen}
+                onClose={() => setExportOpen(false)}
+                align="end"
+                minWidth={176}
+                ariaLabel="Export session"
+              >
+                <MenuItem onClick={() => void handleExport("md")}>Markdown (.md)</MenuItem>
+                <MenuItem onClick={() => void handleExport("docx")}>Word (.docx)</MenuItem>
+                <MenuItem icon={<ClipboardIcon className="w-4 h-4" />} onClick={() => void handleExport("copy")}>
+                  Copy everything
+                </MenuItem>
+              </Menu>
             </div>
             {confirmDelete === session.clientLocalId ? (
               <div className="flex items-center gap-1">
@@ -629,7 +628,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
       </div>
 
       {/* The workspace */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 pb-[calc(1rem+var(--safe-bottom))]">
         <SessionDetailTabs
           session={session}
           activeTab={activeTab}
@@ -647,7 +646,7 @@ export const SessionCaptureView: React.FC<{ onExit: () => void }> = ({ onExit })
       </div>
 
       {/* Footer */}
-      <div className="border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 flex items-center justify-between gap-2 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+      <div className="border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 flex items-center justify-between gap-2 pb-[calc(0.625rem+var(--safe-bottom))]">
         <Button variant="ghost" size="sm" onClick={vox.reset}>
           New session
         </Button>

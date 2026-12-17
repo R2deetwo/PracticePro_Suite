@@ -221,10 +221,13 @@ describe('V4 — sanitizeDocumentFileForCreate (V-DOC-5)', () => {
         expect(sanitizeDocumentFileForCreate('   ').file).toBeUndefined();
     });
 
-    it('rejects oversize files server-side', () => {
+    it('accepts files up to 15 MB and rejects larger files server-side', () => {
         expect(() => sanitizeDocumentFileForCreate({
-            name: 'huge.pdf', type: 'application/pdf', size: 11 * 1024 * 1024, storageId: 'kh52_big',
-        } as any)).toThrow(/10MB limit/);
+            name: 'large.pdf', type: 'application/pdf', size: 15 * 1024 * 1024, storageId: 'kh52_large',
+        } as any)).not.toThrow();
+        expect(() => sanitizeDocumentFileForCreate({
+            name: 'huge.pdf', type: 'application/pdf', size: 16 * 1024 * 1024, storageId: 'kh52_big',
+        } as any)).toThrow(/15MB limit/);
     });
 
     it('rejects disallowed extensions server-side', () => {
@@ -320,10 +323,10 @@ describe('V4 — documents through the REAL createItem (V-DOC-5)', () => {
             table: 'documents',
             data: {
                 id: 'doc-huge-1', title: 'Huge', categoryId: 'cat_court', source: 'upload',
-                file: { name: 'huge.pdf', type: 'application/pdf', size: 11 * 1024 * 1024, storageId: 'kh52_huge' },
+                file: { name: 'huge.pdf', type: 'application/pdf', size: 16 * 1024 * 1024, storageId: 'kh52_huge' },
             },
             ...asLawyer,
-        })).rejects.toThrow(/10MB limit/);
+        })).rejects.toThrow(/15MB limit/);
         expect(tables.documents.find((d: any) => d.id === 'doc-huge-1')).toBeUndefined();
     });
 

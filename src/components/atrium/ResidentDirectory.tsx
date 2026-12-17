@@ -25,9 +25,11 @@
  *     firm scoping server-side.
  */
 import React, { useMemo, useState } from 'react';
-import { useQuery } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { useUI } from '../../contexts/UIContext';
+import { whatsappShareUrl } from '../../utils/whatsappShare';
 import { useCoreState } from '../../contexts/CoreContext';
 import { Badge, EmptyState, Input, Select, Button, Pagination } from '../ui';
 import { ResidentProfilePanel } from '../details/ResidentProfilePanel';
@@ -81,6 +83,37 @@ const day = (v: any): string => {
 export const ResidentDirectory: React.FC = () => {
     const { currentUser, bearerToken } = useAuth();
     const { coreState } = useCoreState();
+    const { addToast } = useUI();
+    // ROUND 54 (WhatsApp pipeline): the resident's one-click WhatsApp
+    // opt-in (writes the linked contact record + sends the handshake when
+    // the firm's welcome template is approved).
+    const optInMutation = useMutation(api.whatsappOptIn.setContactWhatsAppOptIn);
+    const handshakeMutation = useAction(api.whatsappOptIn.sendWhatsAppOptInHandshake);
+    const [waBusyKey, setWaBusyKey] = useState<string | null>(null);
+    const authArgs = currentUser?.email && bearerToken
+        ? { sessionToken: bearerToken, userEmail: currentUser.email }
+        : null;
+
+    const handleResidentWhatsAppOptIn = async (r: DirectoryEntry) => {
+        if (!authArgs) { addToast('Sign in to opt this resident in.', { type: 'error' }); return; }
+        if (!r.contactId) { addToast('This resident has no linked contact record to opt in.', { type: 'info' }); return; }
+        setWaBusyKey(r.key || r.name || 'row');
+        try {
+            await optInMutation({ ...authArgs, contactId: r.contactId, optIn: true });
+            const hs: any = await handshakeMutation({ ...authArgs, contactId: r.contactId }).catch((e: any) => ({ sent: false, reason: e?.message }));
+            addToast(
+                hs?.sent
+                    ? `${r.name || 'Resident'} opted in — the welcome handshake was sent.`
+                    : `${r.name || 'Resident'} opted in.${hs?.reason ? ` Handshake not sent: ${hs.reason}` : ''}`,
+                { type: hs?.sent ? 'success' : 'info', duration: 7000 },
+            );
+        } catch (e: any) {
+            addToast(e?.message || 'Could not record the opt-in.', { type: 'error' });
+        } finally {
+            setWaBusyKey(null);
+        }
+    };
+
     const firmId = coreState.firmDetails?.id || (currentUser as any)?.firmId || '';
 
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'past'>('all');
@@ -247,6 +280,31 @@ export const ResidentDirectory: React.FC = () => {
                                                 {` · linked contact: ${r.contactId ? 'yes' : 'no'}`}
                                                 {r.hasPortalAccount ? ' · portal account' : ''}
                                             </p>
+                                            {/* ROUND 54 (WhatsApp pipeline): the resident record's
+                                                one-click WhatsApp opt-in / Start Chat. */}
+                                            {r.phone ? (
+                                                <div className="flex items-center gap-1.5 mt-1.5">
+                                                    <a
+                                                        href={whatsappShareUrl(r.phone, `Hello ${r.name || 'resident'}, this is a message from your estate office.`)}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="px-2.5 py-1 rounded-lg text-3xs font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                                                        title="Open this WhatsApp thread"
+                                                    >
+                                                        Start Chat
+                                                    </a>
+                                                    {r.contactId ? (
+                                                        <Button
+                                                            variant="bare"
+                                                            disabled={waBusyKey === (r.key || r.name || 'row')}
+                                                            onClick={() => void handleResidentWhatsAppOptIn(r)}
+                                                            className="px-2.5 py-1 rounded-lg text-3xs font-black uppercase tracking-widest bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                                                        >
+                                                            {waBusyKey === (r.key || r.name || 'row') ? 'Opting in…' : 'WhatsApp Opt-In'}
+                                                        </Button>
+                                                    ) : null}
+                                                </div>
+                                            ) : null}
                                         </div>
                                         <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
                                             {r.active

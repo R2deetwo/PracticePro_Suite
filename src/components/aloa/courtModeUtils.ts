@@ -2,7 +2,20 @@ import { Matter, MatterStatus, MatterType, CalendarEvent, NotePage } from "../..
 import { extractNewClipText, joinDraftText } from "../../services/voice/draftUtils";
 import { extractDatedMention, formatDatedMention, endorsementTitleFrom } from "../../utils/endorsementDateParser";
 import { isPublicHoliday, isWeekend } from "../../utils/courtCalculator";
-import { parseDateString } from "../../utils/calendarUtils";
+import { expandRecurringEvents, parseDateString } from "../../utils/calendarUtils";
+// ROUND 54 (owner spec 2026-12-07, unified dates): every Court Mode day key
+// and timed composition anchors to Africa/Lagos (UTC+1) — the same stored
+// instant is the same day and the same clock time on every device.
+import { composeLagosEventDate, lagosDayKeyOf, lagosTimeOf, lagosToday } from "../../utils/lagosDate";
+// Vox provenance round (owner spec 2026-12-03): matter-anchored titles, the
+// readable adjourned line and the canonical court type for Court Mode diary
+// events — the deterministic layer agrees with the Vox extraction prompts.
+import {
+  canonicalEventTypeName,
+  isCourtTypeName,
+  matterAdjournedLine,
+  matterAnchoredCourtTitle,
+} from "../../utils/courtEventLabels";
 
 export interface CourtHearing {
   id: string;
@@ -28,14 +41,25 @@ function localDateKey(date: Date): string {
 
 function dateKey(value?: string | null): string | null {
   if (!value) return null;
-  const dateOnly = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  if (dateOnly && !value.includes("T")) return dateOnly;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : localDateKey(date);
+  // ROUND 54: a stored value (bare day key or ISO instant) resolves to its
+  // LAGOS wall-clock day — one instant, one day, every device.
+  const key = lagosDayKeyOf(value);
+  return key || null;
 }
 
 function isCourtEvent(event: CalendarEvent): boolean {
-  return /court|hearing|mention|trial|sitting|adjourn|appearance/i.test(
+  // PHASE C (ALOA audit §6/§176, 2026-12-17): the TYPED path is
+  // authoritative — (1) the courtModeEligible stamp Court Mode and
+  // proceedings write on every court event they create, (2) the typed
+  // court event-type names (courtEventLabels' alias set, the same
+  // canonicalisation the write path uses). The keyword regex remains ONLY
+  // as the legacy fallback for rows older than both. An explicit FALSE
+  // stamp is authoritative too — a writer that recorded "not a court
+  // appearance" is never resurrected by a "…at court" title.
+  if (event.courtModeEligible === true) return true;
+  if (event.courtModeEligible === false) return false;
+  if (isCourtTypeName(event.type)) return true;
+  return /court|hearing|mention|trial|sitting|adjourn|appearance|arraignment|ruling/i.test(
     `${event.type} ${event.title} ${event.court || ""} ${event.judicialDivision || ""}`,
   );
 }
@@ -43,7 +67,7 @@ function isCourtEvent(event: CalendarEvent): boolean {
 export function getCourtHearings(
   matter: Matter,
   events: CalendarEvent[],
-  today = localDateKey(new Date()),
+  today = lagosToday(),
 ): CourtMatter {
   const hearings: CourtHearing[] = events
     .filter((event) => event.matterId === matter.id && event.status !== "Cancelled" && isCourtEvent(event))
@@ -79,21 +103,49 @@ export function getCourtHearings(
   };
 }
 
+/**
+ * ROUND 57 (owner spec 2026-12-09, court-mode visibility chunk): a matter
+ * belongs in Court Mode when it carries ANY case/litigation detail — its
+ * contentious type, suit number, court, presiding judge, court room,
+ * parties, a next hearing date, or its appeal-chain links (an appeal at the
+ * Court of Appeal is as much a courtroom file as the trial it came from).
+ * NO voice note is ever required: endorsements only feed the diary's "last
+ * order" snippet, never the roster. A purely transactional matter (no case
+ * details, no hearings) stays out. A lone judicial division does NOT
+ * qualify — division travels WITH suit/court/parties in practice, and a
+ * stray division on a transactional file must not pull it into the diary.
+ */
+export function hasCaseDetails(matter: Matter, hearings = 0): boolean {
+  if (
+    matter.type === MatterType.CivilLitigation ||
+    matter.type === MatterType.CriminalDefense ||
+    matter.type === MatterType.FamilyLaw ||
+    matter.type === MatterType.EmploymentLabor
+  ) {
+    return true;
+  }
+  return Boolean(
+    (matter.suitNumber || '').trim() ||
+    (matter.court || '').trim() ||
+    (matter.presidingJudge || '').trim() ||
+    (matter.courtRoom || '').trim() ||
+    (matter.appealNumber || '').trim() ||
+    (matter.parentMatterId || '').trim() ||
+    (matter.nextAdjournedDate || '').trim() ||
+    (matter.parties || []).length > 0 ||
+    hearings > 0,
+  );
+}
+
 export function getCourtModeMatters(
   matters: Matter[],
   events: CalendarEvent[],
-  today = localDateKey(new Date()),
+  today = lagosToday(),
 ): CourtMatter[] {
   return matters
     .filter((matter) => matter.status === MatterStatus.Active)
     .map((matter) => getCourtHearings(matter, events, today))
-    .filter(({ matter, hearings }) =>
-      matter.type === MatterType.CivilLitigation ||
-      matter.type === MatterType.CriminalDefense ||
-      Boolean(matter.suitNumber?.trim()) ||
-      Boolean(matter.court?.trim()) ||
-      hearings.length > 0,
-    )
+    .filter(({ matter, hearings }) => hasCaseDetails(matter, hearings.length))
     .sort((left, right) => {
       const leftNext = dateKey(left.upcomingHearings[0]?.date);
       const rightNext = dateKey(right.upcomingHearings[0]?.date);
@@ -141,12 +193,46 @@ export function mergeLiveTranscriptDraft(
 // concept and is intentionally NOT modelled here (see DEFERRED).
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type HearingPurpose = "Hearing" | "Mention" | "Judgment" | "Ruling" | "Trial" | "Other";
+// ROUND 21 (owner directive): the standard Nigerian courtroom endorsement
+// purposes — selectable in the composer's Purpose dropdown. "Other" reveals
+// a custom text input (draft.nextDate.purposeOther).
+export type HearingPurpose =
+  | "Mention"
+  | "Hearing"
+  | "Hearing of Motion"
+  | "Adoption of Written Addresses"
+  | "Trial / Continuation of Trial"
+  | "Ruling"
+  | "Judgment"
+  | "Report of Settlement"
+  | "Other";
+
+/** The composer's Purpose dropdown order (Nigerian practice). */
+export const HEARING_PURPOSES: HearingPurpose[] = [
+  "Mention",
+  "Hearing",
+  "Hearing of Motion",
+  "Adoption of Written Addresses",
+  "Trial / Continuation of Trial",
+  "Ruling",
+  "Judgment",
+  "Report of Settlement",
+  "Other",
+];
+
+/** Round 21: keyword fallbacks when a purpose has no exact/partial event
+ * type on the firm's calendar (keeps the diary event's type meaningful). */
+const PURPOSE_EVENT_TYPE_FALLBACKS: Partial<Record<HearingPurpose, string[]>> = {
+  "Hearing of Motion": ["Motion", "Hearing"],
+  "Adoption of Written Addresses": ["Adoption", "Written Addresses", "Hearing"],
+  "Trial / Continuation of Trial": ["Trial", "Hearing"],
+  "Report of Settlement": ["Settlement", "Report", "Mention"],
+};
 
 export type DiaryScope = "mine" | "firm";
 
 /** Hearing ids synthesized from matter.nextAdjournedDate (getCourtHearings). */
-const SYNTHESIZED_HEARING_ID_PREFIX = "matter-next-hearing-";
+export const SYNTHESIZED_HEARING_ID_PREFIX = "matter-next-hearing-";
 
 /**
  * Privacy defence-in-depth (client side). The server already enforces this in
@@ -189,6 +275,11 @@ export interface DiaryEntry {
   title: string;
   /** First ~90 chars of the matter's latest endorsement. */
   lastOrderSnippet: string | null;
+  /** ROUND 55 (Remove-from-My-diary): true when the viewer is on the
+   *  MATTER's roster — the file itself is theirs. A hearing that reached
+   *  My diary only via MOVE TO MY DIARY (event attendee, not matter team)
+   *  has this false and carries the Remove action. */
+  viewerOwnsMatter?: boolean;
 }
 
 export interface DiaryGroup {
@@ -211,29 +302,31 @@ export interface CourtDiary {
 /** True when the event's date string carries an explicit, non-midnight time. */
 function timeLabelFor(dateISO: string): string | null {
   if (!dateISO.includes("T")) return null;
-  const match = /^(\d{2}):(\d{2})/.exec(dateISO.split("T")[1] || "");
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
+  // ROUND 54: the label shows the LAGOS wall-clock time the sitting was
+  // composed for — never the stored instant's UTC hour (a 09:00 Lagos
+  // hearing reads "9:00 am" on every device).
+  const time = lagosTimeOf(dateISO);
+  if (!time) return null;
+  const [hours, minutes] = time.split(":").map(Number);
   if (hours === 0 && minutes === 0) return null;
   const meridiem = hours >= 12 ? "pm" : "am";
   const hours12 = hours % 12 === 0 ? 12 : hours % 12;
   return `${hours12}:${String(minutes).padStart(2, "0")} ${meridiem}`;
 }
 
-/** Minutes since local midnight for a timed date string; null when untimed. */
+/** Minutes since LAGOS midnight for a timed date string; null when
+ *  untimed. ROUND 54: anchored to the same wall clock the label shows. */
 function timeMinutesFor(dateISO: string): number | null {
   if (!dateISO.includes("T")) return null;
-  const match = /^(\d{2}):(\d{2})/.exec(dateISO.split("T")[1] || "");
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (hours === 0 && minutes === 0) return null;
+  const time = lagosTimeOf(dateISO);
+  if (!time) return null;
+  const [hours, minutes] = time.split(":").map(Number);
   return hours * 60 + minutes;
 }
 
 function endorsementSnippet(content: string): string {
-  const collapsed = (content || "").replace(/\s+/g, " ").trim();
+  // ROUND 22: snippet the BODY (a jacket's boilerplate never shows here).
+  const collapsed = endorsementBodyOf(content).replace(/\s+/g, " ").trim();
   if (!collapsed) return "";
   return collapsed.length > 90 ? `${collapsed.slice(0, 90).trimEnd()}…` : collapsed;
 }
@@ -327,12 +420,18 @@ export function getCourtDiary(
     const snippet = lastOrder ? endorsementSnippet(lastOrder.content) : null;
     const matterIsMine = (matter.assignedUsers || []).includes(ctx.viewerId);
     const anyHearingMine = matterEvents.some((event) => (event.assignedUsers || []).includes(ctx.viewerId));
-    const matterInScope = ctx.scope === "firm" || matterIsMine || anyHearingMine;
+    // ROUND 37 (owner spec 2026-11-30): My diary also keeps items the viewer
+    // CREATED — an on-the-fly entry with no assignees previously fell out
+    // of the "mine" scope (the Nov 19 empty-diary report) while Firm diary
+    // still showed it.
+    const anyCreatedMine = matterEvents.some((event) => (event as { created_by?: string }).created_by === ctx.viewerId);
+    const matterInScope = ctx.scope === "firm" || matterIsMine || anyHearingMine || anyCreatedMine;
 
     for (const hearing of courtMatter.upcomingHearings) {
       const event = eventById.get(hearing.id);
       const eventIsMine = (event?.assignedUsers || []).includes(ctx.viewerId);
-      const isMine = matterIsMine || eventIsMine;
+      const eventCreated = (event as { created_by?: string } | undefined)?.created_by === ctx.viewerId;
+      const isMine = matterIsMine || eventIsMine || eventCreated;
       if (ctx.scope === "mine" && !isMine) continue;
       const assignedUserIds =
         event?.assignedUsers && event.assignedUsers.length > 0 ? event.assignedUsers : matter.assignedUsers || [];
@@ -353,6 +452,7 @@ export function getCourtDiary(
         timeLabel: hearing.id.startsWith(SYNTHESIZED_HEARING_ID_PREFIX) ? null : timeLabelFor(hearing.date),
         title: hearing.title,
         lastOrderSnippet: snippet,
+        viewerOwnsMatter: matterIsMine,
       });
     }
 
@@ -536,22 +636,378 @@ export function assessNextDate(input: {
   return risks;
 }
 
-/** Latest non-archived endorsement for the matter, by createdAt. */
+/** Latest non-archived endorsement for the matter — by the SITTING date
+ * (the jacket's Date line) when the record carries one, else the save moment.
+ * A backdated insertion therefore never displaces the true last endorsement. */
 export function pickLastEndorsement(notes: NotePage[], matterId: string): NotePage | null {
   const endorsements = notes
     .filter((note) => note.matterId === matterId && note.type === "endorsement" && !note.archivedAt)
-    .sort((left, right) => (right.createdAt || "").localeCompare(left.createdAt || "") || right.id.localeCompare(left.id));
+    .sort((left, right) => endorsementOrderMs(right) - endorsementOrderMs(left) || right.id.localeCompare(left.id));
   return endorsements[0] || null;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ROUND 23 — the dictated-endorsement hygiene + ordering layer (all pure,
+// deterministic — no LLM anywhere in Court Mode; the notes-tab composer keeps
+// its own reviewed Format engine).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Unambiguous spoken filler ONLY — matched on word boundaries so real words
+ * ("sum", "thus", "August", "a") are never touched. One trailing comma and
+ * the following spaces go with the token, so "uh, the court" → "the court". */
+const SPOKEN_FILLER_RE = /\b(?:u+h+|u*m+h*|h+m+|e+r+m*|a+h+|e+h+|m+h+m+)\b[,.]?\s*/gi;
+
+/** A sentence-initial "So" is a spoken false start; a mid-sentence "so"
+ * ("…and so the matter stands adjourned") keeps its meaning and stays. */
+const LEADING_SO_RE = /(^|[\n.!?]\s+)So[,.]?\s+/gi;
+
+/** ROUND 23 (owner spec): strip conversational filler ("uh", "um", "erm",
+ * sentence-initial "so"…) from a dictated/typed endorsement while preserving
+ * every fact, name, date and figure byte-for-byte — nothing is ever invented,
+ * reordered or summarised. Pure, idempotent, and deliberately conservative:
+ * spoken false starts that cannot be told apart from substance (a repeated
+ * half-word) are the lawyer's own edit to make, never a machine guess. */
+export function stripDictationFiller(text: string): string {
+  const source = text ?? "";
+  if (!source.trim()) return source;
+  let out = source.replace(SPOKEN_FILLER_RE, "");
+  out = out.replace(LEADING_SO_RE, "$1");
+  // Tidy only the seams the removals leave behind — never the words.
+  out = out.replace(/[ \t]{2,}/g, " ");
+  out = out.replace(/^[ \t]*,[ \t]*/gm, "");
+  out = out.replace(/[ \t]+([,;:])/g, "$1");
+  return out.replace(/[ \t]+\n/g, "\n").trim();
+}
+
+/** The jacket's sitting date line — `Date: DD/MM/YYYY` (the Nigerian order) —
+ * as a local YYYY-MM-DD key; null when the record carries none (legacy raw
+ * notes). Pure, never throws. */
+export function endorsementSittingDayKey(content: string): string | null {
+  const match = /(?:^|\n)Date:[^\S\n]*(\d{2})\/(\d{2})\/(\d{4})/.exec(content || "");
+  if (!match) return null;
+  const [, day, month, year] = match;
+  return `${year}-${month}-${day}`;
+}
+
+/** The recording counsel a jacket's first Appearances line names — the
+ * honest author fallback for legacy records saved before notes carried an
+ * authorId ("- Ada Uzo for the Claimant" → "Ada Uzo"). Never invented: no
+ * appearance line, no name. */
+export function endorsementCounselOf(content: string): string | null {
+  const match = /(?:^|\n)-\s+([^\n]+?)\s+for the\s/.exec(content || "");
+  return match ? match[1].trim() : null;
+}
+
+/** Chronological order key for an endorsement: the SITTING date when the
+ * jacket records one, else the save moment. Milliseconds, higher = later. */
+export function endorsementOrderMs(note: Pick<NotePage, "content" | "createdAt">): number {
+  const sittingDayKey = endorsementSittingDayKey(note.content || "");
+  if (sittingDayKey) {
+    const [year, month, day] = sittingDayKey.split("-").map(Number);
+    const date = new Date(year, month - 1, day);
+    if (!Number.isNaN(date.getTime())) return date.getTime();
+  }
+  const created = new Date(note.createdAt || "").getTime();
+  return Number.isNaN(created) ? 0 : created;
+}
+
+/** True when the id is a recurrence EXPANSION INSTANCE (`${eventId}_YYYY-MM-DD`,
+ * the calendarUtils convention) — a virtual occurrence, not a stored row.
+ * Raw event ids (uuid / kebab-case) never end in that date suffix. */
+export function isRecurringInstanceId(id: string): boolean {
+  return /_\d{4}-\d{2}-\d{2}$/.test(id || "");
+}
+
+/** How far ahead the court surfaces materialise recurring diary items —
+ * comfortably past the mini-calendar's month navigation and the diary's
+ * 14-day window, well under the 366-occurrence expansion budget. */
+const RECURRING_WINDOW_FORWARD_DAYS = 400;
+const RECURRING_WINDOW_BACK_DAYS = 1;
+
+/** ROUND 23 (parity fix): the main calendar, the dashboard mini-calendar and
+ * Daily Focus all expand recurring events — the Court Mode diary and the
+ * matter date picker did not, so a recurring court item dotted the main
+ * calendar on every occurrence date but never showed in Court Mode. This
+ * keeps every raw event AND adds the expansion instances (unique
+ * `${eventId}_YYYY-MM-DD` ids) inside the window — one shared source for the
+ * diary, the briefing's clash scan and the mini-calendar. */
+export function expandCourtEvents(events: CalendarEvent[], today: string): CalendarEvent[] {
+  const list = events || [];
+  const recurring = list.filter((event) => event.recurrence);
+  if (!recurring.length) return list;
+  const start = dayKeyToDate(offsetDayKey(today, -RECURRING_WINDOW_BACK_DAYS));
+  const end = dayKeyToDate(offsetDayKey(today, RECURRING_WINDOW_FORWARD_DAYS));
+  return [...list.filter((event) => !event.recurrence), ...expandRecurringEvents(recurring, start, end)];
+}
+
+function offsetDayKey(dayKey: string, days: number): string {
+  const date = dayKeyToDate(dayKey);
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ROUND 22 — the structured Nigerian file-jacket endorsement. A dictated or
+// typed ENDORSEMENT is never saved as raw verbatim text: it is mapped
+// deterministically onto the standard court file jacket (Date / Appearances /
+// Endorsement / Next Adjourned Date) from existing schema fields — the
+// matter's parties and representing role, the recording counsel, the legacy
+// opposing-counsel field and the plan's next date. No LLM, no invention:
+// what is not on record prints the standard fallback ("… absent /
+// unrepresented") and the body stays the lawyer's own words, verbatim.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CLAIMANT_SIDE_ROLES = ["Claimant", "Plaintiff", "Applicant", "Petitioner", "Appellant"];
+const DEFENDANT_SIDE_ROLES = ["Defendant", "Respondent", "Co-Defendant"];
+
+/** DD/MM/YYYY (the Nigerian convention) from an ISO instant or YYYY-MM-DD.
+ *  ROUND 54: an ISO instant renders its LAGOS calendar date — the same day
+ *  every other surface keys the sitting to. */
+function toDDMMYYYY(value: string): string {
+  if (!value) return value;
+  const dayKey = lagosDayKeyOf(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey)!;
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+  return value;
+}
+
+export interface EndorsementJacketInput {
+  matter: Matter;
+  /** The counsel on record who appeared and is recording the outcome. */
+  viewerName: string;
+  /** The dictated/typed body — the lawyer's own words. */
+  bodyText: string;
+  /** The save moment (ISO or YYYY-MM-DD) — the jacket's Date line. */
+  nowISO: string;
+  /** The plan's next date — drives the Next Adjourned Date line. */
+  nextDate: OutcomeDraft["nextDate"];
+}
+
+/** The jacket's Appearances lines — deterministic, from the matter's own
+ * fields. `firmRepresentingRole` (set by the matter forms) names our side;
+ * the parties name the other side's role; the legacy opposingCounsel field
+ * names their counsel when the firm recorded it. Nothing is invented — a
+ * side with no counsel on record prints the standard fallback. */
+export function endorsementAppearances(matter: Matter, viewerName: string): string[] {
+  const parties = (matter.parties || []).filter(
+    (party) => party && typeof party.name === "string" && party.name.trim(),
+  );
+  const representingRole = String(
+    (matter as { specialtyData?: { firmRepresentingRole?: unknown } }).specialtyData
+      ?.firmRepresentingRole || "",
+  ).trim();
+  const ourRole = representingRole || "Claimant";
+  const ourSideIsClaimant = !DEFENDANT_SIDE_ROLES.includes(ourRole);
+  const otherSideRoles = ourSideIsClaimant ? DEFENDANT_SIDE_ROLES : CLAIMANT_SIDE_ROLES;
+  const otherRole =
+    parties.find((party) => otherSideRoles.includes(party.role))?.role ||
+    (ourSideIsClaimant ? "Defendant" : "Claimant");
+  const opposingCounsel = (matter.opposingCounsel || "").trim();
+  // Post-polish round (2026-12-16, owner spec): the old fallback ASSUMED the
+  // other side was absent (and said so) whenever no opposing counsel was
+  // recorded — an assumption the record never made. The honest jacket prints
+  // "representation unrecorded": court records never show inferred facts.
+  return [
+    `- ${viewerName || "Counsel"} for the ${ourRole}`,
+    opposingCounsel
+      ? `- ${opposingCounsel} for the ${otherRole}`
+      : `- ${otherRole} — representation unrecorded`,
+  ];
+}
+
+/** The standard file jacket for one endorsement. */
+export function formatEndorsementJacket(input: EndorsementJacketInput): string {
+  // ROUND 23: the dictated/typed body loses only unambiguous spoken filler —
+  // every fact, name, date and figure stays exactly as recorded.
+  const body = stripDictationFiller(input.bodyText).trim() || input.bodyText.trim();
+  const purpose =
+    input.nextDate?.purpose === "Other" && input.nextDate.purposeOther?.trim()
+      ? input.nextDate.purposeOther.trim()
+      : input.nextDate?.purpose;
+  const jacket = [
+    `Date: ${toDDMMYYYY(input.nowISO)}`,
+    "",
+    "Appearances:",
+    ...endorsementAppearances(input.matter, input.viewerName),
+    "",
+    "Endorsement:",
+    body,
+  ];
+  // No next date on record → no line (sine die is the lawyer's call to make
+  // in the body, never invented here).
+  if (input.nextDate?.dateISO) {
+    jacket.push("", `Next Adjourned Date: ${toDDMMYYYY(input.nextDate.dateISO)} — For ${purpose}`);
+  }
+  return jacket.join("\n");
+}
+
+const ENDORSEMENT_BODY_RE = /(?:^|\n)Endorsement:[^\S\n]*\n([\s\S]*?)(?=\n\nNext Adjourned Date:|$)/;
+
+/** The body text of a jacket-formatted endorsement; legacy raw notes come
+ * back unchanged. The diary snippet and the inline editor read THIS — never
+ * the jacket boilerplate. */
+export function endorsementBodyOf(content: string): string {
+  const match = ENDORSEMENT_BODY_RE.exec(content || "");
+  return match ? match[1].trim() : content || "";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ROUND 49 (owner spec 2026-12-03, image_cddce7) — Court Mode intent
+// detection & routing. A dictated/typed Court Mode input that is NOT a
+// courtroom outcome ("check up on when it came up last", "conduct a registry
+// search at the appeals section and commercial division", "obtain the appeal
+// number", status/follow-up notes) is routed as a CASE NOTE (type "user" →
+// the matter's Notes surface), never blindly saved as an Endorsement. Mixed
+// input (outcome + follow-ups) stays an endorsement — the follow-up tasks are
+// already extracted separately as one-tap items (DetectedActionsList). Pure
+// and deterministic: no LLM, no invention.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Follow-up / registry-search / instruction language — the case-note
+ * signals (registry searches, appeal-number hunts, "check up on", prepare,
+ * draft, obtain, follow up). */
+export type CourtNoteIntent = "endorsement" | "case_note";
+
+/** Outcome/proceeding language — the endorsement signals. */
+const ENDORSEMENT_INTENT_RES: RegExp[] = [
+  /adjourn/i,
+  /matter (?:came|comes|did not come) up/i,
+  /struck out/i,
+  /presid(?:e|ed|ing)/i,
+  /appearanc/i,
+  /(?:hearing|matter) (?:was |is )?(?:held|concluded|stood down)/i,
+  /(?:ruling|judgment|judgement) (?:was |is )?(?:delivered|reserved)/i,
+  /evidence (?:was |is )?(?:tendered|adopted|admitted|rejected)/i,
+  /plea (?:was |is )?taken/i,
+  /(?:bail|charge|information) (?:was |is )?(?:read|granted|refused|denied|revoked)/i,
+  /costs?(?: awarded| reserved| followed)?/i,
+  /court (?:sat|rose)/i,
+  /proceed(?:ing|ings) (?:was|were|is|are)/i,
+  /order(?:ed|s)? (?:that|for|the)/i,
+  /stand(?:s|ing)? (?:further )?down/i,
+];
+
+/** Follow-up / registry-search / instruction language — the case-note
+ * signals (registry searches, appeal-number hunts, "check up on", prepare,
+ * draft, obtain, follow up). */
+const CASE_NOTE_INTENT_RES: RegExp[] = [
+  /check(?:ing)? up on/i,
+  /when it came up last/i,
+  /registr(?:y|ies)/i,
+  /appeals? section/i,
+  /commercial (?:division|courts?)/i,
+  /obtain (?:the|a) (?:appeal|suit) number/i,
+  /appeal number/i,
+  /cause (?:book|list)/i,
+  /follow(?:ing)? up/i,
+  /find out/i,
+  /remind(?:er)? me/i,
+  /(?:need|have|must|to) (?:to )?(?:confirm|verify|search|apply|instruct|liaise|enquire|inquire)/i,
+  /prep(?:are|aring)/i,
+  /draft(?:ing)?/i,
+  /file an?d serve/i,
+  /call (?:the )?(?:client|registrar|chambers)/i,
+  /write (?:to|the)/i,
+  /next step/i,
+];
+
+/** Classify a Court Mode capture: `case_note` only when the text carries
+ * follow-up/registry language and NO outcome/proceeding language; anything
+ * with outcome language stays `endorsement` (mixed input keeps the
+ * endorsement + the separately extracted action tasks). */
+export function classifyCourtIntent(text: string): CourtNoteIntent {
+  const source = (text || "").trim();
+  if (!source) return "endorsement";
+  const hasOutcome = ENDORSEMENT_INTENT_RES.some((re) => re.test(source));
+  if (hasOutcome) return "endorsement";
+  const hasFollowUp = CASE_NOTE_INTENT_RES.some((re) => re.test(source));
+  return hasFollowUp ? "case_note" : "endorsement";
+}
+
+/** Format action items as separate hyphen bullet lines (`- item`), one per
+ * line — NEVER run together in a single paragraph. */
+export function formatActionItemsAsBullets(items: string[]): string {
+  return (items || [])
+    .map((item) => (item || "").trim())
+    .filter(Boolean)
+    .map((item) => `- ${item}`)
+    .join("\n");
+}
+
+export interface CaseNoteJacketInput {
+  matter: Matter;
+  /** The counsel recording the note. */
+  viewerName: string;
+  /** The dictated/typed body — the lawyer's own words. */
+  bodyText: string;
+  /** The save moment (ISO or YYYY-MM-DD) — the jacket's Date line. */
+  nowISO: string;
+  /** Extracted action items / tasks — rendered as separate bullet lines. */
+  actionItems?: string[];
+  /** The plan's next date — drives the Next Adjourned Date line. */
+  nextDate: OutcomeDraft["nextDate"];
+}
+
+/**
+ * The structured CASE NOTE jacket — same separated-section discipline as the
+ * endorsement jacket, but labelled for the matter's Notes surface: Date /
+ * Case Notes (the lawyer's own words, filler only stripped) / Action Items
+ * (one bullet per line) / Next Adjourned Date. Vertical spacing between
+ * every section so it scans effortlessly.
+ */
+export function formatCaseNoteJacket(input: CaseNoteJacketInput): string {
+  const body = stripDictationFiller(input.bodyText).trim() || input.bodyText.trim();
+  const purpose =
+    input.nextDate?.purpose === "Other" && input.nextDate.purposeOther?.trim()
+      ? input.nextDate.purposeOther.trim()
+      : input.nextDate?.purpose;
+  const lines = [
+    `Date: ${toDDMMYYYY(input.nowISO)}`,
+    "",
+    "Case Notes:",
+    body,
+  ];
+  if (input.actionItems && input.actionItems.length > 0) {
+    lines.push("", "Action Items:", formatActionItemsAsBullets(input.actionItems));
+  }
+  if (input.nextDate?.dateISO) {
+    lines.push("", `Next Adjourned Date: ${toDDMMYYYY(input.nextDate.dateISO)} — For ${purpose}`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * "Move / Convert to Case Note" (ROUND 49): deterministically relabel a saved
+ * endorsement jacket as a case note — Date kept, Appearances kept, the
+ * "Endorsement:" section becomes "Case Notes:", the Next Adjourned Date line
+ * stays. Nothing is re-written or invented; the words never change.
+ */
+export function caseNoteFromEndorsementJacket(content: string): string {
+  const source = (content || "").trim();
+  if (!source) return source;
+  return source.replace(/(^|\n)Endorsement:[^\S\n]*\n?/g, "$1Case Notes:\n");
 }
 
 export interface OutcomeDraft {
   matterId: string;
   noteType: "endorsement" | "user";
   text: string;
+  /** PHASE C (ALOA audit §10, 2026-12-17) — the sitting-date field: the
+   *  date the court ACTUALLY sat, when counsel records after the fact.
+   *  "" (and undefined on stored drafts) = today — the save moment, the
+   *  pre-Phase-C behaviour, unchanged. */
+  sittingDateISO?: string;
   nextDate: {
+    /** ROUND 21: "" = purpose/time chosen but the date itself not picked
+     * yet (the draft survives without text; see useCourtDrafts). A plan
+     * with an empty dateISO records the note only. */
     dateISO: string;
     timeHHmm: string | null;
     purpose: HearingPurpose;
+    /** Free text when purpose === "Other" (Round 21). */
+    purposeOther?: string;
     source: "detected" | "manual";
   } | null;
   addToDiary: boolean;
@@ -563,18 +1019,36 @@ export interface OutcomePlan {
   /** The exact object passed to addItem('events', ...) — or null. */
   event: Record<string, unknown> | null;
   matterPatch: { nextAdjournedDate: string } | null;
-  skipReasons: ("already_in_diary" | "no_date" | "diary_off" | "matter_date_off")[];
+  skipReasons: ("already_in_diary" | "no_date" | "date_not_set" | "diary_off" | "matter_date_off")[];
 }
 
-/** Mirrors TeamDiscussionTab's private coerceEventType (exact → partial → first). */
+/** Mirrors TeamDiscussionTab's private coerceEventType (exact → partial →
+ * keyword fallbacks → first). Round 21: the new long purposes and the
+ * custom "Other" text fall back through their practice keywords. Vox
+ * provenance round (owner spec 2026-12-03): a court alias canonicalizes to
+ * the firm's "Court Hearing" type when one exists — Court Mode diary events
+ * carry the same one label as every other surface. */
 function coerceCourtEventType(purpose: string, eventTypeNames: string[]): string {
   if (!purpose) return eventTypeNames[0] || "Meeting";
-  const exact = eventTypeNames.find((name) => name.toLowerCase() === purpose.toLowerCase());
-  if (exact) return exact;
+  const needle = purpose.toLowerCase();
+  const exact = eventTypeNames.find((name) => name.toLowerCase() === needle);
+  if (exact) return canonicalEventTypeName(exact, eventTypeNames.map((name) => ({ name })));
+  if (isCourtTypeName(purpose)) {
+    const canonical = canonicalEventTypeName(purpose, eventTypeNames.map((name) => ({ name })));
+    if (canonical !== purpose) return canonical;
+  }
   const partial = eventTypeNames.find(
-    (name) => name.toLowerCase().includes(purpose.toLowerCase()) || purpose.toLowerCase().includes(name.toLowerCase()),
+    (name) => name.toLowerCase().includes(needle) || needle.includes(name.toLowerCase()),
   );
-  return partial || eventTypeNames[0] || "Meeting";
+  if (partial) return canonicalEventTypeName(partial, eventTypeNames.map((name) => ({ name })));
+  const fallbacks = PURPOSE_EVENT_TYPE_FALLBACKS[purpose as HearingPurpose] || [];
+  for (const keyword of fallbacks) {
+    const hit = eventTypeNames.find(
+      (name) => name.toLowerCase().includes(keyword.toLowerCase()),
+    );
+    if (hit) return canonicalEventTypeName(hit, eventTypeNames.map((name) => ({ name })));
+  }
+  return eventTypeNames[0] || "Meeting";
 }
 
 /**
@@ -595,24 +1069,59 @@ export function buildOutcomePlan(
     viewerName: string;
     eventTypeNames: string[];
     nowISO: string;
+    /** PHASE C: the sitting date (YYYY-MM-DD or ""), overriding the save
+     * moment on the jacket's Date line when the record is backdated. */
+    sittingDateISO?: string;
+    /** ROUND 49: extracted action items (DetectedActionsList tasks) — become
+     * separate bullet lines in the case-note jacket. */
+    actionItems?: string[];
   },
 ): OutcomePlan {
   const matter = ctx.matter;
   const text = draft.text.trim();
+  const nextDate = draft.nextDate;
   const isColleaguesMatter =
     (matter.assignedUsers || []).length > 0 && !(matter.assignedUsers || []).includes(ctx.viewerId);
 
+  // ROUND 23 (owner vocabulary): "Endorsement" / "Note" — never "Court
+  // endorsement"; there is no need to say "court" to a lawyer.
   const noteTitle =
-    `${draft.noteType === "endorsement" ? "Court endorsement" : "Court note"} — ${matter.title}` +
+    `${draft.noteType === "endorsement" ? "Endorsement" : "Note"} — ${matter.title}` +
     (isColleaguesMatter ? ` (brief held by ${ctx.viewerName})` : "");
 
-  const note = { matterId: matter.id, title: noteTitle, content: text, type: draft.noteType };
+  // ROUND 22: an ENDORSEMENT saves as the standard Nigerian file jacket —
+  // never raw verbatim text. ROUND 49: a CASE NOTE (noteType "user" — a
+  // registry search / follow-up / status note the classifier routed away
+  // from the Endorsements tab) saves as the equally structured CASE NOTE
+  // jacket, with the extracted action items as separate hyphen bullets and
+  // the same Next Adjourned Date line discipline.
+  const note = {
+    matterId: matter.id,
+    title: noteTitle,
+    content:
+      draft.noteType === "endorsement"
+        ? formatEndorsementJacket({ matter, viewerName: ctx.viewerName, bodyText: text, nowISO: ctx.sittingDateISO || ctx.nowISO, nextDate })
+        : formatCaseNoteJacket({
+            matter,
+            viewerName: ctx.viewerName,
+            bodyText: text,
+            nowISO: ctx.sittingDateISO || ctx.nowISO,
+            actionItems: ctx.actionItems,
+            nextDate,
+          }),
+    type: draft.noteType,
+  };
 
   const skipReasons: OutcomePlan["skipReasons"] = [];
-  const nextDate = draft.nextDate;
 
+  // ROUND 21: a nextDate with an empty dateISO means the purpose (and maybe
+  // time) was chosen but no date — the note still saves, and the matter
+  // stays in "Needs a New Date" (adjourned sine die / awaiting the registry).
   if (!nextDate) {
     return { note, event: null, matterPatch: null, skipReasons: ["no_date"] };
+  }
+  if (!nextDate.dateISO) {
+    return { note, event: null, matterPatch: null, skipReasons: ["date_not_set"] };
   }
 
   // Event — mirrors the TeamDiscussionTab endorsement-to-diary pattern.
@@ -629,19 +1138,39 @@ export function buildOutcomePlan(
     if (duplicate) {
       skipReasons.push("already_in_diary");
     } else {
-      const [year, month, day] = nextDate.dateISO.split("-").map(Number);
-      const [hours, minutes] = nextDate.timeHHmm ? nextDate.timeHHmm.split(":").map(Number) : [9, 0];
-      const start = new Date(year, month - 1, day, hours, minutes, 0, 0);
-      const end = new Date(start.getTime() + 60 * 60 * 1000);
+      // ROUND 54 (unified dates): the diary instant is composed on the
+      // LAGOS wall clock (+01:00) — the same clock time on every device,
+      // zero timezone drift at the write. The untimed default stays the
+      // court convention: 09:00 WAT.
+      const timeHHmm = nextDate.timeHHmm || "09:00";
+      const date = composeLagosEventDate(nextDate.dateISO, timeHHmm);
+      const endDate = new Date(new Date(date).getTime() + 60 * 60 * 1000).toISOString();
       const assignedUsers =
         (matter.assignedUsers || []).length > 0 ? matter.assignedUsers : [ctx.viewerId];
+      // Vox provenance round (owner spec 2026-12-03): the diary event is
+      // MATTER-ANCHORED — "[Matter] — [Purpose]" ("Okoro v. Eze — Hearing"),
+      // never the first line of the endorsement body; the adjournment itself
+      // is stated in the description as the readable line; and the event
+      // carries its Vox provenance (Court Mode dictated the endorsement) so
+      // Event Details can trace it back.
+      const purposeLabel =
+        nextDate.purpose === "Other" && nextDate.purposeOther?.trim()
+          ? nextDate.purposeOther.trim()
+          : nextDate.purpose;
+      const adjournedLine = matterAdjournedLine(nextDate.dateISO, nextDate.timeHHmm);
       event = {
-        title: endorsementTitleFrom(text),
-        description: text,
+        title: matterAnchoredCourtTitle(matter.title, purposeLabel) || endorsementTitleFrom(text),
+        description: adjournedLine ? `${adjournedLine}\n\n${text}` : text,
         matterTitle: matter.title,
-        type: coerceCourtEventType(nextDate.purpose, ctx.eventTypeNames),
-        date: start.toISOString(),
-        endDate: end.toISOString(),
+        // "Other" carries the lawyer's own purpose text (Round 21).
+        type: coerceCourtEventType(
+          nextDate.purpose === "Other" && nextDate.purposeOther?.trim()
+            ? nextDate.purposeOther.trim()
+            : nextDate.purpose,
+          ctx.eventTypeNames,
+        ),
+        date,
+        endDate,
         matterId: matter.id,
         status: "Active",
         createdAt: ctx.nowISO,
@@ -649,6 +1178,14 @@ export function buildOutcomePlan(
         court: matter.court,
         judicialDivision: matter.judicialDivision,
         assignedUsers,
+        // ROUND 48 (CHECK DATES §1): the creator stamp — My-diary ownership
+        // keys on it (the dictating lawyer owns the entry they just took).
+        created_by: ctx.viewerId,
+        // Vox provenance: the dictated endorsement is the transcript.
+        rawTranscript: text,
+        voxSurface: "court_mode",
+        voxMode: "dictate",
+        courtModeEligible: true,
       };
     }
   }
@@ -687,13 +1224,57 @@ export function diaryDayLabel(dayKey: string): string {
   return dayKeyLabel(dayKey);
 }
 
-/** Local YYYY-MM-DD for "now" — the views' single definition of today. */
+/** The LAGOS day key for "now" — the views' single definition of today
+ *  (ROUND 54: anchored to Africa/Lagos, not the device's timezone). */
 export function todayDayKey(): string {
-  return localDateKey(new Date());
+  return lagosToday();
 }
 
 /** The shared court-event rule (one definition) for entry points outside
  *  the diary — e.g. EventDetailModal's "Open in Court Mode". */
 export function isCourtCalendarEvent(event: CalendarEvent): boolean {
   return isCourtEvent(event);
+}
+
+/** ROUND 48 (owner spec 2026-12-03, CHECK DATES §1): the ownership shape a
+ * mini-calendar entry carries for MY-DIARY matching. Extracted so the rule
+ * has ONE tested definition (the views never re-derive it). */
+export interface CalendarEntryOwnership {
+  /** The entry's linked matter ("" when unlinked — e.g. a dictated
+   * arraignment whose matter file is not opened yet). */
+  matterId: string;
+  /** The event's assignees, else the matter's (the attendance rule). */
+  attendeeIds: string[];
+  /** The linked MATTER's assignedUsers — the "responsible for the matter"
+   * rule, independent of the event's own assignees. */
+  matterAssignedIds?: string[];
+  /** The event's creator (created_by) — the "created/dictated by the
+   * viewer" rule. */
+  createdById?: string;
+}
+
+/** ROUND 48 (owner spec 2026-12-03, CHECK DATES §1): does this diary entry
+ *  belong to the viewer for MY DIARY? An entry is the viewer's when ANY of:
+ *    1. they created or dictated it (createdById === viewerId) — the
+ *       on-the-fly entry with no assignees and no matter file;
+ *    2. they are an assignee / attendee (attendeeIds includes viewerId);
+ *    3. the entry belongs to a matter the viewer is responsible for
+ *       (matterAssignedIds includes viewerId) — even when the event's own
+ *       assignees name other counsel.
+ *  The OPEN matter's own dates additionally always show in both scopes
+ *  (the briefing calendar answers "what dates does THIS file carry next"
+ *  before the ownership question). This mirrors getCourtDiary's matter
+ *  engine (matterIsMine || anyHearingMine || anyCreatedMine) for entries
+ *  that have no matter at all. */
+export function calendarEntryBelongsToViewer(
+  entry: CalendarEntryOwnership,
+  viewerId: string,
+  matterId: string,
+): boolean {
+  return (
+    entry.matterId === matterId ||
+    entry.createdById === viewerId ||
+    entry.attendeeIds.includes(viewerId) ||
+    (entry.matterAssignedIds ?? []).includes(viewerId)
+  );
 }

@@ -44,6 +44,7 @@ import { action, query, mutation, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
+import { callerIdAliases } from "./matterVisibility";
 import { canUseVox, effectiveFirmPlan } from "./tierLimits";
 import { QUALITY_MODEL } from "./aiModels";
 import {
@@ -773,6 +774,7 @@ export const finalizeSession = action({
           ? (
               await ctx.runQuery(internal.voxSessionsInternal.listFirmMattersForVoxInternal, {
                 firmId: auth.firmId,
+                callerAliases: [...callerIdAliases(auth.user)],
               })
             ).find((m: any) => m.id === row.matterId)?.title ?? null
           : null;
@@ -861,6 +863,7 @@ export const finalizeSession = action({
         const matters: any[] = row.matterId
           ? await ctx.runQuery(internal.voxSessionsInternal.listFirmMattersForVoxInternal, {
               firmId: auth.firmId,
+              callerAliases: [...callerIdAliases(auth.user)],
             })
           : [];
         const matterTitle = row.matterId
@@ -981,6 +984,7 @@ export const generateFollowUpDraft = action({
     const matters: any[] = row.matterId
       ? await ctx.runQuery(internal.voxSessionsInternal.listFirmMattersForVoxInternal, {
           firmId: auth.firmId,
+          callerAliases: [...callerIdAliases(auth.user)],
         })
       : [];
     const matterTitle = row.matterId ? matters.find((m: any) => m.id === row.matterId)?.title ?? null : null;

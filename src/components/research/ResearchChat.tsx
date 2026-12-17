@@ -12,6 +12,8 @@ import { useUI } from '../../contexts/UIContext';
 import { sanitize } from '../../utils/sanitization';
 import { useProduct } from '../../contexts/ProductContext';
 import { getAssistantName } from '../../utils/assistantIdentity';
+import { useStreamingVox } from '../../hooks/useStreamingVox';
+import { VoxTrigger } from '../vox/VoxTrigger';
 
 interface ResearchChatProps {
     messages: ResearchMessage[];
@@ -159,6 +161,29 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
     const { isProperty } = useProduct();
     const [input, setInput] = useState('');
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    // The live query mirrored in a ref — the Vox engine reads the field at
+    // start/stop time through it (never a stale closure).
+    const inputRef = useRef(input);
+    useEffect(() => { inputRef.current = input; }, [input]);
+
+    // ── ALOA VOX in the research dock (ROUND 42): dictate the research
+    //    question — the words stream into the query bar live, and on Stop
+    //    the research pass distills them into one crisp, high-precision
+    //    legal search query (Nigerian statutory / procedural / case-law
+    //    terms preserved verbatim). NEVER auto-sends: Enter stays the
+    //    user's trigger, so every query is reviewed first. An existing
+    //    rough query can also be reformatted in place.
+    const researchVox = useStreamingVox({
+        surface: 'research',
+        entityContext: [
+            { key: 'Research notebook', value: notebookId },
+            { key: 'Selected sources', value: String(selectedSourceIds.length) },
+        ],
+        getText: () => inputRef.current,
+        onText: (text) => setInput(text),
+        onError: (message, opts) => addToast(message, opts),
+    });
 
     // ─── Prompt-First Research Pipeline ──────────────────────────────
     // When the component mounts (or when prefillQuery changes), populate
@@ -359,6 +384,13 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                             value={input}
                             onChange={setInput}
                             onSend={handleSend}
+                            leadingSlot={
+                                <VoxTrigger
+                                    vox={researchVox}
+                                    ariaLabelPrefix="Research query"
+                                    reformatAvailable={!!input.trim()}
+                                />
+                            }
                             placeholder={isAiThinking
                                 ? "AI is analyzing..."
                                 : prefillQuery && hasAppliedPrefill

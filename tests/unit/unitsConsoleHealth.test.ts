@@ -14,6 +14,17 @@ import { describe, it, expect } from 'vitest';
 import { deriveUnitHealth, arrearsTokens, compareUnitsByAttention } from '../../src/components/details/units/useUnitHealth';
 import type { Property } from '../../src/types';
 
+// Month-boundary-proof fixtures (2026-12-01 flake): the "fresh, complete"
+// baseline must always describe the CURRENT month — a hard-coded November
+// lease turns one-cycle-behind (watch) the moment the calendar rolls over.
+const TODAY = new Date();
+const Y = TODAY.getFullYear();
+const M = TODAY.getMonth();
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const MONTH_START = iso(new Date(Y, M, 1));
+const MONTH_END = iso(new Date(Y, M + 1, 0));
+const NEXT_YEAR_SAME_MONTH_END = iso(new Date(Y + 1, M + 1, 0));
+
 const baseProperty = { id: 'p1', address: 'No. 20 Westsyde Drive, Ogombo, Ajah' } as unknown as Property;
 const ACTIVE_LEDGER = { resolved: true, active: { tenantName: 'Mr. Chigozie' }, total: 1 };
 
@@ -27,12 +38,12 @@ const mkUnit = (overrides: Record<string, any> = {}): Property => ({
         tenantPhone: '08031234567',
         rentAmount: 250_000,
         rentFrequency: 'Monthly',
-        leaseStart: '2026-11-01',
-        leaseEnd: '2027-10-31',
+        leaseStart: MONTH_START,
+        leaseEnd: NEXT_YEAR_SAME_MONTH_END,
         serviceChargeAmount: 0, // no SC stream on the baseline unit
     },
     rentPaymentHistory: [
-        { amount: 250_000, paidDate: '2026-11-02', status: 'paid', periodStart: '2026-11-01', periodEnd: '2026-11-30' },
+        { amount: 250_000, paidDate: iso(new Date(Y, M, 2)), status: 'paid', periodStart: MONTH_START, periodEnd: MONTH_END },
     ],
     ...overrides,
 } as unknown as Property);
@@ -72,14 +83,14 @@ describe('Unit Health rubric (deriveUnitHealth)', () => {
     });
 
     it('occupied without tier-1 records (no tenant name or lease end) is ACTION', () => {
-        const h = healthy(mkUnit({ rentalDetails: { unitName: 'Unit 3', rentAmount: 100, rentFrequency: 'Monthly', leaseStart: '2026-11-01', leaseEnd: '2027-10-31' } }));
+        const h = healthy(mkUnit({ rentalDetails: { unitName: 'Unit 3', rentAmount: 100, rentFrequency: 'Monthly', leaseStart: MONTH_START, leaseEnd: NEXT_YEAR_SAME_MONTH_END } }));
         expect(h.level).toBe('action');
         expect(h.reasons.some(r => r.includes('records incomplete'))).toBe(true);
     });
 
     it('a quit notice served is ACTION', () => {
         const tracker = { quitNoticeStatus: 'served', quitNoticeServedDate: Date.now() - 86_400_000, sevenDayNoticeStatus: 'none' };
-        const h = healthy(mkUnit({ rentalDetails: { unitName: 'U', tenantName: 'C', tenantPhone: '080', rentAmount: 100, rentFrequency: 'Monthly', leaseStart: '2026-11-01', leaseEnd: '2027-10-31', evictionTracker: tracker } }));
+        const h = healthy(mkUnit({ rentalDetails: { unitName: 'U', tenantName: 'C', tenantPhone: '080', rentAmount: 100, rentFrequency: 'Monthly', leaseStart: MONTH_START, leaseEnd: NEXT_YEAR_SAME_MONTH_END, evictionTracker: tracker } }));
         expect(h.level).toBe('action');
         expect(h.reasons.some(r => r.includes('Quit notice served'))).toBe(true);
     });

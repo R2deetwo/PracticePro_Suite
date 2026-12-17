@@ -14,9 +14,10 @@
  */
 
 import React from 'react';
-import { useQuery } from 'convex/react';
+import { useQuery, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useFounderAuth } from '../FounderContexts';
+import { useUI } from '../../contexts/UIContext';
 
 const CARD = 'bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm overflow-hidden';
 
@@ -42,10 +43,32 @@ function timeAgoLabel(ts: number): string {
 
 export const SystemStatus: React.FC = () => {
     const { currentUser, bearerToken } = useFounderAuth();
+    const { addToast } = useUI();
     const tokenIdentifier = currentUser?.email || '';
     const [expandedId, setExpandedId] = React.useState<string | null>(null);
+    const [runningBackup, setRunningBackup] = React.useState(false);
     const result = useQuery(api.founderMetrics.getSystemErrors,
         tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
+    const backupDiag = useQuery(api.backups.getBackupDiagnostics,
+        tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
+    const triggerBackupNow = useAction(api.backups.runManualBackupNow);
+
+    const handleRunBackupNow = async () => {
+        if (!tokenIdentifier || !bearerToken || runningBackup) return;
+        setRunningBackup(true);
+        try {
+            const res: any = await triggerBackupNow({ tokenIdentifier, sessionToken: bearerToken ?? undefined });
+            if (res?.success) {
+                addToast('Manual backup completed and uploaded.', { type: 'success' });
+            } else {
+                addToast(`Backup finished with issues: ${res?.reason || res?.targets?.github?.error || res?.targets?.telegram?.error || 'Check target credentials'}`, { type: 'error', duration: 8000 });
+            }
+        } catch (err: any) {
+            addToast(err?.message || 'Backup trigger failed.', { type: 'error' });
+        } finally {
+            setRunningBackup(false);
+        }
+    };
 
     const isLoading = result === undefined;
     const errors: any[] = (result as any)?.errors ?? [];
@@ -64,7 +87,42 @@ export const SystemStatus: React.FC = () => {
                 </p>
             </div>
 
-            <div className="px-4 sm:px-6 lg:px-8">
+            <div className="px-4 sm:px-6 lg:px-8 space-y-4">
+                {/* ─── Nightly Backup Diagnostics & Manual Trigger ─── */}
+                <div className={CARD}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Nightly Backups</h3>
+                            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                                {backupDiag === undefined
+                                    ? 'Checking backup status…'
+                                    : backupDiag.lastSuccessfulBackupAt
+                                    ? `Last successful backup: ${new Date(backupDiag.lastSuccessfulBackupAt).toLocaleString()} (${((backupDiag.latestSizeBytes || 0) / 1024).toFixed(1)} KB)`
+                                    : 'No successful backup recorded yet.'}
+                            </p>
+                            {backupDiag && (
+                                <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-1">
+                                    Targets: GitHub ({backupDiag.configuredTargets.github ? 'configured' : 'not set'}) · Telegram ({backupDiag.configuredTargets.telegram ? 'configured' : 'not set'})
+                                    {backupDiag.lastRunAt ? ` · Last run: ${new Date(backupDiag.lastRunAt).toLocaleString()}` : ''}
+                                </p>
+                            )}
+                            {backupDiag?.lastError && (
+                                <p className="text-xs text-rose-600 dark:text-rose-400 mt-1.5 font-medium">
+                                    Latest error: {backupDiag.lastError}
+                                </p>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleRunBackupNow}
+                            disabled={runningBackup}
+                            className="px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-xs font-bold transition-colors flex-shrink-0"
+                        >
+                            {runningBackup ? 'Running Backup…' : 'Run Backup Now'}
+                        </button>
+                    </div>
+                </div>
+
                 {isLoading ? (
                     <div className={CARD}>
                         <div className="text-center py-8">

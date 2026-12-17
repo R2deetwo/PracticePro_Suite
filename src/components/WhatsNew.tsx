@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useIsProperty } from '../contexts/ProductContext';
 
-import { Z_CLASS } from '../overlays/constants';
+import { Z_CLASS, Z_TIERS } from '../overlays/constants';
 // ─── GLASSMORPHIC ICON SET ──────────────────────────────────────────────────
 // A consistent icon vocabulary tied to app sections.
 // Each icon uses a glassmorphic pill wrapper so they match the card aesthetic.
@@ -156,6 +156,41 @@ export const FEATURE_ICONS: Record<string, React.FC> = {
 // - Each feature bullet should be 1-2 sentences max
 // - Don't overwhelm users — 3-5 bullets is the sweet spot
 export const CHANGELOG: ChangelogEntry[] = [
+    {
+        // 2026-12-16 (owner direction): the Estate Operations page was rebuilt
+        // after the owner found it unreadable — four cards of explanation sat
+        // above the work. The checklists now come first, they are tickable per
+        // period, and the reference material sits below them, collapsed.
+        id: 'v1.24.0',
+        version: '1.24.0',
+        date: '2026-12-16',
+        title: 'Estate Operations, Rebuilt Around The Work',
+        description: 'The operations page now opens on the duties themselves — tickable per week, month, quarter and year — with the reference material moved below the work and rewritten in plain language.',
+        features: [
+            { icon: 'calendar', label: 'The Work Comes First', text: 'No more explanation wall at the top of the page. You land on this week\'s checks, then the month, the quarter and the year — each with a progress bar showing what is left.', productScope: 'atrium' },
+            { icon: 'bolt', label: 'Tick It Off, It Resets Itself', text: 'Every checklist item is tickable. A tick counts for the current period only, so Monday\'s work clears when the next week starts — no stale ticks, nothing to reset by hand.', productScope: 'atrium' },
+            { icon: 'shield', label: 'Plain Words, Same Duties', text: '"Who runs this estate" replaces the operating-model essay, and the duties read the way an estate manager speaks. The PM, FM and security reference is still there — one tap away, below the work.', productScope: 'atrium' },
+        ],
+    },
+    {
+        // 2026-12-15 (owner brief): research notes polish, the Atrium
+        // operations cadence workspace, the PWA identity fix, hover-reveal
+        // row actions, the Units tab declutter, and the 90-day gate-log
+        // retention model.
+        id: 'v1.23.0',
+        version: '1.23.0',
+        date: '2026-12-15',
+        title: 'Estate Operations, Calm Lists & A Stable Install Identity',
+        description: 'A unified PM/FM/CSO operations workspace with role lenses and cadence checklists, notes that save fast and never vanish, quieter lists with hover-reveal actions, a decluttered Units tab, and PWA installs that stop asking you to review logos.',
+        features: [
+            { icon: 'calendar', label: 'Estate Operations (PM · FM · CSO)', text: 'One unified workspace — never separate PM and FM pages. Lens pills (All/PM/FM/Shared) default to your operational role; per-estate shared-peer or merged operating model; weekly→annual cadence checklists whose every item creates a real task; the CSO security reporting line; and honest notification-routing guidance.', productScope: 'atrium' },
+            { icon: 'pen', label: 'Notes That Behave', text: 'Save to Note says Save Note (never "Archive"), finishes fast with a real loading state, and can never hang. Single-page notebooks open directly in the editor; the Pages column collapses for full-width reading; orphaned sub-pages are rescued so nothing goes invisible.', productScope: 'vega' },
+            { icon: 'theme', label: 'Quieter Lists, Hover-Reveal Actions', text: 'Row actions on matter and property cards hide at rest and appear on hover or keyboard focus (touch devices always show them). The property card\'s Expired chip now jumps straight to expired units in the Units tab — filtered, highlighted, with a "more expired below" pointer.', productScope: 'atrium' },
+            { icon: 'portal', label: 'A Decluttered Units Tab', text: 'The filter pill row is gone: search (press /), Group, Console/Cards and a prominent + Add Unit stay; every secondary filter moved into a three-dots menu with a count badge. Search now covers status and lease terms, and a zero-result search keeps the console on screen instead of blanking it.', productScope: 'atrium' },
+            { icon: 'shield', label: '90-Day Gate Log Retention', text: 'Security and gatehouse logs are retained for 90 days by default (30–180 per estate), purged on schedule with audit rows — and residents can clear their own pass-history view without ever touching the estate\'s security record. NDPA 2023 storage-limitation posture, documented in the Privacy Policy.', productScope: 'atrium' },
+            { icon: 'bolt', label: 'PWA Installs Stop Churning', text: 'Each surface (PracticePro, Komplete, Residents\'/Clients\' Portal) installs under its own stable identity — switching workspaces or themes inside the app no longer triggers Chrome\'s "Review logo and name updates" dialog. Update checks and What\'s New keep everyone current on web and APK.', productScope: 'vega' },
+        ],
+    },
     {
         id: 'v1.22.0',
         version: '1.22.0',
@@ -448,7 +483,7 @@ const markSeen = (id: string) => localStorage.setItem(STORAGE_KEY, id);
 // ─── STYLES ──────────────────────────────────────────────────────────────────
 const S = {
     backdrop: {
-        position: 'fixed' as const, inset: 0, zIndex: 9999,
+        position: 'fixed' as const, inset: 0, zIndex: Z_TIERS.refreshBanner,
         background: 'rgba(0,0,0,0.55)',
         backdropFilter: 'blur(6px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -659,10 +694,13 @@ const WhatsNew: React.FC = () => {
     return (
         <>
             {/* Dismissible floater pill — bottom-LEFT to avoid obscuring the
-                ALOA/ARIA FAB which lives at bottom-right. */}
+                ALOA/ARIA FAB which lives at bottom-right. whatsNew tier
+                (z-2900): below every modal — never covers the document
+                preview overlay's thumbnail strip (owner finding
+                2026-12-12); it re-emerges once the overlay closes. */}
             {showFloater && unseenEntry && (
                 <div
-                    className={`fixed bottom-20 md:bottom-6 left-4 ${Z_CLASS.toastSub} animate-in fade-in slide-in-from-bottom-4 duration-500`}
+                    className={`fixed bottom-20 md:bottom-6 left-4 ${Z_CLASS.whatsNew} animate-in fade-in slide-in-from-bottom-4 duration-500`}
                 >
                     <div className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-full shadow-2xl pl-4 pr-2 py-2 border border-indigo-400/30">
                         <button

@@ -4,9 +4,14 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
-import { AutomationMessageType } from '../../types';
+import { AutomationMessageType, Invoice } from '../../types';
 import { useTerminology, useIsLegal, useIsUnified } from '../../contexts/ProductContext';
 import { Button } from '../ui/Button';
+import { useConfirm } from '../ui/ConfirmDialog';
+// ATR-13: the ONE outstanding-balance contract (V2 financial truth) — the
+// bulk reminder targets tenants with real arrears, not every phone on file.
+import { invoiceOutstanding } from '../../utils/invoiceFinancials';
+import { useFinanceState } from '../../contexts/FinanceContext';
 import { ComposeModal } from './ComposeModal';
 import { buildMessage } from '../../utils/messageTemplates';
 import { resolveTemplateFor, buildVarsForOrder, FirmTemplateMapping } from '../../utils/deliveryErrors';
@@ -108,6 +113,39 @@ const AutomationCenter: React.FC = () => {
   ) as FirmTemplateMapping[] | undefined;
 
   const [showCompose, setShowCompose] = useState(false);
+
+  // ── ATR-13: tenant ARREARS map (audit fix, 2026-12-11) ────────────────────
+  // The bulk reminders used to target EVERY tenant with a phone/email,
+  // including residents who are fully paid — burning WhatsApp quota and
+  // damaging trust. Outstanding now comes from the ONE invoice contract
+  // (invoiceOutstanding) matched through the tenant contact link
+  // (rentalDetails.tenantContactId, falling back to the property's
+  // contactId). A tenant with no invoices at all is NOT in arrears and is
+  // skipped — an absent invoice is not a debt.
+  const { financeState } = useFinanceState();
+  const invoices = financeState.invoices;
+  const { confirm, ConfirmDialog } = useConfirm();
+  const arrearsByProperty = useMemo(() => {
+    const map = new Map<string, { outstanding: number; invoiceCount: number }>();
+    const byContact = new Map<string, Invoice[]>();
+    for (const inv of invoices || []) {
+      // Reversed/Void rows carry no debt; Draft rows are not yet demands.
+      if (inv.status === 'Paid' || inv.status === 'Void' || inv.status === 'Reversed' || inv.status === 'Draft') continue;
+      const contactKey = String(inv.client?.id || '').trim();
+      if (!contactKey) continue;
+      const list = byContact.get(contactKey) || [];
+      list.push(inv);
+      byContact.set(contactKey, list);
+    }
+    for (const p of coreState.properties || []) {
+      const tenantContactId = String(p.rentalDetails?.tenantContactId || p.contactId || '').trim();
+      if (!tenantContactId) continue;
+      const tenantInvoices = byContact.get(tenantContactId) || [];
+      const outstanding = tenantInvoices.reduce((sum: number, inv: Invoice) => sum + invoiceOutstanding(inv), 0);
+      if (outstanding > 0) map.set(p.id, { outstanding, invoiceCount: tenantInvoices.length });
+    }
+    return map;
+  }, [invoices, coreState.properties]);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [templates, setTemplates] = useState<Record<string, string>>(coreState.firmDetails?.automationSettings?.automationTemplates || {});
@@ -155,8 +193,22 @@ const AutomationCenter: React.FC = () => {
   }, [logs]);
 
   const handleBulkRentReminder = async () => {
-    const props = (coreState.properties || []).filter(p => p.rentalDetails?.tenantPhone);
-    if (props.length === 0) { addToast(`No occupied ${terminology.matter.toLowerCase() === 'property' ? 'properties' : terminology.matter.toLowerCase() + 's'} with phone numbers found`, { type: 'error' }); return; }
+    const occupied = (coreState.properties || []).filter(p => p.rentalDetails?.tenantPhone);
+    // ATR-13 (audit fix): only tenants with REAL arrears get a reminder —
+    // residents who are fully paid (or have no outstanding invoices at all)
+    // are skipped, so the firm's WhatsApp quota is spent on actual debts and
+    // no paid-up resident ever receives an embarrassing "you owe" message.
+    const props = occupied.filter(p => (arrearsByProperty.get(p.id)?.outstanding || 0) > 0);
+    const skippedPaid = occupied.length - props.length;
+    if (props.length === 0) {
+      addToast(
+        occupied.length === 0
+          ? `No occupied ${terminology.matter.toLowerCase() === 'property' ? 'properties' : terminology.matter.toLowerCase() + 's'} with phone numbers found`
+          : 'No tenant is in rent arrears right now — every occupied unit with a phone number is fully paid. No reminders sent.',
+        { type: 'error' },
+      );
+      return;
+    }
     // Resolve the firm's CONFIGURED rent-reminder template (name, language
     // chain, variable order) — falls back to the legacy default only when
     // nothing is configured.
@@ -165,6 +217,18 @@ const AutomationCenter: React.FC = () => {
       addToast('No WhatsApp template mapped for rent reminders yet — open Settings → Communications → WhatsApp Templates to sync and map your approved template.', { type: 'error' });
       return;
     }
+    // ATR-13: explicit confirmation before a bulk send — the dialog states
+    // exactly who will be messaged (arrears tenants only), the total being
+    // demanded, and how many paid-up tenants are excluded.
+    const totalArrears = props.reduce((sum, p) => sum + (arrearsByProperty.get(p.id)?.outstanding || 0), 0);
+    const okToSend = await confirm({
+      title: `Send ${props.length} WhatsApp rent reminder${props.length === 1 ? '' : 's'}?`,
+      message: `Only tenants with outstanding rent receive a reminder — ${props.length} of ${occupied.length} occupied unit${occupied.length === 1 ? '' : 's'}${skippedPaid > 0 ? ` (${skippedPaid} fully paid — excluded)` : ''}. Combined arrears: ₦${totalArrears.toLocaleString('en-NG')}.`,
+      confirmLabel: 'Send reminders',
+      cancelLabel: 'Cancel',
+      context: props.slice(0, 5).map(p => `${p.rentalDetails?.tenantName || 'Resident'} — ${p.address} (₦${(arrearsByProperty.get(p.id)?.outstanding || 0).toLocaleString('en-NG')})`).join('\n') + (props.length > 5 ? `\n… and ${props.length - 5} more` : ''),
+    });
+    if (!okToSend) return;
     addToast(`Sending ${Math.min(props.length, 20)} reminder(s) via template "${tpl.name}"…`, { type: 'info' });
     let sent = 0, failed = 0;
     for (const p of props.slice(0, 20)) {
@@ -215,10 +279,19 @@ const AutomationCenter: React.FC = () => {
   // The WhatsApp-free reminder channel while Chakra is billing-gated:
   // same message builder, same honest status logging — delivered by Brevo
   // to every occupied property with a tenant email on file.
+  // ATR-13: the email channel honours the same arrears filter — fully-paid
+  // residents are never reminded, via email either.
   const handleBulkEmailReminder = async () => {
-    const props = (coreState.properties || []).filter(p => (p.rentalDetails?.tenantEmail || '').trim());
+    const occupied = (coreState.properties || []).filter(p => (p.rentalDetails?.tenantEmail || '').trim());
+    const props = occupied.filter(p => (arrearsByProperty.get(p.id)?.outstanding || 0) > 0);
+    const skippedPaid = occupied.length - props.length;
     if (props.length === 0) {
-      addToast(`No occupied ${terminology.matter.toLowerCase() === 'property' ? 'properties' : terminology.matter.toLowerCase() + 's'} with tenant emails found — add tenant emails on the Units tab.`, { type: 'error' });
+      addToast(
+        occupied.length === 0
+          ? `No occupied ${terminology.matter.toLowerCase() === 'property' ? 'properties' : terminology.matter.toLowerCase() + 's'} with tenant emails found — add tenant emails on the Units tab.`
+          : 'No tenant is in rent arrears right now — every occupied unit with an email on file is fully paid. No reminders sent.',
+        { type: 'error' },
+      );
       return;
     }
     const firmName = coreState.firmDetails?.name || 'PracticePro';
@@ -453,6 +526,8 @@ const AutomationCenter: React.FC = () => {
       </div>
 
       {showCompose && <ComposeModal firmId={firmId} onClose={() => setShowCompose(false)} onToast={(msg) => addToast(msg, { type: msg.includes('Error') || msg.includes('Failed') ? 'error' : 'success' })} />}
+      {/* ATR-13: the bulk-send confirmation dialog (arrears-only targeting). */}
+      {ConfirmDialog}
       
       {showTemplates && (
         <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col animate-slide-in-right">

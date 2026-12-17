@@ -432,14 +432,24 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
         if (!verification || !identifier || !propertyId) return; // ROUND A (C8): check-in carries the typed identifier (possession proof)
         const asPin = looksLikePin(identifier);
         try {
-            await checkIn({
+            const res: any = await checkIn({
                 tokenCode: asPin ? identifier : undefined,
                 passRef: asPin ? undefined : identifier,
                 propertyId,
                 gatekeeperName: station ? station.stationName : (gatekeeperName || 'Gatekeeper'),
                 stationToken: station?.stationToken,
             });
-            setVerification({ ...verification, valid: false, reason: 'checked_in', message: `${verification.visitorName} checked in successfully.` });
+            // IDEMPOTENT GATE (owner report 2026-12-08): a re-scan of an
+            // already-used pass is a CONFIRMATION, not an error — the visit
+            // must never appear twice in the gate log.
+            if (res?.alreadyCheckedIn) {
+                const at = res.checkedInAt
+                    ? new Date(res.checkedInAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+                    : 'earlier';
+                setVerification({ ...verification, valid: false, reason: 'checked_in', message: `${res.visitorName || verification.visitorName} was already checked in at ${at} — no duplicate entry created.` });
+            } else {
+                setVerification({ ...verification, valid: false, reason: 'checked_in', message: `${verification.visitorName} checked in successfully.` });
+            }
             setIdentifier('');
             refreshLogs();
             inputRef.current?.focus();
@@ -735,6 +745,11 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
                                         <UserIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                                         <span className="font-bold text-slate-900 dark:text-white">{verification.visitorName}</span>
                                         {verification.passCategory === 'staff' && <StaffChip staffRole={verification.staffRole} />}
+                                        {(verification as any).visitType === 'business' && verification.passCategory !== 'staff' && (
+                                            <span className="text-3xs px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 font-bold">
+                                                Business / Delivery — tight window
+                                            </span>
+                                        )}
                                     </div>
                                     {verification.unitName && (
                                         <div className="flex items-center gap-2 text-sm">
@@ -810,6 +825,18 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
                                         <p className="text-sm text-rose-600 dark:text-rose-500">{verification.message}</p>
                                     </div>
                                 </div>
+                                {/* Unified Pass (2026-12-15): a Business / Delivery
+                                    visitor still on site past the pass window gets an
+                                    explicit overstayed warning — the guard sees the
+                                    tight window was exceeded, not just "already inside". */}
+                                {verification.reason === 'already_inside' && (verification as any).visitType === 'business' && typeof (verification as any).expiresAt === 'number' && Date.now() > (verification as any).expiresAt && (
+                                    <div className="mt-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700/60">
+                                        <p className="text-2xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-0.5">Overstayed — business window closed</p>
+                                        <p className="text-sm text-slate-700 dark:text-zinc-300">
+                                            This delivery pass expired at {new Date((verification as any).expiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} and the visitor has not checked out. Contact the host or record a denial.
+                                        </p>
+                                    </div>
+                                )}
                                 {/* §3: record the denial — one tap + one reason */}
                                 {verification.reason !== 'checked_in' && (
                                     <Button

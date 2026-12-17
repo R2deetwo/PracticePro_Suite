@@ -18,6 +18,8 @@ import {
   CPR_WINDOWS,
   computeServiceDeadlines,
   courtJurisdictionProfile,
+  isCriminalProcess,
+  CRIMINAL_NEXT_STEPS,
 } from "../../src/legal/cprWindows";
 
 describe("the CPR windows registry — verified entries only", () => {
@@ -159,5 +161,54 @@ describe("the honesty rule — no verified window, no guess", () => {
     expect(courtJurisdictionProfile("Federal High Court").key).toBe("federal_high_court");
     expect(courtJurisdictionProfile("Court of Appeal").key).toBe("court_of_appeal");
     expect(courtJurisdictionProfile("High Court of Kano State").key).toBe("default");
+  });
+});
+
+// ── ROUND 55 (owner spec Chunk 4): process-aware filing tracking —
+// criminal instruments start NO civil response clock; the civil windows
+// keep firing for civil instruments.
+describe("criminal processes never start a civil filing clock", () => {
+  it("isCriminalProcess recognises the criminal instruments", () => {
+    expect(isCriminalProcess("Charge Sheet")).toBe(true);
+    expect(isCriminalProcess("charge sheet")).toBe(true);
+    expect(isCriminalProcess("First Information Report")).toBe(true);
+    expect(isCriminalProcess("FIR")).toBe(true);
+    expect(isCriminalProcess("Criminal arraignment")).toBe(true);
+    expect(isCriminalProcess("Writ of Summons")).toBe(false);
+    expect(isCriminalProcess("Originating Summons")).toBe(false);
+    expect(isCriminalProcess("")).toBe(false);
+    expect(isCriminalProcess(undefined)).toBe(false);
+  });
+
+  it("a served Charge Sheet computes ZERO deadlines — even in a covered court", () => {
+    const lagosWrit = computeServiceDeadlines({
+      court: "High Court of Lagos State",
+      fromDate: "2026-12-01",
+    });
+    expect(lagosWrit.length).toBeGreaterThan(0);
+    const lagosCharge = computeServiceDeadlines({
+      court: "High Court of Lagos State",
+      fromDate: "2026-12-01",
+      originatingProcess: "Charge Sheet",
+    });
+    expect(lagosCharge).toEqual([]);
+  });
+
+  it("a served Writ of Summons is unaffected by the process-awareness pass", () => {
+    const writ = computeServiceDeadlines({
+      court: "High Court of Lagos State",
+      fromDate: "2026-12-01",
+      originatingProcess: "Writ of Summons",
+    });
+    expect(writ.length).toBeGreaterThan(0);
+    expect(writ[0].window.citation).toContain("Order 17 Rule 1(2)");
+  });
+
+  it("the criminal subsequent steps carry no fabricated deadlines", () => {
+    expect(CRIMINAL_NEXT_STEPS.length).toBeGreaterThan(2);
+    const joined = CRIMINAL_NEXT_STEPS.join(" ").toLowerCase();
+    expect(joined).toContain("arraignment");
+    expect(joined).toContain("bail");
+    expect(joined).not.toMatch(/\d+\s*days under/);
   });
 });

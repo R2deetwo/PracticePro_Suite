@@ -13,7 +13,7 @@ import { ChatIcon } from './shared';
 // discoverable instead of hidden, so residents know it exists.
 // Also provides a "Request Manager to Enable Sentry Pass" button that dispatches
 // an automated request message to the property manager.
-export const VisitorDisabledState: React.FC<{ onRequestEnable?: () => void; isRequesting?: boolean }> = ({ onRequestEnable, isRequesting }) => (
+export const VisitorDisabledState: React.FC<{ onRequestEnable?: () => void; isRequesting?: boolean; entitlementNote?: string }> = ({ onRequestEnable, isRequesting, entitlementNote }) => (
   <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
     <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-zinc-800 flex items-center justify-center mb-4">
       <VisitorIcon className="w-8 h-8 text-slate-400 dark:text-zinc-500" />
@@ -25,11 +25,10 @@ export const VisitorDisabledState: React.FC<{ onRequestEnable?: () => void; isRe
     </p>
     <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 rounded-lg p-4 max-w-sm mb-4">
       <p className="text-xs font-bold text-amber-700 dark:text-amber-400 mb-1">
-        Feature Not Yet Active
+        {entitlementNote ? 'Sentry Pass Access' : 'Feature Not Yet Active'}
       </p>
       <p className="text-xs text-amber-600 dark:text-amber-500">
-        Your property manager hasn't enabled visitor access codes yet. Use the
-        button below to send an automated request.
+        {entitlementNote || "Your property manager hasn't enabled visitor access codes yet. Use the button below to send an automated request."}
       </p>
     </div>
     {onRequestEnable && (

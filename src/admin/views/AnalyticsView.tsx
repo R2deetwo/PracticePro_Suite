@@ -18,6 +18,7 @@ import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useFounderAuth } from '../FounderContexts';
 import NairaSymbol from '../../components/NairaSymbol';
+import Tooltip from '../../components/Tooltip';
 
 const CARD = 'bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm';
 const LABEL = 'text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest';
@@ -154,16 +155,19 @@ export const AnalyticsView: React.FC = () => {
                                 const isLast7 = i >= filteredGrowth.length - 7;
                                 return (
                                     <div key={i} className="flex-1 flex flex-col items-center justify-end group relative">
-                                        {/* Tooltip on hover */}
-                                        <div className="absolute -top-8 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-800 text-white text-2xs px-2 py-1 rounded whitespace-nowrap z-10">
-                                            {day.count || 0} on {day.date}
-                                        </div>
-                                        <div
-                                            className={`w-full rounded-t transition-all duration-300 ${
-                                                isLast7 ? 'bg-primary-500' : 'bg-primary-300 dark:bg-primary-700'
-                                            } hover:bg-primary-600`}
-                                            style={{ height: `${Math.max(heightPct, 2)}%` }}
-                                        />
+                                        {/* Tooltip on hover — the shared viewport-safe
+                                            primitive (2026-12-01 anti-clipping sweep):
+                                            portal-rendered + measured + clamped, so the
+                                            first/last column labels never clip past the
+                                            card edge. */}
+                                        <Tooltip text={`${day.count || 0} on ${day.date}`}>
+                                            <div
+                                                className={`w-full rounded-t transition-all duration-300 ${
+                                                    isLast7 ? 'bg-primary-500' : 'bg-primary-300 dark:bg-primary-700'
+                                                } hover:bg-primary-600`}
+                                                style={{ height: `${Math.max(heightPct, 2)}%` }}
+                                            />
+                                        </Tooltip>
                                     </div>
                                 );
                             })}

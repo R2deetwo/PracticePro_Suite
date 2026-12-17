@@ -19,13 +19,15 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Badge, Button, EmptyState } from '../ui';
 import { formatNaira } from '../../utils/formatting';
 import { buildCsv, downloadCsv } from '../../utils/csvExport';
+import { buildReportDataset, type FinancialReportId } from '../../sheets/adapters';
+import { sheetsColumnKeys } from '../../sheets/contract';
 import { FileSpreadsheet, Building2, AlertTriangle, Layers, TrendingUp, Receipt, GitCompareArrows } from 'lucide-react';
 
 export interface FinancialReportsConsoleProps {
     firmId: string;
 }
 
-type ReportId = 'rentRoll' | 'arrears' | 'collections' | 'revenue' | 'payments' | 'period';
+type ReportId = FinancialReportId;
 
 const REPORTS: { id: ReportId; label: string; icon: React.ReactNode }[] = [
     { id: 'rentRoll', label: 'Rent roll', icon: <Building2 className="w-3.5 h-3.5" /> },
@@ -58,79 +60,21 @@ export const FinancialReportsConsole: React.FC<FinancialReportsConsoleProps> = (
         return <EmptyState title="Reports unavailable" description="The report suite could not be loaded for this firm." icon={<FileSpreadsheet className="w-8 h-8" />} />;
     }
 
-    // ── CSV shapes per report (headers fix column order; figures come from
-    //    the server response verbatim). ────────────────────────────────────
-    const exporters: Record<ReportId, { filename: string; headers: string[]; rows: Record<string, unknown>[] }> = {
-        rentRoll: {
-            filename: 'rent-roll',
-            headers: ['unitLabel', 'status', 'leaseActive', 'tenantName', 'rent', 'frequency', 'leaseStart', 'leaseEnd', 'lastPaymentAt', 'lastPaymentAmount', 'lastPaymentRef'],
-            rows: (reports.rentRoll ?? []).map((r: any) => ({
-                unitLabel: r.unitLabel,
-                status: r.status ?? '',
-                leaseActive: r.leaseActive ? 'yes' : 'no',
-                tenantName: r.tenantName ?? '',
-                rent: r.rent,
-                frequency: r.frequency ?? '',
-                leaseStart: r.leaseStart ?? '',
-                leaseEnd: r.leaseEnd ?? '',
-                lastPaymentAt: r.lastPaymentAt ? day(r.lastPaymentAt) : '',
-                lastPaymentAmount: r.lastPaymentAmount ?? '',
-                lastPaymentRef: r.lastPaymentRef ?? '',
-            })),
-        },
-        arrears: {
-            filename: 'arrears-aging',
-            headers: ['category', 'unitId', 'daysOverdue', 'outstanding'],
-            rows: (reports.arrearsAging?.rows ?? []).map((r: any) => ({
-                category: r.category,
-                unitId: r.unitId ?? '',
-                daysOverdue: r.daysOverdue,
-                outstanding: r.outstanding,
-            })),
-        },
-        collections: {
-            filename: 'sc-collections',
-            headers: ['category', 'charges', 'cycleAmount', 'collectedThisCycle', 'outstanding'],
-            rows: (reports.scCollections?.byCategory ?? []).map((c: any) => ({
-                category: c.category,
-                charges: c.charges,
-                cycleAmount: c.cycleAmount,
-                collectedThisCycle: c.collectedThisCycle,
-                outstanding: c.outstanding,
-            })),
-        },
-        revenue: {
-            filename: 'revenue-by-type',
-            headers: ['month', 'type', 'amount', 'status'],
-            rows: (reports.revenueByType?.months ?? []).flatMap((m: any) => [
-                ...(m.byType ?? []).map((t: any) => ({ month: m.key, type: t.type, amount: t.amount, status: 'cleared' })),
-                ...(Number(m.risk) > 0 ? [{ month: m.key, type: '(at risk)', amount: m.risk, status: 'pending/defaulted' }] : []),
-            ]),
-        },
-        payments: {
-            filename: 'payment-history',
-            headers: ['date', 'unitId', 'type', 'channel', 'paymentRef', 'amount'],
-            rows: (reports.paymentHistory ?? []).map((p: any) => ({
-                date: day(p.at),
-                unitId: p.unitId ?? '',
-                type: p.type,
-                channel: p.channel ?? '',
-                paymentRef: p.paymentRef ?? '',
-                amount: p.amount,
-            })),
-        },
-        period: {
-            filename: 'period-comparison',
-            headers: ['period', 'income', 'atRisk', 'transactions'],
-            rows: [
-                { period: `${reports.periodComparison?.current?.key ?? ''} (current)`, income: reports.periodComparison?.current?.income ?? 0, atRisk: reports.periodComparison?.current?.risk ?? 0, transactions: reports.periodComparison?.current?.count ?? 0 },
-                { period: `${reports.periodComparison?.previous?.key ?? ''} (previous)`, income: reports.periodComparison?.previous?.income ?? 0, atRisk: reports.periodComparison?.previous?.risk ?? 0, transactions: reports.periodComparison?.previous?.count ?? 0 },
-                { period: 'delta', income: reports.periodComparison?.delta?.income ?? 0, atRisk: reports.periodComparison?.delta?.risk ?? 0, transactions: reports.periodComparison?.delta?.count ?? 0 },
-            ],
-        },
+    // ── 2026-12-17 (PP Sheets boundary, owner brief §7): the export flows
+    // through the SheetsDataset adapter — the same provenance-carrying
+    // snapshot the future PP Sheets app will open. Column order and figures
+    // are unchanged from the previous inline exporters. ──
+    const exporters: Record<ReportId, { filename: string }> = {
+        rentRoll: { filename: 'rent-roll' },
+        arrears: { filename: 'arrears-aging' },
+        collections: { filename: 'sc-collections' },
+        revenue: { filename: 'revenue-by-type' },
+        payments: { filename: 'payment-history' },
+        period: { filename: 'period-comparison' },
     };
+    const currentDataset = buildReportDataset(active, reports);
 
-    const current = exporters[active];
+    const current = { filename: exporters[active].filename, headers: sheetsColumnKeys(currentDataset), rows: currentDataset.rows };
 
     return (
         <div className="space-y-4">

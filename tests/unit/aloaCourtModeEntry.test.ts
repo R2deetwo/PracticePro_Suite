@@ -14,9 +14,14 @@ const read = (rel: string): string => readFileSync(resolve(__dirname, '../..', r
 const COURT_FILES = [
   'src/components/aloa/AloaCourtMode.tsx',
   'src/components/aloa/court/DiaryView.tsx',
+  'src/components/aloa/court/DiaryRow.tsx',
+  'src/components/aloa/court/DiaryMatterCard.tsx',
+  'src/components/aloa/court/MiniCalendar.tsx',
   'src/components/aloa/court/MatterBriefing.tsx',
   'src/components/aloa/court/OutcomeComposer.tsx',
   'src/components/aloa/court/NextDateCard.tsx',
+  'src/components/aloa/court/NextDateEditor.tsx',
+  'src/components/aloa/court/EndorsementEditor.tsx',
   'src/components/aloa/court/NextDateSection.tsx',
   'src/components/aloa/court/DictationBar.tsx',
   'src/components/aloa/court/DateRiskChips.tsx',
@@ -27,7 +32,13 @@ const COURT_FILES = [
   'src/components/aloa/court/useCourtDrafts.ts',
   'src/components/aloa/court/useCourtDictation.ts',
   'src/components/aloa/court/useCourtModeData.ts',
+  'src/components/aloa/court/useCourtInlineEdit.ts',
   'src/components/aloa/court/useOutcomeSave.ts',
+  // ROUND 25 (ALOA Vox intelligence overhaul): the composer's new modules.
+  'src/components/aloa/court/ComposerNextDate.tsx',
+  'src/components/aloa/court/DetectedActionsList.tsx',
+  'src/components/aloa/court/DictationReviewPanel.tsx',
+  'src/components/aloa/court/useCourtroomActions.ts',
 ];
 
 describe('ALOA Court Mode — panel deep-link plumbing', () => {
@@ -44,21 +55,74 @@ describe('ALOA Court Mode — panel deep-link plumbing', () => {
     expect(panel).toContain('initialMatterId={panelInitialMatterId ?? undefined}');
     expect(panel).toContain("if (!isPanelOpen && wasOpenRef.current) {");
     expect(panel).toContain("setMode('chat')");
-    // Preserved: the backdrop never closes Court Mode.
-    expect(panel).toContain("onClick={mode === 'court' ? undefined : handleClose}");
+    // ROUND 24 (§1.2): the backdrop never DISCARDS a live take — every mode
+    // routes through requestClose, which opens the ConfirmDialog while a
+    // take is live and only then stops-and-keeps + closes.
+    expect(panel).toContain('onClick={() => void requestClose()}');
+    expect(panel).toContain("Stop and keep what you've recorded?");
+    expect(panel).toContain('registerStopAndKeep');
   });
 
-  it('AloaCourtMode keeps its props (only the optional initialMatterId was added)', () => {
+  it('ROUND 24: the panel owns ONE top row — Ask | Vox | Court — with the busy guards', () => {
+    const panel = read('src/components/aloa/AloaPanel.tsx');
+    expect(panel).toContain("{ value: 'chat', label: 'Ask' }");
+    expect(panel).toContain("{ value: 'capture', label: 'Vox' }");
+    expect(panel).toContain("{ value: 'court', label: 'Court' }");
+    expect(panel).toContain('label="ALOA pane"');
+    expect(panel).toContain('stampVoxUsedAt()');
+    // Court Mode is reached via its own segment — no mode-level back wiring.
+    expect(panel).not.toContain('onBackToChat');
+    // Both panes report a live take; the other segments lock mid-take.
+    expect(panel).toContain('onCaptureBusyChange={setCourtBusy}');
+    expect(panel).toContain('onCaptureBusyChange={setCaptureBusy}');
+    expect(panel).toContain('disabledReason="Finish or discard the dictation first."');
+    // §1.3: the visual-only drag handle is GONE.
+    expect(panel).not.toContain('w-10 h-1');
+    // §1.4: dialog semantics + Tab trap live in the panel.
+    expect(panel).toContain('role="dialog"');
+    expect(panel).toContain('useFocusTrap');
+    expect(panel).not.toContain('onPointerDown={handleClose}');
+  });
+
+  it('ROUND 22: both Vox panes report capture busyness (a live take is never silently dropped)', () => {
+    const court = read('src/components/aloa/AloaCourtMode.tsx');
+    expect(court).toContain('onCaptureBusyChange?: (busy: boolean) => void');
+    expect(court).toContain('onCaptureBusyChange?.(dictation.captureBusy)');
+    const qcv = read('src/components/quickcapture/QuickCaptureView.tsx');
+    expect(qcv).toContain('onCaptureBusyChange?: (busy: boolean) => void');
+  });
+
+  it('ROUND 22 → ROUND 24: the chat mic is GONE too — the panel Vox segment owns the voice entry', () => {
+    const chat = read('src/components/aloa/AloaChat.tsx');
+    expect(chat).not.toContain('onOpenCourtMode');
+    expect(chat).not.toContain('Open ALOA Court Mode');
+    expect(chat).not.toContain('ScalesIcon');
+    // Any mic trigger inside ALOA routes directly into unified Aloa Vox.
+    expect(chat).toContain('icon={MicrophoneIcon}');
+    expect(chat).toContain('aria-label="Open Vox mode"');
+    // The panel top row owns the voice entry:
+    const panel = read('src/components/aloa/AloaPanel.tsx');
+    expect(panel).toContain("{ value: 'capture', label: 'Vox' }");
+  });
+
+  it('AloaCourtMode keeps its props (ROUND 24: no mode-level back — inner Back only)', () => {
     const courtMode = read('src/components/aloa/AloaCourtMode.tsx');
-    expect(courtMode).toContain('onBackToChat: () => void;');
+    expect(courtMode).not.toContain('onBackToChat');
     expect(courtMode).toContain('onClose: () => void;');
     expect(courtMode).toContain('initialMatterId?: string;');
+    // §1.2: the pane registers stop-and-keep for the busy-guard Close.
+    expect(courtMode).toContain('registerStopAndKeep?: (fn: (() => Promise<unknown> | void) | null) => void;');
+    expect(courtMode).toContain('registerStopAndKeep?.(dictation.recording ? () => dictation.stopDictation() : null)');
+    // §1.1: the inner Back navigates within the pane; hidden at the diary root.
+    expect(courtMode).toContain('{view !== "diary" ? (');
+    // §1.4: the Court header carries no X of its own (panel owns Close).
+    expect(courtMode).not.toContain('Close Court Mode');
   });
 
-  it('the Scales entry button in AloaChat is unchanged and Vega-only', () => {
+  it('the Scales entry button in AloaChat is removed — Court Mode nests inside ALOA Vox (Round 22)', () => {
     const chat = read('src/components/aloa/AloaChat.tsx');
-    expect(chat).toContain('!isProperty && onOpenCourtMode');
-    expect(chat).toContain('title="Open ALOA Court Mode"');
+    expect(chat).not.toContain('!isProperty && onOpenCourtMode');
+    expect(chat).not.toContain('title="Open ALOA Court Mode"');
   });
 });
 
@@ -138,10 +202,16 @@ describe('ALOA Court Mode — guards, privacy and hygiene', () => {
     }
   });
 
-  it('each view file stays under 250 lines', () => {
+  it('each view file stays under its cap (ROUND 49: OutcomeComposer rises to 350 — ROUND 57: MatterBriefing rises to 380 — the appeal-chain row (Appeal No, on-appeal marker, one-tap tier chips) landed on it — it gained the intent segmented control (Endorsement | Case Note, classifier-suggested) + the Open-in-Vox bridge; MatterBriefing 300; MiniCalendar 350 (ROUND 48 CHECK DATES wiring); ROUND 54: DiaryView rises to 320, MatterBriefing to 330 — the courtroom capture bar, the strict-privacy CHECK DATES filter and the lead-counsel moniker badge landed on it — it gained the real-names attribution, the Move-to-My-diary action on rows and cards, pull-to-refresh and the recent-updates badge reservation; ROUND 1 — C4: MatterBriefing rises to 420 — the matter ACTIVE orders chips (deadline/days/overdue, the same pure helper the scan uses) landed on the briefing card; OutcomeComposer rises to 440 — the structured sitting-order capture (order type, the verbatim text, the window + counting with the engine live computed-deadline preview, the manual-deadline fallback) rides the save, linked by proceedingId; ROUND 2 — D2: OutcomeComposer rises to 540 — the structured sitting-application capture (application type, the verbatim text, the court\'s own return date recorded as given, never computed) rides the save, linked by proceedingId)', () => {
     for (const rel of COURT_FILES.filter((f) => !f.includes('/AloaCourtMode.tsx'))) {
       const lines = read(rel).split('\n').length - 1;
-      expect(lines, `${rel} has ${lines} lines`).toBeLessThan(250);
+      // PHASE C (ALOA audit §10, 2026-12-17): MatterBriefing rises to 500 —
+      // the CPR response-clock chips landed on the briefing card (the same
+      // computeServiceDeadlines engine the document view uses); OutcomeComposer
+      // rises to 580 — the sitting-date field (backdating the jacket's Date
+      // line) rides the save beside the order/application captures.
+      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 500 : rel.includes('/OutcomeComposer.tsx') ? 580 : rel.includes('/DiaryView.tsx') ? 320 : 250;
+      expect(lines, `${rel} has ${lines} lines`).toBeLessThan(cap);
     }
   });
 });

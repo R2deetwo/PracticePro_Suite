@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { Matter, User, Contact, WorkflowDefinition, MatterType, CourtType, AppMode, View, ContactType, BillingModel, BillingFrequency, MatterStatus, ModalType, FirmSpecialty, MatterSpecialtyData, LitigationParty } from '../../types';
+import { Matter, User, Contact, WorkflowDefinition, MatterType, CourtType, AppMode, View, ContactType, BillingModel, BillingFrequency, MatterStatus, ModalType, FirmSpecialty, MatterSpecialtyData, LitigationParty, FileDetails, AldiaFullReport } from '../../types';
 import { useUI } from '../../contexts/UIContext';
 import { useExecutionState } from '../../contexts/ExecutionContext';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -10,7 +10,7 @@ import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { useFeatures } from '../../hooks/useFeatures';
 import { OfficeBuildingIcon, ShieldCheckIcon, GavelIconLarge, CurrencyDollarIcon, PlusIcon, UserCircleIcon as UserIcon, MapPinIcon, CalendarIcon, DesktopComputerIcon as BriefcaseIcon, SearchIcon, XIcon, SaveIcon, PhoneIcon, MailIcon, DocumentTextIcon } from '../../constants';
 import { UserAssignment } from './UserAssignment';
-import { Button as UIButton, Input as UIInput } from '../ui';
+import { Button as UIButton, Input as UIInput, Select as UISelect } from '../ui';
 import { formatNaira, formatNumberWithCommas, parseFormattedNumber, autoFormatSuitTitle } from '../../utils/formatting';
 import { analyzePartyName, analyzeMatterIntelligence } from '../../utils/defenseUtils';
 import { inputModern } from '../../utils/formStyles';
@@ -24,8 +24,148 @@ import { translateError } from '../../utils/errorTranslator';
 import { useAuth } from "../../contexts/AuthContext";
 import { useConflictScreen } from '../../hooks/useConflictScreen';
 import ConflictReviewDialog from '../modals/ConflictReviewDialog';
+import { uploadBlobToConvex } from '../../utils/convexUpload';
+import { OriginatingProcessUpload, ORIGINATING_PROCESS_TYPES, OriginatingProcessType } from './OriginatingProcessUpload';
+// ROUND 54 (owner spec 2026-12-07, unified dates): the matter form's
+// next-adjourned-date input is a canonical write — the linked court diary
+// row is created / moved in step by the single sync writer.
+// ROUND 1 — Workstream B2: the matter form's next-date input is routed
+// through the server proceedings transaction (recordProceeding — the
+// field's sole writer); the old client-side canonical sync is retired.
+import { buildRefixArgs } from '../../utils/proceedingRefix';
+import { useRecordProceeding } from '../../hooks/useRecordProceeding';
+import { lagosToday } from '../../utils/lagosDate';
+// ROUND 49 (owner spec 2026-12-03): the Nigerian legal nomenclature matrix —
+// dynamic party labels / Firm-Reps toggles / quick-add presets / placeholders
+// per matter family (criminal ACJA/ACJL, civil, matrimonial/petition,
+// application, appellate).
+import { matterNomenclatureFor, firmRepresentingSide } from '../../utils/matterNomenclature';
+// ROUND 57 (owner spec 2026-12-09, appeals chunk): multi-tier Nigerian appeal
+// chains — the appellate data model (Appeal No, who appealed, posture, parent
+// link) plus the create/link helpers for the "Gone on Appeal" control.
+import {
+    APPEAL_TYPE_OPTIONS,
+    APPEAL_WHO_OPTIONS,
+    appealChainOf,
+    appealChipTier,
+    appealChipIdentifier,
+    appealTypeLabel,
+    appealWhoLabel,
+    appellateChildren,
+    appellateRoleForWho,
+    buildAppellateMatterDraft,
+    isAppellateCourt,
+    isAppellateMatter,
+    isOnAppeal,
+} from '../../utils/matterAppeals';
+// ROUND 57 (court-mode visibility chunk): the shared predicate for "this
+// matter carries case/litigation details" (edit-mode accordion default +
+// litigation load condition line up with Court Mode's roster rule).
+import { hasCaseDetails } from '../aloa/courtModeUtils';
 
 const commonInputClass = inputModern;
+
+interface LitigationPartySectionProps {
+    roleLabel: string;
+    pluralLabel?: string;
+    presets?: string[];
+    list: LitigationParty[];
+    showRepAction: boolean;
+    onAdd: () => void;
+    onPresetAdd: (name: string) => void;
+    onRemove: (id: string) => void;
+    onUpdate: (id: string, patch: Partial<LitigationParty>) => void;
+}
+
+export const LitigationPartySection: React.FC<LitigationPartySectionProps> = React.memo(({
+    roleLabel,
+    pluralLabel,
+    presets,
+    list,
+    showRepAction,
+    onAdd,
+    onPresetAdd,
+    onRemove,
+    onUpdate,
+}) => {
+    const heading = pluralLabel || `${roleLabel}s`;
+    return (
+        <div className="p-3 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/50 rounded-lg space-y-2">
+            <div className="flex items-center justify-between px-1">
+                <span className="text-2xs uppercase font-black tracking-widest text-slate-500 dark:text-zinc-400">
+                    {heading} ({list.length})
+                </span>
+                <button type="button" onClick={onAdd} className="text-2xs font-bold text-primary-600 dark:text-primary-300 dark:text-primary-400 flex items-center gap-1">
+                    <PlusIcon className="w-3 h-3" /> Add
+                </button>
+            </div>
+            {presets && presets.length > 0 && list.length === 0 && (
+                <div className="flex flex-wrap gap-1.5 px-1">
+                    {presets.map(preset => (
+                        <UIButton key={preset} variant="secondary" size="sm" onClick={() => onPresetAdd(preset)}>
+                            {preset}
+                        </UIButton>
+                    ))}
+                </div>
+            )}
+            {list.length === 0 && (
+                <div className="py-2 text-center text-2xs text-slate-400 dark:text-zinc-500 italic border border-dashed border-slate-200 dark:border-zinc-700 rounded-lg">
+                    No {heading.toLowerCase()} added
+                </div>
+            )}
+            <div className="space-y-2">
+                {list.map((party, index) => (
+                    <div key={party.id} className="flex flex-col gap-1.5 p-2 bg-slate-50 dark:bg-zinc-800/50 border border-slate-100 dark:border-zinc-700/50 rounded-lg relative">
+                        <div className="flex gap-2 items-start">
+                            <span className="text-2xs font-bold text-slate-300 dark:text-zinc-600 w-4 t-1">{index + 1}.</span>
+                            <div className="flex-1 space-y-1.5 min-w-0">
+                                <input
+                                    autoComplete="off"
+                                    data-lpignore="true"
+                                    className="w-full bg-transparent border-0 outline-none text-sm font-medium p-0 placeholder-slate-300 dark:placeholder-zinc-600 focus:ring-0 dark:text-white"
+                                    placeholder={`${roleLabel} Name`}
+                                    value={party.name}
+                                    list="matter-party-suggestions"
+                                    onChange={event => onUpdate(party.id, { name: event.target.value })}
+                                />
+                                {party.isRepresentative && (
+                                    <input
+                                        autoComplete="off"
+                                        data-lpignore="true"
+                                        className="w-full bg-transparent border-0 outline-none text-2xs p-0 placeholder-slate-300 dark:placeholder-zinc-600 focus:ring-0 text-amber-600 dark:text-amber-400 font-semibold"
+                                        placeholder="Capacity (e.g. Suing as...)"
+                                        value={party.capacity || ''}
+                                        onChange={event => onUpdate(party.id, { capacity: event.target.value })}
+                                        autoFocus
+                                    />
+                                )}
+                            </div>
+                            <button type="button" onClick={() => onRemove(party.id)} className="p-1 text-slate-400 hover:text-red-500 transition-colors shrink-0">
+                                <XIcon className="w-3 h-3" />
+                            </button>
+                        </div>
+                        {showRepAction && (
+                            <div className="flex items-center gap-1.5 pl-6 mt-0.5">
+                                <button
+                                    type="button"
+                                    onClick={() => onUpdate(party.id, { isRepresentative: !party.isRepresentative, capacity: '' })}
+                                    className={`text-3xs font-bold px-1.5 py-0.5 rounded border transition-colors ${
+                                        party.isRepresentative
+                                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/50 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-700/50'
+                                            : 'text-slate-400 border-transparent hover:bg-slate-100 hover:text-slate-600 dark:hover:text-zinc-300 dark:hover:bg-zinc-800'
+                                    }`}
+                                >
+                                    Rep. Action?
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+});
+LitigationPartySection.displayName = 'LitigationPartySection';
 
 // ─── AccordionSection (MODULE-LEVEL — outside MatterForm) ──────────
 // CRITICAL: This component MUST be defined outside the component render
@@ -98,6 +238,7 @@ const AccordionSectionInner: React.FC<AccordionSectionProps> = ({ id, title, sub
     // working pattern from PropertyForm.tsx and SmartMatterModal.tsx.
     return (
         <div
+            data-section-id={id}
             className={`rounded-lg border shadow-sm overflow-hidden ${isOpen ? 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700' : 'bg-slate-50/50 dark:bg-zinc-800/30 border-slate-100 dark:border-zinc-700/50'}`}
         >
             <button
@@ -163,6 +304,7 @@ interface MatterFormProps {
 
 export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const { bearerToken } = useAuth();
+    const recordProceeding = useRecordProceeding();
     const { contacts, matters, workflows, onAddMatter, onUpdateMatter, onClose, currentUser, matterToEdit, appMode, initialContext, openModal, handleAddWorkflow, handleAddWorkflowSubCategory } = props;
     const { addToast } = useUI();
     const { executionState } = useExecutionState();
@@ -173,6 +315,7 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const { handleAddContact } = dataHandlers;
     const markAloaActionCompleted = useMutation(api.myFunctions.markAloaActionCompleted);
     const upsertRetainerSchedule = useMutation(api.retainerBilling.upsertMatterRetainerSchedule);
+    const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
     const { queueMutation, isOnline } = useOfflineQueue();
     // V3 (V-MATTER-6): the pre-creation conflict-of-interest screen.
     const conflictScreen = useConflictScreen();
@@ -233,16 +376,61 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     // Litigation Toggle & Fields
     const [isLitigation, setIsLitigation] = useState(false);
     const [suitNumber, setSuitNumber] = useState('');
-    const [court, setCourt] = useState<string>(CourtType.FederalHighCourt);
+    // ROUND 49 (owner spec 2026-12-03): NO blind court default — the court/
+    // jurisdiction stays unselected ("-- Select Court --") until inferred from
+    // explicit event/transcript context (matterPrefillFromEvent passes the
+    // event's court when it recorded one) or chosen by the user.
+    const [court, setCourt] = useState<string>('');
     const [judicialDivision, setJudicialDivision] = useState('');
     const [presidingJudge, setPresidingJudge] = useState('');
     const [courtRoom, setCourtRoom] = useState('');
     const [nextAdjournedDate, setNextAdjournedDate] = useState('');
+    // ROUND 54 (owner spec 2026-12-07, matter-modal chunk): the NOMINAL
+    // COMPLAINANT — criminal matters only, internal metadata that never
+    // enters the parties list or the suit title (who reported the offence
+    // when the prosecution is nominal, e.g. the complainant named in the
+    // charge sheet).
+    const [nominalComplainant, setNominalComplainant] = useState('');
     const [originatingProcess, setOriginatingProcess] = useState('');
+    // ─── ROUND 57 (owner spec 2026-12-09, appeals chunk) ─────────────────
+    // Appeal-chain state. appealNumber/appealType/whoAppealed/parentMatterId
+    // describe the matter being edited (its own appeal file data, or — on an
+    // ORIGINATING matter — the appeal declaration captured before/without
+    // the appellate matter existing yet). goneOnAppeal is the origin's
+    // "On Appeal" toggle; appealCourtChoice + the create/link targets feed
+    // the "create or link the appellate matter" actions.
+    const [appealNumber, setAppealNumber] = useState('');
+    const [appealType, setAppealType] = useState('');
+    const [whoAppealed, setWhoAppealed] = useState('');
+    const [parentMatterId, setParentMatterId] = useState('');
+    const [goneOnAppeal, setGoneOnAppeal] = useState(false);
+    const [appealCourtChoice, setAppealCourtChoice] = useState<string>(CourtType.CourtOfAppeal);
+    const [appealLinkTarget, setAppealLinkTarget] = useState('');
+    const [appealBusy, setAppealBusy] = useState<'' | 'create' | 'link'>('');
+    // The origin-control's own draft (who appealed / Appeal No / posture for
+    // the appellate matter ABOUT to be created or linked). Kept separate
+    // from the matter's own appeal data so a middle-of-chain matter (a Court
+    // of Appeal file with a further Supreme Court appeal) can carry both.
+    const [draftAppealNumber, setDraftAppealNumber] = useState('');
+    const [draftAppealType, setDraftAppealType] = useState('');
+    const [draftWhoAppealed, setDraftWhoAppealed] = useState('');
+    const [originatingProcessType, setOriginatingProcessType] = useState<OriginatingProcessType | ''>('');
+    const [originatingFile, setOriginatingFile] = useState<FileDetails | null>(null);
+    const [originatingRawFile, setOriginatingRawFile] = useState<File | null>(null);
+    const [originatingAnalysis, setOriginatingAnalysis] = useState<AldiaFullReport | null>(null);
+    const [originatingAnalysisStatus, setOriginatingAnalysisStatus] = useState<'idle' | 'reading' | 'analyzing' | 'ready' | 'error'>('idle');
+    const originatingAnalysisRef = useRef<AldiaFullReport | null>(null);
+    const originatingDocumentRef = useRef<string | null>(null);
     // Enhanced Multi-Party State
     const [claimants, setClaimants] = useState<LitigationParty[]>([]);
     const [defendants, setDefendants] = useState<LitigationParty[]>([]);
+    // 'Claimant' = initiating side (A), 'Defendant' = responding side (B) —
+    // the nomenclature matrix relabels the TOGGLES per matter family.
     const [representingSide, setRepresentingSide] = useState<'Claimant'|'Defendant'>('Claimant');
+    // ROUND 49: whether the user has explicitly picked a Firm-Reps side. If
+    // not, switching matter type/court re-applies the family default
+    // (criminal defaults the firm to Defendants — private firms defend).
+    const [representingTouched, setRepresentingTouched] = useState(false);
     const [titleAutoGenerated, setTitleAutoGenerated] = useState(true);
 
     // Corporate
@@ -267,6 +455,7 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const [newClientPhone, setNewClientPhone] = useState('');
 
     const isEditing = !!matterToEdit;
+    const isCriminal = matterType.toLowerCase().includes('criminal');
 
     // TASK: Matters ALWAYS use "Client" terminology — never "Tenant".
     // Even in Komplete firms and even for Real Estate matters, the person
@@ -313,6 +502,16 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     }, [addToast]);
 
     useEffect(() => {
+        if (!isCriminal) return;
+        const clearRepresentativeFlag = (parties: LitigationParty[]) =>
+            parties.some(party => party.isRepresentative)
+                ? parties.map(party => ({ ...party, isRepresentative: false, capacity: '' }))
+                : parties;
+        setClaimants(clearRepresentativeFlag);
+        setDefendants(clearRepresentativeFlag);
+    }, [isCriminal]);
+
+    useEffect(() => {
         if (isEditing && matterToEdit) {
             setTitle(matterToEdit.title);
             setMatterType(matterToEdit.type);
@@ -330,7 +529,31 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
             setRetainerAutoBillingEnabled(matterToEdit.retainerAutoBillingEnabled ?? true);
             setAssignedUsers(new Set(matterToEdit.assignedUsers));
 
-            if (matterToEdit.suitNumber || matterToEdit.court) {
+            // ROUND 21 (owner report: a false "Matter Title is required" on
+            // save, and the confusing Auto/Unlock buttons): an EXISTING
+            // matter's title is bound, editable, and never auto-regenerated.
+            setTitleAutoGenerated(false);
+            // ROUND 57 (appeals chunk): load the appeal-chain state — the
+            // appellate matter's own data, or the origin's appeal declaration.
+            setAppealNumber(matterToEdit.appealNumber || '');
+            setAppealType(matterToEdit.appealType || '');
+            setWhoAppealed(matterToEdit.whoAppealed || '');
+            setParentMatterId(matterToEdit.parentMatterId || '');
+            setGoneOnAppeal(isOnAppeal(matterToEdit, matters));
+            if (!isAppellateMatter(matterToEdit)) {
+                // A trial-level matter's row fields are its appeal
+                // DECLARATION (who appealed / Appeal No / posture recorded
+                // before the appellate matter is created or linked) — they
+                // load into the origin-control's draft fields.
+                setDraftAppealNumber(matterToEdit.appealNumber || '');
+                setDraftAppealType(matterToEdit.appealType || '');
+                setDraftWhoAppealed(matterToEdit.whoAppealed || '');
+            }
+            // ROUND 57 (court-mode visibility chunk): the litigation fields
+            // load whenever the matter carries ANY case detail (division,
+            // judge, parties, appeal links…), not just suit/court — the same
+            // predicate Court Mode uses for its roster.
+            if (hasCaseDetails(matterToEdit)) {
                 setIsLitigation(true);
                 setSuitNumber(matterToEdit.suitNumber || '');
                 setCourt(matterToEdit.court);
@@ -338,12 +561,24 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 setPresidingJudge(matterToEdit.presidingJudge || '');
                 setCourtRoom(matterToEdit.courtRoom || '');
                 setNextAdjournedDate(matterToEdit.nextAdjournedDate || '');
+                setNominalComplainant((matterToEdit as { nominalComplainant?: string }).nominalComplainant || '');
                 setOriginatingProcess(matterToEdit.originatingProcess || '');
+                const processType = ORIGINATING_PROCESS_TYPES.find(type => type === matterToEdit.originatingProcess);
+                setOriginatingProcessType(processType || (matterToEdit.originatingProcess ? 'Other' : ''));
                 if (matterToEdit.parties) {
-                    setClaimants(matterToEdit.parties.filter(p => ['Claimant', 'Applicant'].includes(p.role)));
-                    setDefendants(matterToEdit.parties.filter(p => ['Defendant', 'Respondent'].includes(p.role)));
+                    // ROUND 21: accept every process-config party label
+                    // (Plaintiff, Petitioner, Appellant, …) so an edited
+                    // matter's parties never vanish from the form.
+                    // ROUND 49: criminal prosecution labels join the
+                    // initiating-side set (Prosecution / Complainant, …).
+                    const claimantRoles = ['Claimant', 'Applicant', 'Plaintiff', 'Petitioner', 'Appellant', 'Prosecution / Complainant', 'Complainant', 'Prosecution'];
+                    const defendantRoles = ['Defendant', 'Respondent', 'Co-Defendant'];
+                    setClaimants(matterToEdit.parties.filter(p => claimantRoles.includes(p.role)));
+                    setDefendants(matterToEdit.parties.filter(p => defendantRoles.includes(p.role)));
                 }
-                setRepresentingSide((matterToEdit.specialtyData?.firmRepresentingRole as 'Claimant' | 'Defendant') || 'Claimant');
+                const storedRole = String(matterToEdit.specialtyData?.firmRepresentingRole || '');
+                setRepresentingSide(firmRepresentingSide(storedRole) === 'B' ? 'Defendant' : 'Claimant');
+                setRepresentingTouched(true);
             }
 
             setRcNumber(matterToEdit.rcNumber || '');
@@ -370,7 +605,34 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 setIsLitigation(true);
             }
             if (context.court) setCourt(context.court);
+            // Vox provenance round (owner spec 2026-12-03): Create Matter
+            // prefill from an unlinked court event also carries the judicial
+            // division when the event recorded one.
+            if (context.judicialDivision) setJudicialDivision(context.judicialDivision);
             if (context.presidingJudge) setPresidingJudge(context.presidingJudge);
+            if (context.originatingProcess) {
+                setOriginatingProcess(context.originatingProcess);
+                const processType = ORIGINATING_PROCESS_TYPES.find(type => type === context.originatingProcess);
+                setOriginatingProcessType(processType || 'Other');
+            }
+            // ROUND 49 (owner spec): event-to-matter prefill — the source
+            // hearing/adjourned event's date lands in "Next Adjourned /
+            // Hearing Date" (editable), and any parties split from the event
+            // title seed the two party lists with the nomenclature roles.
+            if (context.nextAdjournedDate) {
+                setNextAdjournedDate(context.nextAdjournedDate);
+                setIsLitigation(true);
+            }
+            if (context.courtRoom) setCourtRoom(context.courtRoom);
+            if (context.originatingProcess) setOriginatingProcess(context.originatingProcess);
+            if (Array.isArray(context.claimantNames) && context.claimantNames.length > 0) {
+                const fam = matterNomenclatureFor(context.matterType, context.court);
+                setClaimants(context.claimantNames.filter(Boolean).map((n: string) => ({ id: Math.random().toString(), name: n, role: fam.sideARole })));
+            }
+            if (Array.isArray(context.defendantNames) && context.defendantNames.length > 0) {
+                const fam = matterNomenclatureFor(context.matterType, context.court);
+                setDefendants(context.defendantNames.filter(Boolean).map((n: string) => ({ id: Math.random().toString(), name: n, role: fam.sideBRole })));
+            }
             if (context.rcNumber) setRcNumber(context.rcNumber);
             if (context.propertyValue) {
                 setPropertyValue(Number(context.propertyValue));
@@ -426,6 +688,22 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const activeWorkflow = availableWorkflows.find(w => w.type === matterType);
     const subCategoryOptions = activeWorkflow?.subCategories ? Object.keys(activeWorkflow.subCategories) : [];
 
+    // ── ROUND 49: Nigerian legal nomenclature matrix ───────────────────
+    // Derived from matter type + court + originating process — relabels
+    // party sections, Firm-Reps toggles, quick-add presets and placeholders
+    // whenever the user switches matter type or court. Pure derivation =
+    // zero stale labels on a criminal or petition form.
+    const nomenclature = useMemo(
+        () => matterNomenclatureFor(matterType, court, originatingProcess),
+        [matterType, court, originatingProcess]
+    );
+    // When the user has NOT explicitly picked a side, the family default
+    // follows the nomenclature (criminal → Defendants; others → side A).
+    useEffect(() => {
+        if (representingTouched) return;
+        setRepresentingSide(nomenclature.defaultFirmReps === 'B' ? 'Defendant' : 'Claimant');
+    }, [nomenclature.family, representingTouched]);
+
     // Determine the stages that will be used for this matter.
     // If a sub-category is selected and has stages, use those.
     // Otherwise use the workflow's default stages.
@@ -473,7 +751,10 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (isSubmitting) return;
-        if (!title.trim()) {
+        // ROUND 21: an EDIT falls back to the matter's own title — a bound,
+        // pre-populated field can never fail with a false "required" prompt.
+        const effectiveTitle = title.trim() || (isEditing && matterToEdit ? matterToEdit.title : '');
+        if (!effectiveTitle) {
             addToast("Matter Title is required.", { type: 'error' });
             return;
         }
@@ -559,11 +840,11 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
 
             const matterData: any = {
                 firmId: activeFirmId,
+                title: effectiveTitle,
                 // TASK 64: stable client-generated id — the backend createItem
                 // is idempotent on it, so replays/resubmits of the same draft
                 // can never duplicate the matter.
                 ...(isEditing ? {} : { id: submissionId }),
-                title,
                 clientId: finalClientId,
                 type: finalMatterType as MatterType,
                 subCategory,
@@ -585,9 +866,40 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.judicialDivision = judicialDivision;
                 matterData.presidingJudge = presidingJudge;
                 matterData.courtRoom = courtRoom;
-                matterData.nextAdjournedDate = nextAdjournedDate;
+                // ROUND 1 — Workstream B2: the matter row is BORN with an empty
+                // next-adjourned date — the initial date (create) and every
+                // change (edit) is recorded by the proceedings transaction
+                // immediately after the save (recordProceeding, the field's
+                // sole writer). Only the offline queue's replay copy may
+                // carry the typed date (no transaction can run offline).
+                matterData.nextAdjournedDate = '';
                 matterData.originatingProcess = originatingProcess;
+                // ROUND 54: the nominal complainant is CRIMINAL-only internal
+                // metadata — it is stored on the matter row and NEVER fed
+                // into the parties list (partiesList below), the suit title
+                // (autoFormatSuitTitle) or any court caption.
+                matterData.nominalComplainant = isCriminal ? nominalComplainant.trim() : '';
                 matterData.opposingCounsel = ''; // Deprecated, using parties
+
+                // ROUND 57 (appeals chunk): the appeal-chain writes. On an
+                // APPELLATE matter these are its own Appeal No / posture /
+                // originating link. On an ORIGINATING (trial-level) matter the
+                // origin-control's draft values persist as the appeal
+                // DECLARATION ("gone on appeal — who appealed, which Appeal
+                // No, which posture") even before the appellate matter is
+                // created or linked, so typed data never vanishes. onAppeal is
+                // also derived TRUE whenever the origin already has linked
+                // appellate matters, so the marker can never drift from the
+                // chain.
+                const linkedChildren = isEditing && matterToEdit
+                    ? appellateChildren(matterToEdit, matters).length
+                    : 0;
+                const formIsAppellate = isAppellateCourt(court) || !!(appealNumber.trim()) || !!(parentMatterId.trim());
+                matterData.appealNumber = formIsAppellate ? appealNumber.trim() : draftAppealNumber.trim();
+                matterData.appealType = formIsAppellate ? (appealType || '') : (draftAppealType || '');
+                matterData.whoAppealed = formIsAppellate ? (whoAppealed || '') : (draftWhoAppealed || '');
+                matterData.parentMatterId = formIsAppellate ? (parentMatterId || '') : '';
+                matterData.onAppeal = isEditing ? (goneOnAppeal || linkedChildren > 0) : false;
 
                 const partiesList: LitigationParty[] = [
                     ...claimants.filter(p => typeof p.name === 'string' && p.name.trim() !== ''),
@@ -596,7 +908,13 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.parties = partiesList;
                 matterData.specialtyData = {
                     ...(matterToEdit?.specialtyData || {}),
-                    firmRepresentingRole: representingSide
+                    // ROUND 49: store the nomenclature-aware label of the side
+                    // the firm represents (criminal → 'Defendant' or
+                    // 'Prosecution / Complainant'; petition → 'Petitioner';
+                    // application → 'Applicant'; appellate → 'Appellant';
+                    // civil → 'Claimant'/'Defendant'). Endorsement appearances
+                    // and the edit read-back both consume this string.
+                    firmRepresentingRole: representingSide === 'Defendant' ? nomenclature.sideBRole : nomenclature.sideARole
                 };
             } else {
                 matterData.suitNumber = '';
@@ -606,7 +924,18 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.courtRoom = '';
                 matterData.nextAdjournedDate = '';
                 matterData.originatingProcess = '';
+                // ROUND 54: non-criminal categories carry no nominal
+                // complainant — the field is cleared, never leaked across
+                // a type switch.
+                matterData.nominalComplainant = '';
                 matterData.opposingCounsel = '';
+                // ROUND 57 (appeals chunk): litigation off — no appeal data
+                // rides on a non-litigation matter.
+                matterData.appealNumber = '';
+                matterData.appealType = '';
+                matterData.whoAppealed = '';
+                matterData.parentMatterId = '';
+                matterData.onAppeal = false;
             }
 
             if (finalMatterType === MatterType.CorporateCommercial) {
@@ -634,8 +963,51 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 matterData.specialtyData = { tax: {} };
             }
 
+            // ROUND 54 (unified dates): the next-adjourned day key both save
+            // paths (edit + create) hand the canonical sync writer.
+            const newDateKeyForCreate = (nextAdjournedDate || '').slice(0, 10);
+
             if (isEditing && matterToEdit) {
+                // ROUND 1 (B2): the edit payload NEVER carries the field — the
+                // spread preserves the matter's stored date, and every change
+                // (or the litigation→non-litigation clear) goes through the
+                // proceedings transaction below (the field's sole writer).
+                delete matterData.nextAdjournedDate;
                 await onUpdateMatter({ ...matterToEdit, ...matterData });
+                // ─── ROUND 1 (Workstream B2) — the canonical date write ───────
+                // The form's next-adjourned-date input is a recorded re-fix
+                // now: ONE server transaction (recordProceeding) creates /
+                // moves the linked court diary row in step (never a duplicate
+                // row, never a stale field), writes the proceedings row + the
+                // mechanical case note + the audit trail, and moves the field
+                // itself. Non-blocking — the matter already saved. A
+                // litigation→non-litigation type switch CLEARS the date
+                // through the same transaction.
+                const oldDateKey = (matterToEdit.nextAdjournedDate || '').slice(0, 10);
+                const newDateKey = (nextAdjournedDate || '').slice(0, 10);
+                const dateChanged = isLitigation
+                    ? !!newDateKey && newDateKey !== oldDateKey
+                    : !!oldDateKey; // switching OFF litigation clears a held date
+                if (dateChanged) {
+                    try {
+                        const result = await recordProceeding(
+                            buildRefixArgs(
+                                {
+                                    matter: { ...matterToEdit, ...matterData },
+                                    newDayKey: isLitigation ? newDateKey : '',
+                                    source: 'matter_form',
+                                },
+                                lagosToday(),
+                            ),
+                        );
+                        if (result?.eventCreated || result?.eventMoved) {
+                            addToast('Next hearing date synced to the diary.', { type: 'success' });
+                        }
+                    } catch (e) {
+                        console.warn('[MatterForm] Proceeding record failed:', e);
+                        addToast("The matter saved, but its next hearing date could not be synced to the diary.", { type: 'warning' });
+                    }
+                }
                 // Update property link if changed (TASK 64: non-blocking — an
                 // edit must never fail wholesale because a side-link failed)
                 if (linkedPropertyId) {
@@ -698,7 +1070,10 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 if (!isOnline) {
                     queueMutation({
                         table: 'matters',
-                        data: { ...matterData, userEmail: currentUser?.email },
+                        // ROUND 1 (B2): the OFFLINE replay copy carries the typed
+                        // date (no transaction can run offline); the online
+                        // path records it through recordProceeding instead.
+                        data: { ...matterData, nextAdjournedDate, userEmail: currentUser?.email },
                         itemName: 'Matter',
                         userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
                     });
@@ -747,6 +1122,37 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
 
                 const res = await onAddMatter(matterData, clientToCreate);
                 const newMatter = res as any; // onAddMatter returns the matter
+                // ROUND 1 (Workstream B2): a NEW matter created with a next
+                // hearing date gets it RECORDED immediately — one server
+                // transaction (recordProceeding, kind 'refix', source
+                // 'matter_form') writes the field (born empty above), the
+                // canonical linked diary row (visible on the main calendar,
+                // My/Firm Diary and the reminder pipeline — no date set in
+                // one surface and missing from the others), the proceedings
+                // row + the mechanical case note + the audit trail. Non-
+                // blocking — the matter already saved.
+                if (isLitigation && newDateKeyForCreate && newMatter?.id) {
+                    try {
+                        await recordProceeding(
+                            buildRefixArgs(
+                                { matter: newMatter, newDayKey: newDateKeyForCreate, source: 'matter_form' },
+                                lagosToday(),
+                            ),
+                        );
+                    } catch (e) {
+                        console.warn('[MatterForm] Proceeding record failed on create:', e);
+                    }
+                }
+                if (!isEditing && originatingFile && originatingRawFile && originatingProcessType) {
+                    persistOriginatingProcess(
+                        newMatter?.id || matterData.id,
+                        effectiveTitle,
+                        originatingRawFile,
+                        originatingFile,
+                        originatingProcessType,
+                        submissionId,
+                    );
+                }
                 
                 // Bidirectional Link: Update property with new matterId.
                 // TASK 64: wrapped — a failed property link must NOT throw
@@ -841,7 +1247,7 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     };
 
     const addParty = (side: 'claimants' | 'defendants', defaultRole: string) => {
-        updatePartyList(side, [...(side === 'claimants' ? claimants : defendants), { id: Math.random().toString(), name: '', role: defaultRole }]);
+        updatePartyList(side, [...(side === 'claimants' ? claimants : defendants), { id: uuidv4(), name: '', role: defaultRole }]);
     };
     const removeParty = (side: 'claimants' | 'defendants', id: string) => {
         updatePartyList(side, (side === 'claimants' ? claimants : defendants).filter((x: any) => x.id !== id));
@@ -850,89 +1256,307 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
         updatePartyList(side, (side === 'claimants' ? claimants : defendants).map((x: any) => x.id === id ? { ...x, ...props } : x));
     };
 
-    const PartySection = ({ side, roleLabel }: { side: 'claimants' | 'defendants', roleLabel: string }) => {
-        const list = side === 'claimants' ? claimants : defendants;
-        return (
-            <div className="p-3 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/50 rounded-lg space-y-2">
-                <div className="flex items-center justify-between px-1">
-                    <span className="text-2xs uppercase font-black tracking-widest text-slate-500 dark:text-zinc-400">
-                        {roleLabel}s ({list.length})
-                    </span>
-                    <button type="button" onClick={() => addParty(side, roleLabel)} className="text-2xs font-bold text-primary-600 dark:text-primary-300 dark:text-primary-400 flex items-center gap-1">
-                        <PlusIcon className="w-3 h-3" /> Add
-                    </button>
-                </div>
-                {list.length === 0 && (
-                    <div className="py-2 text-center text-2xs text-slate-400 dark:text-zinc-500 italic border border-dashed border-slate-200 dark:border-zinc-700 rounded-lg">
-                        No {roleLabel.toLowerCase()}s added
-                    </div>
-                )}
-                <div className="space-y-2">
-                    {list.map((p, idx) => (
-                        <div key={p.id} className="flex flex-col gap-1.5 p-2 bg-slate-50 dark:bg-zinc-800/50 border border-slate-100 dark:border-zinc-700/50 rounded-lg relative">
-                            <div className="flex gap-2 items-start">
-                                <span className="text-2xs font-bold text-slate-300 dark:text-zinc-600 w-4 t-1">{idx+1}.</span>
-                                <div className="flex-1 space-y-1.5 min-w-0">
-                                    <input autoComplete="off" data-lpignore="true" 
-                                        className="w-full bg-transparent border-0 outline-none text-sm font-medium p-0 placeholder-slate-300 dark:placeholder-zinc-600 focus:ring-0 dark:text-white"
-                                        placeholder={`${roleLabel} Name`}
-                                        value={p.name}
-                                        onChange={e => updateParty(side, p.id, { name: e.target.value })}
-                                    />
-                                    {p.isRepresentative && (
-                                        <input autoComplete="off" data-lpignore="true" 
-                                            className="w-full bg-transparent border-0 outline-none text-2xs p-0 placeholder-slate-300 dark:placeholder-zinc-600 focus:ring-0 text-amber-600 dark:text-amber-400 font-semibold"
-                                            placeholder="Capacity (e.g. Suing as...)"
-                                            value={p.capacity || ''}
-                                            onChange={e => updateParty(side, p.id, { capacity: e.target.value })}
-                                            autoFocus
-                                        />
-                                    )}
-                                </div>
-                                <button type="button" onClick={() => removeParty(side, p.id)} className="p-1 text-slate-400 hover:text-red-500 transition-colors shrink-0">
-                                    <XIcon className="w-3 h-3" />
-                                </button>
-                            </div>
-                            <div className="flex items-center gap-1.5 pl-6 mt-0.5">
-                                <button 
-                                    type="button"
-                                    onClick={() => updateParty(side, p.id, { isRepresentative: !p.isRepresentative, capacity: '' })}
-                                    className={`text-3xs font-bold px-1.5 py-0.5 rounded border transition-colors ${
-                                        p.isRepresentative 
-                                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/50 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-700/50' 
-                                        : 'text-slate-400 border-transparent hover:bg-slate-100 hover:text-slate-600 dark:hover:text-zinc-300 dark:hover:bg-zinc-800'
-                                    }`}
-                                >
-                                    Rep. Action?
-                                </button>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        );
+    const persistOriginatingProcess = (
+        matterId: string,
+        matterTitle: string,
+        file: File,
+        fileDetails: FileDetails,
+        processType: OriginatingProcessType,
+        stableSubmissionId: string,
+    ) => {
+        const documentId = `originating_process_${stableSubmissionId}`;
+        void (async () => {
+            try {
+                const storageId = await uploadBlobToConvex(file, () =>
+                    generateUploadUrl({ sessionToken: bearerToken ?? undefined })
+                );
+                const report = originatingAnalysisRef.current;
+                const persistedFile: FileDetails = {
+                    name: fileDetails.name,
+                    type: fileDetails.type,
+                    size: fileDetails.size,
+                    filePath: '',
+                    storageId,
+                };
+                const analysisFields = report ? {
+                    aldiaReport: report,
+                    aldiaTransmission: report.transmission,
+                    summary: report.summary,
+                    riskAnalysis: report.riskAnalysis,
+                    extractedMetadata: report.extractedMetadata,
+                    dataProtectionAnalysis: report.dataProtection,
+                    rpcReview: report.rpcReview,
+                    analysisState: 'complete' as const,
+                    analysisCompletedAt: new Date().toISOString(),
+                } : {
+                    analysisState: originatingAnalysisStatus === 'error' ? 'failed' as const : 'pending' as const,
+                };
+                await dataHandlers.addItem('documents', {
+                    id: documentId,
+                    firmId: currentUser.firmId || coreState.firmDetails?.id,
+                    title: fileDetails.name,
+                    matter: { id: matterId, title: matterTitle },
+                    matterId,
+                    categoryId: 'court_process',
+                    dateFiled: new Date().toISOString().slice(0, 10),
+                    assignedUsers: [],
+                    file: persistedFile,
+                    source: 'upload',
+                    uploadedBy: currentUser.id,
+                    tag: 'originating-process',
+                    processType,
+                    isCourtProcess: true,
+                    litigationStatus: 'draft',
+                    ...analysisFields,
+                }, 'Originating Process');
+                originatingDocumentRef.current = documentId;
+
+                const latestReport = originatingAnalysisRef.current;
+                if (latestReport && latestReport !== report) {
+                    await dataHandlers.updateItem('documents', {
+                        id: documentId,
+                        aldiaReport: latestReport,
+                        aldiaTransmission: latestReport.transmission,
+                        summary: latestReport.summary,
+                        riskAnalysis: latestReport.riskAnalysis,
+                        extractedMetadata: latestReport.extractedMetadata,
+                        dataProtectionAnalysis: latestReport.dataProtection,
+                        rpcReview: latestReport.rpcReview,
+                        analysisState: 'complete',
+                        analysisCompletedAt: new Date().toISOString(),
+                    }, 'Originating Process');
+                }
+            } catch (error) {
+                console.error('[MatterForm] Could not persist originating process:', error);
+                addToast('Matter saved, but the originating process file could not be attached. Upload it from the matter documents.', { type: 'warning' });
+            }
+        })();
     };
 
-    const isApplicant = originatingProcess?.includes('Summons') || originatingProcess?.includes('Motion');
-    const cRole = isApplicant ? 'Applicant' : 'Claimant';
-    const dRole = isApplicant ? 'Respondent' : 'Defendant';
+    const handleOriginatingAnalysisStatus = useCallback((status: 'idle' | 'reading' | 'analyzing' | 'ready' | 'error') => {
+        setOriginatingAnalysisStatus(status);
+        const documentId = originatingDocumentRef.current;
+        if (status === 'error' && documentId) {
+            void dataHandlers.updateItem('documents', { id: documentId, analysisState: 'failed' }, 'Originating Process').catch(error => {
+                console.error('[MatterForm] Could not update failed ALDIA status:', error);
+                addToast('Matter saved, but the failed ALDIA status could not be saved.', { type: 'warning' });
+            });
+        }
+    }, [dataHandlers, addToast]);
+
+    const fillEmptyFieldsFromAnalysis = () => {
+        const analysis = originatingAnalysis?.processAnalysis;
+        if (!analysis) return;
+        const updates: string[] = [];
+        const caseNumber = analysis.suitOrChargeNumber?.trim();
+        const courtParts = analysis.courtAndDivision?.split(/\s*[,|/]\s*/, 2).map(part => part.trim()).filter(Boolean) || [];
+        const judge = analysis.presidingJudgeOrMagistrate?.trim();
+        const hearingDate = analysis.keyDates?.hearingDate;
+        const isIsoDate = typeof hearingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(hearingDate);
+        const namedParties = (analysis.parties || []).filter(party => party.name.trim());
+        const claimantParties = namedParties.filter(party => /claimant|applicant|petitioner|appellant|prosecution|complainant|plaintiff/i.test(party.role));
+        const defendantParties = namedParties.filter(party => /defendant|respondent|accused/i.test(party.role));
+        const hasNamedClaimants = claimants.some(party => party.name.trim());
+        const hasNamedDefendants = defendants.some(party => party.name.trim());
+
+        if (!suitNumber.trim() && caseNumber) updates.push(`Suit / charge number: ${caseNumber}`);
+        if (!court.trim() && courtParts[0]) updates.push(`Court: ${courtParts[0]}`);
+        if (!judicialDivision.trim() && courtParts[1]) updates.push(`Judicial division: ${courtParts[1]}`);
+        if (!presidingJudge.trim() && judge) updates.push(`Presiding judge: ${judge}`);
+        if (!nextAdjournedDate && isIsoDate) updates.push(`Next hearing date: ${hearingDate}`);
+        if (!hasNamedClaimants && claimantParties.length) updates.push(`${nomenclature.sideAPlural}: ${claimantParties.map(party => party.name).join(', ')}`);
+        if (!hasNamedDefendants && defendantParties.length) updates.push(`${nomenclature.sideBPlural}: ${defendantParties.map(party => party.name).join(', ')}`);
+        if (!updates.length) {
+            addToast('ALDIA found no values for currently empty matter fields.', { type: 'info' });
+            return;
+        }
+        if (!window.confirm(`Fill only these empty matter fields from ALDIA's preliminary analysis?\n\n${updates.join('\n')}\n\nExisting values will not be changed. Review all entries before saving.`)) return;
+
+        if (!suitNumber.trim() && caseNumber) setSuitNumber(caseNumber);
+        if (!court.trim() && courtParts[0]) setCourt(courtParts[0]);
+        if (!judicialDivision.trim() && courtParts[1]) setJudicialDivision(courtParts[1]);
+        if (!presidingJudge.trim() && judge) setPresidingJudge(judge);
+        if (!nextAdjournedDate && isIsoDate) setNextAdjournedDate(hearingDate);
+        if (!hasNamedClaimants && claimantParties.length) {
+            setClaimants(claimantParties.map(party => ({ id: uuidv4(), name: party.name, role: cRole })));
+        }
+        if (!hasNamedDefendants && defendantParties.length) {
+            setDefendants(defendantParties.map(party => ({ id: uuidv4(), name: party.name, role: dRole })));
+        }
+    };
+
+    // ROUND 49: the nomenclature matrix replaces the old originating-process
+    // substring heuristic (which also mislabelled "Writ of Summons" matters as
+    // Applicant/Respondent). Civil → Claimants/Defendants; petition →
+    // Petitioners/Respondents; application → Applicants/Respondents; appellate
+    // → Appellants/Respondents; criminal → Prosecution/Complainant vs Defendants.
+    const cRole = nomenclature.sideARole;
+    const dRole = nomenclature.sideBRole;
+    const cPlural = nomenclature.sideAPlural;
+    const dPlural = nomenclature.sideBPlural;
+
+    // ─── ROUND 57 (appeals chunk): chain derivations + control actions ──
+    // This form describes an appellate matter when its court is the Court of
+    // Appeal / Supreme Court, an Appeal No is present, or it is linked to an
+    // originating matter. Everything else is (at most) an origin.
+    const formIsAppellate = isAppellateCourt(court) || !!(appealNumber.trim()) || !!(parentMatterId.trim());
+    const linkedChain = isEditing && matterToEdit ? appealChainOf(matterToEdit, matters) : [];
+    const linkedChildren = isEditing && matterToEdit ? appellateChildren(matterToEdit, matters) : [];
+    // If the user re-files the matter itself at an appellate court, the
+    // origin-control's declaration moves with it (typed data never vanishes).
+    const appellateCourtTouchedRef = useRef(false);
+    useEffect(() => {
+        if (isAppellateCourt(court) && !appellateCourtTouchedRef.current) {
+            appellateCourtTouchedRef.current = true;
+            if (!appealNumber && (draftAppealNumber.trim() || draftWhoAppealed)) {
+                setAppealNumber(draftAppealNumber);
+                setAppealType(draftAppealType);
+                setWhoAppealed(draftWhoAppealed);
+            }
+            return;
+        }
+        if (!isAppellateCourt(court)) appellateCourtTouchedRef.current = false;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [court]);
+
+    // CREATE the appellate matter from the origin-control's draft values.
+    // The child inherits client/parties/billing from the originating matter,
+    // carries its own Appeal No / posture / who-appealed, relabels parties to
+    // Appellant/Respondent per Nigerian appellate nomenclature, and links
+    // back via parentMatterId.
+    const handleCreateAppellateMatter = async () => {
+        if (!isEditing || !matterToEdit) return;
+        if (!isOnline) {
+            addToast("You're offline — reconnect to create the appellate matter (the declaration still saves with this matter).", { type: 'warning' });
+            return;
+        }
+        setAppealBusy('create');
+        try {
+            const activeFirmId = coreState.firmDetails?.id || currentUser.firmId;
+            if (!activeFirmId) throw new Error("Critical Error: No Firm ID found.");
+            const draft = buildAppellateMatterDraft(matterToEdit, {
+                court: appealCourtChoice,
+                appealNumber: draftAppealNumber,
+                appealType: draftAppealType,
+                whoAppealed: draftWhoAppealed,
+                assignedUsers: Array.from(assignedUsers),
+                id: `matter_${uuidv4()}`,
+            });
+            (draft as any).firmId = activeFirmId;
+            const created = (await onAddMatter(draft as any, null)) as any;
+            // Flip the origin's on-appeal marker immediately (optimistic
+            // updateItem) so the chain is visible even before this form saves.
+            try {
+                await dataHandlers.updateItem('matters', { id: matterToEdit.id, onAppeal: true }, 'Matter appeal link');
+            } catch (e) {
+                console.warn('[MatterForm] Could not set the on-appeal marker (the appellate matter is created):', e);
+            }
+            setGoneOnAppeal(true);
+            addToast(`Appellate matter created — "${draft.title}" (${appealCourtChoice}) is linked to this matter.`, { type: 'success' });
+            if (created?.id) setAppealLinkTarget('');
+        } catch (e: any) {
+            console.error('Appeal matter creation failed:', e);
+            addToast(translateError(e, 'create the appellate matter'), { type: 'error' });
+        } finally {
+            setAppealBusy('');
+        }
+    };
+
+    // LINK an existing matter as this matter's appellate matter: writes the
+    // chain link + the draft appeal details onto that matter.
+    const handleLinkAppealMatter = async () => {
+        if (!appealLinkTarget || !isEditing || !matterToEdit) return;
+        const target = matters.find(m => m.id === appealLinkTarget);
+        if (!target) return;
+        setAppealBusy('link');
+        try {
+            await onUpdateMatter({
+                ...target,
+                parentMatterId: matterToEdit.id,
+                appealNumber: draftAppealNumber.trim(),
+                appealType: draftAppealType || '',
+                whoAppealed: draftWhoAppealed || '',
+            });
+            try {
+                await dataHandlers.updateItem('matters', { id: matterToEdit.id, onAppeal: true }, 'Matter appeal link');
+            } catch (e) {
+                console.warn('[MatterForm] Could not set the on-appeal marker (the link itself is saved):', e);
+            }
+            setGoneOnAppeal(true);
+            setAppealLinkTarget('');
+            addToast(`"${target.title}" is now linked as an appellate matter of this matter.`, { type: 'success' });
+        } catch (e: any) {
+            console.error('Appeal link failed:', e);
+            addToast(translateError(e, 'link the appellate matter'), { type: 'error' });
+        } finally {
+            setAppealBusy('');
+        }
+    };
+
+    // (ROUND 21 note: the live auto-title mechanism is updatePartyList just
+    // below — parties fill the title of a NEW litigation matter while the
+    // user has not typed their own. The removed Auto/Unlock buttons are the
+    // only UX for it; the field itself is always editable now.)
 
     // ─── Accordion State ──────────────────────────────────────────────
-    // Auto-expand: Practice Area + Client on initial mount. When editing
-    // an existing matter with litigation, expand litigation too.
-    const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => ({
-        classification: true,
-        title: false,
-        client: true,
-        assignedTeam: false,
-        billing: false,
-        litigation: isLitigation,
-    }));
-    // Re-sync litigation accordion state when isLitigation flips on via
-    // initialContext or matterToEdit load (the useState initializer only
-    // runs once on mount, so we need this effect to catch late loads).
+    // ROUND 21 — Deep-Linked Accordion Routing: a workflow that opens this
+    // modal can name its target section — openModal('newMatter'/'editMatter',
+    // id, { focusSection: 'court' | 'parties' | 'basics' | … }) — and the
+    // exact accordion opens, scrolls into view and takes focus.
+    const focusSection = (initialContext as { focusSection?: string } | null | undefined)?.focusSection;
+    const SECTION_ALIASES: Record<string, string> = {
+        court: 'litigation', parties: 'litigation', litigation: 'litigation',
+        basics: 'title', title: 'title',
+        client: 'client', billing: 'billing', team: 'assignedTeam', assignedTeam: 'assignedTeam',
+        classification: 'classification',
+    };
+    const focusTarget = focusSection ? (SECTION_ALIASES[focusSection] || null) : null;
+
+    // ─── Accordion State (ROUND 57 defaults rewrite) ──────────────────
+    // Owner spec 2026-12-09: in the EDIT form every accordion starts CLOSED
+    // except ONE — the Case Details accordion when the matter already has
+    // case details, or the deep-linked target when a workflow opened the
+    // modal aimed at a specific section ("open only that targeted
+    // accordion"). A NEW matter keeps the creation defaults (Practice Area
+    // + Client, litigation when litigation-type), again except a targeted
+    // section which opens alone.
+    const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
+        if (focusTarget) {
+            return {
+                classification: false, title: false, client: false,
+                assignedTeam: false, billing: false,
+                litigation: false,
+                [focusTarget]: true,
+            };
+        }
+        if (isEditing) {
+            return {
+                classification: false,
+                title: false,
+                client: false,
+                assignedTeam: false,
+                billing: false,
+                // Case Details open (and only it) when the matter has them.
+                litigation: matterToEdit ? hasCaseDetails(matterToEdit) : false,
+            };
+        }
+        return {
+            classification: true,
+            title: false,
+            client: true,
+            assignedTeam: false,
+            billing: false,
+            litigation: isLitigation,
+        };
+    });
+    // Re-sync the Case Details accordion when the edit load (or a
+    // contextual prefill) flips litigation on after mount — the initializer
+    // only runs once. NEVER re-opens anything while a deep-linked target
+    // section owns the modal (that section stays the only open one), and
+    // never re-closes a section the user opened by hand.
+    const focusTargetRef = useRef<string | null>(focusTarget);
     useEffect(() => {
-        if (isLitigation && !openSections.litigation) {
+        if (isLitigation && !openSections.litigation && !focusTargetRef.current) {
             setOpenSections(prev => ({ ...prev, litigation: true }));
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -940,6 +1564,20 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const toggleSection = useCallback((id: string) => {
         setOpenSections(prev => ({ ...prev, [id]: !prev[id] }));
     }, []);
+
+    // Deep-linked target: scrolls into view and focuses the header. The
+    // section itself was opened ALONE by the initializer above.
+    useEffect(() => {
+        if (!focusTarget) return;
+        const timer = window.setTimeout(() => {
+            const element = document.querySelector(`[data-section-id="${focusTarget}"]`);
+            if (!element) return;
+            element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const header = element.querySelector('button[type="button"]') as HTMLElement | null;
+            header?.focus({ preventScroll: true });
+        }, 150);
+        return () => window.clearTimeout(timer);
+    }, [focusTarget]);
 
     // Avatar-stack badge for Assigned Team (shown when section is collapsed).
     // Renders up to 3 user avatars + an overflow "+N" pill.
@@ -971,6 +1609,20 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
 
     return (
         <form onSubmit={handleSubmit} className="flex flex-col h-full">
+            {/* ── SOURCE EVENT CONTEXT (Vox provenance round, owner spec
+                2026-12-03): a matter created from an unlinked calendar event
+                (Create Matter in Event Details) opens pre-filled — this block
+                shows the notes / Vox transcript reference the prefill came
+                from, so the lawyer can see exactly what was dictated before
+                filing the matter. */}
+            {initialContext?.fromEvent?.description && (
+                <div className="mb-3 p-3 rounded-lg border border-primary-100 dark:border-primary-900/40 bg-primary-50/50 dark:bg-primary-900/10">
+                    <p className="text-2xs font-black uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
+                        Prefilled from calendar event{initialContext?.fromEvent?.title ? ` — “${initialContext.fromEvent.title}”` : ''}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1.5 whitespace-pre-line leading-relaxed max-h-32 overflow-y-auto">{initialContext.fromEvent.description}</p>
+                </div>
+            )}
             {/* 2. SCROLLABLE FORM BODY — only this section scrolls.
                 flex-1 + min-h-0 + overflow-y-auto makes it the scroll
                 container. The footer below is a flex-shrink-0 sibling
@@ -1142,36 +1794,24 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 >
                     <div className="space-y-1.5">
                         <label className={labelClass}>Matter Title</label>
-                        <div className="relative">
-                            <input autoComplete="off" data-lpignore="true"
-                                type="text"
-                                value={title}
-                                onChange={e => {
-                                    setTitle(e.target.value);
-                                    if (isLitigation) setTitleAutoGenerated(false);
-                                }}
-                                disabled={isLitigation && titleAutoGenerated}
-                                className={`${commonInputClass} ${isLitigation && titleAutoGenerated ? 'bg-slate-100 dark:bg-zinc-800 text-slate-500 italic' : ''}`}
-                                placeholder="e.g. In the Matter of Land Recovery at Lekki Phase I"
-                                required
-                            />
-                            {isLitigation && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        if (!titleAutoGenerated) {
-                                            setTitleAutoGenerated(true);
-                                            setTitle(autoFormatSuitTitle(claimants, defendants));
-                                        } else {
-                                            setTitleAutoGenerated(false);
-                                        }
-                                    }}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs uppercase font-black tracking-widest text-primary-500 hover:text-primary-600"
-                                >
-                                    {titleAutoGenerated ? 'Unlock' : 'Auto'}
-                                </button>
-                            )}
-                        </div>
+                        {/* ROUND 21 (owner directive): the Auto/Unlock buttons are
+                            GONE and the field is never disabled. A NEW litigation
+                            matter still gets a live title from its parties (below);
+                            an edit never regenerates the existing title. */}
+                        <input autoComplete="off" data-lpignore="true"
+                            type="text"
+                            value={title}
+                            onChange={e => {
+                                setTitle(e.target.value);
+                                if (isLitigation) setTitleAutoGenerated(false);
+                            }}
+                            className={commonInputClass}
+                            placeholder="e.g. In the Matter of Land Recovery at Lekki Phase I"
+                            required
+                        />
+                        {isLitigation && titleAutoGenerated && !isEditing && title ? (
+                            <p className="text-2xs text-slate-400 dark:text-zinc-500">From the parties above — type to replace.</p>
+                        ) : null}
                     </div>
                 </AccordionSection>
 
@@ -1469,9 +2109,24 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 >
                     {isLitigation ? (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
+                            {/* ROUND 21: party suggestions from the firm's
+                                contacts (native datalist — never blocks
+                                manual entry). */}
+                            <datalist id="matter-party-suggestions">
+                                {contacts.filter(c => c.name).slice(0, 300).map(c => (
+                                    <option key={`c-${c.id}`} value={c.name} />
+                                ))}
+                                {matterToEdit?.parties?.filter(p => p.name).map(p => (
+                                    <option key={`p-${p.id}`} value={p.name} />
+                                ))}
+                            </datalist>
                             <div className="space-y-1.5">
                                 <label className={labelClass}>Jurisdiction / Court</label>
+                                {/* ROUND 49: no blind default — explicit
+                                    "-- Select Court --" until the user (or
+                                    the event prefill) sets one. */}
                                 <select value={court} onChange={e => setCourt(e.target.value)} className={commonInputClass}>
+                                    <option value="">-- Select Court --</option>
                                     {Object.values(CourtType).map(ct => <option key={ct} value={ct}>{ct}</option>)}
                                 </select>
                             </div>
@@ -1493,41 +2148,174 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                                         <div>
                                             <p className="text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-widest">Litigation Parties</p>
                                         </div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-2xs font-bold text-slate-400 dark:text-zinc-400">Firm Reps:</span>
-                                            <div className="flex gap-1">
-                                                {['Claimant', 'Defendant'].map(r => (
-                                                    <button
-                                                        key={r} type="button"
-                                                        onClick={() => setRepresentingSide(r as any)}
-                                                        className={`px-2 py-1 text-3xs font-bold rounded transition-colors ${
-                                                            representingSide === r
-                                                            ? 'bg-primary-500 text-white shadow-sm'
-                                                            : 'bg-slate-200 dark:bg-zinc-700 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400'
-                                                        }`}
-                                                    >
-                                                        {r === 'Claimant' ? cRole : dRole}s
-                                                    </button>
-                                                ))}
+                                        <div className="flex flex-col items-end gap-1">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-2xs font-bold text-slate-400 dark:text-zinc-400">Firm Reps:</span>
+                                                <div className="flex gap-1">
+                                                    {(['Claimant', 'Defendant'] as const).map(r => (
+                                                        <button
+                                                            key={r} type="button"
+                                                            onClick={() => {
+                                                                setRepresentingSide(r);
+                                                                // ROUND 49: an explicit click locks the choice —
+                                                                // later type/court switches no longer re-default it.
+                                                                setRepresentingTouched(true);
+                                                            }}
+                                                            className={`px-2 py-1 text-3xs font-bold rounded transition-colors ${
+                                                                representingSide === r
+                                                                    ? 'bg-primary-500 text-white shadow-sm'
+                                                                    : 'bg-slate-200 dark:bg-zinc-700 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400'
+                                                            }`}
+                                                        >
+                                                            {r === 'Claimant' ? nomenclature.firmRepsOptions[0] : nomenclature.firmRepsOptions[1]}
+                                                        </button>
+                                                    ))}
+                                                </div>
                                             </div>
+                                            {/* Criminal helper note — the flow is geared to defense. */}
+                                            {nomenclature.firmRepsHint && (
+                                                <span className="text-3xs italic text-slate-400 dark:text-zinc-500">{nomenclature.firmRepsHint}</span>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                        <PartySection side="claimants" roleLabel={cRole} />
-                                        <PartySection side="defendants" roleLabel={dRole} />
+                                        <LitigationPartySection
+                                            roleLabel={cRole}
+                                            pluralLabel={cPlural}
+                                            presets={nomenclature.sideAPresets}
+                                            list={claimants}
+                                            showRepAction={!isCriminal}
+                                            onAdd={() => addParty('claimants', cRole)}
+                                            onPresetAdd={name => updatePartyList('claimants', [{ id: uuidv4(), name, role: cRole }])}
+                                            onRemove={id => removeParty('claimants', id)}
+                                            onUpdate={(id, patch) => updateParty('claimants', id, patch)}
+                                        />
+                                        <LitigationPartySection
+                                            roleLabel={dRole}
+                                            pluralLabel={dPlural}
+                                            list={defendants}
+                                            showRepAction={!isCriminal}
+                                            onAdd={() => addParty('defendants', dRole)}
+                                            onPresetAdd={name => updatePartyList('defendants', [{ id: uuidv4(), name, role: dRole }])}
+                                            onRemove={id => removeParty('defendants', id)}
+                                            onUpdate={(id, patch) => updateParty('defendants', id, patch)}
+                                        />
                                     </div>
                                 </div>
                             </div>
+                            {/* ── ROUND 54 (owner spec 2026-12-07): the NOMINAL
+                                COMPLAINANT — criminal matters only. Internal
+                                metadata: who reported the offence when the
+                                prosecution is nominal (police/prosecutor
+                                filed, e.g. the complainant named in the
+                                charge sheet). NEVER a party, never in the
+                                suit title, never in a court caption — this
+                                row is the only place it is written. */}
+                            {isCriminal && (
+                                <div className="space-y-1.5 md:col-span-2 rounded-lg border border-dashed border-slate-200 dark:border-zinc-700 p-3 bg-slate-50/50 dark:bg-zinc-800/40">
+                                    <label className={labelClass}>
+                                        Nominal Complainant
+                                        <span className="ml-1.5 normal-case tracking-normal font-medium text-slate-400 dark:text-zinc-500">(internal record — not a party)</span>
+                                    </label>
+                                    <div className="relative">
+                                        <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                        <UIInput
+                                            autoComplete="off"
+                                            data-lpignore="true"
+                                            type="text"
+                                            value={nominalComplainant}
+                                            onChange={e => setNominalComplainant(e.target.value)}
+                                            className={`${commonInputClass} pl-11`}
+                                            placeholder="e.g. Inspector Musa — the person who reported the offence"
+                                        />
+                                    </div>
+                                    <p className="text-3xs text-slate-400 dark:text-zinc-500 leading-snug">
+                                        Recorded for the file only — never added to the parties list, the charge sheet caption or the suit title. Hidden and cleared automatically for non-criminal categories.
+                                    </p>
+                                </div>
+                            )}
                             <div className="space-y-1.5">
                                 <label className={labelClass}>Court Room</label>
                                 <div className="relative">
                                     <MapPinIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                    <input autoComplete="off" data-lpignore="true"  type="text" value={courtRoom} onChange={e => setCourtRoom(e.target.value)} className={`${commonInputClass} pl-11`} placeholder="e.g. Court 4, Floor 1" />
+                                    <input autoComplete="off" data-lpignore="true"  type="text" value={courtRoom} onChange={e => setCourtRoom(e.target.value)} className={`${commonInputClass} pl-11`} placeholder={nomenclature.courtRoomPlaceholder} />
                                 </div>
                             </div>
                             <div className="space-y-1.5 md:col-span-2">
                                 <label className={labelClass}>Originating Process</label>
-                                <input autoComplete="off" data-lpignore="true"  type="text" value={originatingProcess} onChange={e => setOriginatingProcess(e.target.value)} className={commonInputClass} placeholder="e.g. Originating Summons, Petition..." />
+                                <UISelect
+                                    value={originatingProcessType}
+                                    onChange={event => {
+                                        const nextType = event.target.value as OriginatingProcessType | '';
+                                        if (nextType !== originatingProcessType && originatingRawFile) {
+                                            originatingDocumentRef.current = null;
+                                            originatingAnalysisRef.current = null;
+                                            setOriginatingFile(null);
+                                            setOriginatingRawFile(null);
+                                            setOriginatingAnalysis(null);
+                                            setOriginatingAnalysisStatus('idle');
+                                        }
+                                        setOriginatingProcessType(nextType);
+                                    }}
+                                    styleVariant="modern"
+                                    selectClassName="w-full"
+                                >
+                                    <option value="">Select process type (optional)</option>
+                                    {ORIGINATING_PROCESS_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                                </UISelect>
+                                <UIInput
+                                    autoComplete="off"
+                                    data-lpignore="true"
+                                    type="text"
+                                    value={originatingProcess}
+                                    onChange={event => setOriginatingProcess(event.target.value)}
+                                    className={commonInputClass}
+                                    placeholder={nomenclature.originatingProcessPlaceholder}
+                                />
+                                {originatingProcessType && (
+                                    <OriginatingProcessUpload
+                                        processType={originatingProcessType}
+                                        onFile={(file, rawFile) => {
+                                            originatingDocumentRef.current = null;
+                                            setOriginatingFile(file);
+                                            setOriginatingRawFile(rawFile);
+                                        }}
+                                        onAnalyzed={report => {
+                                            originatingAnalysisRef.current = report;
+                                            setOriginatingAnalysis(report);
+                                            const documentId = originatingDocumentRef.current;
+                                            if (report && documentId) {
+                                                void dataHandlers.updateItem('documents', {
+                                                    id: documentId,
+                                                    aldiaReport: report,
+                                                    aldiaTransmission: report.transmission,
+                                                    summary: report.summary,
+                                                    riskAnalysis: report.riskAnalysis,
+                                                    extractedMetadata: report.extractedMetadata,
+                                                    dataProtectionAnalysis: report.dataProtection,
+                                                    rpcReview: report.rpcReview,
+                                                    analysisState: 'complete',
+                                                    analysisCompletedAt: new Date().toISOString(),
+                                                }, 'Originating Process').catch(error => {
+                                                    console.error('[MatterForm] Could not save ALDIA process analysis:', error);
+                                                    addToast('Matter saved, but ALDIA analysis could not be saved to its document.', { type: 'warning' });
+                                                });
+                                            }
+                                        }}
+                                        onStatus={handleOriginatingAnalysisStatus}
+                                    />
+                                )}
+                                {originatingAnalysis?.processAnalysis && (
+                                    <div className="space-y-2 rounded-lg border border-primary-200 dark:border-primary-800 bg-primary-50/50 dark:bg-primary-950/20 p-3">
+                                        <p className="text-xs text-slate-600 dark:text-zinc-300">{originatingAnalysis.summary}</p>
+                                        <p className="text-2xs text-amber-700 dark:text-amber-300">
+                                            ALDIA’s process analysis is preliminary and must be checked against the original document.
+                                        </p>
+                                        <UIButton type="button" variant="secondary" size="sm" onClick={fillEmptyFieldsFromAnalysis}>
+                                            Fill empty fields
+                                        </UIButton>
+                                    </div>
+                                )}
                             </div>
                             <div className="space-y-1.5 md:col-span-2">
                                 <label className={labelClass}>Next Adjourned / Hearing Date</label>
@@ -1544,6 +2332,215 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                                     />
                                 </div>
                                 <p className="text-xs text-slate-400">Used for court date reminders via WhatsApp/email (7, 3, and 1 day(s) before). <span className="font-semibold text-primary-600 dark:text-primary-300">Growth+ plan feature.</span></p>
+                            </div>
+
+                            {/* ── ROUND 57 (owner spec 2026-12-09, appeals
+                                chunk): the appeal chain & the Gone-on-Appeal
+                                control. Nigerian appeals run up the ladder
+                                (Magistrate / High Court / FHC → Court of
+                                Appeal → Supreme Court); each appellate step
+                                is its own linked matter carrying its own
+                                Appeal No, posture and who-appealed, with
+                                Appellant/Respondent nomenclature. All
+                                controls use the ui primitives (ADR-0004). ── */}
+                            <div className="md:col-span-2 space-y-3 rounded-lg border border-slate-200 dark:border-zinc-700/50 bg-slate-50 dark:bg-zinc-900 p-3">
+                                <p className="text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-widest">Appeal & Linked Matters</p>
+
+                                {formIsAppellate ? (
+                                    <>
+                                        <p className="text-3xs italic text-amber-700 dark:text-amber-300 leading-snug">
+                                            Appellate matter — on appeal the parties are the <strong>Appellant</strong> and the <strong>Respondent</strong> (the Firm Reps labels above follow the appellate family). Record this file's own Appeal No and the matter it came from.
+                                        </p>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>Appeal Number</label>
+                                                <UIInput
+                                                    autoComplete="off" data-lpignore="true" type="text"
+                                                    value={appealNumber}
+                                                    onChange={e => setAppealNumber(e.target.value)}
+                                                    className={commonInputClass}
+                                                    placeholder="e.g. CA/L/123/2026 or SC/…"
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>Appeal Type</label>
+                                                <UISelect value={appealType} onChange={e => setAppealType(e.target.value)} styleVariant="modern" selectClassName="w-full">
+                                                    <option value="">-- Select posture --</option>
+                                                    {APPEAL_TYPE_OPTIONS.map(option => (
+                                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                                    ))}
+                                                </UISelect>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>Who Appealed</label>
+                                                <UISelect value={whoAppealed} onChange={e => setWhoAppealed(e.target.value)} styleVariant="modern" selectClassName="w-full">
+                                                    <option value="">-- Select who appealed --</option>
+                                                    {APPEAL_WHO_OPTIONS.map(option => (
+                                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                                    ))}
+                                                </UISelect>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>Originating Matter</label>
+                                                <UISelect value={parentMatterId} onChange={e => setParentMatterId(e.target.value)} styleVariant="modern" selectClassName="w-full">
+                                                    <option value="">-- Link to originating matter --</option>
+                                                    {matters
+                                                        .filter(m => m.id !== matterToEdit?.id)
+                                                        .map(m => (
+                                                            <option key={m.id} value={m.id}>
+                                                                {m.title}{m.court ? ` — ${m.court}` : ''}
+                                                            </option>
+                                                        ))}
+                                                </UISelect>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : null}
+
+                                {isEditing ? (
+                                    <>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                                                    {formIsAppellate ? 'Further appeal from this court?' : 'Gone on appeal?'}
+                                                </p>
+                                                <p className="text-3xs text-slate-500 dark:text-zinc-400 leading-snug">
+                                                    Record who appealed, the appellate court/tier and the Appeal Number — then create or link the corresponding appellate matter (Court of Appeal → Supreme Court chains supported).
+                                                </p>
+                                            </div>
+                                            {/* The switch rides a ui Button primitive (ADR-0004 —
+                                                no raw elements; the litigation toggle above is
+                                                grandfathered debt, new code stays clean). */}
+                                            <UIButton
+                                                variant="ghost"
+                                                type="button"
+                                                role="switch"
+                                                aria-checked={goneOnAppeal}
+                                                aria-label="Toggle appeal status"
+                                                onClick={() => setGoneOnAppeal(value => !value)}
+                                                className={`w-14 h-7 !rounded-full !p-1 !gap-0 transition-all duration-500 ease-in-out shrink-0 ${goneOnAppeal
+                                                    ? '!bg-primary-600 hover:!bg-primary-700'
+                                                    : '!bg-slate-300 hover:!bg-slate-300 dark:!bg-zinc-700 dark:hover:!bg-zinc-700'}`}
+                                            >
+                                                <div className={`w-5 h-5 bg-white dark:bg-zinc-900 rounded-full shadow-sm transform transition-transform duration-300 ${goneOnAppeal ? 'translate-x-7' : 'translate-x-0'}`} />
+                                            </UIButton>
+                                        </div>
+                                        {goneOnAppeal ? (
+                                            <>
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                    <div className="space-y-1.5">
+                                                        <label className={labelClass}>Who Appealed</label>
+                                                        <UISelect value={draftWhoAppealed} onChange={e => setDraftWhoAppealed(e.target.value)} styleVariant="modern" selectClassName="w-full">
+                                                            <option value="">-- Select who appealed --</option>
+                                                            {APPEAL_WHO_OPTIONS.map(option => (
+                                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                                            ))}
+                                                        </UISelect>
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <label className={labelClass}>Appellate Court / Tier</label>
+                                                        <UISelect value={appealCourtChoice} onChange={e => setAppealCourtChoice(e.target.value)} styleVariant="modern" selectClassName="w-full">
+                                                            <option value={CourtType.CourtOfAppeal}>{CourtType.CourtOfAppeal}</option>
+                                                            <option value={CourtType.SupremeCourt}>{CourtType.SupremeCourt}</option>
+                                                        </UISelect>
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <label className={labelClass}>Appeal Number</label>
+                                                        <UIInput
+                                                            autoComplete="off" data-lpignore="true" type="text"
+                                                            value={draftAppealNumber}
+                                                            onChange={e => setDraftAppealNumber(e.target.value)}
+                                                            className={commonInputClass}
+                                                            placeholder="e.g. CA/L/123/2026"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <label className={labelClass}>Appeal Type</label>
+                                                        <UISelect value={draftAppealType} onChange={e => setDraftAppealType(e.target.value)} styleVariant="modern" selectClassName="w-full">
+                                                            <option value="">-- Select posture --</option>
+                                                            {APPEAL_TYPE_OPTIONS.map(option => (
+                                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                                            ))}
+                                                        </UISelect>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap">
+                                                    <UIButton
+                                                        variant="primary" size="sm" minTouchTarget type="button"
+                                                        loading={appealBusy === 'create'}
+                                                        disabled={appealBusy !== ''}
+                                                        onClick={() => void handleCreateAppellateMatter()}
+                                                    >
+                                                        Create appellate matter ({appealCourtChoice})
+                                                    </UIButton>
+                                                    <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                                                        <UISelect value={appealLinkTarget} onChange={e => setAppealLinkTarget(e.target.value)} styleVariant="modern" selectClassName="min-w-0 flex-1">
+                                                            <option value="">…or link an existing matter as the appeal</option>
+                                                            {matters
+                                                                .filter(m => m.id !== matterToEdit?.id && !linkedChain.some(c => c.id === m.id))
+                                                                .map(m => (
+                                                                    <option key={m.id} value={m.id}>
+                                                                        {m.title}{m.court ? ` — ${m.court}` : ''}
+                                                                    </option>
+                                                                ))}
+                                                        </UISelect>
+                                                        <UIButton
+                                                            variant="outline" size="sm" minTouchTarget type="button"
+                                                            loading={appealBusy === 'link'}
+                                                            disabled={!appealLinkTarget || appealBusy !== ''}
+                                                            onClick={() => void handleLinkAppealMatter()}
+                                                        >
+                                                            Link
+                                                        </UIButton>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        ) : null}
+                                    </>
+                                ) : null}
+
+                                {/* Linked Matters navigation — the whole chain
+                                    (originating matter → Court of Appeal →
+                                    Supreme Court), current matter marked. */}
+                                {linkedChain.length > 0 ? (
+                                    <div className="space-y-1.5">
+                                        <p className="text-3xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-widest">Linked matters (this chain)</p>
+                                        <div className="flex flex-col gap-1.5">
+                                            {linkedChain.map(chainMatter => (
+                                                <UIButton
+                                                    key={chainMatter.id}
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    type="button"
+                                                    fullWidth={false}
+                                                    onClick={() => openModal?.('editMatter', chainMatter.id)}
+                                                    className={`text-left w-full flex items-center gap-2 !px-2.5 !py-2 !rounded-lg border transition-colors ${
+                                                        chainMatter.id === matterToEdit?.id
+                                                            ? '!border-primary-200 !bg-primary-50/60 dark:!border-primary-800 dark:!bg-primary-900/20'
+                                                            : '!border-slate-200 !bg-white hover:!border-primary-300 hover:!bg-slate-50 dark:!border-zinc-700 dark:!bg-zinc-800 dark:hover:!bg-zinc-700/60'
+                                                    }`}
+                                                >
+                                                    {/* UI polish (owner spec): the clean court rung — no
+                                                        '(originating)', no 'State ' prefix; the identifier is the
+                                                        appeal/suit number the matter carries. */}
+                                                    <span className="text-2xs font-black tracking-wide text-slate-500 dark:text-zinc-400 shrink-0">{appealChipTier(chainMatter)}</span>
+                                                    <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 truncate flex-1 min-w-0">{chainMatter.title}</span>
+                                                    {appealChipIdentifier(chainMatter) ? (
+                                                        <span className="text-2xs font-mono text-slate-500 dark:text-zinc-400 shrink-0">{appealChipIdentifier(chainMatter)}</span>
+                                                    ) : null}
+                                                    <span className="text-2xs font-bold text-primary-600 dark:text-primary-400 shrink-0">
+                                                        {chainMatter.id === matterToEdit?.id ? 'Editing' : 'Open'}
+                                                    </span>
+                                                </UIButton>
+                                            ))}
+                                        </div>
+                                        {linkedChildren.length === 0 && !goneOnAppeal ? (
+                                            <p className="text-3xs text-slate-400 dark:text-zinc-500 italic">
+                                                This matter has no appellate matter linked yet — toggle it on appeal above to create or link one.
+                                            </p>
+                                        ) : null}
+                                    </div>
+                                ) : null}
                             </div>
                         </div>
                     ) : (

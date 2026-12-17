@@ -17,9 +17,12 @@ import { PracticeProfileSetup } from '../PracticeProfileSetup';
 import { useDataState, useDataActions } from '../../contexts/DataContext';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; id?: string, className?: string }> = ({ title, children, id, className }) => (
-    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md p-6 ${className || ''}`}>
+    // PASS 2 §4 (slim layout): p-4/sm:p-5 + a base-size title — the old
+    // p-6 + text-xl cards made Firm Configuration feel like a separate
+    // app from the redesigned Settings shell.
+    <div id={id} className={`relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md p-4 sm:p-5 ${className || ''}`}>
         <div className="relative z-10">
-            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">{title}</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">{title}</h3>
             {children}
         </div>
     </div>
@@ -289,17 +292,17 @@ const TemplatesSettings: React.FC<TemplatesSettingsProps> = (props) => {
     };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-4">
             {/* ── PRACTICE BLUEPRINT card ────────────────────────────────── */}
             {/* Pre-populates matter types (sub-categories + stages), contact */}
             {/* types, document folders, event types and checklists from the */}
             {/* firm's practice areas / portfolio composition. Additive and  */}
             {/* idempotent — re-running only adds what's missing.            */}
             <div id="practice-blueprint" className="relative overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md">
-                <div className="relative z-10 p-6">
+                <div className="relative z-10 p-4 sm:p-5">
                     <div className="flex items-start justify-between gap-4 flex-wrap">
                         <div className="flex-1 min-w-[240px]">
-                            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-1">
+                            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
                                 {isProperty && !isLegal ? 'Portfolio Blueprint' : 'Practice Blueprint'}
                             </h3>
                             <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed max-w-xl">
@@ -363,12 +366,12 @@ const TemplatesSettings: React.FC<TemplatesSettingsProps> = (props) => {
 
             {topLevelTab === 'workflows' && (
                 <div className="animate-in fade-in slide-in-from-left-2 duration-300">
-                    <div className="mb-4 flex space-x-4">
+                    <div className="mb-4 flex flex-wrap gap-2">
                         {(['workflows', 'checklists', 'documents'] as TemplateSubTab[]).map(tab => (
                             <button
                                 key={tab}
                                 onClick={() => setWorkflowSubTab(tab)}
-                                className={`py-1.5 px-3 rounded-full text-xs font-bold transition-all ${workflowSubTab === tab ? 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-900 shadow-sm' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'}`}
+                                className={`py-1.5 px-3 rounded-full text-xs font-bold transition-all ${workflowSubTab === tab ? 'bg-slate-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'}`}
                             >
                                 {tab.charAt(0).toUpperCase() + tab.slice(1)}
                             </button>
@@ -380,12 +383,12 @@ const TemplatesSettings: React.FC<TemplatesSettingsProps> = (props) => {
             
             {topLevelTab === 'categories' && (
                 <div className="animate-in fade-in slide-in-from-right-2 duration-300">
-                     <div className="mb-4 flex space-x-4">
+                     <div className="mb-4 flex flex-wrap gap-2">
                         {(['events', 'contacts', 'documents_folders'] as CategorySubTab[]).map(tab => (
                             <button
                                 key={tab}
                                 onClick={() => setCategorySubTab(tab)}
-                                className={`py-1.5 px-3 rounded-full text-xs font-bold transition-all ${categorySubTab === tab ? 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-900 shadow-sm' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800'}`}
+                                className={`py-1.5 px-3 rounded-full text-xs font-bold transition-all ${categorySubTab === tab ? 'bg-slate-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'}`}
                             >
                                 {tab === 'documents_folders' ? 'Documents' : tab.charAt(0).toUpperCase() + tab.slice(1)}
                             </button>

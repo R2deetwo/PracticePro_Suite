@@ -68,9 +68,24 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
     entries, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, expandedId, onOpen, onClose,
 }) => {
     const drawerEntry = entries.find(e => String(e.unit.id) === String(expandedId));
+    // CHUNK P (owner spec 2026-12-08): Edit inside the UNIT DETAIL drawer must
+    // open ON TOP — the PropertyForm modal (z 3000) used to render BEHIND this
+    // drawer (z 4501) and looked like nothing happened. Dismissing the drawer
+    // first, then opening the modal on the next tick, respects the z-ladder
+    // and gives the edit view clean focus with an obvious dismiss path.
+    const actionsWithDrawerAwareEdit: UnitsActions = {
+        ...actions,
+        onEditUnit: (unit) => {
+            if (drawerEntry) onClose();
+            setTimeout(() => actions.onEditUnit(unit), 140);
+        },
+    };
     return (
         <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {/* CHUNK P: auto-fill minmax keeps every card ≥180px wide — unit
+                identifiers never collapse into "Uni…" or a single letter on
+                narrow panes; cards wrap to a new row instead of squeezing. */}
+            <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">
                 {entries.map(entry => {
                     const { unit, display: d, health } = entry;
                     const uStatus = String(unit.status || 'Vacant');
@@ -85,13 +100,15 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                             onClick={() => onOpen(entry)}
                         >
                             <div className="flex items-start justify-between gap-2 mb-1.5">
-                                <div className="min-w-0">
-                                    <p className="font-bold text-slate-900 dark:text-white text-sm truncate">{d.name}</p>
+                                <div className="min-w-0 flex-1">
+                                    {/* CHUNK P: the unit identifier wraps instead of
+                                        truncating — "Unit 12 · 3-Bedroom Flat" always reads. */}
+                                    <p className="font-bold text-slate-900 dark:text-white text-sm break-words leading-snug">{d.name}</p>
                                     <p className="text-2xs text-slate-400 dark:text-zinc-500 truncate">
                                         {[d.floor ? `Floor ${d.floor}` : '', (unit as any).propertyType || ''].filter(Boolean).join(' · ') || 'Unit'}
                                     </p>
                                 </div>
-                                <span className={`px-2 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wide border flex-shrink-0 ${STATUS_CLASS[uStatus] || STATUS_CLASS['Vacant']}`}>
+                                <span className={`px-2 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wide border flex-shrink-0 whitespace-nowrap ${STATUS_CLASS[uStatus] || STATUS_CLASS['Vacant']}`}>
                                     {uStatus}
                                 </span>
                             </div>
@@ -100,7 +117,7 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                                 {d.tenantName && <span className="text-xs text-slate-500 dark:text-zinc-400 truncate">{d.tenantName}</span>}
                             </div>
                             <p className={`text-xs font-semibold mb-2 ${line.cls}`}>{line.text}</p>
-                            <PrimaryFix entry={entry} actions={actions} />
+                            <PrimaryFix entry={entry} actions={actionsWithDrawerAwareEdit} />
                         </Card>
                     );
                 })}
@@ -121,7 +138,7 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                         <div className="p-3">
                             <UnitDetailBand
                                 entry={drawerEntry}
-                                actions={actions}
+                                actions={actionsWithDrawerAwareEdit}
                                 property={property}
                                 tenancyUnits={tenancyUnits}
                                 tenancyStatus={tenancyStatus}

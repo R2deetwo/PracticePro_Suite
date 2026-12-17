@@ -109,6 +109,11 @@ export interface AutomatedEmailArgs {
   contactKey?: string | null;
   /** Set false only for transactional one-offs (receipts) — footer still shows branding + automated notice, but no unsubscribe link. */
   includeUnsubscribe?: boolean;
+  /** Optional CTA button rendered directly under the body — the ONLY
+   *  sanctioned way an automated email links out (owner spec 2026-12-13:
+   *  residents/clients → "Go to Portal" portal deep link; staff digests
+   *  may pass a "Log In" workspace link). Never the marketing landing page. */
+  portalCta?: { label: string; url: string } | null;
 }
 
 /**
@@ -124,6 +129,9 @@ export function buildAutomatedEmailHtml(args: AutomatedEmailArgs): string {
   const unsub = args.includeUnsubscribe !== false && args.contactKey
     ? `<a href="${unsubscribeUrl(args.firmId, args.contactKey)}" style="color:${GRAY};text-decoration:underline;">Unsubscribe from these notices</a>`
     : `<span style="color:${GRAY};">You are receiving this because it concerns your tenancy or account.</span>`;
+  const cta = args.portalCta
+    ? `<div style="margin:24px 0 4px;text-align:center;"><a href="${args.portalCta.url}" style="display:inline-block;background-color:${TEAL};color:#ffffff;padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">${esc(args.portalCta.label)}</a></div>`
+    : "";
 
   return `
 <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;">
@@ -131,6 +139,7 @@ export function buildAutomatedEmailHtml(args: AutomatedEmailArgs): string {
     <span style="font-size:18px;font-weight:700;color:#0f172a;">${firm}</span>
   </div>
   ${bodyHtml}
+  ${cta}
   <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:11px;line-height:1.7;color:${GRAY};">
     <div>This is an automated message sent by ${firm} via PracticePro. If it reached you in error, or you are not the intended recipient, please disregard it${args.contactKey ? " or unsubscribe below" : ""}.</div>
     <div style="margin-top:4px;">${unsub}</div>
@@ -154,4 +163,94 @@ export const PRACTICEPRO_PLATFORM_URL = "https://practice-pro-vega.vercel.app";
 export function buildAutomatedWhatsAppSuffix(firmName?: string | null): string {
   const from = firmName ? `from ${firmName} ` : "";
   return `\n\n— Automated notice ${from}via PracticePro (${PRACTICEPRO_PLATFORM_URL})`;
+}
+
+// ─── CTA ROUTING (owner spec 2026-12-13) ─────────────────────────────────────
+//
+// "Fix the bug where email/WhatsApp buttons redirect to the generic public
+// PracticePro marketing landing page instead of the proper login/workspace
+// route."
+//
+// THE CONTRACT — one source of truth for every automated message CTA:
+//   INTERNAL staff (Admin, Lawyer, Property Manager, Paralegal…):
+//     button "Log In" → the product-scoped workspace login deep link
+//     (`/?login=<product>` opens the product-scoped login modal; with a
+//     deep path like /tasks/<id> an authenticated clicker lands directly
+//     on the record, and the pending-redirect machinery delivers the path
+//     after sign-in — see src/utils/emailActions.ts).
+//   EXTERNAL portal users (Residents/Tenants and Legal Clients):
+//     button "Go to Portal" → the Resident/Client portal login with the
+//     email prefilled (`/portal/tenant/login?email=…`, /portal/client/…),
+//     never the marketing landing page and never the internal workspace.
+//
+// Both helpers resolve on the live production origin (PRACTICEPRO_PLATFORM_URL).
+
+/** Firm product ('legal' | 'property' | 'unified' | null) → the login-modal
+ *  theme key the app's ?login= param understands ('vega' | 'atrium' |
+ *  'komplete'). Unknown/missing → 'atrium' is NOT assumed silently; the
+ *  hub register ('komplete'-equivalent null context) opens instead. */
+export function loginParamForFirmProduct(firmProduct: string | null | undefined): string {
+  const p = String(firmProduct || "").toLowerCase();
+  if (p === "legal" || p === "vega") return "vega";
+  if (p === "property" || p === "atrium") return "atrium";
+  if (p === "unified" || p === "komplete" || p === "komplet") return "komplete";
+  return "vega"; // legacy/unset firm product → the hub login register
+}
+
+/** The product-scoped WORKSPACE login deep link for INTERNAL staff.
+ *  `deepPath` (e.g. "/tasks/<id>", "/billing?billingTab=inbox") rides the
+ *  same URL; authenticated clickers land straight on the record, and the
+ *  pending-redirect machinery parks the path for unauthenticated ones. */
+export function workspaceLoginUrl(firmProduct: string | null | undefined, deepPath?: string | null): string {
+  const path = (deepPath || "/").startsWith("/") ? (deepPath || "/") : `/${deepPath || ""}`;
+  return `${PRACTICEPRO_PLATFORM_URL}${path}${path.includes("?") ? "&" : "?"}login=${loginParamForFirmProduct(firmProduct)}`;
+}
+
+/** The PORTAL login deep link for EXTERNAL users (Residents/Clients), with
+ *  the recipient's email prefilled so sign-in is one step. */
+export function portalLoginUrl(kind: "tenant" | "client", email?: string | null): string {
+  const enc = (email || "").trim().toLowerCase();
+  return `${PRACTICEPRO_PLATFORM_URL}/portal/${kind}/login${enc ? `?email=${encodeURIComponent(enc)}` : ""}`;
+}
+
+/** Message types whose recipients are RESIDENTS (Atrium) — their email
+ *  fallbacks carry a "Go to Portal" CTA to the Resident Portal. */
+export const RESIDENT_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  "rent_reminder", "service_charge_due", "service_charge_alert", "payment_receipt",
+  "late_payment_notice", "penalty_notice", "default_notice", "lease_renewal",
+  "notice_board_post", "maintenance_update", "access_restriction", "rent_review",
+]);
+
+/** Message types whose recipients are LEGAL CLIENTS (Vega). */
+export const CLIENT_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  "matter_activation", "document_upload", "court_filing", "deadline_reminder",
+  "retainer_invoice", "invoice_reminder",
+]);
+
+/** Resolve the portal CTA for a message type + recipient email.
+ *  Returns null when the type is not resident/client-facing (visitor
+ *  passes, staff reminders, digests…) — those get no portal button. */
+export function portalCtaForMessageType(
+  messageType: string | null | undefined,
+  email?: string | null,
+): { label: string; url: string } | null {
+  const t = String(messageType || "");
+  if (RESIDENT_MESSAGE_TYPES.has(t)) {
+    return { label: "Go to Portal", url: portalLoginUrl("tenant", email) };
+  }
+  if (CLIENT_MESSAGE_TYPES.has(t)) {
+    return { label: "Go to Portal", url: portalLoginUrl("client", email) };
+  }
+  return null;
+}
+
+/** An email-client-safe CTA button block (the shape every automated
+ *  template uses — one look across all outbound messages). */
+export function emailCtaButton(url: string, label: string, color = "#0f766e"): string {
+  return (
+    `<div style="text-align:center;margin:24px 0 8px;">` +
+    `<a href="${url}" style="display:inline-block;background-color:${color};color:#ffffff;` +
+    `padding:14px 32px;font-size:15px;font-weight:700;text-decoration:none;border-radius:8px;">${label}</a>` +
+    `</div>`
+  );
 }

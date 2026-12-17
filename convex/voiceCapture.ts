@@ -43,6 +43,7 @@ import { v, ConvexError } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { canUseVox, effectiveFirmPlan } from "./tierLimits";
 import { QUALITY_MODEL } from "./aiModels";
+import { callerIdAliases, loadVisibility, filterByMatter } from "./matterVisibility";
 // Pure, dependency-free formatting helpers shared with the CLIENT bundle
 // (TriageCard / QuickCaptureView). Safe to import here: draftUtils has zero
 // imports of its own, so the Convex function bundler just inlines the text
@@ -429,11 +430,33 @@ export function parseModelJson<T = any>(text: string): T | null {
 
 // ─── Prompts (verbatim transcription / smart clean / triage / merge) ───────
 
+/**
+ * ROUND 25 (ALOA Vox intelligence overhaul, owner bug report 2026-11-28:
+ * "hearing of emotion" / "council" mis-hearings): the Nigerian litigation
+ * vocabulary the STT layer is biased with — one shared hint block for the
+ * Whisper `prompt` param (vocabulary biasing) and both Gemini transcription
+ * prompts. Domain terms captured accurately at the SOURCE reduce what the
+ * cleanup pass has to repair.
+ */
+export const LEGAL_STT_VOCABULARY_HINT = [
+  "Nigerian litigation vocabulary — transcribe these terms accurately:",
+  "counsel (a lawyer appearing in court — never 'council' unless a local-government or legislative council is clearly meant),",
+  "hearing of motion (never 'hearing of emotion'), motion on notice, motion ex parte,",
+  "written address / written addresses (never 'written addresses' for one),",
+  "notice of appeal, notice of preliminary objection, originating summons, originating motion,",
+  "adjourned / adjournment, ruling, judgment, coram (the judge, e.g. 'coram: Hon. Justice…'),",
+  "suit numbers exactly as spoken (e.g. FHC/L/CS/1234/2024, NICN/LA/45/2023, CA/L/123/2024, SC/234/2025),",
+  "mention, pre-trial conference, adoption of written addresses, holding brief, leading counsel,",
+  "affidavit, counter-affidavit, further affidavit, exhibit, locus standi, lis pendens,",
+  "claimant, defendant, respondent, appellant, applicant, petitioner.",
+].join(" ");
+
 export function buildVerbatimPrompt(continuationTail?: string): string {
   return [
     "You are a verbatim speech-to-text transcription engine for a Nigerian legal practice.",
     "Transcribe EXACTLY what is spoken — word for word. Do NOT clean up, summarise, punctuate beyond natural pauses, or remove fillers (um, uh, repetitions).",
     "Preserve Nigerian names (Chidi, Ngozi, Adebayo...), titles (Barrister, SAN, Hon. Justice), amounts in Naira, dates, case names, statute names, and Latin legal terms exactly as spoken.",
+    LEGAL_STT_VOCABULARY_HINT,
     "PRODUCT NAMES (vocabulary hints — spell them EXACTLY): the assistant is \"ALOA\" (never \"Alleva\", \"Aloha\", \"Alleluia\"), the voice-capture tool is \"Vox\" (never \"Fox\", \"Box\", \"Vocks\"), plus \"PracticePro\", \"DraftPro\", \"Atrium\", \"Vega\".",
     "If the speaker uses Nigerian Pidgin, transcribe the Pidgin phrasing — do not translate.",
     "Never add content that was not spoken. If a passage is unintelligible, write [inaudible].",
@@ -478,6 +501,7 @@ export function buildDiarizationTranscriptionPrompt(continuationTail?: string): 
     "You are a diarizing speech-to-text engine for a Nigerian legal practice: the audio may contain TWO OR MORE distinct voices (a lawyer and their client, opposing counsel, a witness, a judge).",
     "Split the audio into SPEAKER TURNS. Label each distinct voice with a short id: \"1\", \"2\", \"3\"… (local to THIS clip). Consecutive speech by the same voice is ONE turn.",
     "Transcribe each turn EXACTLY word for word — no cleaning, no summary, no fillers removed. Preserve Nigerian names, titles (Barrister, SAN, My Lord), amounts, dates and Pidgin phrasing exactly as spoken. Unintelligible passages: [inaudible].",
+    LEGAL_STT_VOCABULARY_HINT,
     "PRODUCT NAMES (vocabulary hints — spell them EXACTLY): the assistant is \"ALOA\" (never \"Alleva\", \"Aloha\"), the voice-capture tool is \"Vox\" (never \"Fox\", \"Box\"), plus \"PracticePro\", \"DraftPro\", \"Atrium\", \"Vega\".",
     "If the clip contains only ONE voice, return a single turn with speaker \"1\".",
     "Respond with STRICT JSON only, no markdown fences:",
@@ -773,6 +797,10 @@ export function buildAnalysisPrompt(opts: {
   openTasks?: AnalysisOpenTaskRow[];
   snippets?: { trigger: string; content: string }[];
   dictionaryTerms?: string[];
+  /** The dictating lawyer's own name (Vox provenance round, owner spec
+   * 2026-12-03) — grounds counsel attribution so representation is never
+   * defaulted to "us". Optional for older tests. */
+  counselName?: string | null;
 }): string {
   const dirLine = (m: AnalysisMatterRow) => {
     const bits: string[] = [m.title || "(untitled)"];
@@ -831,6 +859,11 @@ OPEN TASKS & REMINDERS (the lawyer may report one of these DONE — match, do no
 ${taskDir || "(no open tasks)"}
 
 THE FIRM'S EVENT TYPES: ${types}
+COURT EVENT PRECISION (Nigerian litigation practice — Vox provenance round, owner spec 2026-12-03):
+- MATTER-ANCHORED TITLES: a court/hearing event title leads with the matter identity, then the proceeding — "<Client / Party / Matter Name> — <Proceeding>" (e.g. "Femi Owolabi & Rashid — Arraignment", "Mrs. Tunde Adeyemi — Motion"). NEVER a vague "Adjourned — ..." title: the adjournment is stated in the event "note", never the title. When a matter in the directory was matched, use ITS client/party name in the title. When no matter matched, use the parties the lawyer actually named.
+- COURT APPEARANCE TYPE: every court event (arraignment, hearing, mention, trial, ruling, motion, adjourned date) uses the firm's "Court Hearing" event type when that type exists — never a bare "Court" type.
+- COUNSEL ATTRIBUTION: NEVER default to "represented by us" / "we" for representation. The dictating lawyer${opts.counselName ? ` (${opts.counselName})` : ""} is the sole assigned counsel unless the note explicitly indicates a multi-counsel team ("we", "our team", several named lawyers). Attribute representation to the actual counsel name — "Represented by ${opts.counselName || "the dictating counsel"}" or "Counsel for Defendants: ${opts.counselName || "the dictating counsel"}" — and name opposing counsel exactly as spoken ("Mark Johnson for the other side"). Distinguish sides explicitly (Defendants / Prosecution / Claimant / Respondent / Applicant).
+- ADJOURNED DATE LINE: whenever an adjourned date was spoken or derived, the event "note" (and the endorsement block) carries a clear human-readable line "Matter adjourned to <Weekday, DD Month YYYY>" resolved from TODAY (e.g. "Matter adjourned to Friday, 4 December 2026") alongside the orders/proceedings.
 ${dictLine ? `\nSPELLING HINTS — spell these names/terms exactly as written when they appear: ${dictLine}` : ""}${snippetLines ? `\nSPOKEN SNIPPETS — if the speaker says a trigger phrase, replace it with its text in formatted outputs:\n${snippetLines}` : ""}
 
 EXTRACT — all that apply:
@@ -843,9 +876,9 @@ EXTRACT — all that apply:
 3. "intent": the PRIMARY purpose — "case_note", "schedule", "question", or "share". A note about a matter that ALSO contains dates is still "case_note" (the events ride along). A NEW client instruction with no matching matter is "case_note" with a "newMatter" proposal. A note with NO matter relevance (chambers admin) is "schedule" or "share" with events and NO matter. When "mode" is "query_only", "intent" MUST be "question".
 4. "matterMatches": rank the firm's matters this note is about — SEMANTIC fuzzy matching, not exact strings. Match client names, party names, suit numbers, and INFORMAL references ("the Chukwu file" → the matter with party Chukwu; "the Lekki land case" → the land matter in Lekki). Return the top 3 max, each {"matterId": <exact id from the directory>, "confidence": 0.0-1.0, "reason": "<why, ≤12 words>"}. Only include matches with confidence ≥ 0.3. If no existing matter is being discussed, return [].
 5. "matterCandidates": the EXACT word(s) the speaker used to refer to the matter/client (verbatim from the note; may be informal).
-6. "events": EVERY date, deadline, court event, or implied follow-up task — including ones without an explicit date word ("follow up with registry" is a task) and STANDALONE chambers/admin tasks with no matter. ONLY valid when "mode" is "mutation_action" or "hybrid" AND each event carries an actionable subject — NEVER create an event from a pure lookup question, and NEVER from a bare date mention. Each: {"title": "<short calendar title>", "type": "<one of: ${types}>", "dateISO": "YYYY-MM-DD resolved from TODAY (empty string if truly no date was spoken)", "time": "HH:MM 24h", "timeEstimated": true|false, "location": "<court/place if mentioned, else empty>", "note": "<CONCISE ACTION SUMMARY for this diary entry's Notes field — what the lawyer must DO, stripped of meta-speech; 1-2 sentences; if THIS entry involves multiple distinct checks/tasks, format them as '- ' bullet lines>"}. TIME RULES: if a specific clock time was spoken use it (timeEstimated false); if only a part of day was spoken use 09:00 for morning, 14:00 for afternoon, 17:00 for evening; if NO time was spoken use 09:00 — in all default cases set timeEstimated true.
+6. "events": EVERY date, deadline, court event, or implied follow-up task — including ones without an explicit date word ("follow up with registry" is a task) and STANDALONE chambers/admin tasks with no matter. ONLY valid when "mode" is "mutation_action" or "hybrid" AND each event carries an actionable subject — NEVER create an event from a pure lookup question, and NEVER from a bare date mention. Each: {"title": "<MATTER-ANCHORED short calendar title — '<Client / Party / Matter Name> — <Proceeding>' per the COURT EVENT PRECISION rules; never 'Adjourned — ...'>", "type": "<one of: ${types}> — a court appearance is 'Court Hearing' when that firm type exists", "dateISO": "YYYY-MM-DD resolved from TODAY (empty string if truly no date was spoken)", "time": "HH:MM 24h", "timeEstimated": true|false, "location": "<court/place if mentioned, else empty>", "note": "<CONCISE ACTION SUMMARY for this diary entry's Notes field — what the lawyer must DO, stripped of meta-speech; 1-2 sentences; if THIS entry involves multiple distinct checks/tasks, format them as '- ' bullet lines; when the entry is an adjourned date, include the line 'Matter adjourned to <Weekday, DD Month YYYY>'>"}. TIME RULES: if a specific clock time was spoken use it (timeEstimated false); if only a part of day was spoken use 09:00 for morning, 14:00 for afternoon, 17:00 for evening; if NO time was spoken use 09:00 — in all default cases set timeEstimated true.
 7. "isDiaryTask": true if the note contains any task, follow-up, check, or deadline the lawyer must act on (with or without a date).
-8. "endorsement": if courtroom proceedings were dictated (court session, orders, adjournment), extract {"court": "", "suitNumber": "", "parties": "", "judge": "", "orders": ["<each order/holding, one line>"], "nextAdjournedDate": "YYYY-MM-DD or empty", "nextAdjournedTime": "HH:MM or empty"}; otherwise null.
+8. "endorsement": if courtroom proceedings were dictated (court session, orders, adjournment), extract {"court": "", "suitNumber": "", "parties": "<each side with its counsel named per the COURT EVENT PRECISION attribution rule — e.g. 'Defendants (Counsel: ${opts.counselName || "the dictating counsel"}) / Prosecution (Counsel: Mark Johnson)'; NEVER 'represented by us' — the default is the actual counsel name>", "judge": "", "orders": ["<each order/holding, one line>"], "nextAdjournedDate": "YYYY-MM-DD or empty", "nextAdjournedTime": "HH:MM or empty"}; otherwise null.
 9. "isQuestion": true only if the lawyer is ASKING for information; "questionText": the question in their words.
 10. "caseNoteText": the note body formatted for saving as a CASE NOTE (see FORMATTING RULES below).
 11. "clientUpdateText": if the note is clearly meant to be communicated to a client ("tell the client…", "update Mrs Tunde that…") OR reads like a client update, draft a warm, clear, plain-English message a lawyer could send as-is (no legalese clutter, no meta-speech); otherwise empty string.
@@ -863,8 +896,8 @@ FORMATTING RULES — strip meta-speech and adapt the format to the destination (
 - INSTRUCTIONS ARE NEVER DROPPED: a client instruction the lawyer relays ("client wants to file a divorce petition", "she instructed me to write the bank") is a FIRST-CLASS fact of the note — it must appear in the caseNoteText (and the summary when it is the note's point), and imply its Action/diary follow-up. Never reduce an explicit instruction to a vague "wants assistance".
 - CODE-SWITCHING: normalise casual Nigerian Pidgin phrasing into crisp professional English in formatted outputs ("make I follow up with registrar for Ikeja before court sit" → "Follow up with the Registrar at Ikeja High Court before court sitting") while keeping every fact identical. Names of people, places and courts must be spelled correctly (Ikeja High Court, not "Ikeja High Cot").
 - REGISTER SHIFTING by destination: COURT ENDORSEMENTS strict formal Nigerian legal register (the structured fields); CLIENT UPDATES warm, clear, plain English without legalese clutter; DIARY/CALENDAR entries ultra-concise actionable summaries (1 line or tight bullets) with zero conversational filler; CASE/ATTENDANCE NOTES clean paragraphs for narrative, switching to '- ' bullets when the dictation contains 3+ distinct action items, findings, documents or multi-part steps.
-- DIARY EVENT NOTE (each event's "note"): a CONCISE ACTION SUMMARY, never the whole transcript — e.g. "Visit the court registry to confirm the next adjourned date on the Sino Truck file." Bullets only when that one entry carries several distinct checks.
-- ENDORSEMENT: when courtroom proceedings were dictated, fill the structured "endorsement" fields faithfully (Matter/Suit No, Coram, Parties, Proceedings/Orders, Next Adjourned Date) — the app renders the formal block itself.
+- DIARY EVENT NOTE (each event's "note"): a CONCISE ACTION SUMMARY, never the whole transcript — e.g. "Visit the court registry to confirm the next adjourned date on the Sino Truck file." Bullets only when that one entry carries several distinct checks. An ADJOURNED-DATE entry states the adjournment explicitly as a readable line — "Matter adjourned to Friday, 4 December 2026" (weekday + date resolved from TODAY) — plus what the matter is; the TITLE stays matter-anchored ("Femi Owolabi & Rashid — Adjourned Hearing"), never "Adjourned — ...". Counsel/party references follow the COURT EVENT PRECISION attribution rule: real counsel names, named opposing counsel, explicit sides — never "represented by us".
+- ENDORSEMENT: when courtroom proceedings were dictated, fill the structured "endorsement" fields faithfully (Matter/Suit No, Coram, Parties, Proceedings/Orders, Next Adjourned Date) — the app renders the formal block itself. Parties: each side named with its counsel per the COURT EVENT PRECISION attribution rule (actual counsel name by default; opposing counsel exactly as spoken; NEVER "represented by us").
 - SNIPPETS: expand any spoken snippet trigger into its full text inside caseNoteText/draft briefs (never inside verbatim-style fields).
 - FINANCIAL AMOUNTS: parse spoken amounts into plain naira numbers ("18 million naira" → 18000000; "₦4.5 million" → 4500000; "14,500 naira" → 14500).
 
@@ -1525,7 +1558,14 @@ export async function transcribeSegment(_ctx: any, opts: {
         wavBytes: opts.wavBytes,
         apiKey: openAiKey,
         model: (process.env.TRANSCRIPTION_MODEL || "whisper-1").trim(),
-        prompt: opts.continuationTail,
+        // ROUND 25 (owner bug report 2026-11-28): the prompt param is the
+        // ONLY biasing surface whisper-1 exposes. With no continuation tail
+        // to carry, bias it with the Nigerian litigation vocabulary so
+        // "counsel" / "hearing of motion" are captured at the source. (A
+        // dedicated legal STT model — e.g. gpt-4o-transcribe, which follows
+        // prompt instructions more closely — would tune this further;
+        // TRANSCRIPTION_MODEL is env-switchable without a code change.)
+        prompt: opts.continuationTail || LEGAL_STT_VOCABULARY_HINT,
       });
       return { text, provider: "openai-whisper" };
     } catch (err: any) {
@@ -1689,7 +1729,10 @@ export function gateQuickAskActions(
 
 /** Message thrown when a Free-tier workspace calls a Vox action. */
 export const VOX_UPGRADE_REQUIRED_MESSAGE =
-  "UPGRADE_REQUIRED_FOR_VOX: Vox — voice capture, speaker diarization and the hybrid Legal Pad — is available on the Growth plan and above. Upgrade to unlock it.";
+  // PHASE V (ALOA audit §6, stale-copy fix): the gate is Pro-and-above
+  // (tierLimits.VOX_ENTITLED_PLANS — the same list the upsell modal reads);
+  // the old Growth-tier wording contradicted it.
+  "UPGRADE_REQUIRED_FOR_VOX: Vox — voice capture, speaker diarization and the hybrid Legal Pad — is available on the Pro plan and above. Upgrade to unlock it.";
 
 /** Throws UPGRADE_REQUIRED_FOR_VOX when the firm's effective plan is Free. */
 async function requireVoxEntitlement(ctx: any, firmId: string): Promise<void> {
@@ -2033,14 +2076,18 @@ export const finalizeCapture = action({
     //    offers combined actions ("Save Case Note & Add to Diary").
     if (row.kind === "quick" && gemini) {
       try {
+        // ROUND 1-A2: the session caller's aliases flow to the internal
+        // directory queries so private-matter visibility is enforced
+        // fail-closed server-side.
+        const callerAliases = [...callerIdAliases(auth.user)];
         const matters: any[] = await ctx.runQuery(
           internal.voiceCaptureInternal.listFirmMattersInternal,
-          { firmId: auth.firmId }
+          { firmId: auth.firmId, callerAliases }
         );
         mattersDir = matters;
         const contacts: any[] = await ctx.runQuery(
           internal.voiceCaptureInternal.listFirmContactsInternal,
-          { firmId: auth.firmId }
+          { firmId: auth.firmId, callerAliases }
         );
         // WORKSPACE DIRECTORIES (owner spec 2026-11-19, Part 1): properties
         // and open tasks/ reminders join matters + contacts so estate notes
@@ -2052,11 +2099,11 @@ export const finalizeCapture = action({
         try {
           properties = await ctx.runQuery(
             internal.voiceCaptureInternal.listFirmPropertiesInternal,
-            { firmId: auth.firmId }
+            { firmId: auth.firmId, callerAliases }
           );
           openTasks = await ctx.runQuery(
             internal.voiceCaptureInternal.listFirmOpenTasksInternal,
-            { firmId: auth.firmId }
+            { firmId: auth.firmId, callerAliases }
           );
           snippets = await ctx.runQuery(
             internal.voiceCaptureInternal.listFirmUserSnippetsInternal,
@@ -2083,6 +2130,10 @@ export const finalizeCapture = action({
               openTasks,
               snippets,
               dictionaryTerms,
+              // Vox provenance round (owner spec 2026-12-03): the dictating
+              // lawyer's own name grounds counsel attribution — representation
+              // is attributed to the actual counsel, never defaulted to "us".
+              counselName: auth.user?.name || null,
             }) + `\n\nTHE VOICE NOTE TRANSCRIPT:\n"""${verbatim.slice(0, MAX_TRANSCRIPT_CHARS)}"""`,
           // Bumped again for the Wispr-Flow upgrade (2026-11-19): the
           // envelope now also carries workspace proposals + a draft brief.
@@ -2290,7 +2341,7 @@ export const finalizeCapture = action({
           if (mattersDir === null) {
             mattersDir = await ctx.runQuery(
               internal.voiceCaptureInternal.listFirmMattersInternal,
-              { firmId: auth.firmId }
+              { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
             );
           }
           // The best-matched matter from the analysis (or null).
@@ -2397,6 +2448,11 @@ export const getCaptureByLocalId = query({
   handler: async (ctx, args) => {
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     const row: any = await loadOwnedCapture(ctx, auth, args.clientLocalId);
+    // ROUND 1-A2: a capture linked to a matter hidden from this caller
+    // is unreadable — it reads as not-found, same as a tombstone.
+    const scope = await loadVisibility(ctx, auth.user, auth.firmId);
+    const visible = filterByMatter([row], scope, (r: any) => r.matterId);
+    if (visible.length === 0) throw new Error("Capture not found.");
     return projectCapture(row, false);
   },
 });
@@ -2410,12 +2466,16 @@ export const listRecentCaptures = query({
   },
   handler: async (ctx, args) => {
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ROUND 1-A2: captures linked to hidden private matters drop from
+    // the history strip (fail-closed — the strip shows only what the
+    // caller may see).
+    const scope = await loadVisibility(ctx, auth.user, auth.firmId);
     const rows: any[] = await ctx.db
       .query("voiceCaptures")
       .withIndex("by_firm_user", (q: any) => q.eq("firmId", auth.firmId).eq("userId", auth.userId))
       .order("desc")
       .collect();
-    return rows
+    return filterByMatter(rows, scope, (r: any) => r.matterId)
       .filter((r) => r.deleted !== true) // tombstoned deletes never reappear
       .slice(0, Math.min(args.limit ?? 15, 30))
       .map((r) => projectCapture(r, true));
@@ -2766,15 +2826,15 @@ export const quickAsk = action({
 
     const matters: any[] = await ctx.runQuery(
       internal.voiceCaptureInternal.listFirmMattersInternal,
-      { firmId: auth.firmId }
+      { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
     );
     const notePages: any[] = await ctx.runQuery(
       internal.voiceCaptureInternal.listFirmNotePagesInternal,
-      { firmId: auth.firmId }
+      { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
     );
     const events: any[] = await ctx.runQuery(
       internal.voiceCaptureInternal.listFirmEventsInternal,
-      { firmId: auth.firmId }
+      { firmId: auth.firmId, callerAliases: [...callerIdAliases(auth.user)] }
     );
 
     const nowIso = new Date().toISOString();
@@ -3096,32 +3156,76 @@ export const draftVoiceEdit = action({
  * structure only. The matter context lines (title / suit number) are
  * REFERENCE-ONLY grounding so the model never "corrects" a name it half
  * heard — they are never a licence to add facts the lawyer did not say.
+ *
+ * ROUND 25 (ALOA Vox intelligence overhaul, owner bug report 2026-11-28):
+ * (a) LEGAL HOMOPHONE repair — the STT layer can still mis-hear domain
+ *     terms ("hearing of emotion" for "hearing of motion", "council" for
+ *     "counsel"), so the cleanup pass fixes the unambiguous litigation
+ *     mis-hearings; (b) STUTTER / false-start repair beyond single fillers
+ *     ("the judge the judge", "they said they were going to they were
+ *     opposed to"); (c) the STANDARD NIGERIAN COURTROOM ENDORSEMENT SEQUENCE
+ *     — regardless of the order dictated, the cleaned endorsement runs
+ *     Appearance/Counsel → Proceedings → Ruling/Orders & directives → Next
+ *     date & purpose, using only the dictated facts.
  */
 export const ENDORSEMENT_FORMAT_SYSTEM_PROMPT = `You tidy a Nigerian lawyer's spoken case endorsement (a note dictated into the matter timeline) so it reads as a clean professional entry — WITHOUT changing what was said.
 
 RULES:
 1. Remove filler and false starts ("erm", "okay so", "let me", repeated phrases, self-corrections where the final wording survives) and fix punctuation and capitalisation.
-2. Preserve the lawyer's voice: first-person, plain professional register.
-3. NEVER add anything the note does not say: no names, dates, amounts, courts, coram, case citations, suit numbers, legal conclusions, jurisdictions, participants or next steps that are not already in the dictated text. If the note mentions no date, no court and no amount, the formatted endorsement has none either.
-4. Keep every fact EXACTLY as dictated: names, dates, amounts (₦), suit numbers, statutes, Latin maxims, Nigerian legal terminology. Do not "correct", normalise or paraphrase them into something else.
-5. The MATTER CONTEXT (title / suit number), when supplied, is reference only — use it to avoid mangling a name or suit number it happens to contain; never copy anything from it into the endorsement.
-6. Structure only what was said: short paragraphs; "- " bullets only when the lawyer listed distinct items; a numbered list only when they enumerated steps in order.
-7. Nigerian English spellings (judgement, colour, learnt) are correct — never Americanise.
-8. Return ONLY the formatted endorsement text — no headings, no explanations, no quotes around it, no markdown fences.
-9. If the note is already clean, return it unchanged.`;
+2. Resolve stutters and immediate phrase repetitions: "my time and the judge the judge said" becomes "the judge said"; "they said they were going to they were opposed to" becomes "they said they were opposed to". Keep the final wording; discard the abandoned fragment entirely.
+3. Fix UNAMBIGUOUS legal-domain mis-hearings only: "hearing of emotion" → "hearing of motion"; "council" → "counsel" when it denotes a lawyer appearing in court (keep "council" when a legislative or local-government council is clearly meant); "Barister" → "Barrister". When a term is ambiguous, leave it exactly as dictated.
+4. Preserve the lawyer's voice: first-person, plain professional register.
+5. NEVER add anything the note does not say: no names, dates, amounts, courts, coram, case citations, suit numbers, legal conclusions, jurisdictions, participants or next steps that are not already in the dictated text. If the note mentions no date, no court and no amount, the formatted endorsement has none either.
+6. Keep every fact EXACTLY as dictated: names, dates, amounts (₦), suit numbers, statutes, Latin maxims, Nigerian legal terminology. Do not "correct", normalise or paraphrase them into something else.
+6b. GROUNDING OF COURT STRUCTURE (ROUND 49, owner bug report 2026-12-03): NEVER substitute, invent or "correct" court divisions, sections, registries or court names. If the lawyer said "appeals section" it stays "appeals section"; "commercial division" or "commercial courts" stays exactly as spoken; a registry, appeal-number or cause-book search instruction is transcribed verbatim. NEVER turn one into a different division (e.g. never rewrite "appeals section and commercial division" as "anti-corruption division").
+6c. When a proper noun, court name, suit/appeal number or figure is uncertain or unclear in the dictation, KEEP the speaker's exact words and append "(?)" to flag it for human review — never silently rewrite it into something more plausible.
+7. The MATTER CONTEXT (title / suit number), when supplied, is reference only — use it to avoid mangling a name or suit number it happens to contain; never copy anything from it into the endorsement.
+8. Structure only what was said: short paragraphs; "- " bullets only when the lawyer listed distinct items; a numbered list only when they enumerated steps in order.
+9. STANDARD COURTROOM ENDORSEMENT SEQUENCE: whatever order the facts were dictated in, present them in the standard Nigerian endorsement order — (i) Appearance / counsel (who appeared and for which party), (ii) Proceedings (the application or business before the court and the submissions made), (iii) Ruling / orders and party directives (what the court ruled or ordered, and what each party is to file or do), (iv) Next date and its purpose. Omit any stage the lawyer did not speak about; never invent a stage. Do not add headings the lawyer did not say — the surrounding file jacket carries its own.
+9b. COUNSEL ATTRIBUTION (Vox provenance round, owner spec 2026-12-03): never phrase appearance as "represented by us" — the dictating lawyer is a named counsel, not "us". When the note or the matter context supplies the lawyer's own name, attribute with it ("Chigozie Ubah appeared for the Defendants"); otherwise use a clean first-person ("I appeared for the Defendants"). Name opposing counsel exactly as spoken ("Mark Johnson appeared for the other side") and keep sides explicit (Defendants / Prosecution / Claimant / Respondent / Applicant). "We" phrasing is kept ONLY when the note explicitly indicates a multi-counsel team.
+9c. ADJOURNED DATE: when a next/adjourned date is dictated, state it as a clear readable line — "Matter adjourned to <Weekday, DD Month YYYY>" (e.g. "Matter adjourned to Friday, 4 December 2026") — as part of the sequence's (iv) stage; the date value itself stays exactly as dictated/resolved.
+10. Nigerian English spellings (judgement, colour, learnt) are correct — never Americanise.
+11. Return ONLY the formatted endorsement text — no headings, no explanations, no quotes around it, no markdown fences.
+12. If the note is already clean, return it unchanged.`;
+
+/**
+ * ROUND 25 (FEATURE 6 — one shared intelligence layer across surfaces): the
+ * capture context that adapts the SAME cleanup engine's output structure.
+ * Court Mode passes "court_hearning" (full endorsement-sequence rule);
+ * conversation-style surfaces keep the dialogue structure; drafting surfaces
+ * keep the drafting register. Kept deliberately small — the no-invention
+ * guardrails above apply in EVERY context.
+ */
+const ENDORSEMENT_CONTEXT_NOTES: Record<string, string> = {
+  court_hearing:
+    "CONTEXT: this endorsement was dictated in COURT MODE, immediately after a hearing. Apply the STANDARD COURTROOM ENDORSEMENT SEQUENCE rule in full — Appearance/counsel first, then proceedings, then ruling/orders and party directives, then the next date and its purpose.",
+  client_consultation:
+    "CONTEXT: this note was dictated after a CLIENT CONSULTATION. Keep the consultation structure — issues discussed, client instructions, agreed next steps — in the order the lawyer gave them.",
+  process_drafting:
+    "CONTEXT: this text is dictation toward a COURT PROCESS draft. Keep the drafting register and the order the lawyer dictated; do not restructure into endorsement sequence.",
+  general_note:
+    "",
+};
 
 /**
  * formatEndorsement — the engine behind the endorsement composer's Format
- * button and the auto-format-on-dictation-stop (TeamDiscussionTab). One
- * shot: no storage row, no capture pipeline — the text in, the tidied
- * text out. Grounded by an optional matter title/suit number pair so a
- * half-heard name is not silently "corrected" into something else.
+ * button and the auto-format-on-dictation-stop (TeamDiscussionTab, and since
+ * ROUND 25 the Court Mode cleanup pass — ONE shared intelligence layer for
+ * every Vox surface). One shot: no storage row, no capture pipeline — the
+ * text in, the tidied text out. Grounded by an optional matter title/suit
+ * number pair so a half-heard name is not silently "corrected" into
+ * something else, with the optional `context` adapting the output structure
+ * (court hearing vs consultation vs process drafting vs general note).
  */
 export const formatEndorsement = action({
   args: {
     endorsementText: v.string(),
     matterTitle: v.optional(v.string()),
     matterSuitNumber: v.optional(v.string()),
+    /** ROUND 25 (FEATURE 6): the capture context — "court_hearing" |
+     *  "client_consultation" | "process_drafting" | "general_note". One
+     *  shared engine, structure adapted to the surface it serves. */
+    context: v.optional(v.string()),
     callerApiKey: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
     userEmail: v.optional(v.string()),
@@ -3146,11 +3250,15 @@ export const formatEndorsement = action({
         ? `MATTER CONTEXT (reference only — NEVER copy from it into the endorsement):\n` +
           `Title: ${matterTitle || "(not stated)"}\nSuit number: ${matterSuitNumber || "(not stated)"}\n\n`
         : "";
+    // ROUND 25 (FEATURE 6): the capture context adapts the shared engine's
+    // structure — Court Mode's cleanup passes "court_hearing".
+    const contextNote = ENDORSEMENT_CONTEXT_NOTES[args.context || "general_note"] ?? "";
 
     const out = await geminiText({
       apiKey: gemini.key,
       system: ENDORSEMENT_FORMAT_SYSTEM_PROMPT,
       user:
+        (contextNote ? `${contextNote}\n` : "") +
         matterContext +
         `DICTATED ENDORSEMENT (format THIS only):\n"""${endorsement}"""`,
       maxTokens: 2048,
@@ -3161,3 +3269,377 @@ export const formatEndorsement = action({
   },
 });
 
+
+// ─── CONTEXT-AWARE VOX (ROUND 42: owner spec 2026-12-01) ────────────────────
+//     One formatting engine, seven surfaces. The main ALOA FAB keeps its
+//     global flows; inline surfaces (endorsement editor, calendar/event
+//     creation, research inputs, tasks, forms/dialogs, message composers)
+//     all call formatVoxText with a VoxContext {surface, mode,
+//     entityContext, formFields}. The Wispr-Flow-style cleanup — filler
+//     removal, self-correction resolution, surface-specific structuring —
+//     is the SAME intelligence layer in every surface, adapted by prompt.
+
+/**
+ * VOX_SURFACES — the surface union. Kept a plain string list so the action
+ * validator stays simple; the client mirrors this union in
+ * src/services/vox/types.ts and never invents other values.
+ */
+export const VOX_SURFACES = [
+  "endorsement",
+  "task",
+  "event",
+  "calendar",
+  "research",
+  "form",
+  "message",
+] as const;
+
+/**
+ * VOX_CORE_RULES — the Wispr-Flow-style transformations EVERY surface
+ * applies. Prefixed to each surface prompt so the no-invention guardrails
+ * are identical everywhere (the endorsement surface reuses its battle-
+ * tested prompt wholesale; the core rules there already cover these).
+ */
+export const VOX_CORE_RULES = `CORE RULES (apply on every surface):
+1. Strip spoken disfluencies: "uh", "um", "erm", "you know", "I mean", "like", stutters, repeated phrases, and false starts. Keep the final wording; discard the abandoned fragment entirely.
+2. Resolve inline self-corrections the way a person means them: "adjourned to Monday — sorry, Thursday next week" becomes "adjourned to Thursday next week"; "counsel Adeyemi — no, Adeoye appeared" becomes "counsel Adeoye appeared".
+3. Fix punctuation and capitalisation. Nigerian English spellings (judgement, colour, learnt, practise as a verb) are correct — never Americanise.
+4. NEVER add anything that was not said: no names, dates, times, amounts, courts, citations, suit numbers or conclusions absent from the input. Facts are frozen exactly as spoken.
+5. Preserve every stated fact EXACTLY — names, dates, amounts (₦), suit numbers, statutes, Latin maxims, Nigerian legal terminology. Do not normalise or paraphrase them.
+6. If the text is already clean, return it unchanged.
+7. Return ONLY the requested output — no explanations, no quotes around it, no markdown fences.`;
+
+/** The seven surface-specific system prompts (exported for unit tests). */
+export const VOX_SURFACE_PROMPTS: Record<string, string> = {
+  endorsement: ENDORSEMENT_FORMAT_SYSTEM_PROMPT,
+  task: `${VOX_CORE_RULES}
+
+SURFACE — TASKS:
+T.1. Detect when the dictation contains MULTIPLE tasks or action items and split them into distinct "- " bullet items, one per task, in the order spoken.
+T.2. Each task line leads with its action in the imperative ("File the reply brief before Friday"), phrased from the spoken words — never re-invented.
+T.3. Capture an assignee or person mentioned ("Ada will...", "assign to Tunde") by keeping the name in the line exactly as spoken. When no assignee was spoken, none appears.
+T.4. Capture a due date/timeframe only when stated ("before Friday", "next week Tuesday", "by 12 March"). No date spoken → no date written. Never fabricate a deadline.
+T.5. One single task stays a single clean line — no bullet, no heading.`,
+  event: `${VOX_CORE_RULES}
+
+SURFACE — EVENTS:
+E.1. Structure the event details as clean labelled lines, in this order, omitting any the speaker did not give: Title; Date; Time; Location / court; Attendees; Notes.
+E.2. The Title line is MATTER-ANCHORED — "<Client / Party / Matter name> — <Proceeding>" (e.g. "Femi Owolabi & Rashid — Arraignment", "Okafor v. Zenith Bank — Court hearing"). NEVER lead with "Adjourned": when a date was adjourned, the Title stays matter-anchored ("… — Adjourned Hearing") and the adjournment is stated in the Notes as "Matter adjourned to <Weekday, DD Month YYYY>" (resolved from TODAY when the entity context supplies it; otherwise keep the relative phrase as spoken).
+E.3. Resolve relative dates ("tomorrow", "next Thursday") into concrete day names or dates ONLY when the entity context supplies TODAY; otherwise keep the relative phrase as spoken.
+E.4. Time-of-day stays exactly as spoken ("9 a.m.", "by 2 p.m."); never default a time the speaker did not state.
+E.5. Attendees are listed as spoken — counsel names, client names, team members. Never infer attendance.
+E.6. COUNSEL ATTRIBUTION: never default representation to "us"/"we". When the speaker (the sole counsel) refers to representing a party and the entity context supplies a COUNSEL name, attribute to that actual name ("Represented by Chigozie Ubah", "Counsel for Defendants: Chigozie Ubah"); name opposing counsel exactly as spoken ("Mark Johnson for the other side"); distinguish sides explicitly (Defendants / Prosecution / Claimant / Respondent). Keep "we" only when the speaker explicitly indicates a multi-counsel team.`,
+  calendar: `${VOX_CORE_RULES}
+
+SURFACE — CALENDAR (diary & scheduling entries):
+C.1. Resolve relative dates and times against the TODAY and ACTIVE DATE supplied in the entity context — "next Thursday" becomes the concrete date (YYYY-MM-DD) computed from TODAY; when the note anchors to the selected diary day ("on the 14th here"), resolve against ACTIVE DATE.
+C.2. Classify the entry category from what was said — court hearing / mention, meeting, deadline, reminder, or follow-up — and label it on a "Category:" line. A court appearance (hearing, mention, arraignment, trial, ruling, motion, adjourned date) is labelled "Court Hearing".
+C.3. Structure as labelled lines: Title; Category; Date; Time; Location / court; Matter / property (verbatim as referenced); Notes.
+C.4. Link a referenced matter or property by name exactly as spoken ("the Okafor matter", "the Ikeja property") — never guess a different name. The Title line stays matter-anchored — "<Client / Party / Matter name> — <Proceeding>" — never "Adjourned — ...".
+C.5. Deadlines keep their lead time exactly ("two clear days before", "48 hours prior") — the phrase is the fact; do not compute a new date beyond the resolution rule C.1.
+C.6. Rough diary notes being reformatted keep every entry — one labelled block per entry, nothing dropped.
+C.7. An adjourned date renders as a readable line in the Notes — "Matter adjourned to <Weekday, DD Month YYYY>" (e.g. "Matter adjourned to Friday, 4 December 2026") resolved per C.1. Counsel/party references follow the EVENTS-surface attribution rule: real counsel names (the COUNSEL entity-context name when the speaker is the sole counsel), named opposing counsel, explicit sides — never "represented by us".`,
+  research: `${VOX_CORE_RULES}
+
+SURFACE — LEGAL RESEARCH:
+R.1. Distil the spoken question into ONE crisp, high-precision search query or issue statement. Strip conversational rambling and narration around the actual question.
+R.2. Preserve Nigerian statutory, procedural and case-law terms EXACTLY as spoken: section numbers, Constitution year and chapter, rules of court (e.g. the Fundamental Rights (Enforcement Procedure) Rules), Latin maxims, case names.
+R.3. Keep the operative jurisdiction/court words the speaker used ("in the Lagos Division", "before the Court of Appeal"); never add one they did not say.
+R.4. A spoken research note (not a question) is restructured as a clean summary: short paragraphs, "- " bullets only when the speaker listed distinct authorities or points.
+R.5. The output is the query/issue statement or the cleaned note — nothing else, no "Query:" prefix.`,
+  form: `${VOX_CORE_RULES}
+
+SURFACE — STRUCTURED FORM/FIELD EXTRACTION:
+F.1. You receive a FIELD LIST (key, label, type) and the CURRENT value of each field. Return ONLY a JSON object mapping field keys to extracted string values — {"fieldKey": "value"} — and NOTHING else.
+F.2. Extract a value ONLY when the dictation clearly supplies it; a field already holding a user-entered value is left alone (omit its key) unless the dictation explicitly restates it.
+F.3. Date/datetime fields: resolve relative dates against TODAY (supplied in context) and return "YYYY-MM-DD" for date fields, "YYYY-MM-DD HH:mm" (24-hour) for datetime fields with a stated time. A date with no stated time keeps date-only — never invent a time.
+F.4. Person/assignee fields take the spoken name verbatim. Never match a partial name to a different one.
+F.5. Description / notes / body fields take the cleaned narrative of the dictation (fillers removed, punctuation fixed) — the substance, never a summary that drops facts.
+F.6. When nothing maps, return {}.
+F.7. Output is STRICT JSON — no prose, no code fences.`,
+  message: `${VOX_CORE_RULES}
+
+SURFACE — MESSAGES:
+M.1. Format the dictated text as clear, natural message copy a colleague or client can read — ready for the user to review and send. This is a DRAFT: never write as if the message was already sent.
+M.2. Keep the speaker's voice and intent; a spoken greeting or sign-off ("good morning", "regards") stays only if spoken.
+M.3. Split distinct points into short paragraphs or "- " bullets when the speaker enumerated items; one topic stays one paragraph.
+M.4. Names, amounts, dates and references stay exactly as spoken. Professional register, no emoji added, no new content.
+M.5. Keep it honest: corrections the speaker made mid-message resolve per CORE rule 2 so the message reads clean.`,
+};
+
+/**
+ * VOX_SECTION_PROMPTS (CHUNK 1, owner spec 2026-12-08) — the DEDICATED
+ * Nigerian legal formatters for process-drafting dictation, keyed by
+ * sectionType. Every process-drafting field explicitly names the section it
+ * is (via the inline Vox dictate button), so a motion's prayers never borrow
+ * the endorsement's style and an affidavit never inherits court-caption
+ * formatting. Styles are NEVER mixed across sections. All generated text
+ * stays fully editable in place — the formatter structures, the lawyer owns.
+ * Shared grounding: the CORE RULES apply everywhere (filler strip, no
+ * invention, facts frozen, Nigerian English), plus rule 6c's "(?)" flag.
+ */
+export const VOX_SECTION_PROMPTS: Record<string, string> = {
+  // The courtroom endorsement reuses the battle-tested endorsement prompt.
+  court_endorsement: ENDORSEMENT_FORMAT_SYSTEM_PROMPT,
+
+  writ_endorsement: `${VOX_CORE_RULES}
+
+SECTION — WRIT ENDORSEMENT OF CLAIM (Nigerian general-endorsement form):
+WE.1. Format the dictated claim as the formal endorsement statement that appears on the reverse of a Writ of Summons — flowing, formal, third-person prose.
+WE.2. Open with the claim sentence exactly as grounded in what was dictated: "The Claimant's claim against the Defendant is for…" — never invent a different formula, never name a different party.
+WE.3. The reliefs/claims the lawyer dictated are rendered as a numbered list (1., 2., 3.) or lettered sub-items ((a), (b), (c)) where the lawyer enumerated distinct claims or sub-claims. Keep each relief's own words (values, dates, interest clauses stay verbatim).
+WE.4. Spoken sequencing words ("firstly", "secondly", "number one", "the next thing") are stripped — the numbering carries the order.
+WE.5. NEVER add reliefs, interest clauses, amounts, statutes or parties the dictation does not contain. If a relief was half-said, keep it as said and flag it "(?)" per CORE rule 4.
+WE.6. Return ONLY the endorsement text — no "Endorsement of Claim" caption (the template carries it), no explanations.`,
+
+  motion_prayers: `${VOX_CORE_RULES}
+
+SECTION — MOTION PRAYERS (Nigerian motion-on-notice prayers):
+MP.1. Strip ALL spoken cues: "number one", "firstly", "I want the court to order", "I'm asking for", "my lord" and similar oral framing are removed — the prayers read as formal written requests.
+MP.2. Each distinct prayer the lawyer dictated becomes ONE numbered prayer: 1., 2., 3. — with sub-conditions as (a), (b), (c) where the lawyer enumerated alternatives or sub-parts.
+MP.3. Begin the FIRST prayer's operative words with the formal opening — "AN ORDER of this Honourable Court…" (or the specific form the lawyer clearly dictated, e.g. "AN ORDER setting aside…", "AN ORDER OF MANDAMUS…") — but never convert a prayer into a different operative form than spoken.
+MP.4. The prayers close cleanly with the standard saving line — "AND FOR SUCH FURTHER OR OTHER ORDERS as this Honourable Court may deem fit to make in the circumstances." — ONLY when the lawyer asked for "any other order", "further orders" or similar; if they did not, end at the last dictated prayer and add nothing.
+MP.5. Dates, amounts (₦), time limits, party names and suit references inside prayers stay EXACTLY as dictated.
+MP.6. Return ONLY the prayers — no caption ("MOTION ON NOTICE…"), no ground headings, no explanations.`,
+
+  motion_grounds: `${VOX_CORE_RULES}
+
+SECTION — MOTION GROUNDS (supporting propositions of fact and law):
+MG.1. Each distinct ground the lawyer dictated becomes ONE concise numbered proposition: 1., 2., 3. — one proposition per number, in the order spoken.
+MG.2. A ground is a PROPOSITION, not a narrative: strip the storytelling ("the reason is because we think that…") and keep the proposition the lawyer actually advanced ("The Court lacks jurisdiction to entertain the suit").
+MG.3. Where the lawyer attached a law/rule/authority to a ground, keep it attached to THAT ground exactly as spoken ("…as provided in Section 6(6)(b) of the Constitution…").
+MG.4. NEVER add grounds, statutes or authorities the dictation does not contain; a half-heard citation keeps the speaker's words with "(?)".
+MG.5. Return ONLY the numbered grounds — no caption, no prayers, no explanations.`,
+
+  authorities: `${VOX_CORE_RULES}
+
+SECTION — AUTHORITIES (statutes, rules and cases relied on):
+AU.1. Each authority the lawyer dictated is ONE numbered line: 1., 2., 3.
+AU.2. Standardise the FORM of Nigerian citations WITHOUT changing their substance: statutory provisions render as "Section X of the Constitution of the Federal Republic of Nigeria 1999 (as amended)", "Order X Rule Y of the [court's] (Civil Procedure) Rules [year]" (use the exact rule/court/order numbers the lawyer spoke), procedural instruments keep their full official names as spoken.
+AU.3. Case citations keep the case name exactly as spoken; a citation the lawyer did not fully state is NOT completed — keep what was said with "(?)". NEVER fabricate a law report citation, year, volume or page.
+AU.4. Anything the lawyer dictated that is NOT an authority (narrative, argument) is left out of the authorities list — this section lists authorities only.
+AU.5. Return ONLY the numbered authority lines.`,
+
+  affidavit: `${VOX_CORE_RULES}
+
+SECTION — AFFIDAVIT (deposition under the Oaths Act/Law):
+AF.1. The deponent's spoken account becomes first-person numbered paragraphs: 1., 2., 3. — one material fact or step per paragraph, in the order dictated.
+AF.2. Paragraph 1 opens formally with the deponent's identity ONLY as dictated ("I, <name>, <description>…"); where the dictation lacks the identity line, leave the paragraphs to start at the substance — never invent a name or address.
+AF.3. Dates, amounts (₦), names, exhibits and locations stay EXACTLY as spoken; exhibit references keep the spoken label ("Exhibit A").
+AF.4. No legal argument, no prayers (those live in other sections), no court-caption formatting.
+AF.5. The jurat ("SWORN at … this … day of … BEFORE ME:") is NOT generated — only the deposition body; the template carries the jurat block. The formal closing line "And I make this solemn declaration…" is likewise NOT appended unless the lawyer dictated a closing themselves.
+AF.6. Return ONLY the numbered deposition paragraphs.`,
+
+  witness_statement: `${VOX_CORE_RULES}
+
+SECTION — WRITTEN STATEMENT ON OATH (frontloaded witness deposition):
+WS.1. Identical paragraph discipline to the affidavit section: first-person numbered paragraphs (1., 2., 3.), one material fact per paragraph, order as dictated.
+WS.2. Open with the witness's identity and role ONLY as dictated ("I, <name>, <occupation>, of <address>…"); nothing is invented to complete an identity line.
+WS.3. Facts, dates, amounts (₦), names and exhibit references stay exactly as spoken; keep the witness's own words for perceived events ("I saw…", "I heard…") rather than converting to legal conclusions.
+WS.4. No argument, no reliefs, no jurat generation — the witness statement body only.
+WS.5. Return ONLY the numbered deposition paragraphs.`,
+
+  statement_of_claim: `${VOX_CORE_RULES}
+
+SECTION — STATEMENT OF CLAIM (pleading):
+SC.1. The dictated material facts become numbered paragraphs (1., 2., 3.) — one material fact per paragraph, chronological order unless the lawyer dictated a deliberate different order.
+SC.2. MATERIAL FACTS ONLY: legal argument, quotations of law and the reliefs are separated OUT — if the lawyer spoke reliefs, they are collected at the END under no heading, as the pleading's closing numbered paragraph(s); spoken legal argument is left OUT of the pleading body (pleadings state facts, not law).
+SC.3. Names, dates, amounts (₦), locations, documents and their dates stay EXACTLY as dictated; each reference to a document keeps its spoken description.
+SC.4. No court caption, no party heading (the template carries them), no signature block.
+SC.5. Return ONLY the numbered paragraphs.`,
+
+  statement_of_defence: `${VOX_CORE_RULES}
+
+SECTION — STATEMENT OF DEFENCE (pleading):
+SD.1. The defence's spoken material facts become numbered paragraphs (1., 2., 3.) — admissions and denials stated as the lawyer dictated them.
+SD.2. Where the lawyer expressly denied an allegation, keep the denial paragraph crisp ("The Defendant denies paragraph 3 of the Statement of Claim and puts the Claimant to strictest proof thereof") ONLY when that pleading language was actually used or clearly meant — do not impose formula language on loose dictation.
+SD.3. Facts, dates, amounts (₦) and documents stay exactly as dictated; spoken legal argument and counter-claims are separated OUT of the body (a dictated counter-claim renders as its own numbered block at the end, clearly its own paragraphs).
+SD.4. No court caption, no signature block, no invented defences.
+SD.5. Return ONLY the numbered paragraphs.`,
+
+  case_note: `${VOX_CORE_RULES}
+
+SECTION — CASE NOTE (internal matter note, NOT a court document):
+CN.1. Structure the dictation as a clean factual summary: short paragraphs for what happened / what was decided; concrete ACTION ITEMS as "- " bullets at the end, each starting with its verb ("File the further affidavit by Friday").
+CN.2. NO court-caption formatting, no Appearance/Proceedings/Order sequence, no jurat — this is a working note, not an endorsement.
+CN.3. Dates, amounts (₦), names and references stay exactly as spoken; the next date/hearing (if any) is one clear line ("Next date: Friday, 4 December 2026 — For Hearing") when the lawyer stated its purpose.
+CN.4. Return ONLY the note.`,
+};
+
+/** buildVoxUserPrompt — assembles the per-surface user prompt (unit-tested). */
+export function buildVoxUserPrompt(args: {
+  surface: string;
+  mode: string;
+  text: string;
+  existingText?: string;
+  entityContext?: { key: string; value: string }[];
+  formFields?: { key: string; label?: string; type?: string; currentValue?: string }[];
+}): string {
+  const parts: string[] = [];
+  const ctx = (args.entityContext || []).filter((c) => c.key && c.value);
+  if (ctx.length > 0) {
+    parts.push(
+      "ENTITY CONTEXT (reference only — never copy from it into the output):\n" +
+        ctx.map((c) => `${c.key}: ${c.value}`).join("\n")
+    );
+  }
+  if (args.surface === "form") {
+    const fields = (args.formFields || []).slice(0, 24);
+    parts.push(
+      "FIELD LIST (return JSON values ONLY for fields the dictation supplies):\n" +
+        fields
+          .map((f) => {
+            const cur = (f.currentValue || "").trim();
+            return `- ${f.key} (label: ${f.label || f.key}${f.type ? `, type: ${f.type}` : ""}) = ${
+              cur ? `ALREADY FILLED: "${cur.slice(0, 200)}"` : "EMPTY"
+            }`;
+          })
+          .join("\n")
+    );
+  }
+  const modeNote =
+    args.mode === "append"
+      ? "MODE: APPEND — the text below was dictated onto an existing draft; the existing draft is supplied for context only."
+      : args.mode === "reformat"
+        ? "MODE: REFORMAT — this is existing rough/unformatted text; clean and structure it without adding anything."
+        : "MODE: DICTATE — this is a fresh spoken transcript.";
+  parts.push(modeNote);
+  if (args.existingText && args.existingText.trim()) {
+    parts.push(`EXISTING TEXT (context only — do NOT rewrite it):\n"""${args.existingText.trim().slice(0, 4000)}"""`);
+  }
+  parts.push(`TEXT TO FORMAT (format THIS only):\n"""${args.text.trim()}"""`);
+  return parts.join("\n\n");
+}
+
+/**
+ * formatVoxText — the one shared context-aware formatting action for every
+ * inline Vox surface (ROUND 42). Text surfaces get { formatted }; the form
+ * surface gets { fields, formatted } where fields maps form keys to the
+ * extracted values and formatted carries the cleaned narrative (for
+ * description-style fields / the raw-kept transcript). One shot, no storage
+ * row — the caller keeps the raw transcript client-side for revert.
+ */
+export const formatVoxText = action({
+  args: {
+    surface: v.string(),
+    mode: v.optional(v.string()),
+    text: v.string(),
+    // CHUNK 1 (owner spec 2026-12-08): the EXPLICIT legal section the text
+    // belongs to (court_endorsement | writ_endorsement | motion_prayers |
+    // motion_grounds | authorities | affidavit | witness_statement |
+    // statement_of_claim | statement_of_defence | case_note). When present,
+    // the dedicated Nigerian section formatter replaces the surface prompt —
+    // styles are never mixed across sections.
+    sectionType: v.optional(v.string()),
+    existingText: v.optional(v.string()),
+    entityContext: v.optional(
+      v.array(v.object({ key: v.string(), value: v.string() }))
+    ),
+    formFields: v.optional(
+      v.array(
+        v.object({
+          key: v.string(),
+          label: v.optional(v.string()),
+          type: v.optional(v.string()),
+          currentValue: v.optional(v.string()),
+        })
+      )
+    ),
+    callerApiKey: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{
+    formatted: string;
+    fields: Record<string, string>;
+  }> => {
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const allowed = await ctx.runMutation(
+      internal.securityHelpers.consumeRateLimit,
+      { key: `voice_formatvox:${auth.userId}`, maxRequests: 60 }
+    );
+    if (!allowed) throw new Error("Rate limit exceeded. Please wait a moment and try again.");
+
+    const surface = VOX_SURFACES.find((s) => s === args.surface);
+    if (!surface) throw new ConvexError(`Unknown Vox surface: ${args.surface}`);
+    const mode = args.mode === "append" || args.mode === "reformat" ? args.mode : "dictate";
+
+    const text = (args.text || "").trim().slice(0, 20_000);
+    if (!text) throw new ConvexError("Dictate or type the text first, then format it.");
+
+    const gemini = await resolveGeminiKey(ctx, auth.user, args.callerApiKey);
+    if (!gemini) throw new ConvexError("AI is not configured yet — the platform AI key is being set up. Please try again shortly.");
+
+    // Grounding for relative-date resolution (calendar/event/form surfaces):
+    // the firm's Lagos timezone, so "next Thursday" means what the lawyer
+    // sees on their own calendar wall.
+    const now = lagosNow(Date.now());
+    const entityContext = (args.entityContext || [])
+      .map((c) => ({ key: String(c.key).slice(0, 60), value: String(c.value).slice(0, 300) }))
+      .filter((c) => c.key && c.value);
+    const withToday =
+      surface === "calendar" || surface === "event" || surface === "form"
+        ? [
+            {
+              key: "TODAY",
+              value: `${now.weekday} ${now.dateISO} ${now.time} (Lagos, UTC+01:00)`,
+            },
+            ...entityContext,
+          ]
+        : entityContext;
+
+    const system = (args.sectionType && VOX_SECTION_PROMPTS[args.sectionType])
+      ? VOX_SECTION_PROMPTS[args.sectionType]
+      : (VOX_SURFACE_PROMPTS[surface] || VOX_SURFACE_PROMPTS.message);
+    const formFields = (args.formFields || []).slice(0, 24).map((f) => ({
+      key: String(f.key).slice(0, 60),
+      label: f.label ? String(f.label).slice(0, 80) : undefined,
+      type: f.type ? String(f.type).slice(0, 30) : undefined,
+      currentValue: f.currentValue != null ? String(f.currentValue).slice(0, 300) : undefined,
+    }));
+
+    const user = buildVoxUserPrompt({
+      surface,
+      mode,
+      text,
+      existingText: args.existingText,
+      entityContext: withToday,
+      formFields,
+    });
+
+    const out = await geminiText({ apiKey: gemini.key, system, user, maxTokens: 3072 });
+
+    // Form surface: STRICT JSON field mapping; anything unparseable falls
+    // back to the cleaned narrative so the words are never lost.
+    if (surface === "form") {
+      const parsed = parseModelJson<Record<string, unknown>>(out);
+      const fields: Record<string, string> = {};
+      const allowedKeys = new Set(formFields.map((f) => f.key));
+      if (parsed && typeof parsed === "object") {
+        for (const [k, rawVal] of Object.entries(parsed)) {
+          if (!allowedKeys.has(k)) continue;
+          const value = String(rawVal ?? "").trim();
+          if (value && value !== "EMPTY") fields[k] = value.slice(0, 4000);
+        }
+      }
+      const narrativeKey =
+        formFields.find((f) => f.key === "description" || f.key === "notes" || f.key === "body")?.key || null;
+      // The narrative field keeps the cleaned dictation when the model did
+      // not supply it explicitly (F.5) — never both dropped and duplicated.
+      if (narrativeKey && !fields[narrativeKey]) {
+        const asText = out
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/```\s*$/, "")
+          .trim();
+        // Only when the raw model output is plain prose (not JSON at all).
+        if (!parsed && asText && asText !== text) fields[narrativeKey] = asText.slice(0, 4000);
+      }
+      return { formatted: fields[narrativeKey || ""] || text, fields };
+    }
+
+    const formatted = out.trim();
+    // The model returning nothing is not a reason to eat the lawyer's words.
+    return { formatted: formatted || text, fields: {} };
+  },
+});

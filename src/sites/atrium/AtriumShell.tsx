@@ -292,6 +292,10 @@ export const AtriumFooter: React.FC<{
                     <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Portals</p>
                     <div className="flex flex-col gap-2.5">
                         <a href="/portal/tenant/login" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Residents' Portal</a>
+                        {/* SENTRY PORTAL (CSO brief, 2026-12-15): the gatehouse/CSO
+                            entry — Atrium landing page ONLY (strict isolation: never the
+                            hub, never Vega). */}
+                        <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">SentryPass Portal</a>
                     </div>
                 </div>
                 {/* Company */}

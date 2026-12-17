@@ -1,0 +1,17 @@
+{
+  "id": "/portal/client/",
+  "name": "Clients' Portal | Vega",
+  "short_name": "Clients' Portal",
+  "description": "Your matters with your law firm — case updates, fee notes, documents and secure messages.",
+  "start_url": "/portal/client/login",
+  "scope": "/portal/client",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1E3A8A",
+  "icons": [
+    { "src": "/brand/vega/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/vega/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/vega/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/brand/vega/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

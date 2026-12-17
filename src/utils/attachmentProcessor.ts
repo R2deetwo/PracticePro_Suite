@@ -25,6 +25,8 @@
  * This way the AI can read, analyze, and answer questions about the document.
  */
 
+import { bearerStorageKey } from './authStorage';
+
 // R73 (the silk pass): pdfjs-dist is ~1MB minified and this util sits in
 // the STATIC provider chain (useResearch ← DataProvider ← AppProvider),
 // so the module-level import eagerly shipped the whole PDF stack to every
@@ -90,11 +92,12 @@ function detectMimeType(filename: string, blobType: string): string {
 async function extractTextFromPdf(blob: Blob): Promise<string> {
   const pdfjsLib = await ensurePdfjs();
   const arrayBuffer = await blob.arrayBuffer();
-  const pdfDoc = await pdfjsLib.getDocument({
+  const loadingTask = pdfjsLib.getDocument({
     data: arrayBuffer,
     disableRange: true,
     disableStream: true,
-  }).promise;
+  });
+  const pdfDoc = await loadingTask.promise;
 
   let fullText = '';
   const maxPages = Math.min(pdfDoc.numPages, 50); // Cap at 50 pages
@@ -111,7 +114,7 @@ async function extractTextFromPdf(blob: Blob): Promise<string> {
     }
   }
 
-  await pdfDoc.destroy();
+  await loadingTask.destroy();
 
   // Cap at 50k chars to stay within Gemini context limits
   if (fullText.length > 50000) {
@@ -286,8 +289,8 @@ async function blobToBase64(blob: Blob): Promise<string> {
  * shared read helper, never stored, never logged.
  */
 const readSessionBearer = (): string | undefined =>
-    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('practicepro_session_bearer'))
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('practicepro_session_bearer'))
+    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(bearerStorageKey()))
+    || (typeof localStorage !== 'undefined' && localStorage.getItem(bearerStorageKey()))
     || undefined;
 
 /**

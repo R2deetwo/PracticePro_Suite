@@ -16,10 +16,11 @@ import { LockClosedIcon } from '../constants';
 
 import BusinessIntelligenceReports from './reports/BusinessIntelligenceReports';
 import FinancialReports from './reports/FinancialReports';
+import TimelineView from './TimelineView';
 import { resolveContactById } from '../utils/resolveContact';
 
 type MainTab = 'dashboard' | 'generator';
-type DashboardTab = 'bi' | 'financial';
+type DashboardTab = 'bi' | 'financial' | 'timeline';
 type ReportType = 'timesheet' | 'utilization' | 'matter_status' | 'profit_loss' | 'ar_aging';
 
 const ReportGenerator: React.FC = () => {
@@ -144,14 +145,21 @@ const ReportGenerator: React.FC = () => {
                     const outstandingInvoices = financeState.invoices.filter(i => i.status === InvoiceStatus.Unpaid || i.status === InvoiceStatus.Overdue || i.status === InvoiceStatus.Sent);
                     const today = new Date();
                     const data: ArAgingData = {
-                        buckets: { '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 },
+                        // APP-14 (2026-12-10 audit): a dedicated 'current' bucket —
+                        // outstanding invoices that are NOT YET DUE no longer land
+                        // in the 0-30 OVERDUE band, and an unparseable dueDate
+                        // (NaN) can no longer fall through every comparison into
+                        // '90+' or render "NaN" in the table.
+                        buckets: { current: 0, '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 },
                         total: 0,
                         entries: outstandingInvoices.map(i => {
                             const dueDate = parseDateString(i.dueDate);
-                            const daysOverdue = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 3600 * 24));
+                            const rawDays = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 3600 * 24));
+                            const daysOverdue = Number.isFinite(rawDays) ? rawDays : 0; // NaN guard: unknown due date counts as current
                             const amount = (i.lineItems || []).reduce((s, li) => s + li.total, 0);
 
-                            if (daysOverdue <= 30) data.buckets['0-30'] += amount;
+                            if (daysOverdue <= 0) data.buckets.current += amount;
+                            else if (daysOverdue <= 30) data.buckets['0-30'] += amount;
                             else if (daysOverdue <= 60) data.buckets['31-60'] += amount;
                             else if (daysOverdue <= 90) data.buckets['61-90'] += amount;
                             else data.buckets['90+'] += amount;
@@ -239,7 +247,7 @@ const ReportGenerator: React.FC = () => {
 
 
 const ReportingView: React.FC = () => {
-    const { currentHistoryEntry, navigateTo, openModal } = useUI();
+    const { currentHistoryEntry, openModal } = useUI();
     const context = currentHistoryEntry?.context || {};
 
     const [activeMainTab, setActiveMainTab] = useState<MainTab>(context.activeMainTab || 'dashboard');
@@ -280,13 +288,26 @@ const ReportingView: React.FC = () => {
                 }
                 return <BusinessIntelligenceReports />;
             case 'financial': return <FinancialReports />;
+            case 'timeline':
+                // REACHABILITY FIX (owner report: trapped in Case Timeline with
+                // no switcher): Case Timeline is now a THIRD dashboard tab
+                // rendered inline instead of a hard navigateTo('timeline')
+                // view swap that unmounted the whole Analytics shell. The
+                // Financial / Business Intelligence / Case Timeline tab row
+                // above stays visible so users can toggle freely between all
+                // three. TimelineView is h-full — it needs a bounded parent.
+                return (
+                    <div className="h-[calc(100dvh-14rem)] min-h-[420px] bg-white dark:bg-zinc-800 rounded-lg shadow-md border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                        <TimelineView />
+                    </div>
+                );
             default: return null;
         }
     };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-32">
-            <div className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-2">
+            <div className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-2">
                 <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Analytics</h2>
                 <div className="p-1 bg-slate-100 dark:bg-zinc-800 rounded-lg flex gap-1 border border-slate-200 dark:border-zinc-700">
                     <button
@@ -310,8 +331,8 @@ const ReportingView: React.FC = () => {
                     <div>
                         <div className="mb-6 border-b border-slate-200 dark:border-zinc-700">
                             <nav className="-mb-px flex space-x-6 overflow-x-auto items-center">
-                                {(['financial', 'bi'] as DashboardTab[]).map(tab => {
-                                    const label = { bi: 'Business Intelligence', financial: 'Financial' }[tab];
+                                {(['financial', 'bi', 'timeline'] as DashboardTab[]).map(tab => {
+                                    const label = { bi: 'Business Intelligence', financial: 'Financial', timeline: 'Case Timeline' }[tab];
                                     const isLocked = tab === 'bi' && !canUseAdvancedReporting;
 
                                     return (
@@ -319,24 +340,13 @@ const ReportingView: React.FC = () => {
                                             key={tab}
                                             onClick={() => setActiveDashboardTab(tab)}
                                             className={`flex-shrink-0 whitespace-nowrap py-3 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 ${activeDashboardTab === tab ? 'border-primary-500 text-primary-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                                            title={tab === 'timeline' ? "Visual roadmap of every active matter's stages and key dates" : undefined}
                                         >
                                             {label}
                                             {isLocked && <LockClosedIcon className="w-3 h-3 text-slate-400" />}
                                         </button>
                                     );
                                 })}
-                                {/* REACHABILITY FIX: the Timeline view (case/lease
-                                    roadmap bars) was fully built but had NO
-                                    navigation entry anywhere — only reachable by
-                                    typing /timeline. Linked here as a sibling
-                                    analytics surface. */}
-                                <button
-                                    onClick={() => navigateTo('timeline')}
-                                    className="flex-shrink-0 whitespace-nowrap ml-auto py-3 px-3 text-sm font-semibold text-slate-500 hover:text-primary-600 flex items-center gap-1.5"
-                                    title="Visual roadmap of every active matter's stages and key dates"
-                                >
-                                    <span aria-hidden="true">📊</span> Case Timeline
-                                </button>
                             </nav>
                         </div>
                         {renderDashboardContent()}

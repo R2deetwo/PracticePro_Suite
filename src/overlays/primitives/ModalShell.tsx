@@ -149,6 +149,47 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     };
   }, [isOpen]);
 
+  // ─── Keyboard-aware field scrolling (owner polish round 2026-12-16) ───
+  // With the soft keyboard open, Android/iOS frequently FAIL to scroll a
+  // fixed-position overflow container to the focused field — the classic
+  // "Edit Matter → Suit Number hidden behind the keyboard" defect (the
+  // keyboard-aware maxHeight cap above shrinks the sheet, but nothing
+  // scrolls the field into the shrunken viewport). Track the focused
+  // element and re-center it on focusin and on every visualViewport
+  // resize while the keyboard is up. Desktop is untouched: the handler
+  // only engages when keyboardHeight > 0.
+  const focusScrollTimerRef = useRef<number | null>(null);
+
+  const scrollFocusedIntoView = useCallback(() => {
+    const card = modalRef.current;
+    const el = document.activeElement as HTMLElement | null;
+    if (!card || !el || !card.contains(el)) return;
+    const tag = el.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !(el as any).isContentEditable) return;
+    if (focusScrollTimerRef.current) window.clearTimeout(focusScrollTimerRef.current);
+    focusScrollTimerRef.current = window.setTimeout(() => {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 150);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || keyboardHeight <= 0) return;
+    const card = modalRef.current;
+    card?.addEventListener('focusin', scrollFocusedIntoView);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', scrollFocusedIntoView);
+    vv?.addEventListener('scroll', scrollFocusedIntoView);
+    return () => {
+      card?.removeEventListener('focusin', scrollFocusedIntoView);
+      vv?.removeEventListener('resize', scrollFocusedIntoView);
+      vv?.removeEventListener('scroll', scrollFocusedIntoView);
+      if (focusScrollTimerRef.current) {
+        window.clearTimeout(focusScrollTimerRef.current);
+        focusScrollTimerRef.current = null;
+      }
+    };
+  }, [isOpen, keyboardHeight, scrollFocusedIntoView]);
+
   if (!isMounted) return null;
 
   // ─── Position classes ────────────────────────────────────────────────
@@ -236,7 +277,10 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         )}
 
         {!hideHeader && (
-          <div className="flex-shrink-0 flex justify-between items-center px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 sm:backdrop-blur-md z-10">
+          <div
+            className="flex-shrink-0 flex justify-between items-center px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 sm:backdrop-blur-md z-10"
+            style={{ paddingTop: 'calc(var(--safe-area-top, env(safe-area-inset-top, 0px)) + 0.75rem)' }}
+          >
             <div className="flex flex-col min-w-0">
               {title && (
                 <h2

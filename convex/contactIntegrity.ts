@@ -29,6 +29,8 @@
  *     survivor, and leaves an auditable soft-deleted tombstone.
  */
 import { mutation, query } from "./_generated/server";
+// ROUND 2 — D6: the merge sweep keeps parties typed through the contact remap.
+import { normalizeLitigationPartiesLenient } from "./litigationPartyContract";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { insertFirmActivity } from "./matterLifecycle";
@@ -238,7 +240,11 @@ export const mergeContacts = mutation({
           return p;
         });
         if (partyChanged) {
-          await ctx.db.patch(m._id, { parties, updatedAt: now });
+          // ROUND 2 — D6: the merge sweep keeps the narrowed shape typed —
+          // the remapped rows pass the LitigationParty contract (lenient:
+          // a row that predates the backfill is coerced, junk dropped).
+          const typed = normalizeLitigationPartiesLenient(parties);
+          await ctx.db.patch(m._id, { parties: typed.parties, updatedAt: now });
           results.parties++;
           touched = true;
         }

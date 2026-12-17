@@ -74,6 +74,10 @@ describe('UX-01: one modal pipeline', () => {
     expect(shell).toContain('cardClass');
   });
 
+  it('respects the device safe-area inset above modal headers', () => {
+    expect(read(SHELL)).toContain("paddingTop: 'calc(var(--safe-area-top, env(safe-area-inset-top, 0px)) + 0.75rem)'");
+  });
+
   it('the dead recordRentPayment wrapper entry is gone from the registry', () => {
     expect(read(REGISTRY)).not.toContain('RecordRentPaymentModalWrapper');
   });

@@ -95,5 +95,4 @@ parallel. To keep that sane:
 
 ## Questions?
 
-Check `RUNBOOK.md` (operations), `ARCHITECTURE.md` (system design), and
-`SAAS_HARDENING_PLAN.md` (the hardening rounds this repo follows) first.
+Check `RUNBOOK.md` (operations) and `ARCHITECTURE.md` (system design) first.

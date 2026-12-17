@@ -1,0 +1,12 @@
+{
+  "_doc": "ROUND 1 — Workstream C5: the court-order sole-writer register. convex/courtOrders.ts is the ONLY writer of court_orders.status and the ONLY inserter into the append-only court_order_events chain (recordCourtOrder births 'active'; updateOrderStatus appends the transition rows and patches the status pointer — the single ctx.db.patch in the module). The client reaches the lifecycle ONLY through src/hooks/useCourtOrders.ts (the sanctioned family). The guard (scripts/checkCourtOrderWriters.mjs, wired into npm run lint) fails CI in BOTH directions: a new unregistered toucher of the tables must route its writes through convex/courtOrders.ts (server) or src/hooks/useCourtOrders.ts (client) and register the read; a stale entry must be removed.",
+  "convex": {
+    "courtOrders": "writer — the sole writer: recordCourtOrder births the order (status 'active', the only status it ever writes) + the birth event row; updateOrderStatus appends the transition event row and patches the status pointer (the ONE patch; the chain rows are insert-only)",
+    "schema": "read — the court_orders / court_order_events table definitions + the by_firm / by_matter / by_firm_status / by_firm_deadline / by_firm_idempotency / by_order indexes",
+    "proactive": "read — the order-deadline reminder scan: reads ACTIVE orders through by_firm_status, inserts only scheduled_messages / notifications / automation_logs, never writes an order",
+    "portals": "read — the client-portal matters projection: client-safe COUNTS only (activeOrderCount + overdueOrderCount), never the order's own text, never a write"
+  },
+  "src": {
+    "hooks/useCourtOrders.ts": "writer-wrapper — the sanctioned client family: the ONLY src consumer of api.courtOrders (getOrdersForMatter read, recordCourtOrder birth with the engine-computed verbatim deadline, updateOrderStatus transition); every surface routes through it"
+  }
+}

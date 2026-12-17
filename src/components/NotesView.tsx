@@ -1,6 +1,8 @@
 
 import React, { useMemo, useCallback, useState } from 'react';
-import { DragDropContext, DropResult } from '@hello-pangea/dnd';
+// APP-17 (2026-12-10): @hello-pangea/dnd removed with the fake drag handles —
+// the onDragEnd below was a literal no-op, so "drag to reorder" reordered
+// nothing. See NoteColumn.tsx for the removal note.
 import { NoteNotebook, NotePage, ModalType, User, Matter, View } from '../types';
 import { NotesIcon, MATTERS_NOTEBOOK_ID, PRACTICE_NOTES_NOTEBOOK_ID } from '../constants';
 import { NoteColumn } from './notes/NoteColumn';
@@ -15,6 +17,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { useDataActions } from '../contexts/DataContext';
 import { useUI } from '../contexts/UIContext';
 import ProTip from './ProTip';
+import { Button } from './ui';
+import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 
 const NotesPlaceholder: React.FC = () => (
     <div className="flex flex-col items-center justify-center h-full text-center text-slate-400 dark:text-zinc-500 p-8">
@@ -40,6 +44,9 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
 
     const selectionPath = currentHistoryEntry.notesSelectionPath || [];
     const [expandedPages, setExpandedPages] = useState<Set<string>>(new Set());
+    // PAGES DRAWER (2026-12-15, owner brief): the middle `PAGES IN …` column
+    // collapses so a multi-page notebook can be read/edited at full width.
+    const [pagesCollapsed, setPagesCollapsed] = useState(false);
 
     const setSelectionPath = useCallback((path: string[]) => {
         updateCurrentHistoryEntry({ notesSelectionPath: path });
@@ -48,6 +55,21 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
     const userNotebooks = noteNotebooks.filter(nb =>
         nb.scope === 'firm' || (nb.scope === 'private' && nb.userId === currentUser?.id)
     );
+
+    // ── Top-level pages per notebook, with ORPHAN RESCUE (2026-12-15) ──
+    // INVISIBLE-NOTES FIX: a sub-page whose parent was deleted kept a
+    // dangling `parentId` and rendered NOWHERE (it only ever appeared as its
+    // parent's child, and the parent is gone). Promote orphans to top-level
+    // so every saved page is reachable. Also guards the `order` comparator —
+    // undefined `order` values produced NaN comparisons (no stable ordering).
+    const topLevelPagesFor = useCallback((nbId: string): NotePage[] => {
+        const inNotebook = notePages.filter(p => p.notebookId === nbId);
+        const isOrphan = (p: NotePage) =>
+            p.parentId !== null && !inNotebook.some(pp => pp.id === p.parentId);
+        return inNotebook
+            .filter(p => p.parentId === null || isOrphan(p))
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    }, [notePages]);
     
     const sortedUserNotebooks = useMemo(() => {
         return [...userNotebooks].sort((a,b) => (b.isCore ? 1 : 0) - (a.isCore ? 1 : 0) || a.name.localeCompare(b.name));
@@ -92,6 +114,21 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
         setSelectionPath(newPath);
     };
 
+    // DIRECT OPEN (2026-12-15, owner brief): clicking a notebook that is a
+    // standalone note (or has a single primary page) opens that note DIRECTLY
+    // in the editor pane — no empty intermediate column with a dead placeholder.
+    const handleSelectNotebook = (level: number, id: string) => {
+        const nbId = id.startsWith('notebook_') ? id.split(/_(.*)/s)[1] : null;
+        if (nbId && nbId !== MATTERS_NOTEBOOK_ID) {
+            const pages = topLevelPagesFor(nbId);
+            if (pages.length === 1) {
+                setSelectionPath([id, `page_${pages[0].id}`]);
+                return;
+            }
+        }
+        handleSelect(level, id);
+    };
+
     const handleBreadcrumbNav = (path: string[]) => setSelectionPath(path);
 
     // Responsive Mobile State Logic
@@ -105,12 +142,6 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
     // UX-27: handleBackCol4 (the matter-notebook editor's mobile back
     // action) went with the editor — Column 4 is now the read-only page
     // view with a single jump affordance.
-
-    // --- Drag & Drop ---
-    const onDragEnd = (result: DropResult) => {
-        const { source, destination } = result;
-        if (!destination || (source.droppableId === destination.droppableId && source.index === destination.index)) return;
-    };
 
     const confirmDeleteNotebook = (notebook: NoteNotebook) => {
         openModal('deleteConfirmation', notebook.id, {
@@ -142,7 +173,7 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
     return (
         <div className="h-full flex flex-col bg-slate-50 dark:bg-zinc-900 overflow-hidden">
             {!noBox && (
-                <header className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-0">
+                <header className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-0">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Firm Knowledge</h2>
                 </header>
             )}
@@ -156,9 +187,8 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                     </div>
                 )}
 
-            <DragDropContext onDragEnd={onDragEnd}>
-                <div className={`flex-grow flex relative ${noBox ? '' : 'bg-white dark:bg-zinc-800 md:rounded-lg md:shadow-md md:border border-black/5 dark:border-white/5'} overflow-hidden`}>
-                    
+            <div className={`flex-grow flex relative ${noBox ? '' : 'bg-white dark:bg-zinc-800 md:rounded-lg md:shadow-md md:border border-black/5 dark:border-white/5'} overflow-hidden`}>
+                
                     {/* Column 1: Notebooks */}
                     <div className={`w-full md:w-72 flex-shrink-0 h-full md:border-r border-slate-200 dark:border-dim-700 ${isMobileCol1 ? 'block' : 'hidden md:block'}`}>
                         <NoteColumn 
@@ -167,7 +197,7 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                             items={sortedUserNotebooks} 
                             type="notebook" 
                             selectionPath={selectionPath} 
-                            onSelect={handleSelect} 
+                            onSelect={handleSelectNotebook} 
                             showBackButton={false} 
                             onAddNotebook={() => openModal('newNotebook')} 
                             onDeleteNotebook={confirmDeleteNotebook} 
@@ -182,7 +212,11 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
 
                     {/* Column 2: Context (Matters or Top-Level Pages) */}
                     {selectedNotebook && (
-                        <div className={`w-full md:w-72 flex-shrink-0 h-full md:border-r border-slate-200 dark:border-dim-700 ${isMobileCol2 ? 'block' : 'hidden md:block'}`}>
+                        <div className={`w-full md:w-72 flex-shrink-0 h-full md:border-r border-slate-200 dark:border-dim-700 ${
+                            pagesCollapsed && !isMatterNotebook
+                                ? (isMobileCol2 ? 'block md:hidden' : 'hidden')
+                                : (isMobileCol2 ? 'block' : 'hidden md:block')
+                        }`}>
                              {isMatterNotebook ? (
                                 <NoteColumn 
                                     key={`matters-list`}
@@ -205,9 +239,9 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                              ) : (
                                 <NoteColumn 
                                     key={`pages-list-${selectedNotebook.id}`}
-                                    title={`Pages in ${selectedNotebook.name}`} 
+                                    title={`Pages in ${selectedNotebook.name}`}
                                     level={1} 
-                                    items={notePages.filter(p => p.notebookId === selectedNotebook.id && p.parentId === null).sort((a, b) => a.order - b.order)} 
+                                    items={topLevelPagesFor(selectedNotebook.id)}
                                     type="page" 
                                     notebookId={selectedNotebook.id} 
                                     selectionPath={selectionPath} 
@@ -226,6 +260,23 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                         </div>
                     )}
 
+                    {/* PAGES DRAWER COLLAPSE STRIP (2026-12-15, owner brief):
+                        one quiet edge control — collapse for full-width
+                        reading/editing, expand to get the pages list back.
+                        Desktop only; mobile keeps its stacked columns. */}
+                    {selectedNotebook && !isMatterNotebook && (
+                        <Button
+                            variant="bare"
+                            iconOnly
+                            onClick={() => setPagesCollapsed(v => !v)}
+                            aria-label={pagesCollapsed ? 'Show pages panel' : 'Hide pages panel for full-width reading'}
+                            aria-expanded={!pagesCollapsed}
+                            title={pagesCollapsed ? 'Show pages panel' : 'Hide pages panel — read and edit at full width'}
+                            className="hidden md:flex w-6 h-full flex-shrink-0 items-center justify-center rounded-none border-l border-slate-200 dark:border-dim-700 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800/60"
+                            icon={pagesCollapsed ? PanelRightOpen : PanelRightClose}
+                        />
+                    )}
+
                     {/* Column 3 & 4 Wrapper */}
                     <div className={`flex-1 min-w-0 h-full md:flex ${isMobileCol3 || isMobileCol4 ? 'block' : 'hidden md:flex'}`}>
                         {/* Column 3 (matter pages) is a BROWSER — UX-27: no
@@ -236,9 +287,11 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                              <div className={`w-full md:w-72 flex-shrink-0 h-full md:border-r border-slate-200 dark:border-dim-700 ${isMobileCol3 ? 'block' : 'hidden md:block'}`}>
                                 <NoteColumn 
                                     key={`matter-pages-${selectedMatter.id}`}
-                                    title={`Notes for ${selectedMatter.title}`} 
+                                    title={`Notes for ${selectedMatter.title}`}
                                     level={2} 
-                                    items={notePages.filter(p => p.matterId === selectedMatter.id && p.parentId === null).sort((a, b) => a.order - b.order)} 
+                                    items={notePages
+                                        .filter(p => p.matterId === selectedMatter.id && p.parentId === null)
+                                        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))} 
                                     type="page" 
                                     notebookId={MATTERS_NOTEBOOK_ID} 
                                     selectionPath={selectionPath} 
@@ -293,7 +346,6 @@ export const NotesView: React.FC<{ noBox?: boolean }> = ({ noBox }) => {
                         )}
                 </div>
             </div>
-        </DragDropContext>
         </div>
     </div>
 );

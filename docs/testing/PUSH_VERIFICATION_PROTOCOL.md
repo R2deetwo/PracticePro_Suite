@@ -14,7 +14,7 @@ Code-level verification already passed: 43/43 unit tests green (`tests/unit/push
    - Device A: regular user account (team member or portal user).
    - Device B: founder account (Founder APK `admin-build-98`).
 2. Install both APKs from GitHub Releases:
-   - Main: `https://github.com/R2deetwo/PracticeProVEGA/releases/download/build-994/PracticePro-v1.0.612.apk`
+   - Main: `https://github.com/R2deetwo/PracticePro_Suite/releases/download/build-994/PracticePro-v1.0.612.apk`
    - Founder: latest `admin-build-*` release asset `app-release.apk`.
 3. On first launch, **accept the notification permission prompt** on both devices. If it was previously denied, enable it in Settings → Apps → PracticePro → Notifications.
 4. Confirm both devices have registered a token: user app → Settings → Notification Settings → **Send Test Push** (founder app → Settings → Push Diagnostics → **Send Test Push**). Each should report `sent: 1, failed: 0`.
