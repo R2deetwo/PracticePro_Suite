@@ -47,6 +47,9 @@ const baseCapture: QueuedCapture = {
   status: 'uploading',
 };
 
+// The queue's real segment vocabulary: rows are "pending" until they
+// upload (then they are DELETED) or dead-letter ("dead"). The sweep's
+// uploaded evidence lives on the CAPTURE row (uploadedProgress).
 const seg = (index: number, status: QueuedSegment['status'], endMs = (index + 1) * 30_000): QueuedSegment =>
   ({
     key: `cap1:${index}`,
@@ -57,47 +60,51 @@ const seg = (index: number, status: QueuedSegment['status'], endMs = (index + 1)
     endMs,
     status,
     attempts: 0,
+    nextAttemptAt: 0,
     createdAt: APP_START - 600_000 + index,
   }) as QueuedSegment;
+
+const uploadedProgress = (maxIndex: number, maxEndMs: number) => ({ maxIndex, maxEndMs });
 
 // ── 1. The orphan-finalize sweep (audit §153) ─────────────────────────────
 
 describe('Phase V — the orphan-finalize sweep matrix (audit §153)', () => {
-  it('synthesises the close the dead browser never sent: uploaded segments only', () => {
-    const decision = orphanSweepDecision(baseCapture, [seg(0, 'uploaded'), seg(1, 'uploaded'), seg(2, 'uploaded')], now, APP_START);
+  it('synthesises the close the dead browser never sent — the clean-upload case: every segment uploaded and deleted, the high-water mark on the capture row is the only evidence', () => {
+    // The audit's exact scenario: segments uploaded before the browser died
+    // are GONE from the queue (deleted on success); without the row's
+    // uploadedProgress there is nothing to recover from. The sweep reads it.
+    const capture = { ...baseCapture, uploadedProgress: uploadedProgress(2, 90_000) };
+    expect(orphanSweepDecision(capture, [], now, APP_START)).toEqual({ segmentCount: 3, totalDurationMs: 90_000 });
+  });
+
+  it('synthesises from dead-lettered survivors too, counting to the highest landed index', () => {
+    const capture = { ...baseCapture, uploadedProgress: uploadedProgress(0, 30_000) };
+    const decision = orphanSweepDecision(capture, [seg(1, 'dead'), seg(2, 'dead')], now, APP_START);
     expect(decision).toEqual({ segmentCount: 3, totalDurationMs: 90_000 });
   });
 
-  it('finalises with what landed — dead-lettered segments never block recovery', () => {
-    const decision = orphanSweepDecision(
-      baseCapture,
-      [seg(0, 'uploaded'), seg(1, 'dead'), seg(2, 'uploaded')],
-      now,
-      APP_START,
-    );
-    expect(decision).toEqual({ segmentCount: 3, totalDurationMs: 90_000 });
-  });
-
-  it('gaps in the index count to the highest landed segment, never beyond it', () => {
-    const decision = orphanSweepDecision(baseCapture, [seg(0, 'uploaded'), seg(2, 'uploaded')], now, APP_START);
-    expect(decision?.segmentCount).toBe(3);
+  it('mixed evidence — progress mark plus dead survivors — counts to the highest, never beyond it', () => {
+    const capture = { ...baseCapture, uploadedProgress: uploadedProgress(0, 30_000) };
+    const decision = orphanSweepDecision(capture, [seg(1, 'dead')], now, APP_START);
+    expect(decision?.segmentCount).toBe(2);
   });
 
   it('NEVER sweeps: a capture this app session created (still in the user\'s hands)', () => {
     const live = { ...baseCapture, createdAt: APP_START + 10_000 };
-    expect(orphanSweepDecision(live, [seg(0, 'uploaded')], now, APP_START)).toBeNull();
+    expect(orphanSweepDecision(live, [seg(0, 'dead')], now, APP_START)).toBeNull();
   });
 
   it('NEVER sweeps: a closed capture (closeCapture ran — not an orphan)', () => {
     const closed = { ...baseCapture, closed: true, segmentCount: 4 };
-    expect(orphanSweepDecision(closed, [seg(0, 'uploaded')], now, APP_START)).toBeNull();
+    expect(orphanSweepDecision(closed, [seg(0, 'dead')], now, APP_START)).toBeNull();
   });
 
   it('NEVER sweeps: segments still pending (the recording may still be uploading)', () => {
-    expect(orphanSweepDecision(baseCapture, [seg(0, 'uploaded'), seg(1, 'pending')], now, APP_START)).toBeNull();
+    const capture = { ...baseCapture, uploadedProgress: uploadedProgress(0, 30_000) };
+    expect(orphanSweepDecision(capture, [seg(1, 'pending')], now, APP_START)).toBeNull();
   });
 
-  it('NEVER sweeps: nothing uploaded (there is nothing to recover)', () => {
+  it('NEVER sweeps: nothing ever landed — no progress mark, no survivors (nothing to recover)', () => {
     expect(orphanSweepDecision(baseCapture, [], now, APP_START)).toBeNull();
   });
 
@@ -155,6 +162,7 @@ describe('Phase V — the session poll caps its misses and handles failure', () 
   it('a server-side failed finalize surfaces as an error, not forever-processing', () => {
     const hook = read('src/hooks/useVoxSession.ts');
     expect(hook).toContain('session?.status === "failed"');
+    expect(hook).toContain('session.error || session.synthesisError');
   });
 
   it('the entitlement copy matches the real gate (Pro, never Growth)', () => {

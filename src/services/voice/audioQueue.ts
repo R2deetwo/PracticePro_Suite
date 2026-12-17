@@ -89,6 +89,12 @@ export interface QueuedCapture {
   finalizeNextAttemptAt: number;
   status: "pending" | "uploading" | "transcribing" | "ready" | "failed";
   finalizeError?: string;
+  /** PHASE V (audit §153): high-water mark of CONFIRMED uploads, patched on
+   *  every successful segment upload. Uploaded segments are deleted from the
+   *  queue, so a cleanly-uploaded orphan capture otherwise leaves NO local
+   *  evidence of what landed — this field is what the orphan sweep recovers
+   *  the transcript from. */
+  uploadedProgress?: { maxIndex: number; maxEndMs: number };
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -225,16 +231,19 @@ export function orphanSweepDecision(
   if (cap.closed) return null;
   if (cap.segmentCount != null) return null; // a close arrived once — not an orphan
   if (cap.createdAt >= appSessionStartedAt) return null; // this session's live capture
-  if (segments.length === 0) return null; // nothing uploaded — nothing to recover
   if (segments.some((s) => s.status === "pending")) return null; // still uploading
   void now;
-  let maxIndex = -1;
-  let maxEndMs = 0;
+  // The evidence set: the uploaded high-water mark on the capture row (the
+  // only trace of segments that uploaded cleanly — they are deleted from the
+  // queue on success) plus any dead-lettered survivors still on the row.
+  const progress = cap.uploadedProgress ?? { maxIndex: -1, maxEndMs: 0 };
+  let maxIndex = progress.maxIndex;
+  let maxEndMs = progress.maxEndMs;
   for (const seg of segments) {
     if (seg.segmentIndex > maxIndex) maxIndex = seg.segmentIndex;
     if (typeof seg.endMs === "number" && seg.endMs > maxEndMs) maxEndMs = seg.endMs;
   }
-  if (maxIndex < 0) return null;
+  if (maxIndex < 0) return null; // nothing ever landed — nothing to recover
   return {
     segmentCount: maxIndex + 1,
     totalDurationMs: Math.max(maxEndMs, 500),
@@ -563,6 +572,20 @@ export class VoiceSyncManager {
                 multiSpeaker: cap.multiSpeaker,
               });
         if (this.isPurged(cap.clientLocalId)) return; // deleted while uploading
+        // PHASE V (audit §153): persist the high-water mark BEFORE deleting
+        // the uploaded segment — the orphan sweep's only evidence for a
+        // capture whose browser died before closeCapture.
+        const progress = cap.uploadedProgress ?? { maxIndex: -1, maxEndMs: 0 };
+        if (seg.segmentIndex > progress.maxIndex || seg.endMs > progress.maxEndMs) {
+          cap = {
+            ...cap,
+            uploadedProgress: {
+              maxIndex: Math.max(progress.maxIndex, seg.segmentIndex),
+              maxEndMs: Math.max(progress.maxEndMs, typeof seg.endMs === "number" ? seg.endMs : 0),
+            },
+          };
+          await putCapture(cap).catch(() => undefined);
+        }
         await deleteSegment(seg.key).catch(() => undefined);
         this.emit({
           type: "segment-uploaded",

@@ -238,7 +238,7 @@ export function useVoxSession() {
               setState((s) => ({
                 ...s,
                 phase: "error",
-                error: session.finalizeError || "Processing this session failed — the recording is safe on the server.",
+                error: session.error || session.synthesisError || "Processing this session failed — the recording is safe on the server.",
               }));
             }
           })
