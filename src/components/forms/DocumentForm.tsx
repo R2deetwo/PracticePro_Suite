@@ -6,15 +6,15 @@ import { useUI } from '../../contexts/UIContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { useQuery, useMutation } from 'convex/react';
+import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { formatBytes } from '../../utils/formatting';
 import { uploadBlobToConvex, surfaceUploadError } from '../../utils/convexUpload';
+import { buildDraftProTask, describePipelineResult } from '../../agent-system/client';
 import { buildVersionSnapshot, capVersions } from '../../utils/documentVersions';
 import { resolvePersistedContent } from '../../utils/draftContentPersistence';
 import { DocumentsIcon, CloudArrowUpIcon, GavelIconLarge, SaveIcon, XIcon, OfficeBuildingIcon, FolderIcon, CalendarIcon, TrashIcon, InfoIcon, CheckBadgeIcon, SparklesIcon, ZapIcon, WarningIcon } from '../../constants';
 import { TemplateService } from '../../utils/TemplateService';
-import * as aiService from '../../services/aiService';
 import { analyzePartyName, analyzeMatterIntelligence } from '../../utils/defenseUtils';
 import { inputModern } from '../../utils/formStyles';
 import { autoLabelDocumentTitle, isUntitledTitle } from '../../utils/documentFolderTree';
@@ -67,6 +67,12 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
     // generateUploadUrl pattern (same as chat attachments and DraftPro's
     // vault saves) — the record carries a storageId, NOT a base64 data URL.
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    // DRAFTPRO → SHARED SEVEN-STAGE PIPELINE (2026-12-17 integration): the
+    // form's "Draft with AI" submits through the same server pipeline as the
+    // in-editor drafting (classification → knowledge → planning → AST
+    // blueprint / free-prose → QC → finalisation), with the execution ledger
+    // entry recorded. No second generation engine.
+    const runDraftingPipelineAction = useAction(api.agentExecution.runDraftingPipeline);
     // V4 (V-DOC-4): reliable-commit protocol state. The DraftPro host
     // (WordProcessor) passes onDraftCommitted / onDraftCancelled /
     // onDraftSaveError through initialContext; the form resolves them the
@@ -293,47 +299,57 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
         const matter = matters.find(m => m.id === matterId);
 
         try {
-            // Draft prompt: include the matter's real context (type, client,
-            // court) so the AI produces a matter-specific draft instead of a
-            // generic one. Previously the prompt only carried title + matter
-            // name, and the appState passed to streamDraft was fabricated
-            // ({ matters, tasks: documents }) with NO firmDetails — so the
-            // drafting engine lost the firm's jurisdiction, product mode,
-            // and practice profile, falling back to Lagos + legal-mode for
-            // every document generated from this form.
+            // DRAFTPRO → SHARED SEVEN-STAGE PIPELINE: the drafting request is
+            // submitted through convex/agentExecution.runDraftingPipeline —
+            // the SAME pipeline the in-editor drafting and the agent system
+            // use. The pipeline classifies the request, retrieves the firm's
+            // knowledge, plans, generates through the AST blueprint engine
+            // (or free prose for unsupported types), runs the deterministic
+            // QC and records the execution. The user's instruction stays the
+            // authoritative task; matter facts and the client name travel as
+            // clearly-labelled reference data.
             const matterContextParts: string[] = [];
-            if (matter?.type) matterContextParts.push(`Matter type: ${matter.type}`);
-            if ((matter as any)?.court) matterContextParts.push(`Court: ${(matter as any).court}`);
             const clientContact = contacts.find(c => c.id === (matter as any)?.clientId);
             if (clientContact?.name) matterContextParts.push(`Client: ${clientContact.name}`);
-            const history = [
-                {
-                    role: 'user',
-                    content: `Draft a professional Nigerian ${isPropertyFirm ? 'property' : 'legal'} document titled "${title}" for the matter "${matter?.title}".${matterContextParts.length > 0 ? ` Context: ${matterContextParts.join('; ')}.` : ''} Use formal ${isPropertyFirm ? 'property management' : 'court'} language where applicable. Apply the firm's state of practice and procedural rules. Include appropriate bracketed placeholders for any unknown facts.`
-                }
-            ];
 
-            let fullText = '';
-            await aiService.streamDraft(history, {
-                // REAL firm context (firmDetails prop carries product,
-                // defaultStateOfPractice, statesOfPractice, practiceProfile)
-                // + the user's signer profile for Komplete mode.
-                appState: {
-                    matters,
-                    documents,
-                    properties: coreState.properties,
-                    firmDetails,
-                } as any,
-                currentUser,
-                signerContext,
-            }, (chunk) => {
-                fullText += chunk;
-                setContent(fullText);
+            const task = buildDraftProTask({
+                instructions: `Draft a professional Nigerian ${isPropertyFirm ? 'property' : 'legal'} document titled "${title}" for the matter "${matter?.title}". Use formal ${isPropertyFirm ? 'property management' : 'court'} language where applicable. Apply the firm's state of practice and procedural rules. Include appropriate bracketed placeholders for any unknown facts.`,
+                product: firmDetails?.product,
+                matter: matter ? {
+                    title: matter.title,
+                    type: (matter as any).type,
+                    subCategory: (matter as any).subCategory,
+                    court: (matter as any).court,
+                    judicialDivision: (matter as any).judicialDivision,
+                    suitNumber: matter.suitNumber,
+                    stage: (matter as any).stage,
+                } : null,
+                extraMatterFacts: matterContextParts,
+                signer: signerContext ? { name: signerContext.signerName, title: signerContext.signerTitle } : null,
             });
-            addToast("Draft generated successfully.", { type: 'success' });
-        } catch (err) {
+
+            const result = await runDraftingPipelineAction({
+                task,
+                matterId: matterId || undefined,
+                userEmail: currentUser?.email || undefined,
+                sessionToken: bearerToken ?? undefined,
+            });
+            if (result.status === 'failed') {
+                throw new Error(result.error || 'The drafting pipeline failed.');
+            }
+            setContent(String(result.draft || ''));
+            addToast(describePipelineResult(result), { type: 'success' });
+            if (result.requiresRevision && result.evaluation?.findings?.length) {
+                const failedFindings = result.evaluation.findings
+                    .filter((f: any) => f.passed === false)
+                    .slice(0, 3)
+                    .map((f: any) => `${f.label} — ${f.message}`)
+                    .join(' | ');
+                if (failedFindings) addToast(`Quality review needs revision: ${failedFindings}`, { type: 'info' });
+            }
+        } catch (err: any) {
             console.error("Draft Pro Error:", err);
-            addToast("AI Drafting failed. Please try again.", { type: 'error' });
+            addToast(`AI Drafting failed: ${err?.message || 'please try again.'}`, { type: 'error' });
         } finally {
             setIsDraftingAI(false);
         }

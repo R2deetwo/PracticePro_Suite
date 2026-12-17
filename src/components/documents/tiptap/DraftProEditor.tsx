@@ -53,7 +53,7 @@ import { getAssistantName } from '../../../utils/assistantIdentity';
 // in-editor stream, the final pass, abort recovery AND ALOA's background
 // packet drafting — previously four slightly-different inline copies, and
 // none of them stripped the "weird gaps" (2026-09-24 user report).
-import { cleanDraftHtml, finalizeDraftHtml } from '../../../utils/draftHtml';
+import { finalizeDraftHtml } from '../../../utils/draftHtml';
 import GenerationOverlay from './GenerationOverlay';
 import { LegalPartiesGroup } from './extensions/LegalPartiesGroup';
 import { PageBreak } from './extensions/PageBreak';
@@ -85,8 +85,9 @@ import { useUI } from '../../../contexts/UIContext';
 import { useDataState, useDataActions } from '../../../contexts/DataContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useConfirm } from '../../ui/ConfirmDialog';
-import { useMutation } from 'convex/react';
+import { useMutation, useAction } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
+import { buildDraftProTask, describePipelineResult } from '../../../agent-system/client';
 import { useAloa } from '../../../contexts/AloaProvider';
 import { HeaderRenderer } from '../HeaderRenderer';
 import { HeaderDesigner } from '../HeaderDesigner';
@@ -369,11 +370,17 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const { confirm: confirmDialog, ConfirmDialog: ConfirmDialogEl } = useConfirm();
     const { appState } = useDataState();
     const { handleUpdateFirmDetails, addItem, handleAddDocumentAndAnalyze } = useDataActions();
-    const { currentUser } = useAuth();
+    const { currentUser, bearerToken } = useAuth();
     const { isProperty, isUnified } = useProduct();
     const signerContext = useSignerContext();
     const { openWithContext, openPanel } = useAloa();
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    // DRAFTPRO → SHARED SEVEN-STAGE PIPELINE (2026-12-17 integration): in-editor
+    // drafting and Redraft submit through the SAME server pipeline the agent
+    // system uses (classification → knowledge retrieval → planning → AST
+    // blueprint / free-prose generation → quality review → finalisation), with
+    // the execution recorded in the agentExecutions ledger. No second engine.
+    const runDraftingPipelineAction = useAction(api.agentExecution.runDraftingPipeline);
     // VOICE → DRAFTPRO (spec §7.3): the generic updateItem mutation, used for
     // the Save-to-matter offer when a suit-number placeholder is filled.
     const updateMatterMutation = useMutation(api.myFunctions.updateItem);
@@ -1419,7 +1426,17 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     }, [editor]);
 
     // AI Drafting Engine — triggers whenever activeDraftPrompt changes (initial draft OR redraft)
-    // Streams text DIRECTLY onto the white page as it generates (no dark overlay).
+    //
+    // SHARED SEVEN-STAGE PIPELINE (2026-12-17 integration): the request is
+    // submitted to convex/agentExecution.runDraftingPipeline — the SAME
+    // pipeline the agent system uses (task understanding → classification →
+    // knowledge retrieval → planning → AST blueprint / free-prose generation
+    // → quality review → finalisation). The pipeline returns a COMPLETED
+    // result, so the page is filled once on completion — no chunk streaming,
+    // no simulated progress. The slim GenerationOverlay stays unchanged
+    // (time-based cancel after 30s; cancel discards the local result — the
+    // server-side execution still completes and is recorded in the ledger,
+    // and nothing is written into the editor or the draft session).
     useEffect(() => {
         if (editor && activeDraftPrompt && draftingPromptRef.current !== activeDraftPrompt) {
             draftingPromptRef.current = activeDraftPrompt;
@@ -1431,52 +1448,13 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 setIsDrafting(false);
                 return;
             }
-            const preDraftTitle = title;
 
             // Disable the editor during drafting so the user can't type
-            // mid-stream and lose edits when setContent fires every 250ms.
+            // while the pipeline is working.
             editor.setEditable(false);
 
-            // Buffer for the final cleanup pass (placeholder conversion, etc.)
-            let draftBuffer = '';
-            let lastStreamUpdate = 0;
-
-            // Setup AbortController to allow user to stop the draft
-            const abortController = new AbortController();
-            (window as any).stopDrafting = () => abortController.abort();
-
-            // ─── TIMEOUT STRATEGY (generous, not aggressive) ────────────────
-            //
-            // The user reported drafts failing because the timeouts were too
-            // aggressive. Gemini 2.0 Flash with a large system prompt can
-            // take 30-45 seconds before the FIRST chunk arrives (it's
-            // "thinking" — processing the complex legal instructions). That
-            // is NORMAL behavior, NOT a stall.
-            //
-            // New strategy:
-            //   - Safety timeout: 180s (3 minutes) — outer bound for the
-            //     entire draft. Most drafts complete in 20-60s, but complex
-            //     legal documents with citations can take 90-120s.
-            //   - Inactivity timeout: 90s — if NO chunks arrive for 90
-            //     seconds, the stream is genuinely stalled (not just thinking).
-            //     This is long enough to cover Gemini's "thinking" phase.
-            //   - Force-clear: 185s — independent of abort, ensures the
-            //     overlay never stays forever.
-            //   - NO "stalled" warnings in the UI — the user finds them
-            //     anxiety-inducing and premature.
-            //   - Cancel button appears at 30s — quiet, no red warnings.
-            //
-            // Previously: safety=60s, inactivity=25s, force-clear=65s.
-            // The 25s inactivity timer was killing legitimate drafts where
-            // Gemini was still thinking but hadn't sent the first chunk yet.
-
-            const safetyTimeout = setTimeout(() => {
-                if (!abortController.signal.aborted) {
-                    console.warn('[DraftPro] Drafting timed out after 180s — aborting');
-                    abortController.abort();
-                }
-            }, 180000);
-
+            // Force-clear: 185s — independent of the pipeline race below,
+            // ensures the overlay never stays forever.
             const forceClearTimeout = setTimeout(() => {
                 console.warn('[DraftPro] Force-clearing isDrafting after 185s (independent of abort)');
                 setIsDrafting(false);
@@ -1485,31 +1463,39 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 }
             }, 185000);
 
-            // INACTIVITY TIMEOUT: 90s with no chunks = genuinely stalled.
-            // Reset on every chunk. This is long enough to cover Gemini's
-            // "thinking" phase (which can be 30-60s for complex prompts)
-            // but short enough to catch a real network stall.
-            let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
-            const resetInactivityTimer = () => {
-                if (inactivityTimer) clearTimeout(inactivityTimer);
-                inactivityTimer = setTimeout(() => {
-                    if (!abortController.signal.aborted) {
-                        console.warn('[DraftPro] No chunks received for 90s — aborting (stream genuinely stalled)');
-                        abortController.abort();
-                    }
-                }, 90000);
+            let isCancelled = false;
+
+            // Cancel: the overlay's Cancel button. Discard the result — the
+            // server execution still finishes and is recorded honestly, but
+            // nothing is written into the editor or the draft session.
+            (window as any).stopDrafting = () => {
+                isCancelled = true;
+                setIsDrafting(false);
+                if (editor && !editor.isDestroyed) {
+                    try { editor.setEditable(true); } catch {}
+                }
+                addToast('Drafting cancelled. Click Redraft to try again.', { type: 'info' });
             };
-            resetInactivityTimer();
+
+            // ─── TIMEOUT STRATEGY (generous, not aggressive) ────────────────
+            //
+            // Safety timeout: 180s (3 minutes) — outer bound for the pipeline
+            // call. Complex legal documents with knowledge retrieval can take
+            // 90-120s. Force-clear at 185s guarantees the overlay never stays
+            // forever. No chunk-based inactivity timer: the pipeline returns
+            // one completed result, not a stream.
+            // The cancel button still appears at 30s (GenerationOverlay), and
+            // no "stalled" warnings — the user finds them anxiety-inducing.
 
             // Clear editor content — canvas stays white
-            // PART 1 FIX: Explicit DOM-clearing phase. Before streaming new
-            // content, completely purge the stale DOM nodes. This prevents
+            // PART 1 FIX: Explicit DOM-clearing phase. Before the draft is
+            // rendered, completely purge the stale DOM nodes. This prevents
             // text-over-text overlap during Redraft where the old content
-            // wasn't fully removed before new content started rendering.
+            // wasn't fully removed before the new draft was set.
             try {
                 editor.commands.setContent('<p></p>');
                 // Force a sync re-render of the ProseMirror view so the DOM
-                // is fully cleared before the first chunk arrives.
+                // is fully cleared before the result arrives.
                 if (!editor.isDestroyed) {
                     editor.view.updateState(editor.view.state);
                 }
@@ -1517,27 +1503,31 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 console.error('[DraftPro] setContent failed on clear:', e);
             }
 
-            // Track if this effect has been cleaned up — prevents calling
-            // editor methods on a destroyed editor instance.
-            let isCancelled = false;
-
-            // ─── Build the drafting prompt with citations ───────────────
-            // If we have citations from ALOA research mode, prepend the
-            // source list to the prompt so the AI can cite them inline.
-            let draftingPromptWithContext = activeDraftPrompt;
+            // ─── Build the pipeline task ────────────────────────────────
+            // The lawyer's instruction stays the AUTHORITATIVE request; the
+            // firm's procedural blueprint track and citation sources travel
+            // as clearly-labelled context. buildDraftProTask keeps the
+            // separation the pipeline's prompt contract expects (and the
+            // server sanitises reference data against instruction injection).
+            let draftingInstructions = activeDraftPrompt;
+            let blueprintTrack: string | null = null;
+            const linkedMatter = (() => {
+                try {
+                    return appState.matters?.find((m: any) => m.id === linkedMatterId) || null;
+                } catch { return null; }
+            })();
 
             // ─── PRACTICE-BLUEPRINT SUB-CATEGORY FEED (Backlog #5) ──────
             // When the draft is linked to a matter whose sub-category exists
             // in the firm's workflow blueprint, feed the firm's OWN curated
-            // stages + kickoff processes for that track into the prompt. The
-            // AI then drafts in step with the firm's procedural roadmap
+            // stages + kickoff processes for that track as REFERENCE DATA.
+            // The AI drafts in step with the firm's procedural roadmap
             // (e.g. a "Debt Recovery (Undefended List)" matter gets an
             // affidavit-in-support draft that matches the firm's
             // Demand Letter → Writ → Judgment track) instead of guessing a
-            // generic procedure. Purely additive context; never overrides
-            // explicit user instructions in the prompt.
+            // generic procedure. Purely additive; never overrides explicit
+            // user instructions (the pipeline labels this as reference data).
             try {
-                const linkedMatter = appState.matters?.find((m: any) => m.id === linkedMatterId);
                 if (linkedMatter?.subCategory && linkedMatter?.type) {
                     const wf = (appState as any).workflows?.find(
                         (w: any) => String(w.type || '').trim().toLowerCase() === String(linkedMatter.type || '').trim().toLowerCase()
@@ -1546,12 +1536,9 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                     const stages: string[] = Array.isArray(sub?.stages) ? sub.stages : [];
                     const processes: string[] = Array.isArray(sub?.suggestions?.processes) ? sub.suggestions.processes : [];
                     if (wf && (stages.length > 0 || processes.length > 0)) {
-                        const stageLine = stages.length > 0 ? `\n   Procedural track (the firm's stages for this matter type): ${stages.join(' → ')}.` : '';
-                        const processLine = processes.length > 0 ? `\n   Standard documents/processes for this track: ${processes.join('; ')}.` : '';
-                        draftingPromptWithContext = `You are drafting for the matter "${linkedMatter.title}" (type: ${linkedMatter.type}), which the firm runs on its "${linkedMatter.subCategory}" track.${stageLine}${processLine}
-   Align the draft with this track — produce the document expected at the matter's current stage ("${linkedMatter.stage || stages[0] || 'Intake'}") and reference the track's standard processes where relevant. If the user's instructions below conflict with this context, the user's instructions win.
-
-${draftingPromptWithContext}`;
+                        const stageLine = stages.length > 0 ? ` Procedural track (the firm's stages for this matter type): ${stages.join(' → ')}.` : '';
+                        const processLine = processes.length > 0 ? ` Standard documents/processes for this track: ${processes.join('; ')}.` : '';
+                        blueprintTrack = `The firm runs the matter "${linkedMatter.title}" (type: ${linkedMatter.type}) on its "${linkedMatter.subCategory}" track.${stageLine}${processLine} Align the draft with this track — produce the document expected at the matter's current stage ("${linkedMatter.stage || stages[0] || 'Intake'}") and reference the track's standard processes where relevant. If the lawyer's instructions conflict with this context, the instructions win.`;
                     }
                 }
             } catch { /* blueprint context is best-effort — never block drafting */ }
@@ -1559,7 +1546,7 @@ ${draftingPromptWithContext}`;
             const allCitations = citationRegistry.getAll();
             if (allCitations.length > 0) {
                 const sourceList = citationRegistry.renderReferenceList('nigerian');
-                draftingPromptWithContext = `${activeDraftPrompt}
+                draftingInstructions = `${activeDraftPrompt}
 
 --- CITATION INSTRUCTIONS ---
 You have access to the following researched sources (assembled by the AI during research — they are NOT externally verified against any legal authority). Cite them inline as [n] where n matches the source number. Do NOT invent new citations — only use the sources listed below. If you need a citation that isn't listed, leave an uncited assertion instead.
@@ -1568,60 +1555,74 @@ ${sourceList}
 --- END CITATION INSTRUCTIONS ---`;
             }
 
-            aiService.streamDraft(
-                [{ role: 'user', content: draftingPromptWithContext }],
-                { appState, currentUser: currentUser!, signerContext },
-                (chunk) => {
-                    if (isCancelled || !editor || editor.isDestroyed) return;
-                    // Reset the inactivity timer on each chunk — the stream
-                    // is alive. If no chunks arrive for 25s, the timer fires
-                    // and aborts.
-                    resetInactivityTimer();
-                    draftBuffer += chunk;
-                    const now = Date.now();
-                    if (now - lastStreamUpdate > 250) {
-                        lastStreamUpdate = now;
-                        // Shared cleanup pipeline (fences, markdown bold,
-                        // doubled <br>, empty paragraphs) — see
-                        // utils/draftHtml.ts.
-                        const preview = cleanDraftHtml(draftBuffer);
-                        if (preview.trim()) {
-                            try {
-                                editor.commands.setContent(preview);
-                            } catch (e) {
-                                console.error('[DraftPro] setContent failed during stream:', e);
-                            }
-                        }
-                    }
-                },
-                abortController.signal
-            ).then(async () => {
-                clearTimeout(safetyTimeout);
-                clearTimeout(forceClearTimeout);
-                if (inactivityTimer) clearTimeout(inactivityTimer);
-                if (isCancelled || !editor || editor.isDestroyed) return;
-                // Wrap the entire completion handler in try/catch so that
-                // ANY error (e.g. a ReferenceError from a typo, a setContent
-                // failure that escapes its inner catch, etc.) is caught and
-                // logged instead of propagating as an unhandled promise
-                // rejection that crashes the React app. The user has already
-                // seen the draft stream in — we must NOT lose it to a crash
-                // in post-processing.
+            // ─── Submit to the shared seven-stage pipeline ──────────────
+            // No local model client: the server action reuses the firm's
+            // knowledge folders, the AST blueprint engine, the central model
+            // registry and the agentExecutions ledger. The pipeline returns
+            // one COMPLETED result — the page is filled once, without
+            // pretending a completed result streamed in.
+            (async () => {
+                let safetyTimer: ReturnType<typeof setTimeout> | null = null;
                 try {
+                    const result = await Promise.race([
+                        runDraftingPipelineAction({
+                            task: buildDraftProTask({
+                                instructions: draftingInstructions,
+                                product: (appState.firmDetails as any)?.product,
+                                matter: linkedMatter ? {
+                                    title: linkedMatter.title,
+                                    type: linkedMatter.type,
+                                    subCategory: linkedMatter.subCategory,
+                                    court: linkedMatter.court,
+                                    judicialDivision: linkedMatter.judicialDivision,
+                                    suitNumber: linkedMatter.suitNumber,
+                                    stage: linkedMatter.stage,
+                                } : null,
+                                blueprintTrack,
+                                signer: signerContext ? { name: signerContext.signerName, title: signerContext.signerTitle } : null,
+                            }),
+                            matterId: linkedMatterId || undefined,
+                            userEmail: currentUser?.email || undefined,
+                            sessionToken: bearerToken ?? undefined,
+                        }),
+                        new Promise<never>((_, reject) => {
+                            safetyTimer = setTimeout(() => reject(new Error('Drafting timed out after 180s — the drafting pipeline did not return in time. Click Redraft to try again.')), 180000);
+                        }),
+                    ]);
+                    if (safetyTimer) clearTimeout(safetyTimer);
+                    // Cancelled or unmounted — discard the result. The server
+                    // execution still completed and is recorded honestly; no
+                    // orphaned or falsely-complete document is written.
+                    if (isCancelled || !editor || editor.isDestroyed) return;
+                    if (result.status === 'failed') {
+                        throw new Error(result.error || 'The drafting pipeline failed.');
+                    }
                     setIsDrafting(false);
                     editor.setEditable(true);
-                    const trimmedBuffer = draftBuffer.trim();
-                    if (editor && trimmedBuffer) {
-                        // Full shared pipeline: cleanup + [PLACEHOLDER]
-                        // conversion (utils/draftHtml.ts).
-                        const processedDraft = finalizeDraftHtml(trimmedBuffer);
-
+                    // Full shared pipeline: cleanup + [PLACEHOLDER] conversion
+                    // (utils/draftHtml.ts). The pipeline's finalisation already
+                    // stripped fences and filler; this pass is the editor's
+                    // placeholder-atom ingestion contract.
+                    const processedDraft = finalizeDraftHtml(String(result.draft || ''));
+                    if (processedDraft.trim()) {
                         try {
                             editor.commands.setContent(processedDraft);
                         } catch (e) {
                             console.error('[DraftPro] setContent failed on final:', e);
                         }
-                        addToast('Drafting complete', { type: 'success' });
+                        // QC summary — category, score and knowledge conflicts
+                        // in one line (the pipeline's own describer).
+                        addToast(describePipelineResult(result), { type: 'success' });
+                        // Phase 5: failed checks are NEVER silently discarded —
+                        // requiresRevision surfaces with the concrete findings.
+                        if (result.requiresRevision && result.evaluation?.findings?.length) {
+                            const failedFindings = result.evaluation.findings
+                                .filter((f: any) => f.passed === false)
+                                .slice(0, 3)
+                                .map((f: any) => `${f.label} — ${f.message}`)
+                                .join(' | ');
+                            if (failedFindings) addToast(`Quality review needs revision: ${failedFindings}`, { type: 'info' });
+                        }
 
                         persistDraftRef.current?.(processedDraft, title || 'Untitled Draft', activeDraftPrompt);
 
@@ -1641,13 +1642,13 @@ ${sourceList}
                                 const verifiedSet = (citationRegistry.getAll() || []).map((c: any) =>
                                     String(c.text || c.rawText || '')
                                 ).filter(Boolean);
-                                const result = await reviewDraft(processedDraft, {
+                                const review = await reviewDraft(processedDraft, {
                                     documentTitle: title || 'Untitled Draft',
                                     verifiedCitations: verifiedSet.length > 0 ? verifiedSet : undefined,
                                     isProperty: (appState.firmDetails as any)?.product === 'property' || (appState.firmDetails as any)?.product === 'atrium',
                                 });
                                 if (!isCancelled) {
-                                    setDraftReview(result);
+                                    setDraftReview(review);
                                     setDraftReviewOpen(true);
                                 }
                             } catch (revErr) {
@@ -1664,7 +1665,7 @@ ${sourceList}
                         // the Sources floater appears with the cited sources.
                         try {
                             const { parseAIResponseForCitations } = await import('../../../utils/citationParser');
-                            const parsed = parseAIResponseForCitations(draftBuffer, citationRegistry);
+                            const parsed = parseAIResponseForCitations(result.draft || '', citationRegistry);
                             if (parsed.hasSources && parsed.citations.length > 0) {
                                 // Bump the version counter to trigger a re-render
                                 // so the Sources floater appears.
@@ -1690,86 +1691,31 @@ ${sourceList}
                             addToast('Drafting returned empty. Try a more specific prompt.', { type: 'info' });
                         }
                     }
-                } catch (completionErr) {
-                    // Safety net: any unexpected error in the completion
-                    // handler must NOT crash the app or leave isDrafting
-                    // stuck on. Force-clear the overlay and log the error.
-                    console.error('[DraftPro] Completion handler error (recovered):', completionErr);
+                } catch (e: any) {
+                    if (safetyTimer) clearTimeout(safetyTimer);
+                    if (isCancelled) return;
+                    console.error('Drafting error:', e);
                     setIsDrafting(false);
                     if (editor && !editor.isDestroyed) {
-                        try { editor.setEditable(true); } catch {}
+                        editor.setEditable(true);
                     }
-                    addToast('Draft completed (post-processing issue — your content is preserved).', { type: 'info' });
-                }
-            }).catch(e => {
-                clearTimeout(safetyTimeout);
-                clearTimeout(forceClearTimeout);
-                if (inactivityTimer) clearTimeout(inactivityTimer);
-                if (isCancelled) return;
-                console.error("Drafting error:", e);
-                setIsDrafting(false);
-                if (editor && !editor.isDestroyed) {
-                    editor.setEditable(true);
-                }
-                if (e.name === 'AbortError') {
-                    // If we got partial content before the abort, show it
-                    // rather than leaving the page blank. This covers both
-                    // user-cancelled drafts and inactivity-timeout aborts
-                    // where the stream produced some content then stalled.
-                    const trimmedBuffer = draftBuffer.trim();
-                    if (editor && !editor.isDestroyed && trimmedBuffer) {
-                        // Shared pipeline (utils/draftHtml.ts).
-                        const processedDraft = finalizeDraftHtml(trimmedBuffer);
-                        try {
-                            editor.commands.setContent(processedDraft);
-                        } catch (err) {
-                            console.error('[DraftPro] setContent failed on abort recovery:', err);
-                        }
-                        addToast('Drafting stopped — partial content preserved. Click Redraft to try again.', { type: 'info' });
-                        persistDraftRef.current?.(processedDraft, title || 'Untitled Draft', activeDraftPrompt);
-                    } else {
-                        addToast('Drafting cancelled. Click Redraft to try again.', { type: 'info' });
-                    }
-                } else {
+                    // Honest failure — no apparently-complete document is
+                    // fabricated behind the error. The pipeline's error message
+                    // (including the agent-disabled refusal) travels to the user.
+                    const msg = e?.message || 'Unknown error';
                     try {
-                        const trimmedBuffer = draftBuffer.trim();
-                        if (editor && !editor.isDestroyed && trimmedBuffer) {
-                            // Shared pipeline (utils/draftHtml.ts).
-                            const processedDraft = finalizeDraftHtml(trimmedBuffer);
-                            try {
-                                editor.commands.setContent(processedDraft);
-                            } catch (err) {
-                                console.error('[DraftPro] setContent failed on error recovery:', err);
-                            }
-                            addToast('Draft completed (with minor stream error).', { type: 'success' });
-                            persistDraftRef.current?.(processedDraft, title || 'Untitled Draft', activeDraftPrompt);
-                        } else {
-                            // Drafting failed with no content — show error message
-                            // in the editor and a toast. The key fix: ensure
-                            // isDrafting is ALWAYS set to false here so the
-                            // "Preparing your document..." overlay disappears.
-                            try {
-                                editor?.commands.setContent(`<p style="color:#ef4444; text-align:center; padding:24px;"><i>Drafting failed: ${e.message || 'Unknown error'}. Check your AI API key in Settings → AI Settings.</i></p>`);
-                            } catch (err) {
-                                console.error('[DraftPro] setContent failed on error display:', err);
-                            }
-                            addToast(`Drafting failed: ${e.message}. Check your AI API key in Settings → AI Settings.`, { type: 'error' });
-                        }
-                    } catch (recoveryErr) {
-                        // Even the error-recovery path failed. Make sure we
-                        // still clear the overlay so the user isn't stuck.
-                        console.error('[DraftPro] Error recovery failed:', recoveryErr);
-                        setIsDrafting(false);
-                        addToast('Drafting encountered an error. Please try again.', { type: 'error' });
+                        editor?.commands.setContent(`<p style="color:#ef4444; text-align:center; padding:24px;"><i>Drafting failed: ${msg}</i></p>`);
+                    } catch (err) {
+                        console.error('[DraftPro] setContent failed on error display:', err);
                     }
+                    addToast(`Drafting failed: ${msg}`, { type: 'error' });
                 }
-            });
+            })();
 
             return () => {
                 isCancelled = true;
-                clearTimeout(safetyTimeout);
                 clearTimeout(forceClearTimeout);
-                abortController.abort();
+                (window as any).stopDrafting = undefined;
                 if (editor && !editor.isDestroyed) {
                     editor.setEditable(true);
                 }

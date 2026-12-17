@@ -2,6 +2,7 @@ import { query, mutation, action, internalQuery, internalMutation } from "./_gen
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { requireFirmContext, loadAssignedFolderIds, loadCandidatesInFolders, loadFoldersForFirm, resolveFirmJurisdictions } from "./agentSystemShared";
+import { resolveMatterAnyId } from "./matterLifecycle";
 import { runDraftingPipeline as executePipeline, type DraftTask, type PipelineResult, type StageRecord } from "../src/agent-system/draftingPipeline.ts";
 import { evaluateDraft } from "../src/agent-system/qualityReview.ts";
 import { DRAFT_QUALITY_BAR, getAloaProtocol } from "../src/constants/aloaPrompts";
@@ -64,7 +65,11 @@ export const loadPipelineInputs = internalQuery({
   args: {
     sessionToken: v.optional(v.string()),
     agentKey: v.string(),
-    matterId: v.optional(v.id("matters")),
+    // WIDENED from v.id("matters") (2026-12-17, DraftPro pipeline integration):
+    // client surfaces pass the matter's CUSTOM id (m.id — the app-forms
+    // convention). resolveMatterAnyId accepts both the custom id and the
+    // Convex _id and enforces firm scoping either way.
+    matterId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
@@ -92,21 +97,25 @@ export const loadPipelineInputs = internalQuery({
     }
 
     // Matter facts are reference data; only this firm's matter may be read.
+    // A stale/unresolvable id degrades gracefully (matter = null — the draft
+    // proceeds on instructions alone, exactly like the pre-integration
+    // client-side prompts) instead of failing the whole generation.
     let matter: any = null;
     const task: DraftTask = { instructions: "", product: "vega" };
     if (args.matterId) {
-      matter = await ctx.db.get(args.matterId);
-      if (!matter || matter.firmId !== firmId) throw new Error("Matter not found in this firm.");
-      const facts = [
-        `Title: ${matter.title || ""}`,
-        `Type: ${matter.type || ""}${matter.subCategory ? ` / ${matter.subCategory}` : ""}`,
-        `Court: ${matter.court || ""}${matter.judicialDivision ? ` (${matter.judicialDivision})` : ""}`,
-        `Suit number: ${matter.suitNumber || ""}`,
-        `Status: ${matter.status || ""}`,
-        Array.isArray(matter.parties) && matter.parties.length ? `Parties: ${JSON.stringify(matter.parties)}` : "",
-      ].filter(Boolean);
-      task.matterContext = facts.join("\n");
-      if (matter.court) task.jurisdictionHint = matter.judicialDivision || matter.court;
+      matter = await resolveMatterAnyId(ctx, firmId, args.matterId);
+      if (matter) {
+        const facts = [
+          `Title: ${matter.title || ""}`,
+          `Type: ${matter.type || ""}${matter.subCategory ? ` / ${matter.subCategory}` : ""}`,
+          `Court: ${matter.court || ""}${matter.judicialDivision ? ` (${matter.judicialDivision})` : ""}`,
+          `Suit number: ${matter.suitNumber || ""}`,
+          `Status: ${matter.status || ""}`,
+          Array.isArray(matter.parties) && matter.parties.length ? `Parties: ${JSON.stringify(matter.parties)}` : "",
+        ].filter(Boolean);
+        task.matterContext = facts.join("\n");
+        if (matter.court) task.jurisdictionHint = matter.judicialDivision || matter.court;
+      }
     }
 
     task.firmJurisdictions = await resolveFirmJurisdictions(ctx, firmId);
@@ -217,7 +226,9 @@ export const runDraftingPipeline = action({
   args: {
     task: v.any(),
     agentKey: v.optional(v.string()),
-    matterId: v.optional(v.id("matters")),
+    // WIDENED from v.id("matters") — client surfaces pass the custom matter id
+    // (m.id); loadPipelineInputs resolves either id shape (see above).
+    matterId: v.optional(v.string()),
     userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<PipelineResult & { executionId: string; evaluationId?: string }> => {
@@ -244,7 +255,10 @@ export const runDraftingPipeline = action({
       documentCategory: task.documentCategory ?? undefined,
       model: PIPELINE_MODEL,
       input: { instructions: task.instructions, product: task.product, signer: task.signer ?? null },
-      matterId: args.matterId,
+      // The execution ledger keeps the resolved CONVEX id (the table column is
+      // v.id("matters")); the client-facing custom id is preserved inside
+      // `input` via the task context when present.
+      matterId: inputs.matter?._id ?? undefined,
     });
 
     const stages: StageRecord[] = [];

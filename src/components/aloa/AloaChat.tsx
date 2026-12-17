@@ -46,6 +46,7 @@ import { saveAloaSession } from '../../utils/aloaSession';
 import { shouldBlockToolCall } from '../../utils/intentGate';
 import { DocumentPacket, PacketDraftResult, normalizePacketArgs, buildPacketDraftPrompt, packetDocDraftKey, packetDocDraftUrl, mentionsDocumentSet } from '../../utils/documentPacket';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
+import { buildDraftProTask } from '../../agent-system/client';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
 import { buildJurisdictionalReasoning } from '../../utils/jurisdictionConfig';
@@ -222,6 +223,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     const createConversationMutation = useMutation(api.myFunctions.createAloaConversation);
     const deleteConversationMutation = useMutation(api.myFunctions.deleteAloaConversation);
     const generateUploadUrl = useMutation(api.myFunctions.generateUploadUrl);
+    // DRAFTPRO → SHARED SEVEN-STAGE PIPELINE (2026-12-17 integration): the
+    // background packet pre-drafting submits through the same server pipeline
+    // as DraftPro's in-editor drafting — classification, firm knowledge
+    // retrieval, AST blueprint / free-prose generation, deterministic QC and
+    // the agentExecutions ledger. No second drafting engine in the chat.
+    const runDraftingPipelineAction = useAction(api.agentExecution.runDraftingPipeline);
     // (V1-A: the dead `getFileUrl = useQuery as any` alias removed — it was
     // declared but never called; real getFileUrl callers forward the bearer.)
 
@@ -943,21 +950,29 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             playbookContext,
         });
 
-        const appStateForDraft = {
-            ...coreState, ...matterState, ...executionState, ...financeState, ...documentState,
-        } as any;
-
         const task = (async (): Promise<PacketDraftResult> => {
-            let buffer = '';
-            await aiService.streamDraft(
-                [{ role: 'user', content: prompt }],
-                { appState: appStateForDraft, currentUser: currentUser! },
-                (chunk) => { buffer += chunk; },
-            );
+            // SHARED SEVEN-STAGE PIPELINE (2026-12-17): the packet prompt
+            // (conversation context, playbooks, packet-aware structure) is the
+            // lawyer's instruction; the server pipeline classifies, retrieves
+            // the firm's knowledge, plans, generates through the AST blueprint
+            // engine when the type resolves (free prose otherwise), runs the
+            // deterministic QC and records the execution — the SAME path as
+            // DraftPro's in-editor drafting. No local model client here.
+            const result = await runDraftingPipelineAction({
+                task: buildDraftProTask({
+                    instructions: prompt,
+                    product: coreState?.firmDetails?.product,
+                }),
+                userEmail: currentUser?.email || undefined,
+                sessionToken: bearerToken ?? undefined,
+            });
+            if (result.status === 'failed') {
+                return { status: 'error', draftKey, draftUrl, hadContent: false, error: result.error || 'The drafting pipeline failed.' };
+            }
             // Shared deterministic pipeline — the same cleanup + [PLACEHOLDER]
             // conversion the DraftPro editor applies, so background drafts
             // are pixel-identical in quality to in-editor ones.
-            const html = finalizeDraftHtml(buffer);
+            const html = finalizeDraftHtml(String(result.draft || ''));
             if (!draftHasSubstance(html)) {
                 return { status: 'error', draftKey, draftUrl, hadContent: false, error: 'The drafting model returned an empty draft.' };
             }
