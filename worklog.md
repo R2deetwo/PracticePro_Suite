@@ -26645,3 +26645,22 @@ Files touched: worklog.md only (this entry).
 Stage Summary:
 - The Atrium/Komplete brief is now LIVE through Phase 2: Part A visual fixes + the five-dimension units truth layer + the severity-ordered attention work queue are all serving from production (Vercel + Convex verified, Phase 2 strings in the live bundle).
 - Open items: (1) Cloudflare mirror needs a fresh CLOUDFLARE_API_TOKEN from the owner — mirror has not synced since September; (2) brief Phases 3 (unit drawer), 4 (PropertyForm IA), 6 (role-aware queues + activity timeline), 7 (perf pass) remain, none blocked; (3) Phase 5 (service-charge schema) still awaits the owner's storage-design sign-off; (4) round-1 owner flags unchanged; (5) the session PAT is again in chat history — revoke after this session and rotate to a fine-grained token (contents:write + workflows only).
+
+### Task dashboard-calendar-dots — the Overview mini calendar lost its event dots (owner report, fixed + live)
+Task ID: dashboard-calendar-dots-fix
+Agent: Main agent (Super Z) — owner-reported regression session
+Task: Owner report with screenshots: "dates that have events show nothing at face value, but clicking the date still opens the events." Diagnose and fix.
+
+Work Log:
+- SYMPTOM (verified from the owner's screenshots): December 2026 month grid shows NO event dots anywhere — Dec 4 carries two events (Appeal — Chinedu & Sons — Hearing 6:33 AM; Report on Settlement Femi Owolabi 7:00 AM) yet its cell is bare, while the DAY view opened from the same date lists both events fine.
+- ROOT CAUSE (proven logically, then by code read): the mini calendar's dot layer consumed eventsByDay's `types` array, and `types` only collected an event when `eventTypes.find(et => et.name === event.type)` matched EXACTLY. The day view reads the SAME map's `events` array — which is why click-through worked while dots vanished. Any of these broke every dot at once: an empty firm eventTypes list, a renamed type row, or an event whose type carries a raw purpose string ('Hearing' vs the seeded 'Court Hearing'). The full CalendarView day cell never had this failure mode: it derives dots from events with a gray fallback (getEventTypeColorClass(et?.color || 'gray') → bg-dim-500) — the two surfaces had drifted apart.
+- NOT the cause (checked and ruled out): the Part A surface swap (glass-premium → card-premium touched one className); Round 54's Lagos day-keying (click-through uses the same lagos-keyed map, so keys cannot disagree); missing CSS utilities (bg-dim-500 / bg-red-500 both present in the shipped CSS); invisible-on-theme colors (every theme's --color-dim-500 is a visible mid-tone).
+- FIX (src/components/MiniCalendar.tsx): eventsByDay now builds `colors` — unique getEventTypeColorClass(matchedType?.color || 'gray') per day, derived from the EVENTS with the same expression CalendarView uses — and the month grid renders dots from that array (cap 4, same chrome). Dots now appear whenever a day has events, on both surfaces, regardless of eventTypes state; matched colored types still color their dots.
+- GATES: root tsc 0; convex tsc 0; eslint clean on the touched file; design-token gate exit 0 (dim 394→395 is the explanatory comment's token mention — informational count); vitest 6,197 passed + 1 skipped (330 files; +1 new pin, 0 regressions). atriumBriefPartA §3 gained the contract pin: dots derive from events with the gray fallback, never gated on a matched eventTypes row.
+- DEPLOYED: Tests #green on a26bad96 → Promote #241 (run 50162531386) all three jobs green → Vercel version.json sha=a26bad96 status=healthy apk=1.0.1079; Convex myFunctions:ping ok:true; live Dashboard-piTHEVcu.js chunk contains the fix fingerprint ((F==null?void 0:F.color)||"gray" feeding the colors array) and the old types-gate markers are absent. Cloudflare mirror job skipped again (CLOUDFLARE_API_TOKEN still invalid — unchanged from #238/#240; production truth is Vercel + Convex).
+
+Files touched: src/components/MiniCalendar.tsx, tests/unit/atriumBriefPartA.test.ts, worklog.md.
+
+Stage Summary:
+- The Overview calendar tells the truth at face value again: any date with events shows its dots (type-colored when the type matches, dim-500 when it doesn't), exactly like the full calendar page.
+- Open items unchanged: mirror token restore, brief Phases 3/4/6/7, Phase 5 sign-off.
