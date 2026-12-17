@@ -35,6 +35,20 @@
  */
 
 import { ooxmlSectionProperties } from './pageFormat';
+import {
+    decodeDataUrl,
+    drawingXml,
+    imageKindFromBytes,
+    imageKindFromMime,
+    imageToken,
+    imageTokenRegex,
+    probeDimensions,
+    sizeEmu,
+    type DocxImage,
+    type ImageKind,
+    type ImageRef,
+} from './docxImages';
+import { footnoteReferenceXml, footnotesXml, FOOTNOTE_STYLES_XML, type DocxFootnote } from './docxFootnotes';
 
 export interface DocxExportOptions {
   title?: string;
@@ -131,8 +145,12 @@ interface ConvertState {
   links: DocxLink[];
   /** Numeric w:id for the next w:ins / w:del revision (Word requires numbers). */
   nextRevisionId: number;
-  /** True when the document carried tracked changes (w:ins/w:del emitted). */
+  /** True when the document carried tracked changes (w:ins / w:del emitted). */
   hasTrackedChanges: boolean;
+  /** Images registered during conversion (resolved into media parts at package time). */
+  images: ImageRef[];
+  /** Footnotes in document order (rebuild Phase 5) → footnotes.xml. */
+  footnotes: DocxFootnote[];
 }
 
 /** Wrap runs in a Word revision envelope (rebuild Phase 5). Deleted runs use
@@ -333,7 +351,15 @@ function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): str
       case 'b': case 'strong': next.bold = true; break;
       case 'i': case 'em': next.italic = true; break;
       case 'u': next.underline = true; break;
-      case 'sup': next.superscript = true; break;
+      case 'sup':
+        if (el.getAttribute('data-type') === 'footnote' && state) {
+          // Rebuild Phase 5: real Word footnote (footnotes.xml + reference).
+          state.footnotes.push({ id: state.footnotes.length + 1, content: el.getAttribute('data-content') || '' });
+          out.push(footnoteReferenceXml(state.footnotes.length));
+          return;
+        }
+        next.superscript = true;
+        break;
       case 'sub': next.subscript = true; break;
       case 'br':
         out.push('<w:r><w:br/></w:r>');
@@ -370,8 +396,22 @@ function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): str
         break; // plain span: transparent
       }
       case 'img':
-        // Images: DOCX image embedding needs media parts + rels; emit an
-        // honest bracketed note instead of silently dropping the image.
+        // Rebuild Phase 4 (fidelity): images are embedded as real media
+        // parts. Conversion registers the image and leaves a token run; the
+        // package step resolves the bytes (data URL or fetched) and swaps
+        // the token for a <w:drawing>. Unresolvable images keep the honest
+        // bracketed note.
+        if (state) {
+          const src = el.getAttribute('src') || '';
+          if (src) {
+            const id = `img${state.images.length + 1}`;
+            const width = parseFloat(el.getAttribute('width') || '');
+            const height = parseFloat(el.getAttribute('height') || '');
+            state.images.push({ id, src, width: Number.isFinite(width) ? width : undefined, height: Number.isFinite(height) ? height : undefined });
+            out.push(runXml(imageToken(id), next));
+            return;
+          }
+        }
         out.push(runXml('[image]', next));
         return;
       default:
@@ -652,6 +692,10 @@ export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions
   links: DocxLink[];
   /** True when w:ins / w:del revisions were emitted (rebuild Phase 5). */
   hasTrackedChanges: boolean;
+  /** Images registered for embedding (rebuild Phase 4 fidelity). */
+  images: ImageRef[];
+  /** Footnotes in document order (rebuild Phase 5). */
+  footnotes: DocxFootnote[];
 } {
   // Parse into a detached container so conversion never touches the live DOM.
   const source = options.trackedChanges && options.trackedChanges !== 'keep'
@@ -659,7 +703,7 @@ export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions
     : html;
   const container = document.createElement('div');
   container.innerHTML = source;
-  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false };
+  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false, images: [], footnotes: [] };
   convertChildren(container, {}, state);
   return state;
 }
@@ -673,17 +717,75 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
   // unit-testable without building a ZIP.
   const state = convertHtmlToOoxml(html, { trackedChanges: options.trackedChanges });
 
-  const bodyContent = state.paragraphs.join('\n    ') || '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>';
   const numbering = numberingXml(state.lists);
   const hasNumbering = numbering !== '';
+
+  // ─── Images: resolve bytes, build media parts, swap tokens for drawings ──
+  const resolvedImages: DocxImage[] = [];
+  for (const ref of state.images) {
+    let bytes: Uint8Array | null = null;
+    let kind: ImageKind | null = null;
+    if (/^data:/i.test(ref.src)) {
+      const decoded = decodeDataUrl(ref.src);
+      if (decoded) {
+        bytes = decoded.bytes;
+        kind = imageKindFromMime(decoded.mime) || imageKindFromBytes(decoded.bytes);
+      }
+    } else if (/^https?:/i.test(ref.src) && typeof fetch === 'function') {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+        const res = await fetch(ref.src, { signal: controller?.signal });
+        if (timer) clearTimeout(timer);
+        if (res.ok) {
+          bytes = new Uint8Array(await res.arrayBuffer());
+          kind = imageKindFromMime(res.headers.get('content-type') || '') || imageKindFromBytes(bytes);
+        }
+      } catch {
+        bytes = null; // offline / blocked → honest [image] note below
+      }
+    }
+    if (bytes && kind && bytes.length > 0) {
+      const natural = probeDimensions(bytes, kind);
+      const { cx, cy } = sizeEmu(ref, natural);
+      const n = resolvedImages.length + 1;
+      const ext = kind === 'jpeg' ? 'jpeg' : kind;
+      resolvedImages.push({
+        rid: `rIdImg${n}`,
+        part: `media/image${n}.${ext}`,
+        kind,
+        bytes,
+        contentType: `image/${ext}`,
+        widthPx: cx,
+        heightPx: cy,
+      });
+    }
+  }
+  let bodyContent = state.paragraphs.join('\n    ') || '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>';
+  state.images.forEach((ref, i) => {
+    const img = resolvedImages[i];
+    if (img) {
+      bodyContent = bodyContent.replace(imageTokenRegex(ref.id), drawingXml(img, 1000 + i));
+    } else {
+      bodyContent = bodyContent.replace(imageTokenRegex(ref.id), escapeXml('[image]'));
+    }
+  });
+  const imageRels = resolvedImages
+    .map((img) => `\n  <Relationship Id="${img.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${img.part}"/>`)
+    .join('');
+  const imageContentTypes = [...new Set(resolvedImages.map((img) => img.contentType))]
+    .map((ct) => `\n  <Default Extension="${ct.replace('image/', '')}" ContentType="${ct}"/>`)
+    .join('');
+  resolvedImages.forEach((img) => zip.folder('word')!.file(img.part, img.bytes as any));
 
   // ─── [Content_Types].xml ──────────────────────────────────────────
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>${imageContentTypes}
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${hasNumbering ? `
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${state.footnotes.length ? `
+  <Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>` : ''}${hasNumbering ? `
   <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>` : ''}
 </Types>`;
   zip.file('[Content_Types].xml', contentTypes);
@@ -699,7 +801,8 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
   // A4 + 25mm margins from the shared page contract (was US Letter).
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
   <w:body>
     ${bodyContent}
     ${ooxmlSectionProperties()}
@@ -717,12 +820,16 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
   const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${hasNumbering ? `
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>` : ''}${hyperlinkRels}
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>` : ''}${state.footnotes.length ? `
+  <Relationship Id="rIdFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>` : ''}${hyperlinkRels}${imageRels}
 </Relationships>`;
   zip.folder('word/_rels')!.file('document.xml.rels', docRels);
 
   if (hasNumbering) {
     zip.folder('word')!.file('numbering.xml', numbering);
+  }
+  if (state.footnotes.length > 0) {
+    zip.folder('word')!.file('footnotes.xml', footnotesXml(state.footnotes));
   }
 
   // ─── word/styles.xml — Times New Roman 12pt base + Heading1-3 ─────
@@ -843,6 +950,7 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
       <w:sz w:val="22"/>
     </w:rPr>
   </w:style>
+  ${FOOTNOTE_STYLES_XML}
 </w:styles>`;
   zip.folder('word')!.file('styles.xml', styles);
 

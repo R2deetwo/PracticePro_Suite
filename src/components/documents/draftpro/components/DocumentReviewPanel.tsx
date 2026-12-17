@@ -8,7 +8,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Editor } from '@tiptap/react';
-import { X, Check, RotateCcw, MessageSquare, MessageSquarePlus, Trash2, Search, GitCompare, ShieldCheck, ChevronUp, ChevronDown, CornerDownLeft } from 'lucide-react';
+import { X, Check, RotateCcw, MessageSquare, MessageSquarePlus, Trash2, Search, GitCompare, ShieldCheck, ChevronUp, ChevronDown, CornerDownLeft, ListOrdered, Plus } from 'lucide-react';
 import { Button } from '../../../ui/Button';
 import { Input } from '../../../ui/Input';
 import { Textarea } from '../../../ui/Textarea';
@@ -17,10 +17,11 @@ import type { TrackedChange } from '../review/tracking/engine';
 import { getThreads, threadAnchorText } from '../review/comments/Comments';
 import type { CommentThread } from '../review/comments/commentStore';
 import { reviewDocument } from '../review/prefinalisation';
+import { listFootnotes } from '../footnotes/Footnote';
 import { compareHtml } from '../review/compare/redline';
 import { hitsOf, searchKey } from '../review/search/SearchHighlight';
 
-export type ReviewView = 'changes' | 'comments' | 'finalise' | 'find' | 'compare';
+export type ReviewView = 'changes' | 'comments' | 'finalise' | 'find' | 'compare' | 'notes';
 
 const TABS: { id: ReviewView; label: string; icon: any }[] = [
     { id: 'changes', label: 'Changes', icon: Check },
@@ -28,6 +29,7 @@ const TABS: { id: ReviewView; label: string; icon: any }[] = [
     { id: 'finalise', label: 'Finalise', icon: ShieldCheck },
     { id: 'find', label: 'Find', icon: Search },
     { id: 'compare', label: 'Compare', icon: GitCompare },
+    { id: 'notes', label: 'Notes', icon: ListOrdered },
 ];
 
 export interface ReviewPanelProps {
@@ -48,6 +50,8 @@ export interface ReviewPanelProps {
     onContinue: () => void;
     /** Present when the panel was opened BY a gate (export/print/save-final). */
     gateMode: boolean;
+    /** Footnote position to focus when the Notes view opens (0 = none). */
+    focusFootnotePos: number;
 }
 
 const relTime = (iso: string | undefined) => {
@@ -396,9 +400,69 @@ const CompareView: React.FC<{ html: string; baselineHtml: string; onRebaseline: 
     );
 };
 
+// ─── Footnotes ──────────────────────────────────────────────────────────────
+const NotesView: React.FC<{ editor: Editor | null; focusPos: number }> = ({ editor, focusPos }) => {
+    const [notes, setNotes] = useState<{ pos: number; id: string; content: string; index: number }[]>([]);
+    const [drafts, setDrafts] = useState<Record<number, string>>({});
+
+    useEffect(() => {
+        if (!editor) return;
+        const update = () => setNotes(listFootnotes(editor.state.doc));
+        update();
+        editor.on('transaction', update);
+        return () => { editor.off('transaction', update); };
+    }, [editor]);
+
+    useEffect(() => {
+        if (focusPos > 0) {
+            const n = notes.find((x) => x.pos === focusPos);
+            if (n) setDrafts((d) => ({ ...d, [n.pos]: n.content }));
+        }
+    }, [focusPos, notes]);
+
+    const commit = (pos: number) => {
+        const text = drafts[pos];
+        if (text === undefined) return;
+        editor?.chain().focus().updateFootnote(pos, text).run();
+    };
+
+    return (
+        <div className="flex flex-col h-full">
+            <div className="px-3 py-2 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+                <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300">{notes.length} footnote{notes.length === 1 ? '' : 's'}</span>
+                <Button variant="secondary" size="sm" onClick={() => editor?.chain().focus().setFootnote('').run()} disabled={!editor} title="Insert a footnote at the cursor">
+                    <Plus className="w-3 h-3 mr-1" /> Insert at cursor
+                </Button>
+            </div>
+            <div className="flex-1 overflow-y-auto custom-scrollbar">
+                {notes.length === 0 && <Empty text="Place the cursor where a note belongs and choose “Insert at cursor” (or Insert → Footnote). Footnotes export to Word as real footnotes." />}
+                {notes.map((n) => (
+                    <div key={n.id} className="px-3 py-2 border-b border-slate-100 dark:border-zinc-800/70">
+                        <div className="flex items-center gap-2 mb-1">
+                            <span className="text-3xs font-bold text-blue-700 dark:text-blue-300">{n.index}</span>
+                            <Button variant="bare" onClick={() => editor?.chain().focus().setTextSelection(Math.min(n.pos + 1, editor.state.doc.content.size)).run()} className="text-3xs text-slate-400 hover:text-slate-600 p-0"><CornerDownLeft className="w-3 h-3" /></Button>
+                            <Button variant="bare" onClick={() => { editor?.chain().focus().deleteRange({ from: n.pos, to: n.pos + 1 }).run(); }} className="ml-auto text-3xs text-rose-500 hover:text-rose-700 p-0 inline-flex items-center gap-0.5"><Trash2 className="w-3 h-3" /> Remove</Button>
+                        </div>
+                        <Textarea
+                            aria-label={`Footnote ${n.index}`}
+                            styleVariant="bare"
+                            rows={2}
+                            value={drafts[n.pos] ?? n.content}
+                            onChange={(e: any) => setDrafts((d) => ({ ...d, [n.pos]: e.target.value }))}
+                            onBlur={() => commit(n.pos)}
+                            className="w-full text-xs bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-2 py-1.5"
+                            containerClassName=""
+                        />
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
 // ─── Shell ──────────────────────────────────────────────────────────────────
 export const DocumentReviewPanel: React.FC<ReviewPanelProps> = (props) => {
-    const { editor, view, onViewChange, onClose, baselineHtml, onRebaseline, resolveAutoFill, filledThisSession, allowUnfilledPlaceholders, onFillPlaceholders, onContinue, gateMode } = props;
+    const { editor, view, onViewChange, onClose, baselineHtml, onRebaseline, resolveAutoFill, filledThisSession, allowUnfilledPlaceholders, onFillPlaceholders, onContinue, gateMode, focusFootnotePos } = props;
     const [changes, setChanges] = useState<TrackedChange[]>([]);
     const [threads, setThreads] = useState<CommentThread[]>([]);
     const [tracking, setTracking] = useState(false);
@@ -426,6 +490,7 @@ export const DocumentReviewPanel: React.FC<ReviewPanelProps> = (props) => {
         finalise: 0,
         find: 0,
         compare: 0,
+        notes: 0,
     };
 
     return (
@@ -448,6 +513,7 @@ export const DocumentReviewPanel: React.FC<ReviewPanelProps> = (props) => {
                 )}
                 {view === 'find' && <FindView editor={editor} />}
                 {view === 'compare' && <CompareView html={html} baselineHtml={baselineHtml} onRebaseline={onRebaseline} />}
+                {view === 'notes' && <NotesView editor={editor} focusPos={focusFootnotePos} />}
             </div>
         </aside>
     );

@@ -72,6 +72,8 @@ import { DocumentOutline } from '../draftpro/components/DocumentOutline';
 import { TrackChanges, TrackInsert, TrackDelete, listTrackedChanges } from '../draftpro/review/tracking/TrackChanges';
 import { Comments, CommentMark, CommentsStore, getThreads } from '../draftpro/review/comments/Comments';
 import { SearchHighlight } from '../draftpro/review/search/SearchHighlight';
+import { Footnote } from '../draftpro/footnotes/Footnote';
+import { footnotesBlockHtml, footnotesFromHtml } from '../../../utils/docxFootnotes';
 import { DocumentReviewPanel, type ReviewView } from '../draftpro/components/DocumentReviewPanel';
 import { reviewDocument } from '../draftpro/review/prefinalisation';
 import { letterheadToStaticHtml } from '../../../utils/letterhead';
@@ -686,6 +688,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const [changeCount, setChangeCount] = useState(0);
     const [commentCount, setCommentCount] = useState(0);
     const [hasSelection, setHasSelection] = useState(false);
+    const [focusFootnotePos, setFocusFootnotePos] = useState(0);
     const [initialPlaceholderCount] = useState(() => {
         const n = (initialContent || '').split('data-type="legal-placeholder"').length - 1;
         return Math.max(0, n);
@@ -1028,6 +1031,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             CommentsStore,
             Comments.configure({ author: () => currentUser?.name || 'DraftPro' }),
             SearchHighlight,
+            Footnote,
         ],
         content: initialContent || '',
         editorProps: {
@@ -1040,6 +1044,12 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 if (mod && event.key === 's') {
                     event.preventDefault();
                     if (!isDrafting) handleManualSave();
+                    return true;
+                }
+                if (mod && event.altKey && event.key.toLowerCase() === 'f') {
+                    event.preventDefault();
+                    editor.commands.setFootnote('');
+                    setReviewView('notes');
                     return true;
                 }
                 // Rebuild Phase 6 — review shortcuts (also listed in the Shortcuts dialog)
@@ -1163,6 +1173,17 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
         editor.on('transaction', onTransaction);
         return () => { editor.off('transaction', onTransaction); };
     }, [editor]);
+    /** Footnote markers open the Notes view for editing (Footnote node view event). */
+    useEffect(() => {
+        const open = (e: Event) => {
+            const pos = (e as CustomEvent<{ pos: number }>).detail?.pos ?? 0;
+            setFocusFootnotePos(pos);
+            setReviewGateMode(false);
+            setReviewView('notes');
+        };
+        window.addEventListener('draftpro:edit-footnote', open);
+        return () => window.removeEventListener('draftpro:edit-footnote', open);
+    }, []);
     /** Mirror the review model into React state (only when a count changes). */
     useEffect(() => {
         if (!editor) return;
@@ -2051,6 +2072,7 @@ ${PAGE_CSS_PRINT}
   ${watermark ? `<div class="watermark">${watermark}</div>` : ''}
   ${letterheadHtml}
   ${html}
+  ${footnotesBlockHtml(footnotesFromHtml(html))}
 </body>
 </html>`;
 
@@ -2811,6 +2833,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         rejectAllChanges: () => editor?.chain().focus().rejectChange().run(),
                         openReview: (view) => { setReviewGateMode(false); setReviewView(view); },
                         newComment: () => setReviewView('comments'),
+                        insertFootnote: () => { editor?.chain().focus().setFootnote('').run(); setFocusFootnotePos(0); setReviewView('notes'); },
                         newDoc: handleNewDocument,
                         save: handleManualSave,
                         print: handlePrint,
@@ -3251,6 +3274,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         action?.();
                     }}
                     gateMode={reviewGateMode}
+                    focusFootnotePos={focusFootnotePos}
                 />
             )}
             <div

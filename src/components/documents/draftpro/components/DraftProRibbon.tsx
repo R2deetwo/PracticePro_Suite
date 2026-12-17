@@ -51,6 +51,8 @@ export interface DraftProRibbonActions {
     rejectAllChanges: () => void;
     openReview: (view: 'changes' | 'comments' | 'finalise' | 'find' | 'compare') => void;
     newComment: () => void;
+    /** Insert a footnote at the cursor and open the Notes editor. */
+    insertFootnote: () => void;
 }
 
 const TABS = ['File', 'Home', 'Insert', 'Layout', 'References', 'Review', 'View', 'AI Tools'] as const;
@@ -284,6 +286,7 @@ export const DraftProRibbon: React.FC<{
                             <ToolbarBtn icon={ImageIcon} label="Image" onClick={() => actions.openDraftModal('image')} size="lg" disabled={!editor} />
                             <ToolbarBtn icon={TableIcon} label="Table" onClick={() => actions.openDraftModal('table')} size="lg" disabled={!editor} />
                             <ToolbarBtn icon={Type} label="Placeholder" onClick={() => actions.openDraftModal('placeholder')} size="lg" className="text-amber-600 dark:text-amber-400" disabled={!editor} />
+                            <ToolbarBtn icon={ScrollText} label="Footnote" onClick={actions.insertFootnote} size="lg" className="text-indigo-600 dark:text-indigo-400" disabled={!editor} />
                         </ToolbarGroup>
                         <ToolbarGroup label={isProperty ? 'Portfolio' : 'Legal Structure'}>
                             <ToolbarBtn icon={Landmark} label="Court Caption" onClick={() => insert(courtCaptionHtml())} size="lg" className="text-indigo-600" disabled={!editor} />
