@@ -156,7 +156,8 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               </li>
             ))}
           </ul>
-</Card>
+        )}
+      </Card>
 
       <Card title="Knowledge base">
         {knowledge === undefined ? (
