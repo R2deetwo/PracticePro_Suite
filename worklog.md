@@ -1,4 +1,65 @@
 ---
+Task ID: draftpro-rebuild-phase-5-7 (DraftPro complete rebuild, phases 5–7 + open audit items)
+Agent: Super Z (main)
+Date: 2026-12-17
+
+Task: Continuation of the owner's DraftPro Rebuild Master Prompt (gates
+waived 2026-12-17). Phases 5–7: legal drafting and advanced tools, ALOA
+and productivity, integration and release verification — plus the two
+audit items left open after Phase 4 (B-2 third preview engine, B-8 stale
+session). Full report: docs/proposals/draftpro-rebuild-phase5-7.md.
+
+Work Log:
+- TRACKED CHANGES (§13.2): pure engine (review/tracking/engine.ts) +
+  TrackInsert/TrackDelete marks carrying id/author/date, serialised into
+  the saved HTML (survive save → reopen). Capture plugin marks insertions
+  and re-inserts deletions struck via inverted steps; AI whole-document
+  replacements, history transactions and block atoms are never captured.
+  Accept/reject one or all are real transformations (emptied paragraphs
+  removed). DOCX exports REAL Word revisions (w:ins/w:del, delText, author,
+  date) or flattens on explicit choice. 13 + 6 tests.
+- COMMENTS (§13.1): comment mark + hidden commentsStore node INSIDE the
+  document (no schema change, survives the vault round-trip); add / reply /
+  resolve / reopen / delete; never printed (CSS) or exported (converter
+  skips the store). Part of reviewTools.test.ts (20 tests).
+- COMPARISON (§13.3): pure two-level redline (block LCS + word LCS) with
+  statistics; in-editor Compare tab against the opened-version baseline;
+  repository DocumentComparisonModal gains a Redline / Side-by-side toggle.
+  Sources are never modified.
+- PRE-FINALISATION REVIEW (§12.4): placeholders classified unresolved /
+  requires-confirmation (auto-fill suggestion shown, never applied
+  silently) / optional / resolved; pending tracked changes and open
+  comments reported; print and DOCX export run the review and open the
+  Finalise panel in gate mode with an explicit "Continue anyway".
+- FIND & REPLACE + SHORTCUTS: pure textblock scanner, highlight
+  decorations, replace current/all across marks; Ctrl/Cmd+F, Alt+T
+  tracking, Alt+M comments, Alt+F footnote; Shortcuts dialog (View tab).
+- FOOTNOTES: inline atom numbered in order, Notes view in the review panel;
+  DOCX footnotes.xml part + references + styles; print/preview append an
+  honest numbered Notes block. 5 tests.
+- DOCX IMAGES (Phase 4 fidelity): data-URL/fetched images embedded as
+  media parts with header-probed dimensions and inline drawings; honest
+  [image] fallback. 6 tests.
+- ALOA CONTROLLED APPLICATION (§14): Improve / Expand / Summarise / Explain
+  on the selected passage; proposal panel with Replace · Insert below ·
+  Copy · Reject · Retry; with Track Changes on, Replace records a real
+  revision; voiceEditGuards refuses protected passages; no-authority
+  instructions.
+- AUDIT B-2 CLOSED: HtmlPagePreview paginates with the shared contract and
+  the measured flow engine (pagination/measure.ts), fallback heuristic is
+  contract-derived. 6 tests.
+- AUDIT B-8 CLOSED: WordProcessor compares the vault row's updatedAt with
+  the session's savedAt (resolveDraftSessionContent); a newer repository
+  save wins and the user is told; the stale session is kept. 5 tests.
+- GATES: tsc 0 errors; vitest 5,996 passed + 1 skipped (318 files, +137);
+  lint 0 errors / 78 pre-existing warnings; ui-primitives ratchet HELD
+  2145 → 2145; build green. Two ratchet regressions caught and fixed
+  during the gate run (a raw <table> and a raw <button> in new UI).
+- NOT DEPLOYED: production deployment requires explicit owner
+  authorization per the master brief; the branch is pushed for review.
+
+---
+---
 Task ID: draftpro-rebuild-phase-0-4 (DraftPro complete rebuild, phases 0–4)
 Agent: Super Z (main)
 Date: 2026-12-17

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Document, DocumentVersion } from '../../types';
 import { sanitize } from '../../utils/sanitization';
 import { compareHtml } from '../../components/documents/draftpro/review/compare/redline';
+import { Button } from '../ui/Button';
 
 interface DocumentComparisonModalProps {
   currentDocument: Document;
@@ -47,8 +48,9 @@ export const DocumentComparisonModal: React.FC<DocumentComparisonModalProps> = (
       {hasCurrent && hasPrior && (
         <div className="flex justify-center gap-1">
           {(['redline', 'side'] as const).map((v) => (
-            <button
+            <Button
               key={v}
+              variant="bare"
               onClick={() => setView(v)}
               className={`px-3 py-1 text-xs font-bold rounded-t-lg border-b-2 transition-colors ${
                 view === v
@@ -57,7 +59,7 @@ export const DocumentComparisonModal: React.FC<DocumentComparisonModalProps> = (
               }`}
             >
               {v === 'redline' ? 'Redline' : 'Side by side'}
-            </button>
+            </Button>
           ))}
         </div>
       )}

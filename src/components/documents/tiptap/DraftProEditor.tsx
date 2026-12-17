@@ -4060,27 +4060,25 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
 
                             {activeModal === 'shortcuts' && (
                                 <div className="text-sm">
-                                    <table className="w-full text-left border-collapse">
-                                        <tbody>
-                                            {[
-                                                ['Ctrl / Cmd + S', 'Save'],
-                                                ['Ctrl / Cmd + F', 'Find in document'],
-                                                ['Ctrl / Cmd + Enter', 'Page break'],
-                                                ['Ctrl / Cmd + Alt + T', 'Track changes on / off'],
-                                                ['Ctrl / Cmd + Alt + M', 'Comment on the selection'],
-                                                ['Ctrl / Cmd + Alt + F', 'Insert footnote'],
-                                                ['F11', 'Focus mode'],
-                                                ['Enter / Shift + Enter in Find', 'Next / previous match'],
-                                            ].map(([keys, what]) => (
-                                                <tr key={keys} className="border-b border-slate-100 dark:border-zinc-800 last:border-0">
-                                                    <td className="py-1.5 pr-3 text-slate-700 dark:text-zinc-200">{what}</td>
-                                                    <td className="py-1.5 text-right"><kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-3xs font-mono">{keys}</kbd></td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
+                                    <div className="flex flex-col">
+                                        {[
+                                            ['Ctrl / Cmd + S', 'Save'],
+                                            ['Ctrl / Cmd + F', 'Find in document'],
+                                            ['Ctrl / Cmd + Enter', 'Page break'],
+                                            ['Ctrl / Cmd + Alt + T', 'Track changes on / off'],
+                                            ['Ctrl / Cmd + Alt + M', 'Comment on the selection'],
+                                            ['Ctrl / Cmd + Alt + F', 'Insert footnote'],
+                                            ['F11', 'Focus mode'],
+                                            ['Enter / Shift + Enter in Find', 'Next / previous match'],
+                                        ].map(([keys, what]) => (
+                                            <div key={keys} className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 last:border-0">
+                                                <span className="text-slate-700 dark:text-zinc-200">{what}</span>
+                                                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-3xs font-mono">{keys}</kbd>
+                                            </div>
+                                        ))}
+                                    </div>
                                     <div className="flex justify-end mt-4">
-                                        <button onClick={() => setActiveModal(null)} className="px-4 py-2 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-200 font-medium rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Close</button>
+                                        <Button variant="secondary" onClick={() => setActiveModal(null)}>Close</Button>
                                     </div>
                                 </div>
                             )}
