@@ -263,9 +263,10 @@ describe("D6: the guard — the seventh lint gate", () => {
       encoding: "utf8",
     });
     expect(out).toContain("partiesWriters: narrow guard green");
-    // 13 since Round 92: reminderUtils joined the register as an honest
-    // read-only disposition (never writes matters.parties).
-    expect(out).toContain("13 convex files");
+    // 14 since the agent-system build: agentExecution joined the register as
+    // an honest read-only disposition (the drafting pipeline's matter-facts
+    // projection reads m.parties, never writes it).
+    expect(out).toContain("14 convex files");
   });
 
   it("npm run lint wires it after checkFeeWriters (CI-enforced — the chain is SEVEN)", () => {

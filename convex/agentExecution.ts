@@ -1,0 +1,485 @@
+import { query, mutation, action, internalQuery, internalMutation } from "./_generated/server";
+import { v } from "convex/values";
+import { api, internal } from "./_generated/api";
+import { requireFirmContext, loadAssignedFolderIds, loadCandidatesInFolders, loadFoldersForFirm, resolveFirmJurisdictions } from "./agentSystemShared";
+import { runDraftingPipeline as executePipeline, type DraftTask, type PipelineResult, type StageRecord } from "../src/agent-system/draftingPipeline.ts";
+import { evaluateDraft } from "../src/agent-system/qualityReview.ts";
+import { DRAFT_QUALITY_BAR, getAloaProtocol } from "../src/constants/aloaPrompts";
+import { buildJurisdictionContextBlock } from "../src/utils/jurisdictionConfig";
+import { normaliseJurisdiction } from "../src/agent-system/authority.ts";
+import { DOCUMENT_TYPE_CATEGORIES, resolveDocumentTypeByAlias, type DocumentType } from "../src/legal/drafting/documentTypes";
+import { minimalBlueprint } from "../src/legal/drafting/blueprint";
+import { hydrate } from "../src/legal/drafting/hydrate";
+import { assembleBundle, buildProseFillPrompt, collectProseSlotSpecs, validateProseFill } from "../src/legal/drafting/assemble";
+import { bundleToHtml } from "../src/legal/drafting/astToHtml";
+import type { AuthorityEntry } from "../src/legal/drafting/authorityLibrary";
+import { QUALITY_MODEL } from "./aiModels";
+
+/**
+ * Layer 3 — Execution Engine.
+ *
+ * `runDraftingPipeline` (action) is the server-side entry point: it hydrates
+ * the context from the firm's knowledge folders, runs the shared 7-stage
+ * pipeline, generates through the EXISTING Gemini proxy (convex/ai.ts — the
+ * same key resolution and request path the rest of the app uses), evaluates
+ * the draft and persists an execution + evaluation. Clients that generate
+ * locally (DraftPro / streamDraft) use the mutations below to record their
+ * own runs so every execution lands in the same ledger.
+ */
+
+/** Drafting uses the central backend model registry (convex/aiModels.ts). */
+const PIPELINE_MODEL = QUALITY_MODEL;
+
+/** Authority library for citation verification, built from the firm's approved knowledge citations. */
+function authorityLibraryFromKnowledge(citations: readonly (string | null | undefined)[]): AuthorityEntry[] {
+  return citations
+    .filter((c): c is string => !!c && c.trim().length > 0)
+    .slice(0, 500)
+    .map((citation) => ({ citation: citation.trim(), court: "", year: "", proposition: "", verified: true }));
+}
+
+async function buildProtocolForTask(ctx: any, firmId: string, task: DraftTask): Promise<string> {
+  let firm: any = null;
+  try {
+    firm = await ctx.db.get(firmId);
+  } catch (_e) {
+    firm = null;
+  }
+  const isProperty = task.product === "atrium";
+  const signerContext = task.signer?.name || task.signer?.title
+    ? { signerName: task.signer?.name || "[SIGNER NAME]", signerTitle: task.signer?.title || "[SIGNER TITLE]", userRole: task.signer?.title || "" }
+    : null;
+  const protocol = getAloaProtocol(task.product === "komplete", signerContext, isProperty ? "property" : task.product);
+  const jurisdictionBlock = buildJurisdictionContextBlock(firm?.defaultStateOfPractice ?? null, {
+    secondaryStates: firm?.statesOfPractice,
+    practiceAreas: firm?.practiceProfile?.practiceAreas || firm?.firmSpecialties,
+    focusAreas: firm?.practiceProfile?.focusAreas,
+    isPropertyContext: isProperty,
+  });
+  return `${protocol}\n\n${DRAFT_QUALITY_BAR}\n\n${jurisdictionBlock}`;
+}
+
+export const loadPipelineInputs = internalQuery({
+  args: {
+    sessionToken: v.optional(v.string()),
+    agentKey: v.string(),
+    matterId: v.optional(v.id("matters")),
+  },
+  handler: async (ctx, args) => {
+    const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
+    const agentKey = args.agentKey;
+
+    // Matter facts are reference data; only this firm's matter may be read.
+    let matter: any = null;
+    const task: DraftTask = { instructions: "", product: "vega" };
+    if (args.matterId) {
+      matter = await ctx.db.get(args.matterId);
+      if (!matter || matter.firmId !== firmId) throw new Error("Matter not found in this firm.");
+      const facts = [
+        `Title: ${matter.title || ""}`,
+        `Type: ${matter.type || ""}${matter.subCategory ? ` / ${matter.subCategory}` : ""}`,
+        `Court: ${matter.court || ""}${matter.judicialDivision ? ` (${matter.judicialDivision})` : ""}`,
+        `Suit number: ${matter.suitNumber || ""}`,
+        `Status: ${matter.status || ""}`,
+        Array.isArray(matter.parties) && matter.parties.length ? `Parties: ${JSON.stringify(matter.parties)}` : "",
+      ].filter(Boolean);
+      task.matterContext = facts.join("\n");
+      if (matter.court) task.jurisdictionHint = matter.judicialDivision || matter.court;
+    }
+
+    task.firmJurisdictions = await resolveFirmJurisdictions(ctx, firmId);
+    if (task.jurisdictionHint && normaliseJurisdiction(task.jurisdictionHint) === "NG" && task.jurisdictionHint.length > 3) {
+      // A free-text court/division hint that is not a state name adds no jurisdiction — leave it to the firm default.
+      task.jurisdictionHint = null;
+    }
+
+    const folders = await loadFoldersForFirm(ctx, firmId);
+    const byId = new Map(folders.map((f) => [f._id, f]));
+    const assigned = await loadAssignedFolderIds(ctx, firmId, agentKey);
+    const candidates = await loadCandidatesInFolders(ctx, firmId, assigned, byId);
+    const protocol = await buildProtocolForTask(ctx, firmId, task);
+
+    let firmDoc: any = null;
+    try {
+      firmDoc = await ctx.db.get(firmId as any);
+    } catch (_e) {
+      firmDoc = null;
+    }
+    return {
+      firmId,
+      userId: String(user._id),
+      task,
+      matter,
+      candidates,
+      assigned,
+      protocol,
+      firmDoc: firmDoc ? { name: firmDoc.name ?? null, address: firmDoc.address ?? null, email: firmDoc.email ?? null, phone: firmDoc.phone ?? null } : null,
+    };
+  },
+});
+
+export const startPipelineExecution = internalMutation({
+  args: {
+    firmId: v.string(),
+    agentKey: v.string(),
+    userId: v.string(),
+    documentCategory: v.optional(v.string()),
+    model: v.string(),
+    input: v.any(),
+    matterId: v.optional(v.id("matters")),
+  },
+  handler: async (ctx, args) => {
+    return await ctx.db.insert("agentExecutions", {
+      firmId: args.firmId,
+      agentKey: args.agentKey,
+      userId: args.userId,
+      executionType: "drafting_pipeline",
+      status: "running",
+      documentCategory: args.documentCategory,
+      model: args.model,
+      input: args.input,
+      stages: [],
+      matterId: args.matterId,
+      startedAt: Date.now(),
+    });
+  },
+});
+
+export const finishPipelineExecution = internalMutation({
+  args: {
+    executionId: v.id("agentExecutions"),
+    firmId: v.string(),
+    status: v.string(),
+    stages: v.array(v.any()),
+    output: v.optional(v.any()),
+    documentCategory: v.optional(v.string()),
+    model: v.optional(v.string()),
+    knowledgeItemIds: v.array(v.string()),
+    evaluation: v.optional(v.any()),
+    errorMessage: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const execution = await ctx.db.get(args.executionId);
+    if (!execution || execution.firmId !== args.firmId) throw new Error("Execution not found in this firm.");
+    let evaluationId;
+    if (args.evaluation) {
+      const e = args.evaluation;
+      evaluationId = await ctx.db.insert("agentEvaluations", {
+        firmId: args.firmId,
+        executionId: args.executionId,
+        agentKey: execution.agentKey,
+        documentCategory: e.category,
+        profileVersion: e.profileVersion,
+        score: e.score,
+        passed: e.passed,
+        findings: e.findings ?? [],
+        reviewer: "deterministic",
+        createdAt: Date.now(),
+      });
+    }
+    await ctx.db.patch(args.executionId, {
+      status: args.status,
+      documentCategory: args.documentCategory ?? execution.documentCategory,
+      stages: args.stages,
+      output: args.output ?? execution.output,
+      knowledgeItemIds: args.knowledgeItemIds as any,
+      evaluationId,
+      errorMessage: args.errorMessage,
+      finishedAt: Date.now(),
+    });
+    return { evaluationId };
+  },
+});
+
+export const runDraftingPipeline = action({
+  args: {
+    task: v.any(),
+    agentKey: v.optional(v.string()),
+    matterId: v.optional(v.id("matters")),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<PipelineResult & { executionId: string; evaluationId?: string }> => {
+    const agentKey = args.agentKey ?? "drafting";
+    const incoming = args.task as DraftTask;
+
+    // Auth + firm-scoped inputs are resolved in a query (actions have no ctx.db).
+    const inputs: any = await ctx.runQuery(internal.agentExecution.loadPipelineInputs as any, {
+      sessionToken: args.sessionToken,
+      agentKey,
+      matterId: args.matterId,
+    });
+    const task: DraftTask = {
+      ...incoming,
+      matterContext: [incoming.matterContext, inputs.task.matterContext].filter(Boolean).join("\n") || null,
+      jurisdictionHint: incoming.jurisdictionHint ?? inputs.task.jurisdictionHint ?? null,
+      firmJurisdictions: inputs.task.firmJurisdictions,
+    };
+
+    const executionId = await ctx.runMutation(internal.agentExecution.startPipelineExecution as any, {
+      firmId: inputs.firmId,
+      agentKey,
+      userId: inputs.userId,
+      documentCategory: task.documentCategory ?? undefined,
+      model: PIPELINE_MODEL,
+      input: { instructions: task.instructions, product: task.product, signer: task.signer ?? null },
+      matterId: args.matterId,
+    });
+
+    const stages: StageRecord[] = [];
+    const result = await executePipeline(task, {
+      buildProtocol: () => inputs.protocol,
+      retrieveKnowledgeCandidates: () => inputs.candidates,
+      allowedFolderIds: inputs.assigned,
+      generate: async (_hydrated, systemInstruction, userPrompt) => {
+        const response: any = await ctx.runAction(api.ai.generateContent, {
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          modelName: PIPELINE_MODEL,
+          generationConfig: { temperature: 0.2, responseMimeType: "text/plain" },
+        });
+        const text = (response?.candidates?.[0]?.content?.parts || [])
+          .map((p: any) => p.text || "")
+          .join("")
+          .trim();
+        if (!text) throw new Error(response?.error?.message || "The model returned an empty draft.");
+        return { html: text, model: PIPELINE_MODEL };
+      },
+      // DraftPro AST engine path: blueprint → hydrate → prose-slot fill → validate → assemble → HTML.
+      resolveDocumentType: (instructions) => resolveDocumentTypeByAlias(instructions),
+      listBlueprintSlots: (documentType) =>
+        collectProseSlotSpecs({
+          ...minimalBlueprint(""),
+          documents: [{ documentCategory: DOCUMENT_TYPE_CATEGORIES[documentType as DocumentType], documentType: documentType as DocumentType, order: 1 }],
+        }).map((s) => s.spec.key),
+      generateViaBlueprint: async ({ plan, systemInstruction, userPrompt }) => {
+        const documentType = plan.upstreamDocumentType as DocumentType;
+        const blueprint = {
+          ...minimalBlueprint(task.instructions),
+          documents: [{ documentCategory: DOCUMENT_TYPE_CATEGORIES[documentType], documentType, order: 1 }],
+          missingCriticalFields: [],
+        };
+        const hydratedAst = hydrate({
+          blueprint,
+          matter: inputs.matter
+            ? {
+                id: inputs.matter._id,
+                title: inputs.matter.title,
+                suitNumber: inputs.matter.suitNumber,
+                court: inputs.matter.court,
+                judicialDivision: inputs.matter.judicialDivision,
+                parties: Array.isArray(inputs.matter.parties) ? inputs.matter.parties : null,
+                attorneyNotes: Array.isArray(inputs.matter.attorneyNotes) ? inputs.matter.attorneyNotes : null,
+              }
+            : null,
+          firm: inputs.firmDoc ?? null,
+          user: task.signer?.name ? { name: task.signer.name, barNumber: null } : null,
+          caseNotes: task.matterContext ? [task.matterContext] : [],
+        });
+        const specs = collectProseSlotSpecs(blueprint);
+        const prompt = buildProseFillPrompt({
+          documentType,
+          specs: specs.map((s) => s.spec),
+          dictated: blueprint.dictated,
+          matterNotes: hydratedAst.matter?.caseNotes ?? [],
+        });
+        const response: any = await ctx.runAction(api.ai.generateContent, {
+          contents: [{ role: "user", parts: [{ text: `${prompt.user}\n\n${userPrompt}` }] }],
+          systemInstruction: { parts: [{ text: `${prompt.system}\n\n${systemInstruction}` }] },
+          modelName: PIPELINE_MODEL,
+          generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+        });
+        const raw = (response?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("").trim();
+        if (!raw) throw new Error(response?.error?.message || "The model returned no prose fills.");
+        let parsed: Record<string, string> = {};
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_e) {
+          throw new Error("Prose fill response was not valid JSON.");
+        }
+        const library = authorityLibraryFromKnowledge(inputs.candidates.map((c: any) => c.citation));
+        const fills: Record<string, string> = {};
+        const rejected: string[] = [];
+        for (const { spec } of specs) {
+          const fill = parsed[spec.key];
+          if (!fill) continue;
+          const validation = validateProseFill(spec, fill, library);
+          if (validation.ok) fills[spec.key] = validation.text;
+          else rejected.push(`${spec.key}: ${validation.reason}`);
+        }
+        if (rejected.length && Object.keys(fills).length === 0) {
+          throw new Error(`Prose fills failed validation: ${rejected.join("; ")}`);
+        }
+        const bundle = assembleBundle({ blueprint, ctx: hydratedAst, fills: { 0: fills } });
+        return { html: bundleToHtml(bundle), model: PIPELINE_MODEL };
+      },
+      onStage: (record) => {
+        stages.push(record);
+      },
+    });
+
+    const finish: any = await ctx.runMutation(internal.agentExecution.finishPipelineExecution as any, {
+      executionId,
+      firmId: inputs.firmId,
+      status: result.status,
+      stages,
+      output: result.draft ?? undefined,
+      documentCategory: result.classification?.category ?? task.documentCategory ?? undefined,
+      model: result.model,
+      knowledgeItemIds: result.knowledge?.selected.map((i) => i.id as string) ?? [],
+      evaluation: result.evaluation
+        ? {
+            category: result.evaluation.category,
+            profileVersion: result.evaluation.profileVersion,
+            score: result.evaluation.score,
+            passed: result.evaluation.passed,
+            findings: result.evaluation.findings,
+          }
+        : undefined,
+      errorMessage: result.error,
+    });
+
+    const { hydrated: _hydrated, ...lean } = result;
+    return { executionId, evaluationId: finish?.evaluationId, ...lean };
+  },
+});
+
+// ─── Ledger for client-run executions (DraftPro / streamDraft) ─────────────
+
+export const startExecution = mutation({
+  args: {
+    agentKey: v.string(),
+    executionType: v.optional(v.string()),
+    documentCategory: v.optional(v.string()),
+    model: v.optional(v.string()),
+    input: v.optional(v.any()),
+    matterId: v.optional(v.id("matters")),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
+    return await ctx.db.insert("agentExecutions", {
+      firmId,
+      agentKey: args.agentKey,
+      userId: String(user._id),
+      executionType: args.executionType ?? "drafting_pipeline",
+      status: "running",
+      documentCategory: args.documentCategory,
+      model: args.model,
+      input: args.input,
+      stages: [],
+      matterId: args.matterId,
+      startedAt: Date.now(),
+    });
+  },
+});
+
+export const completeExecution = mutation({
+  args: {
+    executionId: v.id("agentExecutions"),
+    status: v.string(),
+    stages: v.optional(v.array(v.any())),
+    output: v.optional(v.any()),
+    documentCategory: v.optional(v.string()),
+    model: v.optional(v.string()),
+    knowledgeItemIds: v.optional(v.array(v.id("knowledgeItems"))),
+    evaluation: v.optional(v.any()),
+    errorMessage: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+    const execution = await ctx.db.get(args.executionId);
+    if (!execution || execution.firmId !== firmId) throw new Error("Execution not found in this firm.");
+    let evaluationId;
+    if (args.evaluation) {
+      const e = args.evaluation;
+      evaluationId = await ctx.db.insert("agentEvaluations", {
+        firmId,
+        executionId: args.executionId,
+        agentKey: execution.agentKey,
+        documentCategory: e.category,
+        profileVersion: e.profileVersion,
+        score: e.score,
+        passed: e.passed,
+        findings: e.findings ?? [],
+        reviewer: "deterministic",
+        createdAt: Date.now(),
+      });
+    }
+    await ctx.db.patch(args.executionId, {
+      status: args.status,
+      stages: args.stages ?? execution.stages,
+      output: args.output ?? execution.output,
+      documentCategory: args.documentCategory ?? execution.documentCategory,
+      model: args.model ?? execution.model,
+      knowledgeItemIds: args.knowledgeItemIds ?? execution.knowledgeItemIds,
+      evaluationId,
+      errorMessage: args.errorMessage,
+      finishedAt: Date.now(),
+    });
+    return { executionId: args.executionId, evaluationId };
+  },
+});
+
+export const failExecution = mutation({
+  args: { executionId: v.id("agentExecutions"), errorMessage: v.string(), stages: v.optional(v.array(v.any())), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+    const execution = await ctx.db.get(args.executionId);
+    if (!execution || execution.firmId !== firmId) throw new Error("Execution not found in this firm.");
+    await ctx.db.patch(args.executionId, { status: "failed", errorMessage: args.errorMessage, stages: args.stages ?? execution.stages, finishedAt: Date.now() });
+    return { executionId: args.executionId };
+  },
+});
+
+export const listExecutions = query({
+  args: { agentKey: v.optional(v.string()), status: v.optional(v.string()), limit: v.optional(v.number()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+    let rows = await ctx.db
+      .query("agentExecutions")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .collect();
+    if (args.agentKey) rows = rows.filter((r) => r.agentKey === args.agentKey);
+    if (args.status) rows = rows.filter((r) => r.status === args.status);
+    return rows.sort((a, b) => b.startedAt - a.startedAt).slice(0, args.limit ?? 50);
+  },
+});
+
+export const getExecution = query({
+  args: { executionId: v.id("agentExecutions"), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+    const execution = await ctx.db.get(args.executionId);
+    if (!execution || execution.firmId !== firmId) return null;
+    const evaluation = execution.evaluationId ? await ctx.db.get(execution.evaluationId) : null;
+    return { execution, evaluation };
+  },
+});
+
+/** Re-run the deterministic QC on a stored output (regression testing after an improvement). */
+export const evaluateExecutionOutput = mutation({
+  args: { executionId: v.id("agentExecutions"), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+    const execution = await ctx.db.get(args.executionId);
+    if (!execution || execution.firmId !== firmId) throw new Error("Execution not found in this firm.");
+    const html = typeof execution.output === "string" ? execution.output : "";
+    const category = (execution.documentCategory || "court_process") as any;
+    const subType = (execution.input as any)?.courtProcessSubType;
+    const evaluation = evaluateDraft(html, category, subType);
+    const evaluationId = await ctx.db.insert("agentEvaluations", {
+      firmId,
+      executionId: args.executionId,
+      agentKey: execution.agentKey,
+      documentCategory: evaluation.category,
+      profileVersion: evaluation.profileVersion,
+      score: evaluation.score,
+      passed: evaluation.passed,
+      findings: evaluation.findings,
+      reviewer: "regression",
+      createdAt: Date.now(),
+    });
+    return { evaluationId, score: evaluation.score, passed: evaluation.passed };
+  },
+});
