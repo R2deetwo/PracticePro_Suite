@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { Matter, User, UserRole, CalendarEvent } from '../../types';
 import { useProduct } from '../../contexts/ProductContext';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
-import { useUI } from '../../contexts/UIContext';
 
 interface AssignUsersFormProps {
     item: { id: string; assignedUsers?: string[] };
@@ -21,7 +20,6 @@ interface AssignUsersFormProps {
 
 const AssignUsersForm: React.FC<AssignUsersFormProps> = ({ item, itemType, itemTitle, users, onUpdate, onClose, bulkMatterTitles }) => {
     const { isProperty } = useProduct();
-    const { addToast } = useUI();
     const [assigned, setAssigned] = useState(() => new Set(item.assignedUsers || []));
     // UX-04 (double-submit guard): a second click while the assignment
     // write is in flight re-fired the update — the button disables itself.
@@ -39,10 +37,11 @@ const AssignUsersForm: React.FC<AssignUsersFormProps> = ({ item, itemType, itemT
     const handleSave = async (e: React.FormEvent) => {
         e.preventDefault();
         if (isSubmitting) return;
-        if (assigned.size === 0) {
-            addToast('At least one user must be assigned.', { type: 'info' });
-            return;
-        }
+        // Post-polish round (2026-12-16): saving with NOTHING ticked is a
+        // legitimate "remove all assignments" action — the old
+        // "At least one user must be assigned" guard made it impossible to
+        // unassign a whole team from a matter. The count is surfaced on the
+        // button instead so the intent is unambiguous.
         setIsSubmitting(true);
         try {
             await onUpdate(item.id, Array.from(assigned));
@@ -52,14 +51,35 @@ const AssignUsersForm: React.FC<AssignUsersFormProps> = ({ item, itemType, itemT
         }
     };
 
-    // Filter to Lawyers + Paralegals, AND exclude deactivated members.
-    // Deactivated members cannot be assigned new work (their existing
-    // assignments remain intact for audit, but they're not selectable
-    // for new task assignments).
-    const assignableUsers = users.filter(u =>
-        (u.role === UserRole.Lawyer || u.role === UserRole.Paralegal)
-        && !(u as any).deactivatedAt
-    );
+    // Post-polish round (2026-12-16) — THE EMPTY PICKER BUG.
+    // The old filter kept ONLY Lawyer/Paralegal roles, so firms whose
+    // members are Founder/Admin (a very common single/small-firm shape —
+    // the matter list showed their initials CU/UC/CT) opened "Assign
+    // Users" to a blank bar. TaskForm already uses the correct rule:
+    // every firm member EXCEPT client-side and pending/external records.
+    // We match that rule (deactivated members still excluded) so the
+    // picker lists exactly the people the rest of the app considers
+    // assignable staff, on desktop AND mobile (same prop source).
+    const assignableUsers = users
+        .filter(u =>
+            u.role !== UserRole.Client
+            && u.role !== UserRole.Tenant
+            && u.role !== UserRole.Pending
+            && u.role !== UserRole.ExternalCounsel
+            && !(u as any).deactivatedAt
+        )
+        .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+    // Skin-aware, ACCURATE role label for every member role (the old
+    // ternary rendered Admins and Founders as "Paralegal").
+    const roleLabel = (u: User): string => {
+        switch (u.role) {
+            case UserRole.Admin: return isProperty ? 'Portfolio Manager' : 'Admin';
+            case UserRole.Founder: return isProperty ? 'Owner' : 'Founder';
+            case UserRole.Lawyer: return isProperty ? 'Manager' : 'Lawyer';
+            default: return isProperty ? 'Staff' : 'Paralegal';
+        }
+    };
 
     return (
         <form onSubmit={handleSave} className="space-y-3">
@@ -76,7 +96,15 @@ const AssignUsersForm: React.FC<AssignUsersFormProps> = ({ item, itemType, itemT
                 </div>
             )}
             <div className="space-y-2 max-h-60 overflow-y-auto pr-2 border rounded-md p-2 border-slate-200 dark:border-zinc-700">
-                {assignableUsers.map(user => (
+                {assignableUsers.length === 0 ? (
+                    // Honest empty state instead of the silent blank bar.
+                    <div className="py-6 px-3 text-center">
+                        <p className="text-sm font-semibold text-slate-700 dark:text-dim-200">No assignable team members</p>
+                        <p className="text-xs text-slate-500 dark:text-dim-400 mt-1">
+                            Add staff to your firm under Settings {isProperty ? '· User Management' : '· Team'} first — then they will appear here for assignment.
+                        </p>
+                    </div>
+                ) : assignableUsers.map(user => (
                     <label key={user.id} className="flex items-center space-x-3 p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-zinc-800 dark:hover:bg-zinc-700/50 cursor-pointer">
                         <input autoComplete="off" data-lpignore="true" 
                             type="checkbox"
@@ -90,15 +118,23 @@ const AssignUsersForm: React.FC<AssignUsersFormProps> = ({ item, itemType, itemT
                         <div>
                             <span className="text-sm font-semibold text-slate-900 dark:text-dim-200">{user.name}</span>
                             <span className="text-xs text-slate-500 dark:text-dim-400 ml-2">
-                                {user.role === UserRole.Lawyer ? (isProperty ? 'Manager' : 'Lawyer') : (isProperty ? 'Staff' : 'Paralegal')}
+                                {roleLabel(user)}
                             </span>
                         </div>
+                        {assigned.has(user.id) && (
+                            <span className="ml-auto text-2xs font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400">Assigned</span>
+                        )}
                     </label>
                 ))}
             </div>
-            <div className="mt-4 flex justify-end space-x-2">
-                <button type="button" onClick={onClose} className="px-6 py-2 text-sm bg-slate-200 dark:bg-dim-600 rounded-lg font-semibold">Cancel</button>
-                <button type="submit" disabled={isSubmitting} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed">{isSubmitting ? 'Saving…' : 'Save'}</button>
+            <div className="mt-4 flex items-center justify-between space-x-2">
+                <span className="text-xs text-slate-500 dark:text-dim-400">
+                    {assigned.size === 0 ? 'No members selected — saving removes all assignments.' : `${assigned.size} member${assigned.size === 1 ? '' : 's'} assigned`}
+                </span>
+                <div className="flex space-x-2">
+                    <button type="button" onClick={onClose} className="px-6 py-2 text-sm bg-slate-200 dark:bg-dim-600 rounded-lg font-semibold">Cancel</button>
+                    <button type="submit" disabled={isSubmitting} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed">{isSubmitting ? 'Saving…' : 'Save'}</button>
+                </div>
             </div>
         </form>
     );

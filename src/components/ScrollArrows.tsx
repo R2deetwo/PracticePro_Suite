@@ -11,9 +11,15 @@ const ChevronLeftIcon = () => (
 interface ScrollArrowsProps {
     children: React.ReactNode;
     className?: string; // Allow passing alignment classes
+    /** Extra classes for the INNER horizontal scroller. The Matters board
+     *  passes `min-h-0 flex-1` here so the scroller is HEIGHT-BOUNDED — the
+     *  columns inside then own vertical scrolling and the last card in every
+     *  column is reachable (mobile APK vertical-scroll fix). Other callers
+     *  leave it empty and keep the old auto-height behaviour. */
+    innerClassName?: string;
 }
 
-const ScrollArrows: React.FC<ScrollArrowsProps> = ({ children, className = 'items-center' }) => {
+const ScrollArrows: React.FC<ScrollArrowsProps> = ({ children, className = 'items-center', innerClassName = '' }) => {
     const scrollRef = useRef<HTMLDivElement>(null);
     const [canScrollLeft, setCanScrollLeft] = useState(false);
     const [canScrollRight, setCanScrollRight] = useState(false);
@@ -61,7 +67,7 @@ const ScrollArrows: React.FC<ScrollArrowsProps> = ({ children, className = 'item
                 </button>
             )}
 
-            <div ref={scrollRef} className="overflow-x-auto no-scrollbar w-full px-1 scroll-smooth">
+            <div ref={scrollRef} className={`overflow-x-auto no-scrollbar w-full px-1 scroll-smooth ${innerClassName}`}>
                 {children}
             </div>
 

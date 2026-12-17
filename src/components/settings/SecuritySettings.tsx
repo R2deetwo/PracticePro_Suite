@@ -6,11 +6,20 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { biometricAuth } from '../../utils/biometric';
 import { Capacitor } from '@capacitor/core';
 import { useUI } from '../../contexts/UIContext';
+// Z_CLASS.modal — the named tier for the MFA re-auth overlay (UX-18: raw
+// z-[NNNN] literals are banned outside src/overlays/constants.ts).
+import { Z_CLASS } from '../../overlays/constants';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { useMutation } from 'convex/react';
+import { useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
+import { Button, Select, Input } from '../ui';
+import {
+    SESSION_LOCK_TIMEOUT_OPTIONS,
+    useSessionLockSettings,
+    type SessionLockTimeout,
+} from '../../utils/sessionLockSettings';
 
 interface SecuritySettingsProps {
     activities: FirmActivity[];
@@ -198,22 +207,91 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
         });
     };
 
-    const { currentUser } = useAuth();
+    const { currentUser, bearerToken } = useAuth();
     const updateUserSecurity = useMutation(api.myFunctions.updateUserSecurity);
+    const disableOwnMfa = useAction(api.myFunctions.disableOwnMfa);
+
+    // SET-01 (2026-12-10): disabling 2FA re-verifies the password — a hijacked
+    // session can no longer silently drop the second factor. The toggle flips
+    // visually only after the server accepts the proof.
+    const [mfaReauthOpen, setMfaReauthOpen] = useState(false);
+    const [mfaReauthPassword, setMfaReauthPassword] = useState('');
+    const [mfaReauthBusy, setMfaReauthBusy] = useState(false);
 
     const handleToggleMfa = async (newValue: boolean) => {
         if (!currentUser) return;
+        if (!newValue) {
+            setMfaReauthPassword('');
+            setMfaReauthOpen(true);
+            return;
+        }
         try {
-            // Using type assertion for convex IDs dynamically
-            await updateUserSecurity({ userId: currentUser._id as any, isMfaEnabled: newValue });
-            addToast(`Two-Factor Authentication ${newValue ? 'Enabled' : 'Disabled'}.`, { type: 'success' });
+            await updateUserSecurity({ isMfaEnabled: true, userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined) });
+            addToast('Two-Factor Authentication Enabled.', { type: 'success' });
         } catch (e: any) {
             addToast(`Failed to update settings: ${e.message}`, { type: 'error' });
         }
     };
 
+    const handleDisableMfaConfirmed = async () => {
+        setMfaReauthBusy(true);
+        try {
+            const result = await disableOwnMfa({ sessionToken: bearerToken ?? '', password: mfaReauthPassword });
+            if (result?.success) {
+                addToast('Two-Factor Authentication Disabled.', { type: 'success' });
+                setMfaReauthOpen(false);
+            } else {
+                addToast(result?.message || 'Password verification failed — 2FA stays enabled.', { type: 'error' });
+            }
+        } catch (e: any) {
+            addToast(`Failed to disable 2FA: ${e.message}`, { type: 'error' });
+        } finally {
+            setMfaReauthBusy(false);
+        }
+    };
+
     return (
         <div className="space-y-6">
+
+            {/* SET-01: password re-verification before 2FA can be disabled */}
+            {mfaReauthOpen && (
+                <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/50 p-4`} onClick={() => !mfaReauthBusy && setMfaReauthOpen(false)}>
+                    <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-slate-200 dark:border-zinc-700 w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
+                        <h4 className="text-base font-bold text-slate-900 dark:text-white">Verify your password</h4>
+                        <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 mb-3">
+                            Disabling Two-Factor Authentication weakens your account's protection. Re-enter your password to confirm.
+                        </p>
+                        <Input
+                            type="password"
+                            value={mfaReauthPassword}
+                            onChange={(e) => setMfaReauthPassword(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter' && mfaReauthPassword && !mfaReauthBusy) handleDisableMfaConfirmed(); }}
+                            placeholder="Your password"
+                            className="w-full"
+                            autoFocus
+                        />
+                        <div className="flex justify-end gap-2 mt-4">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setMfaReauthOpen(false)}
+                                disabled={mfaReauthBusy}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                onClick={handleDisableMfaConfirmed}
+                                disabled={!mfaReauthPassword || mfaReauthBusy}
+                                loading={mfaReauthBusy}
+                            >
+                                Disable 2FA
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* MULTI-FACTOR AUTHENTICATION */}
             <div className="bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md overflow-hidden p-6">
@@ -236,7 +314,7 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
                             checked={!!currentUser?.isMfaEnabled}
                             onChange={(e) => handleToggleMfa(e.target.checked)}
                         />
-                        <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-dim-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-dim-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-dim-600 peer-checked:bg-indigo-600"></div>
+                        <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-zinc-600 peer-checked:bg-indigo-600"></div>
                     </label>
                 </div>
                 {currentUser?.isMfaEnabled && (
@@ -247,6 +325,10 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
                     </div>
                 )}
             </div>
+
+            {/* SESSION AUTO-LOCK (2026-11-24 owner brief: replace the rigid
+                15-minute lock with user-configurable settings). */}
+            <SessionLockSection />
 
             {/* CONTENT PROTECTION */}
             <ContentProtectionSection />
@@ -382,9 +464,107 @@ const ContentProtectionSection: React.FC = () => {
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                     <input type="checkbox" className="sr-only peer" checked={enabled} onChange={(e) => toggle(e.target.checked)} />
-                    <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-dim-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-dim-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-dim-600 peer-checked:bg-teal-600"></div>
+                    <div className="w-11 h-6 bg-slate-200 dark:bg-zinc-800 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-zinc-900 after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-zinc-600 peer-checked:bg-teal-600"></div>
                 </label>
             </div>
+        </div>
+    );
+};
+
+// ─── Session Auto-Lock Section ────────────────────────────────────────────────
+// The idle lock used to be a hardcoded 15 minutes with no opt-out. This
+// card exposes the policy: a master toggle (Off) plus the timeout choices
+// 1 / 5 / 15 / 30 / 60 minutes or Never. Stored per device (localStorage —
+// the right scope for a lock policy: a phone and a shared chambers desktop
+// legitimately want different timeouts).
+const SessionLockSection: React.FC = () => {
+    const { addToast } = useUI();
+    const [settings, updateSettings] = useSessionLockSettings();
+
+    const setTimeoutChoice = (value: string) => {
+        const t: SessionLockTimeout = value === 'never' ? 'never' : (Number(value) as SessionLockTimeout);
+        updateSettings({ ...settings, timeoutMinutes: t });
+        addToast(
+            t === 'never'
+                ? 'Auto-lock set to Never. Lock manually from your profile menu when you leave your desk.'
+                : `Session will lock after ${t} minute${t === 1 ? '' : 's'} of inactivity.`,
+            { type: 'success' }
+        );
+    };
+
+    const toggleAutoLock = () => {
+        const next = { ...settings, enabled: !settings.enabled };
+        updateSettings(next);
+        addToast(
+            next.enabled
+                ? `Auto-lock on — locks after ${next.timeoutMinutes === 'never' ? 'Never (no timeout)' : `${next.timeoutMinutes} minute${next.timeoutMinutes === 1 ? '' : 's'}`} of inactivity.`
+                : 'Auto-lock off. Lock manually from your profile menu when you leave your desk.',
+            { type: 'info' }
+        );
+    };
+
+    const off = !settings.enabled || settings.timeoutMinutes === 'never';
+
+    return (
+        <div className="bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md overflow-hidden p-6">
+            <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg shrink-0">
+                        <LockClosedIcon className="w-6 h-6 text-primary-600 dark:text-primary-400" />
+                    </div>
+                    <div className="min-w-0">
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Session Auto-Lock</h3>
+                        <p className="text-sm text-slate-500 dark:text-zinc-400">
+                            Lock this app automatically after a period of inactivity on this device.
+                        </p>
+                    </div>
+                </div>
+                {/* Switch built on the Button primitive (role=switch) — no raw
+                    checkbox elements (UI-primitives ratchet). */}
+                <Button
+                    variant="bare"
+                    role="switch"
+                    aria-checked={settings.enabled}
+                    aria-label="Toggle session auto-lock"
+                    onClick={toggleAutoLock}
+                    className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${
+                        settings.enabled ? 'bg-primary-600' : 'bg-slate-200 dark:bg-zinc-700'
+                    }`}
+                >
+                    <span
+                        className={`absolute top-[2px] left-[2px] w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                            settings.enabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                    />
+                </Button>
+            </div>
+
+            <div className="mt-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex-1">
+                    <Select
+                        styleVariant="settings"
+                        aria-label="Inactivity timeout before the session locks"
+                        value={String(settings.timeoutMinutes)}
+                        onChange={(e) => setTimeoutChoice(e.target.value)}
+                        disabled={!settings.enabled}
+                        options={SESSION_LOCK_TIMEOUT_OPTIONS.map((t) => ({
+                            value: String(t),
+                            label: t === 'never' ? 'Never (no auto-lock)' : `${t} minute${t === 1 ? '' : 's'}`,
+                        }))}
+                    />
+                </div>
+                <p className="text-xs text-slate-400 dark:text-zinc-500 sm:max-w-[16rem]">
+                    The countdown pauses while the app is backgrounded and resets on taps, typing and navigation.
+                </p>
+            </div>
+
+            {off && (
+                <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/30 rounded-lg">
+                    <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+                        <strong>Auto-lock is off on this device.</strong> Anyone with access to this browser stays signed in until the token expires. Lock manually from your profile menu when you step away, or pick a timeout above.
+                    </p>
+                </div>
+            )}
         </div>
     );
 };
@@ -478,8 +658,8 @@ const BiometricSection: React.FC<{ currentUser: any }> = ({ currentUser }) => {
         <div className="bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-md overflow-hidden p-6">
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                    <div className="p-2 bg-green-50 dark:bg-green-900/30 rounded-lg">
-                        <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                    <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 text-primary-600 dark:text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M7.864 4.243A7.5 7.5 0 0119.5 10.5c0 2.92-.556 5.709-1.568 8.268M5.742 6.364A7.465 7.465 0 004.5 10.5a7.464 7.464 0 01-1.568 8.268m9.14-9.14a3 3 0 11-4.243 4.243M3 3l18 18" />
                         </svg>
                     </div>
@@ -501,7 +681,7 @@ const BiometricSection: React.FC<{ currentUser: any }> = ({ currentUser }) => {
                     <button
                         onClick={handleRegister}
                         disabled={checking}
-                        className="px-4 py-2 text-sm font-bold text-white bg-green-600 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50"
+                        className="px-4 py-2 text-sm font-bold text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50"
                     >
                         {checking ? 'Enabling...' : 'Enable'}
                     </button>

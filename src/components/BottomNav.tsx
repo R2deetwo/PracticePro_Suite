@@ -10,9 +10,10 @@ import { useUI } from '../contexts/UIContext';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
 import { Z_CLASS } from '../overlays/constants';
+import { VoxUpsellModal } from './quickcapture/VoxUpsellModal';
 import { 
     DashboardIcon, MattersIcon, TasksIcon, CalendarIcon, ContactsIcon,
-    DocumentsIcon, BillingIcon, ReportingIcon, MessagingIcon, ArchiveIcon, HelpIcon, CogIcon, ResearchIcon, OfficeBuildingIcon, LockClosedIcon, ScalesIcon, MicrophoneIcon
+    DocumentsIcon, BillingIcon, ReportingIcon, MessagingIcon, ArchiveIcon, HelpIcon, CogIcon, ResearchIcon, OfficeBuildingIcon, LockClosedIcon, MicrophoneIcon
 } from '../constants';
 
 interface NavItemDef {
@@ -34,23 +35,23 @@ const navItemsList: NavItemDef[] = [
     { view: 'dashboard', text: 'Home', icon: <DashboardIcon />, permission: () => true },
     { view: 'matters', text: 'Matters', icon: <MattersIcon />, permission: () => true },
     { view: 'tasks', text: 'Tasks', icon: <TasksIcon />, permission: () => true },
-    // Quick Capture Mode (owner spec 2026-11-18): phones boot here; this
-    // More-sheet entry is the way BACK from the full office (the boot
-    // redirect runs once per session).
-    { view: 'quickCapture', text: 'Quick Capture', icon: <MicrophoneIcon />, permission: () => true },
+    // Quick Capture Mode: full-screen voice capture. Owner addendum
+    // (2026-11-18): the app boots into the Full Office dashboard for
+    // everyone — this entry (plus the Header mic button and the ALOA
+    // panel's Quick Capture mode) is the explicit way IN.
+    { view: 'quickCapture', text: 'ALOA Vox', icon: <MicrophoneIcon />, permission: () => true },
     { view: 'research', text: 'Research', icon: <ResearchIcon />, permission: () => true },
     { view: 'calendar', text: 'Calendar', icon: <CalendarIcon />, permission: () => true },
     { view: 'contacts', text: 'Contacts', icon: <ContactsIcon />, permission: () => true },
     { view: 'documents', text: 'Documents', icon: <DocumentsIcon />, permission: () => true },
-    // UX-42 (nav parity): Contract Analyzer was desktop-only — mobile users
-    // had no path to it at all. It joins the More sheet gated exactly like
-    // the Sidebar: legal firms only, never locked (MODULE 1 is standard on
-    // every plan per R48).
-    { view: 'analyzer', text: 'Contract Analyzer', icon: <ScalesIcon />, permission: () => true },
+    // 2026-11-22: the standalone Contract Analyzer entry is GONE — it is
+    // now the third tab inside Research (AI Notes / Practice Notes /
+    // Contract Analyzer, owner direction). Mobile users reach it via the
+    // Research tab; the /analyzer route still deep-links correctly.
     { view: 'billing', text: 'Financials', icon: <BillingIcon />, permission: (p) => p.canViewBilling },
     { view: 'reporting', text: 'Analytics', icon: <ReportingIcon />, permission: (p) => p.canViewBilling },
     { view: 'properties', text: 'Properties', icon: <OfficeBuildingIcon />, permission: () => true },
-    { view: 'messaging', text: 'Messages', icon: <MessagingIcon />, permission: (p) => p.canViewMessaging },
+    { view: 'messaging', text: 'Conversations', icon: <MessagingIcon />, permission: (p) => p.canViewMessaging },
     { view: 'archive', text: 'Archive', icon: <ArchiveIcon />, permission: (p) => p.canViewArchive },
     { view: 'help', text: 'Help', icon: <HelpIcon />, permission: () => true },
     { view: 'settings', text: 'Settings', icon: <CogIcon />, permission: () => true },
@@ -99,7 +100,11 @@ const NavItem: React.FC<{
                     </span>
                 )}
             </div>
-            <span className="text-2xs font-medium">{text}</span>
+            {/* whitespace-nowrap (2026-11-28 mobile audit): a nav label must
+                never fold onto two lines on a 360px viewport — "Properties"
+                and "Financials" wrapped and pushed the tab bar taller on
+                narrow devices. */}
+            <span className="text-2xs font-medium whitespace-nowrap">{text}</span>
         </button>
     );
 };
@@ -165,14 +170,26 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
     // visible (matching the desktop's locked-with-upgrade-CTA treatment)
     // but tap opens the upgrade modal, never the view.
     const lockedViews: Partial<Record<View, boolean>> = {
-        // Research Studio: legal firms, Growth+ (Sidebar: locked + upgrade modal)
-        research: !features.canUseResearchStudio,
+        // 2026-11-22: Research is NO LONGER plan-locked — Contract Analyzer
+        // (standard on every plan per R48) and Practice Notes now live as
+        // Research tabs. The AI Notes tab gates ITSELF inside the view
+        // (locked screen + upgrade CTA), so free users keep the analyzer.
         // Financials: property-capable firms never lock (their revenue
         // hub); Vega-only firms lock below Pro (Sidebar: same rule)
         billing: !hasPropertyFeatures && !features.canUseAdvancedBilling,
         // Analytics: Growth+ (Sidebar: locked + upgrade modal)
         reporting: !features.canUseReportGenerator,
+        // VOX (owner spec 2026-11-20; Pro-target since 2026-11-23): voice
+        // capture is Pro+ — the tab stays VISIBLE with a lock badge
+        // (discoverability), and tapping it opens the DEDICATED Vox upgrade
+        // card, not the generic one.
+        quickCapture: !features.canUseVox,
     };
+
+    // ── VOX UPSELL (owner spec 2026-11-20): the dedicated Vox modal —
+    // Growth pre-selected, three Vox-specific value points. Free-tier
+    // taps on the Vox tab land here.
+    const [showVoxUpsell, setShowVoxUpsell] = useState(false);
 
 
     // Apply product-aware labels to nav items (override the static 'Contacts' / 'Matters' labels).
@@ -191,7 +208,11 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         if (item.view === 'matters' && !isLegal) return false;
         if (item.view === 'research' && !isLegal) return false;
         if (item.view === 'documents' && !isLegal) return false;
-        if (item.view === 'analyzer' && !isLegal) return false;
+        // PRODUCT BOUNDARY (Atrium isolation): ALOA Vox (quickCapture) is a
+        // legal-practice surface — the tab never renders in pure Atrium, so
+        // an Atrium firm can never reach the legal capture view (or its
+        // upgrade card) from the mobile bar. Vega/Komplete unchanged.
+        if (item.view === 'quickCapture' && !isLegal) return false;
         if (item.view === 'properties' && !hasPropertyFeatures) return false;
         return item.permission(permissions);
     });
@@ -201,6 +222,12 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         // K-2: locked items open the upgrade modal — the same destination
         // the desktop's lock icon goes to — instead of the view.
         if (lockedViews[view]) {
+            // VOX: the dedicated Vox upgrade card (Growth pre-selected),
+            // not the generic upgrade modal.
+            if (view === 'quickCapture') {
+                setShowVoxUpsell(true);
+                return;
+            }
             openModal('upgradePlan');
             return;
         }
@@ -249,6 +276,10 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         light(); // Haptic feedback
         // K-2: the More sheet honors the same locks as the primary bar.
         if (lockedViews[view]) {
+            if (view === 'quickCapture') {
+                setShowVoxUpsell(true);
+                return;
+            }
             openModal('upgradePlan');
             return;
         }
@@ -331,8 +362,11 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
                                             onClick={(e) => handleMoreItemClick(e, item.view)}
                                             className="active-press flex flex-col items-center gap-2 group relative"
                                         >
-                                            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all shadow-sm ${parentView === item.view ? 'bg-primary-600 text-white shadow-primary-500/30' : 'bg-slate-50 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 group-active:scale-95'}`}>
+                                            <div className={`relative w-14 h-14 rounded-2xl flex items-center justify-center transition-all shadow-sm ${parentView === item.view ? 'bg-primary-600 text-white shadow-primary-500/30' : 'bg-slate-50 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 group-active:scale-95'}`}>
                                                 {React.cloneElement(item.icon, { className: "w-6 h-6" })}
+                                                {lockedViews[item.view] && (
+                                                    <LockClosedIcon className="absolute -top-1 -right-1 w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
+                                                )}
                                             </div>
                                             {count > 0 && (
                                                 <span className="absolute top-0 right-1 flex items-center justify-center min-w-[16px] h-4 px-1 bg-red-600 text-white text-3xs font-bold rounded-full border-2 border-white dark:border-zinc-900 z-10 animate-pulse">
@@ -348,6 +382,9 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
                     </div>
                 </>
             )}
+            {/* VOX UPSELL (owner spec 2026-11-20): Free-tier tap on the Vox
+                tab opens the dedicated Growth upgrade card. */}
+            {showVoxUpsell && <VoxUpsellModal onClose={() => setShowVoxUpsell(false)} />}
         </>
     );
 };

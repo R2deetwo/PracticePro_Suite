@@ -18,6 +18,7 @@ import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useFounderAuth } from '../FounderContexts';
 import NairaSymbol from '../../components/NairaSymbol';
+import Tooltip from '../../components/Tooltip';
 
 const CARD = 'bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm';
 const LABEL = 'text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest';
@@ -103,7 +104,7 @@ export const AnalyticsView: React.FC = () => {
                     </div>
                     {/* Time range selector */}
                     <div className="flex gap-1 bg-slate-100 dark:bg-zinc-800 rounded-lg p-1">
-                        {(['7d', '30d', 'all'] as const).map(r => (
+                        {(/* 2026-11-20: 'All Time' removed — the backend builds a fixed 30-day window, so it was identical to 30 Days */ ['7d', '30d'] as const).map(r => (
                             <button
                                 key={r}
                                 onClick={() => setTimeRange(r)}
@@ -111,7 +112,7 @@ export const AnalyticsView: React.FC = () => {
                                     timeRange === r ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-500 dark:text-zinc-400'
                                 }`}
                             >
-                                {r === '7d' ? '7 Days' : r === '30d' ? '30 Days' : 'All Time'}
+                                {r === '7d' ? '7 Days' : '30 Days'}
                             </button>
                         ))}
                     </div>
@@ -154,16 +155,19 @@ export const AnalyticsView: React.FC = () => {
                                 const isLast7 = i >= filteredGrowth.length - 7;
                                 return (
                                     <div key={i} className="flex-1 flex flex-col items-center justify-end group relative">
-                                        {/* Tooltip on hover */}
-                                        <div className="absolute -top-8 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-800 text-white text-2xs px-2 py-1 rounded whitespace-nowrap z-10">
-                                            {day.count || 0} on {day.date}
-                                        </div>
-                                        <div
-                                            className={`w-full rounded-t transition-all duration-300 ${
-                                                isLast7 ? 'bg-primary-500' : 'bg-primary-300 dark:bg-primary-700'
-                                            } hover:bg-primary-600`}
-                                            style={{ height: `${Math.max(heightPct, 2)}%` }}
-                                        />
+                                        {/* Tooltip on hover — the shared viewport-safe
+                                            primitive (2026-12-01 anti-clipping sweep):
+                                            portal-rendered + measured + clamped, so the
+                                            first/last column labels never clip past the
+                                            card edge. */}
+                                        <Tooltip text={`${day.count || 0} on ${day.date}`}>
+                                            <div
+                                                className={`w-full rounded-t transition-all duration-300 ${
+                                                    isLast7 ? 'bg-primary-500' : 'bg-primary-300 dark:bg-primary-700'
+                                                } hover:bg-primary-600`}
+                                                style={{ height: `${Math.max(heightPct, 2)}%` }}
+                                            />
+                                        </Tooltip>
                                     </div>
                                 );
                             })}

@@ -101,18 +101,33 @@ export const formatDate = (ts: number) => {
 };
 
 // ─── Tab Type ─────────────────────────────────────────────────────────────────
-export type TabId = 'dashboard' | 'notices' | 'ledger' | 'receipts' | 'maintenance' | 'messages' | 'payments' | 'documents' | 'visitors' | 'security' | 'community';
+// 2026-12-16 (owner brief §2): 'directory' — the Residents' Portal Estate
+// Directory (who to contact, and for what, with one-tap call/WhatsApp).
+export type TabId = 'dashboard' | 'notices' | 'directory' | 'ledger' | 'receipts' | 'maintenance' | 'messages' | 'payments' | 'documents' | 'visitors' | 'security' | 'community';
 
 // ─── Tab Error Boundary ────────────────────────────────────────────────────────
 // Catches rendering errors in individual tabs so a broken tab doesn't crash
 // the entire portal. Shows a retry UI with a "Try Again" button.
+// CRASH-FIX (owner report: "Visitors — Something Went Wrong" looping):
+// 1. "Try Again" previously only reset the boundary state, but Convex
+//    useQuery re-THROWS the stored query error during the next render, so
+//    the tab re-crashed instantly. The retry now also bumps a `key` on the
+//    children wrapper, forcing a full remount so queries re-subscribe fresh.
+// 2. VMS entitlement errors thrown by getResidentTokens
+//    (VMS_ADDON_REQUIRED / VMS_NOT_ENABLED / VMS_NOT_AVAILABLE /
+//    VMS_TRIAL_EXPIRED) — the backend comment says "the resident portal maps
+//    the error to its disabled state"; when an `entitlementFallback` is
+//    supplied (the Visitors tab passes one), those errors render the
+//    graceful disabled state instead of the crash screen.
+const VMS_ENTITLEMENT_ERROR_RE = /VMS_ADDON_REQUIRED|VMS_NOT_ENABLED|VMS_NOT_AVAILABLE|VMS_TRIAL_EXPIRED/;
+
 export class TabErrorBoundary extends React.Component<
-  { tabName: string; children: React.ReactNode },
-  { hasError: boolean; error: Error | null }
+  { tabName: string; children: React.ReactNode; entitlementFallback?: React.ReactNode },
+  { hasError: boolean; error: Error | null; retryCount: number }
 > {
   constructor(props: any) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, retryCount: 0 };
   }
 
   static getDerivedStateFromError(error: Error) {
@@ -125,6 +140,11 @@ export class TabErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      // Map VMS entitlement errors to the graceful disabled state (no crash).
+      const message = this.state.error?.message || '';
+      if (this.props.entitlementFallback && VMS_ENTITLEMENT_ERROR_RE.test(message)) {
+        return this.props.entitlementFallback;
+      }
       return (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-900/20 flex items-center justify-center mb-4">
@@ -137,7 +157,7 @@ export class TabErrorBoundary extends React.Component<
             This section encountered an error. Try refreshing, or contact your property manager if the problem persists.
           </p>
           <button
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={() => this.setState(s => ({ hasError: false, error: null, retryCount: (s.retryCount || 0) + 1 }))}
             className="px-5 py-2.5 rounded-lg bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 transition-colors"
           >
             Try Again
@@ -145,6 +165,9 @@ export class TabErrorBoundary extends React.Component<
         </div>
       );
     }
-    return this.props.children;
+    // key={retryCount}: a retry REMOUNTS the subtree so Convex useQuery
+    // subscriptions are rebuilt from scratch instead of re-throwing the
+    // stale stored error.
+    return <React.Fragment key={this.state.retryCount}>{this.props.children}</React.Fragment>;
   }
 }

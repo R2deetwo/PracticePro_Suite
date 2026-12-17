@@ -214,13 +214,18 @@ export const OrganizationsHub: React.FC = () => {
         if (!selectedFirm || !messageTitle.trim() || !messageBody.trim()) return;
         setIsSendingMessage(true);
         try {
-            // Send a targeted broadcast to this firm's product
+            // P0 AUDIT FIX (2026-12-10): the broadcast now carries targetFirmId
+            // so the audience is THIS organization's users only. The old call
+            // passed just targetProduct — every user of that product across
+            // the whole platform received the "Direct Message", while the UI
+            // (and the admin audit line below) claimed a single organization.
             const targetProduct = (selectedFirm.product || 'legal').toLowerCase() === 'unified' ? 'unified' :
                                   (selectedFirm.product || 'legal').toLowerCase() === 'property' ? 'property' : 'legal';
             const result = await convex.action(api.founderMetrics.broadcastNotification, {
                 tokenIdentifier,
                 sessionToken: bearerToken ?? undefined,
                 targetProduct,
+                targetFirmId: selectedFirm.id,
                 channel: 'inapp',
                 theme: 'info',
                 title: messageTitle.trim(),

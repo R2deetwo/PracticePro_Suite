@@ -9,14 +9,43 @@ import { saveAloaSession, loadAloaSession, loadGlobalAloaSession, deriveAloaCont
 export type UrgencyStatus = 'none' | 'important' | 'urgent';
 export type AloaState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking';
 export type AloaModel = 'auto' | 'flash' | 'pro' | 'research';
-export type AloaView = 'chat' | 'quickNote' | 'details' | 'form';
+// ROUND 23 (owner spec §1): the redundant quick-notes pencil MODE is gone —
+// Aloa Vox (the Consultation / Note pane) owns voice capture and notes.
+// 'form' (Edit Note) and 'details' (Note Details) remain for notes opened
+// from the conversation/history.
+export type AloaView = 'chat' | 'details' | 'form';
+
+/**
+ * The panel's top-level mode (owner addendum 2026-11-18: "House Quick
+ * Capture inside the ALOA section"): 'chat' is the main ALOA assistant;
+ * 'capture' renders the Quick Capture voice interface in the same panel —
+ * one unified home for voice, dictation and AI workflows. 'court' renders
+ * the ALOA Court Mode diary (Round 19 — Vega litigation only).
+ */
+export type AloaPanelMode = 'chat' | 'capture' | 'court';
+
+/** Extra panel-open options. matterId is the Court Mode deep-link target
+ *  (the MatterDetailView / EventDetailModal entry points). */
+export interface AloaPanelOpenOptions {
+    matterId?: string;
+}
 
 interface AloaContextType {
     // Standardized naming for visibility
     isPanelOpen: boolean;
     togglePanel: () => void;
     closePanel: () => void;
-    openPanel: () => void;
+    /** Opens the ALOA panel, optionally straight into Quick Capture or
+     *  Court Mode (the Header mic button, the Dashboard card, and the
+     *  MatterDetailView/EventDetailModal Court Mode buttons use this).
+     *  opts.matterId deep-links Court Mode to a specific matter briefing. */
+    openPanel: (mode?: AloaPanelMode, opts?: AloaPanelOpenOptions) => void;
+    /** The mode the panel should start in the next time it opens.
+     *  AloaPanel consumes this on open and manages switching afterwards. */
+    panelInitialMode: AloaPanelMode;
+    /** The matter the panel should open Court Mode on (consumed on open;
+     *  null means land on the diary). */
+    panelInitialMatterId: string | null;
 
     messages: AloaMessage[];
     setMessages: React.Dispatch<React.SetStateAction<AloaMessage[]>>;
@@ -58,8 +87,6 @@ interface AloaContextType {
     setActiveView: (view: AloaView) => void;
     activeNoteId: string | null;
     setActiveNoteId: (id: string | null) => void;
-    quickNoteContent: string;
-    setQuickNoteContent: (content: string) => void;
 
     liveInsights: any[];
     setLiveInsights: React.Dispatch<React.SetStateAction<any[]>>;
@@ -78,6 +105,10 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const { appState } = useDataState();
     // Renamed from isAloaVisible to isPanelOpen to match component expectations
     const [isPanelOpen, setIsPanelOpen] = React.useState(false);
+    // Which top-level mode ('chat' | 'capture' | 'court') the panel opens in.
+    const [panelInitialMode, setPanelInitialMode] = React.useState<AloaPanelMode>('chat');
+    // Court Mode deep-link target (Round 19) — consumed on panel open.
+    const [panelInitialMatterId, setPanelInitialMatterId] = React.useState<string | null>(null);
     const [messages, setMessages] = React.useState<AloaMessage[]>([]);
     const [isLoading, setIsLoading] = React.useState(false);
     const [urgencyStatus, setUrgencyStatus] = React.useState<UrgencyStatus>('none');
@@ -110,7 +141,6 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const [activeConversationId, setActiveConversationId] = React.useState<string | null>(null);
     const [activeView, setActiveView] = React.useState<AloaView>('chat');
     const [activeNoteId, setActiveNoteId] = React.useState<string | null>(null);
-    const [quickNoteContent, setQuickNoteContent] = React.useState('');
     const [liveInsights, setLiveInsights] = React.useState<any[]>([]);
     const [injectedContext, setInjectedContext] = React.useState<AriaChatContext | null>(null);
 
@@ -189,7 +219,12 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setIsPanelOpen(false);
     }, []);
 
-    const openPanel = React.useCallback(() => {
+    const openPanel = React.useCallback((mode?: AloaPanelMode, opts?: AloaPanelOpenOptions) => {
+        if (mode) setPanelInitialMode(mode);
+        else setPanelInitialMode('chat');
+        // The deep-link target only applies to a Court Mode open; any other
+        // open lands on the diary.
+        setPanelInitialMatterId(mode === 'court' ? (opts?.matterId ?? null) : null);
         setIsPanelOpen(true);
     }, []);
 
@@ -282,6 +317,8 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         togglePanel,
         closePanel,
         openPanel,
+        panelInitialMode,
+        panelInitialMatterId,
         messages,
         setMessages,
         isLoading,
@@ -313,8 +350,6 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setActiveView,
         activeNoteId,
         setActiveNoteId,
-        quickNoteContent,
-        setQuickNoteContent,
         liveInsights,
         setLiveInsights,
         setActionResult,

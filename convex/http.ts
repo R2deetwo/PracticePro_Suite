@@ -2,11 +2,15 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { handleChakraWebhook } from "./sentryWebhook";
+// SENTRY EXTERNAL SYNC (standalone plan Phase 1): the external PMS's
+// HMAC-signed push door for unit/resident accessStatus.
+import { handleSentrySyncWebhook } from "./sentryExternalSync";
 import { handlePaystackWebhookImpl } from "./paystack";
 import { decodeUnsubscribeToken } from "./emailBranding";
 import { verifyReplyToken } from "./pushReplyAuth";
 import { resolveUserBySessionToken } from "./sessions";
 import { handleLandingChat } from "./landingChat";
+import { sha256Hex } from "./sha256";
 
 const http = httpRouter();
 
@@ -16,9 +20,24 @@ const http = httpRouter();
 // rate limits + a global daily cap (see convex/landingChat.ts). Owner
 // direction 2026-11-18: the website assistant is a real AI, with the
 // client-side topic catalogue kept as grounding reference + fallback.
+//
+// ROOT-CAUSE FIX (owner report 2026-11-20, "STILL canned answers"): the
+// route was registered POST-ONLY, so Convex's httpRouter answered every
+// CORS PREFLIGHT (OPTIONS) with 404 "No matching routes found" — the
+// handler's OPTIONS branch below was DEAD CODE. Browsers must preflight a
+// cross-origin application/json POST, so EVERY browser visitor's fetch
+// failed before leaving the ground and the panel silently fell back to
+// the canned catalogue, while curl/server-side callers (no preflight)
+// kept "verifying" the endpoint as live. The route is now registered for
+// BOTH methods — the handler branches on request.method.
 http.route({
   path: "/ai/landing-chat",
   method: "POST",
+  handler: handleLandingChat,
+});
+http.route({
+  path: "/ai/landing-chat",
+  method: "OPTIONS",
   handler: handleLandingChat,
 });
 
@@ -27,6 +46,15 @@ http.route({
   path: "/chakra/webhook",
   method: "POST",
   handler: handleChakraWebhook,
+});
+
+// Sentry external sync — the external PMS pushes unit/resident accessStatus.
+// Fail-closed HMAC (X-Sentry-Sync-Signature-256 over the raw body with
+// SENTRY_SYNC_WEBHOOK_SECRET) — the same contract as /chakra/webhook.
+http.route({
+  path: "/sentry/sync",
+  method: "POST",
+  handler: handleSentrySyncWebhook,
 });
 
 // Paystack webhook — receives payment confirmation events.
@@ -64,10 +92,11 @@ http.route({
   }),
 });
 
-http.route({
-  path: "/ai/stream",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
+// /ai/stream — same preflight fix as /ai/landing-chat above: the handler's
+// OPTIONS branch was dead code on a POST-only route, so browser callers
+// (the viaServerProxy AI mode) could never pass preflight. Handler
+// extracted to a const so it can serve both method registrations.
+const handleAiStream = httpAction(async (ctx, request) => {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         headers: {
@@ -116,7 +145,25 @@ http.route({
         );
       }
     }
-    const { model, contents, systemInstruction, apiKey: providedApiKey } = await request.json();
+    // 2026-11-20 (owner: "ALOA still fails to deliver the response after
+    // thinking"): the route previously rebuilt the Gemini body with ONLY
+    // contents + systemInstruction — tools, generationConfig and
+    // safetySettings sent by the client were DISCARDED. Consequences:
+    //  - no BLOCK_NONE safety thresholds → substantive legal questions
+    //    (divorce petitions, family-law intake) hit Google's DEFAULT
+    //    filters and came back as EMPTY candidates (promptFeedback
+    //    .blockReason / finishReason SAFETY / RECITATION) — the client
+    //    saw "thinking" end with no text and rendered nothing;
+    //  - no thinking budget / token config → thinking models could burn
+    //    the whole output on reasoning and return no answer text;
+    //  - no tools → tool-capable turns degraded on the proxy path.
+    // The route now forwards all three fields, defaulting safetySettings
+    // to BLOCK_NONE (matching the direct path) when the client omits them.
+    const {
+        model, contents, systemInstruction,
+        tools, generationConfig, safetySettings,
+        apiKey: providedApiKey,
+    } = await request.json();
     // CRO AUDIT FIX (Track D — D5): removed hard-coded fallback Gemini API key.
     // Hard-coding API keys in source is a security issue — anyone with repo
     // access can extract and abuse the key. Now requires one of:
@@ -163,7 +210,24 @@ http.route({
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
 
     const body: any = { contents };
-    if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
+    if (systemInstruction) body.systemInstruction = typeof systemInstruction === "string"
+        ? { parts: [{ text: systemInstruction }] }
+        : systemInstruction;
+    if (tools) body.tools = tools;
+    if (generationConfig) body.generationConfig = generationConfig;
+    // Safety parity with the direct path: BLOCK_NONE unless the caller
+    // explicitly asks for something else. Legal intake questions about
+    // divorce, abuse or crime are PROFESSIONAL queries — default filters
+    // must not eat them into empty responses.
+    body.safetySettings = Array.isArray(safetySettings) && safetySettings.length
+        ? safetySettings
+        : [
+            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+            { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+            { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
+            { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_NONE" },
+          ];
 
     const response = await fetch(url, {
       method: "POST",
@@ -186,7 +250,17 @@ http.route({
         "Access-Control-Allow-Origin": "*",
       }
     });
-  }),
+});
+
+http.route({
+  path: "/ai/stream",
+  method: "POST",
+  handler: handleAiStream,
+});
+http.route({
+  path: "/ai/stream",
+  method: "OPTIONS",
+  handler: handleAiStream,
 });
 
 // ─── AUTOMATED EMAIL UNSUBSCRIBE ────────────────────────────────────────────
@@ -245,10 +319,10 @@ export default http;
 // ─── Agent Inspection API ────────────────────────────────────────────────────
 // Secure endpoint for automated AI agents to audit the app's data layer.
 // Gated by AGENT_INSPECT_SECRET env var — returns 403 without it.
-http.route({
-  path: "/api/agent/inspect",
-  method: "GET",
-  handler: httpAction(async (ctx, request) => {
+// Same preflight fix as /ai/landing-chat: GET-only registration left this
+// handler's OPTIONS branch dead (browsers preflight the custom
+// x-agent-inspect-key header). Extracted to a const for both methods.
+const handleAgentInspect = httpAction(async (ctx, request) => {
     // CORS
     if (request.method === "OPTIONS") {
       return new Response(null, {
@@ -374,7 +448,17 @@ http.route({
         "Access-Control-Allow-Origin": "*",
       },
     });
-  }),
+});
+
+http.route({
+  path: "/api/agent/inspect",
+  method: "GET",
+  handler: handleAgentInspect,
+});
+http.route({
+  path: "/api/agent/inspect",
+  method: "OPTIONS",
+  handler: handleAgentInspect,
 });
 
 // ─── Observability Drill API (R17) ───────────────────────────────────────────
@@ -435,10 +519,9 @@ http.route({
 // mutation it unlocks re-checks conversation membership.
 //
 // Payload: { replyToken: string, conversationId: string, text: string }
-http.route({
-  path: "/api/push-reply",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
+// Same preflight fix: POST-only registration left the handler's OPTIONS
+// branch dead. Extracted to a const for both methods.
+const handlePushReply = httpAction(async (ctx, request) => {
     // Preflight for the (unlikely) browser-based caller.
     if (request.method === "OPTIONS") {
       return new Response(null, {
@@ -500,5 +583,65 @@ http.route({
         "Access-Control-Allow-Origin": "*",
       },
     });
-  }),
+});
+
+http.route({
+  path: "/api/push-reply",
+  method: "POST",
+  handler: handlePushReply,
+});
+http.route({
+  path: "/api/push-reply",
+  method: "OPTIONS",
+  handler: handlePushReply,
+});
+
+// ─── ROUND 55 (owner spec Chunk 5.2): the authorized file-download proxy ──
+// GET /api/file/<one-time-token> — the app-origin download endpoint. The
+// token is issued ONLY by the authed getSecureFileLink mutation (firm-
+// verified, per-file ownership enforced); this handler redeems the token
+// (single-use, 5-minute expiry, SHA-256-hashed at rest) and STREAMS the
+// stored file back with a CLEAN Content-Disposition filename — the
+// browser's download never shows the raw Convex deployment/storage origin.
+const handleSecureFileDownload = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const parts = url.pathname.split("/").filter(Boolean); // ["api", "file", "<token>"]
+  const token = parts.length === 3 && parts[1] === "file" ? parts[2] : "";
+  if (!token || token.length < 24 || token.length > 128) {
+    return new Response("Not found", { status: 404 });
+  }
+  const tokenHash = sha256Hex(token);
+  // httpActions have no ctx.db — redemption runs through the internal
+  // mutation (validates expiry, burns the link, returns the storage id).
+  const link = await ctx
+    .runMutation(internal.myFunctions.redeemSecureFileLink, { tokenHash })
+    .catch(() => null);
+  // Unknown, redeemed, or expired tokens are ALL a flat 404 — no oracle.
+  if (!link || !link.storageId) {
+    return new Response("Not found", { status: 404 });
+  }
+
+  const storageUrl: string | null = await ctx.storage.getUrl(link.storageId);
+  if (!storageUrl) return new Response("Not found", { status: 404 });
+  const upstream = await fetch(storageUrl);
+  if (!upstream.ok || !upstream.body) {
+    return new Response("Not found", { status: 404 });
+  }
+  // Clean filename: strip any path components and quotes; keep the
+  // original extension the document was uploaded with.
+  const rawName = String((link as any).fileName || "document");
+  const safeName = rawName.replace(/[/\\]/g, "-").replace(/["\r\n]/g, "").slice(0, 180) || "document";
+  const headers = new Headers();
+  headers.set("Content-Type", upstream.headers.get("content-type") || (link as any).contentType || "application/octet-stream");
+  headers.set("Content-Disposition", `attachment; filename="${safeName}"`);
+  headers.set("Cache-Control", "private, no-store");
+  const length = upstream.headers.get("content-length");
+  if (length) headers.set("Content-Length", length);
+  return new Response(upstream.body, { status: 200, headers });
+});
+
+http.route({
+  path: "/api/file/:token",
+  method: "GET",
+  handler: handleSecureFileDownload,
 });

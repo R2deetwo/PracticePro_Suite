@@ -87,6 +87,9 @@ export function resolveInvoiceMoney(
   const taxApplicable = explicitApplicable ?? (legacyTaxHint !== undefined && legacyTaxHint > 0);
 
   const explicitRate = asNumber(data.taxRate);
+  if (taxApplicable && explicitRate === undefined && typeof taxSettings?.vatRate !== "number") {
+    throw new Error("Cannot apply VAT without an explicitly configured rate. Add a sourced, reviewed rule in Financials → Tax & Compliance.");
+  }
   const ratePct = taxApplicable
     ? normalizeTaxRate(explicitRate ?? taxSettings?.vatRate, vatPct)
     : 0;
@@ -95,6 +98,9 @@ export function resolveInvoiceMoney(
   const legacyWhtHint = asNumber(data.withholdingAmount);
   const whtApplicable = whtExplicitApplicable ?? (legacyWhtHint !== undefined && legacyWhtHint > 0);
   const whtExplicitRate = asNumber(data.withholdingRate);
+  if (whtApplicable && whtExplicitRate === undefined && typeof taxSettings?.whtRate !== "number") {
+    throw new Error("Cannot apply withholding without an explicitly configured rate. Add a sourced, reviewed rule in Financials → Tax & Compliance.");
+  }
   const whtRatePct = whtApplicable
     ? normalizeTaxRate(whtExplicitRate ?? taxSettings?.whtRate, whtPct)
     : 0;

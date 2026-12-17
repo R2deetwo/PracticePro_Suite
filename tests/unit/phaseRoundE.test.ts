@@ -76,10 +76,18 @@ describe('UX-37 — one receipt document contract', () => {
 
 describe('UX-23 — one upload flow with an explicit category', () => {
     it('every upload entry point routes through the batch uploader', () => {
+        // Round 39: the vault's upload affordance moved into the file
+        // manager's "+ New → Upload File" — it hands the picked files
+        // (plus the folder context) to DocumentList.handleUploadFiles, which
+        // still routes EVERYTHING through the ONE batch uploader modal.
         const dl = src('src/components/DocumentList.tsx');
-        expect(dl).toContain("onClick={() => openModal('batchUpload')}");
-        expect(dl).toContain("onAction={searchTerm ? undefined : () => openModal('batchUpload')}");
+        expect(dl).toContain("openModal('batchUpload', null, {");
+        expect(dl).toContain('files,');
         expect(dl).not.toContain("openModal('newDocument')");
+
+        const fm = src('src/components/documents/DocumentsFileManager.tsx');
+        expect(fm).toContain('onUploadFiles(Array.from(files), { matterId, categoryId });');
+        expect(fm).not.toContain("openModal('newDocument'");
 
         const cp = src('src/components/CommandPalette.tsx');
         expect(cp).toContain("action: () => openModal('batchUpload') }");

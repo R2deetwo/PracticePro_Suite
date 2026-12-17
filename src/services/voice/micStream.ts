@@ -37,6 +37,7 @@
 const IDLE_RELEASE_MS = 15_000;
 
 let shared: MediaStream | null = null;
+let sharedWhisper = false; // constraints mode the shared stream was opened with
 let refCount = 0;
 let inFlight: Promise<MediaStream> | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -65,10 +66,24 @@ function cancelIdleRelease(): void {
  * to actually release the native device. Only transient open failures
  * (NotReadableError / AbortError / unknown) are retried — permission and
  * "no device" errors must surface at once.
+ *
+ * WHISPER MODE (owner spec 2026-11-19, Part 2 §5): quiet speech — a
+ * whispered note from a court gallery or shared library — is treated as
+ * noise by the browser's noise suppressor and gets gated. Whisper mode
+ * turns noiseSuppression and echoCancellation OFF and keeps autoGainControl
+ * ON, so faint breathy speech is captured cleanly while steady room hum
+ * still sits under the (normalized) capture floor. The same retry ladder
+ * applies; the plain `audio: true` fallback is whisper-friendly anyway.
  */
-async function openWithRetry(): Promise<MediaStream> {
+function constraintsFor(whisper: boolean): MediaStreamConstraints {
+  return whisper
+    ? { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }
+    : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+}
+
+async function openWithRetry(whisper: boolean): Promise<MediaStream> {
   const attempts: MediaStreamConstraints[] = [
-    { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } },
+    constraintsFor(whisper),
     { audio: true },
     { audio: true },
     { audio: true },
@@ -101,16 +116,27 @@ async function openWithRetry(): Promise<MediaStream> {
  * Acquire the shared microphone stream. Safe to call concurrently and
  * repeatedly; the mic is only opened once. Rejects (without side effects
  * on the refcount) if the open ultimately fails.
+ *
+ * `opts.whisper` switches the capture constraints to whisper-friendly
+ * (NS/AEC off, AGC on). When the shared stream was opened in the OTHER
+ * mode it is force-released first so the new mode takes effect.
  */
-export async function acquireMicStream(): Promise<MediaStream> {
+export async function acquireMicStream(opts?: { whisper?: boolean }): Promise<MediaStream> {
+  const whisper = !!opts?.whisper;
   if (shared && isLive(shared)) {
-    refCount++;
-    cancelIdleRelease();
-    return shared;
+    if (sharedWhisper !== whisper) {
+      // Mode switch (Whisper Mode toggled): drop the warm stream so the
+      // next open applies the right constraints.
+      forceRelease();
+    } else {
+      refCount++;
+      cancelIdleRelease();
+      return shared;
+    }
   }
   const pending = (inFlight ??= (async () => {
     try {
-      const stream = await openWithRetry();
+      const stream = await openWithRetry(whisper);
       // The user may have backgrounded the app while the (slow) first
       // open + permission dialog was in flight — don't resurrect a live
       // mic into a backgrounded app.
@@ -122,6 +148,7 @@ export async function acquireMicStream(): Promise<MediaStream> {
         );
       }
       shared = stream;
+      sharedWhisper = whisper;
       return stream;
     } finally {
       inFlight = null;
@@ -160,6 +187,29 @@ export function isMicStreamWarm(): boolean {
   return isLive(shared);
 }
 
+// ─── PHASE V (ALOA audit §154, 2026-12-17): HOLD-ON-HIDE ────────────────────
+// The audit's conflict: the global visibilitychange → forceRelease() fired
+// at the SAME instant a recording consumer tried to auto-pause on hide, so
+// resume came back on ENDED tracks and the capture died. A consumer that
+// manages its own hidden-state (pause the recorder, keep the capture alive
+// for resume — a court session into a locked phone is the core case) may
+// register a hold: while ANY hold is set, the hidden-tab release is
+// SKIPPED and the consumer's own pause governs. pagehide still always
+// releases — the page is going away, and the offline queue's segments are
+// the recovery path.
+const micHoldOnHide = new Set<string>();
+
+/** Register/unregister a hold-on-hide claim (idempotent per consumer id). */
+export function holdMicOnHide(consumerId: string, hold: boolean): void {
+  if (hold) micHoldOnHide.add(consumerId);
+  else micHoldOnHide.delete(consumerId);
+  // Releasing the last hold while hidden releases at once — the privacy
+  // posture never depends on the consumer unmounting at a lucky moment.
+  if (!hold && micHoldOnHide.size === 0 && typeof document !== 'undefined' && document.hidden) {
+    forceRelease();
+  }
+}
+
 // ─── Lifecycle wiring (once per page) ──────────────────────────────────────
 function forceRelease(): void {
   cancelIdleRelease();
@@ -173,7 +223,12 @@ function forceRelease(): void {
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' || document.hidden) {
-      forceRelease();
+      // PHASE V (audit §154): a recording consumer with a live hold is
+      // PAUSING on this same event — its pause owns the transition and
+      // the mic stays warm for the resume. No hold → privacy release.
+      if (micHoldOnHide.size === 0) {
+        forceRelease();
+      }
     }
   });
   window.addEventListener('pagehide', forceRelease);

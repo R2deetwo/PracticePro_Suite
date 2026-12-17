@@ -10,7 +10,10 @@ tool-results/
 
 # Local test/audit artifacts (Playwright screenshots, modal smoke runs).
 # Untracked 2026-09-14 — they were committed despite never being referenced.
+# audit-shots/ + test-results/ removed outright 2026-12-03 (repo doc cleanup).
 audit-results/
+audit-shots/
+test-results/
 
 # ─── Android signing keys ──────────────────────────────────────────────────
 # release.keystore must NEVER be committed (Play Store signing, secrets-based,

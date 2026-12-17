@@ -108,6 +108,41 @@
   /* Emerald — Atrium accent (emerald-600, deeper than 500). */
   --color-emerald: #059669;
 
+  /* ===== Stitch reference tokens (Documents workspace redesign, R92) =======
+     MERGED from the external Stitch spec as ADDITIVE variables only — every
+     existing PracticePro token above (and the .app-skin-* ramps below) keeps
+     its value, so light/dark behavior and brand identity are untouched. The
+     Documents workspace consumes the rhythm tokens below: 36px control
+     height (h-9), hairline dividers, py-4 folder-row rhythm, tabular-nums
+     mono suit pills, warm amber (#D97706 = --color-amber) matter folders,
+     emerald (#10B981) live/status accents. */
+  --stitch-control-h: 36px;          /* pill buttons, search inputs, icon buttons */
+  --stitch-row-y: 20px;              /* folder-row vertical rhythm (py-4 total 40px) */
+  --stitch-section: 32px;            /* major vertical section separation */
+  --stitch-pad-xs: 4px;
+  --stitch-pad-sm: 8px;
+  --stitch-pad-md: 12px;
+  --stitch-pad-lg: 16px;
+  --stitch-pad-xl: 24px;
+  --stitch-pad-2xl: 32px;
+  --stitch-radius-sm: 6px;
+  --stitch-radius: 8px;
+  --stitch-radius-md: 12px;
+  --stitch-radius-lg: 16px;
+  --stitch-radius-xl: 24px;
+  --stitch-status-online: #10B981;   /* emerald live/ready status dots */
+  --stitch-folder-amber: #D97706;    /* warm amber matter-folder accent */
+  /* Motion (crisp, understated — hover states settle in 120ms ease-out). */
+  --stitch-duration-state-change: 120ms;
+  --stitch-duration-surface-enter: 200ms;
+  --stitch-ease-state-change: ease-out;
+  --stitch-ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  /* Typeface candidates from the Stitch spec, exposed for future adoption —
+     the app keeps its existing font stacks until a swap is approved. */
+  --stitch-font-display: 'Mulish', sans-serif;
+  --stitch-font-body: 'Radio Canada Big', sans-serif;
+  --stitch-font-mono: 'Spline Sans Mono', monospace;
+
   /* ===== Vega product-page tokens (R60 "the light enterprise navy") =============
    Owner direction (R56 rebrand + R60): /vega is a clean, modern, LIGHT,
    enterprise-grade page; the executive navy #1E3A8A/#1E40AF carries the
@@ -152,7 +187,17 @@
      exhibits use it verbatim so the demo drafts are super accurate. */
   --font-vega-document: 'Times New Roman', Times, Georgia, serif;
 
-  /* ===== Atrium product-page tokens ("The Well-Kept Estate") ========== */
+  /* ===== Atrium product-page tokens ("The Well-Kept Estate") ==========
+     BRAND HIERARCHY (Unified Pass 2026-12-15, documented without changing
+     any active hex): Atrium pairs a WARM AMBER-ORANGE logo mark (the
+     #EAB308 tile below; the wider mark family reads amber #F59E0B /
+     #D97706) with EMERALD-GREEN in-app UI highlights (#059669 above, the
+     PracticePro parent register). This is deliberate: the amber tile is
+     Atrium's OWN identity at logo/favicon scale, while buttons and active
+     accents inside the workspace intentionally wear the parent's emerald
+     so the whole suite reads as one PracticePro family at UI scale.
+     Do not repaint either register — the logo is amber, the UI is emerald.
+     ====================================================================== */
   --color-atrium-emerald: 5 150 105;    /* #059669 — Atrium's accent       */
   /* R23 mark grounds — lit corner → deep corner, like the vega seal. */
   --color-atrium-jade: 12 122 87;       /* #0C7A57 — the tile's lit corner */
@@ -236,7 +281,27 @@
   --color-white: 255 255 255;
   --color-black: 0 0 0;
 
-  /* Primary (Green) — Brand color, matches favicon (#16A34A = green-600)
+  /* Primary (Green) — THE PracticePro corporate brand colour, restored
+     2026-11-22 (owner: "blue is not the brand color for Practice Pro,
+     it's the green… revert it back to how it was"). #16A34A = the
+     favicon green, the colour of the hub's "P" mark, Talk to Us, nav
+     pills, footer links and every unscoped surface (the marketing sites,
+     login, logged-out modals).
+     BRAND HIERARCHY (Unified Pass 2026-12-15, documented without changing
+     any active hex): PracticePro (parent) = this emerald green #16A34A;
+     Vega = royal/navy blue #1E3A8A-#2563EB (the Seal — see the .vega
+     tokens above; Vega's UI accents are the app-skin blue below);
+     Atrium = amber-orange logo + emerald UI (see the Atrium tokens
+     above); Komplete = amber + royal blue in its icon mark ONLY (the
+     Twin Coins, carried as resolved hex in public/brand/komplete/
+     favicon.svg + ProductMarks.tsx — those coin values never enter this
+     shared token file by the R60 pin).
+     The 2026-11-20 "uniform Vega blue" directive is an APP accent, not a
+     corporate one: it lives ONLY inside the app container via the
+     .app-skin-vega / .app-skin-komplete scopes (Vega + Komplete = blue,
+     Atrium = jade). f98bab2e briefly repainted :root itself blue, which
+     leaked the product accent onto the company brand — this is the
+     revert, with the blue re-scoped where it belongs.
      IMPORTANT: This MUST be defined in :root so the landing page (which has
      no theme class applied) still gets a primary color. Without this,
      text-primary-500 resolves to rgb( / 1) which is INVALID CSS and the
@@ -246,7 +311,7 @@
   --color-primary-200: 187 247 208;
   --color-primary-300: 134 239 172;
   --color-primary-400: 74 222 128;
-  --color-primary-500: 22 163 74;    /* #16A34A — favicon green */
+  --color-primary-500: 22 163 74;    /* #16A34A — favicon green, the PracticePro brand */
   --color-primary-600: 21 128 61;    /* darker for hover/active */
   --color-primary-700: 20 83 45;
   --color-primary-800: 22 101 52;
@@ -347,22 +412,56 @@
  * product + the user's locked preference (Settings → Display →
  * Appearance) — never per-view. Applies when the resolved accent is
  * 'vega': a pure Vega firm on auto (every route), or any user who locks
- * the Vega palette. Komplete resolves to NO class — the :root green is
- * the komplete register — so its default path is byte-identical. */
+ * the Vega palette.
+ * 2026-11-20: the vega register and the komplete register are the SAME
+ * VEGA BLUE (#1D4ED8 / #1E3A8A) — owner directive: "we should use the
+ * blue accent for Vega and Complete... let's have a uniform colour
+ * for Complete, which is that blue colour."
+ * 2026-11-22: the blue is now APP-SCOPED ONLY. :root went back to the
+ * corporate PracticePro green (owner: the hub's P and Talk to Us must
+ * stay green), so Komplete no longer inherits its register from :root —
+ * it carries its own identical blue ramp via .app-skin-komplete below. */
 .app-skin-vega {
-  --color-primary-50:  238 242 255;
-  --color-primary-100: 224 231 255;
-  --color-primary-200: 199 210 254;
-  --color-primary-300: 165 180 252;
-  --color-primary-400: 99 102 241;   /* #6366F1 — the vibrant indigo, interactive end */
-  --color-primary-500: 30 58 138;    /* #1E3A8A — the executive navy, THE accent */
-  --color-primary-600: 27 52 126;    /* darker navy for hover/active */
-  --color-primary-700: 23 44 108;
-  --color-primary-800: 20 37 90;
-  --color-primary-900: 16 30 74;
-  --color-primary-950: 9 17 44;
-  --primary-accent: 30, 58, 138;     /* match primary-500 */
-  --primary-light:  224, 231, 255;   /* match primary-100 */
+  --color-primary-50:  239 246 255;
+  --color-primary-100: 219 234 254;
+  --color-primary-200: 191 219 254;
+  --color-primary-300: 147 197 253;
+  --color-primary-400: 96 165 250;
+  --color-primary-500: 30 78 216;    /* #1D4ED8 — THE Vega blue (the app register, NOT :root) */
+  --color-primary-600: 30 78 216;
+  --color-primary-700: 30 58 138;    /* #1E3A8A — deep blue for hover/active */
+  --color-primary-800: 30 58 138;
+  --color-primary-900: 23 37 84;
+  --color-primary-950: 23 37 84;
+  --primary-accent: 30, 78, 216;     /* match primary-500 */
+  --primary-light:  219, 234, 254;   /* match primary-100 */
+}
+
+/* 2026-11-22 — THE KOMPLETE APP SKIN. Same Vega blue as .app-skin-vega
+ * (the 2026-11-20 uniform-accent directive: Vega and Komplete share ONE
+ * blue register INSIDE the app). Before the green restore, Komplete
+ * resolved to NO class because the :root ramp itself was blue — but that
+ * repainted the corporate hub (the PracticePro "P", Talk to Us, footer)
+ * blue too, which is not the brand. :root is the corporate green again,
+ * so Komplete firms scope the blue explicitly via this class on the app
+ * container. AccentThemeContext AUTH-GATES the class — the app container
+ * also wraps the logged-out marketing sites and login, and with no
+ * signed-in user there is no workspace to brand: those surfaces fall
+ * back to the corporate green :root register. */
+.app-skin-komplete {
+  --color-primary-50:  239 246 255;
+  --color-primary-100: 219 234 254;
+  --color-primary-200: 191 219 254;
+  --color-primary-300: 147 197 253;
+  --color-primary-400: 96 165 250;
+  --color-primary-500: 30 78 216;    /* #1D4ED8 — THE Vega blue (uniform with .app-skin-vega) */
+  --color-primary-600: 30 78 216;
+  --color-primary-700: 30 58 138;    /* #1E3A8A — deep blue for hover/active */
+  --color-primary-800: 30 58 138;
+  --color-primary-900: 23 37 84;
+  --color-primary-950: 23 37 84;
+  --primary-accent: 30, 78, 216;     /* match primary-500 */
+  --primary-light:  219, 234, 254;   /* match primary-100 */
 }
 
 /* R52 — THE ATRIUM ESTATE SKIN. The property register of the /atrium
@@ -455,6 +554,32 @@ body {
   --color-dim-800: 244, 244, 245;
   --color-dim-900: 250, 250, 250;
   --color-dim-950: 250, 250, 250;
+}
+
+/* ─── R48 (owner spec 2026-12-03): ALOA drawer dark-mode semantic tokens ──
+ * The P4 semantic tokens (text-strong/body/muted/subtle, bg-surface(-2),
+ * border-hairline/edge) alias LIGHT slate values and are NOT flipped in
+ * `.dark` — inside the ALOA drawer they rendered dark-on-dark text (the
+ * matter summary title, the month navigation label, the selected-date
+ * event-card titles) and bright slate-100 boxes ("No next date recorded.",
+ * the CHECK DATES selected-day agenda).
+ * Scope: the ALOA drawer container ONLY (`aloa-drawer` sits on AloaPanel's
+ * root div, which mounts every pane — Ask, Vox, Court) — the same
+ * Stage-3 scope-class pattern `.app-skin-vega` uses: a closer variable
+ * ancestor than html/:root for every element inside the drawer, so the
+ * tokens resolve to the zinc dark ramp there while the rest of the app
+ * keeps its own migration path. Explicit `dark:*` utilities on an element
+ * still win (they generate later in the sheet than the var reference),
+ * so already-dark-paired components are untouched. */
+.dark .aloa-drawer {
+  --text-strong:   var(--color-zinc-100);  /* matter titles, month label, card headings */
+  --text-body:     var(--color-zinc-300);  /* suit no., court lines, responsible counsel */
+  --text-muted:    var(--color-zinc-400);
+  --text-subtle:   var(--color-zinc-400);  /* timestamps, category subtitles */
+  --bg-surface:    var(--color-zinc-950);
+  --bg-surface-2:  var(--color-zinc-800);  /* the agenda/empty-state cards: dark elevated, never bright */
+  --border-subtle: var(--color-zinc-700);
+  --border-strong: var(--color-zinc-600);
 }
 
 /* ===== Midnight Royal (deep navy) ===== */
@@ -933,6 +1058,47 @@ select,
   -webkit-user-select: text !important;
 }
 
+/* PDF.js renders selectable text above the canvas in full-screen previews. */
+.pdfjs-text-layer {
+  --min-font-size: 1;
+  --min-font-size-inv: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  transform-origin: 0 0;
+  z-index: 1;
+  cursor: text;
+}
+
+.pdfjs-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdfjs-text-layer > :not(.markedContent),
+.pdfjs-text-layer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdfjs-text-layer .markedContent {
+  display: contents;
+}
+
+.pdfjs-text-layer ::selection {
+  background: rgb(0 100 255 / 25%);
+}
+
 
 /* Global Font Scaling — TASK: Fixed to prevent layout breakage.
  * Instead of changing the root font-size (which scales ALL rem-based
@@ -1098,6 +1264,16 @@ html.font-size-lg .line-clamp-2 {
   animation: fadeIn 0.3s ease-out forwards;
 }
 
+/* 2026-12-12 (the walkthrough strobe fix): the keyed stage/exhibit
+ * cross-fades ride .animate-fade-in; under reduced motion they resolve
+ * instantly (fadeIn is opacity-only, so animation:none renders the
+ * element at its resting state). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in {
+    animation: none;
+  }
+}
+
 .animate-slide-up {
   animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -1260,31 +1436,85 @@ html.font-size-lg .line-clamp-2 {
  */
 
 /* Safe area insets — handles notches, status bars, and bottom gestures.
- * Applied via .pb-safe, .pt-safe, .px-safe utility classes. */
+ * Applied via .pb-safe, .pt-safe, .px-safe utility classes.
+ *
+ * ═══ OWNERSHIP RULE — one owner per surface (APK layout program 2026-11-29)
+ *   1. IN-FLOW VIEWS: the app shell (App.tsx root) owns the TOP inset —
+ *      its `pt-safe` is the only top padding above the Header. Views and
+ *      view headers must NOT add their own top safe padding.
+ *   2. FIXED OVERLAYS (ALOA panel, full-screen viewers, lock screen,
+ *      Quick Capture / Vox shell): own BOTH their top and bottom inset
+ *      (`pt-safe` / `pb-safe`). Fixed elements are viewport-relative —
+ *      the shell's padding cannot reach them, and they must not sit
+ *      under the status bar or the gesture bar.
+ *   3. THE BOTTOM of in-flow views: BottomNav's height + its `pb-safe`
+ *      is the only bottom reserve; views must not add a second pb-
+ *      for the nav.
+ *   4. EVERY inset flows through the variables below — never raw
+ *      env(safe-area-inset-*) (WebView < 140 resolves it to 0; the
+ *      tests/unit/noRawSafeArea.test.ts lint bans it in aloa/,
+ *      quickcapture/ and PdfViewer.tsx) and never raw --native-safe-*
+ *      (the JS guard clamps them, but the max() floor is the consumer
+ *      contract).
+ *
+ * SOURCES: env(safe-area-inset-*) where the WebView supports it
+ * (Chromium >= 140), and MainActivity's bridge (--native-safe-top/bottom
+ * = real system-bar insets in CSS px, density-divided) always. max()
+ * takes whichever source reports correctly — one inset, never two.
+ * Plain browsers: both resolve to 0 → no padding (desktop unaffected). */
 :root {
-  --safe-area-top: env(safe-area-inset-top, 0px);
-  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-safe-bottom, 0px));
+  /* legacy aliases — the old names keep working everywhere */
+  --safe-area-top: var(--safe-top);
+  --safe-area-bottom: var(--safe-bottom);
   --safe-area-left: env(safe-area-inset-left, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
+  /* JS-published visualViewport height (src/utils/appHeight.ts) — the
+     h-app fallback for engines without dvh, and the keyboard-open height. */
+  --app-height: 100vh;
+}
+
+/* h-app — full app-column height: 100dvh where supported, else the
+   JS-published --app-height (visualViewport tracks the keyboard). */
+.h-app {
+  height: var(--app-height, 100vh);
+}
+@supports (height: 100dvh) {
+  .h-app {
+    height: 100dvh;
+  }
 }
 
 /* Padding utilities that respect safe areas */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--safe-area-bottom);
+}
+/* FULL-SCREEN OVERLAY VARIANT (Unified Builder Pass Chunk 3, 2026-12-15):
+   Global Search + other mobile full-screen overlays need GUARANTEED
+   clearance below the Android status bar — even when the WebView reports
+   0 for env(safe-area-inset-top) AND the native bridge is silent (plain
+   mobile browsers), a 16px floor keeps the search header/input clear of
+   the signal/wifi/battery row. Flows through the pipeline vars (never
+   raw env()) per the inset-architecture lint; overlays are mobile-only,
+   so the floor never adds a desktop gap. */
+.pt-safe-overlay {
+  padding-top: max(var(--safe-top), 16px);
 }
 .pt-safe {
   /* SAFE-AREA INSET — proper mobile-only top padding.
-     On desktop browsers: env(safe-area-inset-top) resolves to 0px,
-     so NO padding is added (no gap above the header).
-     On mobile APK / mobile browsers with a notch/status bar:
-     env(safe-area-inset-top) resolves to the actual safe area inset
-     (e.g., 24px or 44px), so the header sits below the status bar.
+     On desktop browsers: env(safe-area-inset-top) resolves to 0px AND no
+     --native-safe-top is published (browser context), so NO padding is
+     added (no gap above the header).
+     On the mobile APK: max(env(), var(--native-safe-top)) clears the real
+     status bar height whether or not the device WebView maps env()
+     correctly (see the :root NATIVE FLOOR note).
 
      PREVIOUS BUG: used max(1rem, env(...)) which added at least 16px
      on ALL devices including desktop, causing a visible gap above the
-     header on desktop browsers. Fixed by using pure env() with 0px
-     fallback — desktop gets 0, mobile gets the real inset. */
-  padding-top: env(safe-area-inset-top, 0px);
+     header on desktop browsers. Fixed by using the var with 0px
+     fallbacks — desktop gets 0, mobile gets the real inset. */
+  padding-top: var(--safe-area-top);
 }
 .pl-safe {
   padding-left: env(safe-area-inset-left, 0px);
@@ -1297,8 +1527,8 @@ html.font-size-lg .line-clamp-2 {
   padding-right: env(safe-area-inset-right, 0px);
 }
 .py-safe {
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-top: var(--safe-area-top);
+  padding-bottom: var(--safe-area-bottom);
 }
 
 /* Minimum touch target size — ensures all buttons are at least 44x44px
@@ -1563,6 +1793,37 @@ html.font-size-lg .line-clamp-2 {
   animation: pulsateSubtle 4s ease-in-out infinite;
 }
 
+/* ─── ALOA Vox rest-state pulse (2026-11-22 owner task #2) ──────────────
+   After the first-use callout is dismissed, the centered Vox box rests
+   in the mobile header with a SUBTLE pulse so users always know where
+   Vox lives. Brand-tinted (primary indigo, not the red of the alert
+   pulsateSubtle), gentle scale + a soft ring — closer to a heartbeat
+   than a notification. Honors prefers-reduced-motion. */
+@keyframes voxRestPulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.28);
+  }
+  50% {
+    transform: scale(1.025);
+    box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.12);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.28);
+  }
+}
+
+.animate-vox-rest-pulse {
+  animation: voxRestPulse 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vox-rest-pulse {
+    animation: none;
+  }
+}
+
 body.aloax-is-processing .aloax-nav-badge {
   display: block;
 }
@@ -1727,17 +1988,17 @@ body.aloax-is-processing .aloax-nav-badge {
   }
 
   .pb-safe {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-area-bottom);
   }
 
   /* Extra safe-area utilities */
   .pb-safe-extra {
-    padding-bottom: max(env(safe-area-inset-bottom), 1.25rem);
+    padding-bottom: max(var(--safe-bottom), 1.25rem);
   }
 
   /* Bottom nav height + safe area for scrollable content */
   .pb-nav {
-    padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px) + 1rem);
+    padding-bottom: calc(4rem + var(--safe-bottom) + 1rem);
   }
 
   /* ── Chat input dock — canonical utility for chat reply containers ──
@@ -1747,7 +2008,9 @@ body.aloax-is-processing .aloax-nav-badge {
    * padding across chat input containers. Use: <div className="chat-input-dock ...">
    */
   .chat-input-dock {
-    padding-bottom: 0.5rem;
+    /* The ALOA panel no longer pads the bottom — the chat footer owns the
+       gesture-bar floor. Desktop: var(--safe-bottom) = 0 -> 0.5rem (unchanged). */
+    padding-bottom: max(0.5rem, var(--safe-bottom));
   }
   @media (min-width: 768px) {
     .chat-input-dock {
@@ -1824,6 +2087,28 @@ h3.legal-heading,
 .ProseMirror p {
   margin-bottom: 0.75em;
   line-height: 1.5;
+}
+
+/* R78 (2026-11-22): ordered/unordered lists must SHOW their markers in
+   the editor. Tailwind's preflight resets list-style:none, which rendered
+   the AST pipeline's <ol> blocks (the NUMBERED PARAGRAPHS of pleadings —
+   statement of claim facts, reliefs, affidavit facts) as unnumbered
+   prose on screen, while print (PAGE_CSS_PRINT, no Tailwind) and DOCX
+   kept the numbers. A statement of claim whose paragraphs show no "1. 2.
+   3." is a query at the registry — caught while capturing the landing
+   page's DraftPro exhibit. */
+.ProseMirror ol {
+  list-style: decimal;
+  padding-left: 1.6em;
+  margin: 0 0 0.75em;
+}
+.ProseMirror ol li {
+  margin-bottom: 0.4em;
+}
+.ProseMirror ul {
+  list-style: disc;
+  padding-left: 1.6em;
+  margin: 0 0 0.75em;
 }
 
 /* Placeholder Styling */
@@ -2066,45 +2351,23 @@ span[data-type="legal-placeholder"] {
 .feature-card {
   position: relative;
   overflow: hidden;
-  /* Override landing-card's translateY(-4px) hover — feature cards lift via
-     the .is-expanded class instead, controlled by per-row state */
-  cursor: pointer;
+  /* Descriptions are always visible: a card that hides its own copy until
+     hover makes the page read as a wall of labels. Hover now lifts 2px. */
+  cursor: default;
 }
-.feature-card.is-expanded {
-  transform: translateY(-4px);
+.feature-card:hover {
+  transform: translateY(-2px);
   border-color: var(--feature-accent, var(--color-moss));
-  box-shadow: 0 12px 24px -8px rgb(15 23 42 / 0.12),
-              0 4px 8px -4px var(--feature-accent-shadow, rgba(22 163 74 / 0.15));
+  box-shadow: 0 10px 22px -10px rgb(15 23 42 / 0.16),
+              0 3px 8px -4px var(--feature-accent-shadow, rgba(22 163 74 / 0.15));
 }
-/* Description — uses max-height transition for smooth open AND close.
-   Both directions: 300ms ease-out (matched timing). */
+/* Description — always on, so every card states its case up front. */
 .feature-card__desc {
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  transition: max-height 300ms var(--ease-out),
-              opacity 250ms var(--ease-out),
-              margin-top 300ms var(--ease-out);
-}
-.feature-card.is-expanded .feature-card__desc {
-  max-height: 240px;
-  opacity: 1;
   margin-top: 0.75rem;
 }
-/* Accent bar that slides in on expand */
+/* Accent bar retired with the expand interaction. */
 .feature-card__accent {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 3px;
-  height: 100%;
-  background: var(--feature-accent, var(--color-moss));
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 300ms var(--ease-out);
-}
-.feature-card.is-expanded .feature-card__accent {
-  transform: scaleY(1);
+  display: none;
 }
 
 /* ===== Image Parallax on Scroll ===== */
@@ -2935,6 +3198,165 @@ body.practicepro-aloa-open .cookie-consent-bar {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   ATRIUM VISUAL SYSTEM — the composition pass ("the well-kept ledger")
+   ─────────────────────────────────────────────────────────────────────────
+   Layout-structural classes for the /atrium landing sections: the kicker
+   rule, the hero underline draw, ledger columns and rows, the features
+   rail, the desk frame, the stepper line, the framed close and the
+   photograph zoom. All scoped to .theme-atrium — no other surface moves.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── The kicker — a short emerald rule + a sentence-case label. It marks
+      the section's ledger line and only appears where a label carries
+      real information (attribution, classification) — never as blanket
+      decoration above every heading. ── */
+.at-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgb(var(--color-atrium-emerald));
+}
+.at-kicker::before {
+  content: '';
+  display: inline-block;
+  width: 1.5rem;
+  height: 2px;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-emerald) / 0.85);
+}
+.at-kicker--ondark {
+  color: rgb(var(--color-atrium-mint));
+}
+.at-kicker--ondark::before {
+  background: rgb(var(--color-atrium-mint) / 0.9);
+}
+
+/* ── The hero underline — the accent as structure, not a coloured word:
+      the headline stays white over the photograph and a short emerald
+      rule draws in under "One ledger." once the entrance lands. ── */
+.at-underline {
+  position: relative;
+  white-space: nowrap;
+}
+.at-underline::after {
+  content: '';
+  position: absolute;
+  left: 0.04em;
+  right: 0.04em;
+  bottom: -0.1em;
+  height: 0.07em;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-mint) / 0.95);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: at-underline-draw 700ms var(--ease-out) 620ms forwards;
+}
+@keyframes at-underline-draw {
+  to { transform: scaleX(1); }
+}
+
+/* The static ruled variant for section headings — ink text with a short
+   emerald rule beneath, the same structural accent as the hero, no
+   animation (the sections are already scrolled past the entrance). */
+.at-ruled {
+  position: relative;
+  white-space: nowrap;
+}
+.at-ruled::after {
+  content: '';
+  position: absolute;
+  left: 0.04em;
+  right: 0.04em;
+  bottom: -0.08em;
+  height: 0.075em;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-emerald) / 0.45);
+}
+
+/* ── Ledger columns (the stats band) — each fact a left-aligned column
+      with a short emerald rule at its head, the register look. ── */
+.at-statcol { min-width: 0; }
+.at-statcol::before {
+  content: '';
+  display: block;
+  width: 1.75rem;
+  height: 2px;
+  border-radius: 999px;
+  background: rgb(var(--color-atrium-emerald) / 0.8);
+  margin-bottom: 0.875rem;
+}
+
+/* ── The features rail — the category label column pins while its cards
+      pass on desktop; the documentation-grade scan pattern. ── */
+@media (min-width: 1024px) {
+  .at-rail__label {
+    position: sticky;
+    top: 6.5rem;
+  }
+}
+
+/* ── The photograph zoom — the frame stays fixed, the photograph steps
+      1.02 inside it on hover (the motion layer's photo rule). ── */
+.at-zoom {
+  overflow: hidden;
+}
+.at-zoom img {
+  transition: transform 600ms var(--ease-out);
+  will-change: transform;
+}
+@media (hover: hover) {
+  .at-zoom:hover img {
+    transform: scale(1.025);
+  }
+}
+
+/* ── The desk — the raised surface the estate band's two live frames
+      sit on: a white-to-sage sheet with a warm ground shadow. ── */
+.at-desk {
+  background: linear-gradient(180deg, #FFFFFF 0%, var(--color-sage) 100%);
+  border: 1px solid rgb(11 18 32 / 0.07);
+  border-radius: 1.75rem;
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.8),
+    0 1px 3px 0 rgb(75 50 35 / 0.06),
+    0 24px 48px -24px rgb(75 50 35 / 0.18);
+}
+
+/* ── The framed close — the notice-board double frame: a hairline
+      emerald frame around the white close panel, the page's quiet
+      full stop. ── */
+.at-close-frame {
+  border: 1px solid rgb(var(--color-atrium-emerald) / 0.28);
+  border-radius: 1.75rem;
+  padding: 6px;
+  background: rgb(var(--color-atrium-emerald) / 0.04);
+}
+
+/* ── The stepper — the three-step sequence's connector line, passing
+      behind the ring chips (the chips mask it with their own ground). ── */
+.at-step-line {
+  position: absolute;
+  top: 3.5rem;
+  left: calc(16.666% + 1.75rem);
+  right: calc(16.666% + 1.75rem);
+  height: 1px;
+  background: rgb(var(--color-atrium-emerald) / 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .at-underline::after {
+    animation: none;
+    transform: scaleX(1);
+  }
+  .at-zoom img {
+    transition: none;
+  }
+}
+
 /* ─── Print Styles ──────────────────────────────────────────────────────── */
 @media print {
   /* Hide non-essential UI elements when printing */
@@ -3258,14 +3680,36 @@ nav,
    1. `:focus-visible` ensures keyboard users get a clear, high-contrast
       outline (Tailwind's default reset strips it) without affecting
       mouse users (who only get the focus ring on keyboard navigation).
-      The green matches primary-600 so the focus indicator is on-brand.
+      Task 97 (2026-11-25, owner: "there's a green square that goes
+      around the dialogue box… why do we need to have that box in the
+      first place?") — TWO fixes, same rule:
+      (a) TEXT-ENTRY elements (textarea/input/select/contenteditable)
+      are now EXCLUDED: browsers match :focus-visible on text inputs
+      for ANY focus — including the programmatic autofocus every chat
+      composer runs on open — so the old rule painted a hard green
+      square around the ALOA/ARIA composer on the landing pages and the
+      in-app chat inputs. Text entries already carry their own
+      focus-within/border treatment (composers, form inputs), so the
+      global outline was pure noise there.
+      (b) The border-radius override is likewise text-entry-scoped
+      away — the old rule also squared chat composers to 4px corners
+      on focus, killing their rounded-2xl shaping mid-interaction.
+      Non-text controls (buttons, links, cards) keep the outline AND
+      the legacy 4px corner smoothing for the outline shape.
+      The color is now PRODUCT-SCOPED via the primary CSS variable
+      (green on unscoped corporate surfaces, Vega blue inside
+      .app-skin-vega, jade inside .app-skin-atrium) instead of the
+      hardcoded favicon green — so a keyboard user in Vega sees a blue
+      indicator, matching the surface they are on.
    2. `prefers-reduced-motion` honors the OS-level accessibility setting:
       animations and transitions collapse to ~0ms so users with vestibular
       disorders don't get motion-triggered nausea. scroll-behavior: auto
       disables smooth-scroll jank. */
-:focus-visible {
-  outline: 2px solid rgb(22 163 74);
+:focus-visible:where(:not(textarea, input, select, [contenteditable], [contenteditable="true"], .focus-ring-clean)) {
+  outline: 2px solid rgb(var(--color-primary-600, 21 128 61));
   outline-offset: 2px;
+}
+:focus-visible:where(:not(textarea, input, select, [contenteditable], [contenteditable="true"], .focus-ring-clean)):where(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="link"], summary, [tabindex]:where(:not([tabindex="-1"]))) {
   border-radius: 4px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3372,6 +3816,24 @@ nav,
     #be123c 5px,
     #be123c 10px
   );
+}
+
+/* INTERACTIVE EXPIRED PILL (2026-12-15, owner brief): the chip is now a
+ * button that jumps to the property's Units tab with the expired-lease
+ * filter applied and the first expired unit highlighted. It must read as
+ * tappable: pointer cursor, a focus ring for keyboard users, and a subtle
+ * brightness lift on hover. Uses CSS `filter` (not a colour override) so
+ * the striped rose grammar stays intact in both modes. */
+.prop-expired-chip--interactive {
+  cursor: pointer;
+  border: none;
+}
+.prop-expired-chip--interactive:hover {
+  filter: brightness(1.18);
+}
+.prop-expired-chip--interactive:focus-visible {
+  outline: 2px solid #be123c;
+  outline-offset: 2px;
 }
 
 /* ─── BRIEF #1a: Interactive Target Highlighting ──────────────────────────
@@ -3535,19 +3997,9 @@ nav,
  * photograph, STOPPED: full-bleed at lg+, a calm framed panel below.
  * No WebGL canvas, no video, nothing animates in the hero. */
 
-/* Featured-solution card — rises gently into place after the copy
- * stagger (R45: no scene build-in to wait for anymore; it follows the
- * hero stagger directly). No plop. */
-.r42-card-in {
-  animation: r42-card-in 900ms cubic-bezier(0.22, 1, 0.36, 1) 0.7s both;
-}
-@keyframes r42-card-in {
-  from { opacity: 0; transform: translateY(18px) scale(0.985); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .r42-card-in { animation: none; }
-}
+/* Featured-solution card entrance — RETIRED 2026-12-12 with the hero's
+ * Ecosystem Switcher box (the declutter brief), which was its only
+ * consumer. Deleted, not just unmounted. */
 
 /* Soft double shadow under the hero headline — keeps white type legible
    over the brightest parts of the orb. */

@@ -29,6 +29,10 @@ export interface ExtendedDataActions extends DataActionsContextType {
     handleRestoreBackup: (dateKey: string) => Promise<void>;
     handleUpdateUser: (userId: string, data: Partial<User>) => Promise<void>;
     handleExportData: () => Promise<void>;
+    /** DATA PORTABILITY (2026-12-15): single-category export — one clean
+     *  .csv (matters.csv, contacts.csv, invoices.csv, …) instead of raw
+     *  JSON. Category keys: PORTABILITY_ENTITIES in utils/dataPortabilityExport. */
+    handleExportCategory: (category: string) => Promise<void>;
     handleResetPracticeData: () => Promise<void>;
     handleClearState: () => void;
     handleDeleteChat: (conversationId: string, deleteForEveryone: boolean, userId: string) => void;
@@ -95,6 +99,9 @@ export interface ExtendedDataActions extends DataActionsContextType {
     handleDeleteAllDoneTasks: () => Promise<void>;
     handleArchiveAllDoneTasks: () => Promise<void>;
     handleUpdatePageContent: (id: string, title: string, content: string) => Promise<void>;
+    /** PRACTICE NOTES (2026-12-17): tag / pin / section metadata patches on
+     *  a page through the generic offline-capable updateItem path. */
+    handleUpdatePageMeta: (id: string, patch: Partial<{ tags: string[] | null; pinnedAt: number | null; sectionId: string | null; title: string; order: number }>) => Promise<void>;
     handleDeleteNotebook: (id: string, name: string) => Promise<void>;
     handleRestoreItem: (item: any) => Promise<void>;
     // V3 (V-MATTER-4/8): accepts the archive row (for matters, which route to

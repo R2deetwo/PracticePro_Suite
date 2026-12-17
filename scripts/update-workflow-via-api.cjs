@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const TOKEN = process.env.GH_TOKEN || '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';
-const REPO = 'R2deetwo/PracticeProVEGA';
+const TOKEN = process.env.GH_TOKEN || '';
+const REPO = 'R2deetwo/PracticePro_Suite';
 const BRANCH = 'main';
 
 function apiRequest(method, urlPath, body) {
@@ -77,6 +77,10 @@ async function updateFile(filePath, localPath, commitMessage) {
 }
 
 async function main() {
+  if (!TOKEN) {
+    console.error('GH_TOKEN must be set in the environment — embedded credentials are forbidden (repo hygiene, round 51).');
+    process.exit(1);
+  }
   const root = path.resolve(__dirname, '..');
   const files = [
     {

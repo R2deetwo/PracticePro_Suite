@@ -14,6 +14,10 @@ import { useIsProperty, useProduct } from '../../contexts/ProductContext';
 import { ModalType } from '../../types';
 import { DismissIcon } from '../../constants';
 import { expandRecurringEvents, parseDateString, computeAtriumVirtualEvents } from '../../utils/calendarUtils';
+import { dismissVirtualEvent } from '../../utils/virtualEventDismissals';
+// Vox provenance round (owner spec 2026-12-03): one-click Create Matter from
+// an unlinked court event — prefill + link-back, same contract as ModalLayer.
+import { matterPrefillFromEvent } from '../../utils/courtEventLabels';
 
 // Import forms directly
 import { MatterForm } from '../forms/MatterForm';
@@ -152,10 +156,35 @@ export const DockedModal: React.FC = () => {
       case 'newMatter':
       case 'editMatter': {
         const matter = matterState.matters.find(m => m.id === editingId);
+        // Vox provenance round (owner spec 2026-12-03): a matter created from
+        // an unlinked calendar event links BACK to that event automatically.
+        // Non-blocking: the matter is saved either way.
+        const handleAddMatterWithLinkBack = async (matterData: any, clientToCreate: any) => {
+          const res = await dataHandlers.onAddMatter(matterData, clientToCreate);
+          const newMatter = res as any;
+          const linkBackToEventId = modalContext?.linkBackToEventId;
+          if (newMatter?.id && linkBackToEventId) {
+            try {
+              const sourceEvent = executionState.events.find((e: any) => e.id === linkBackToEventId);
+              if (sourceEvent) {
+                await dataHandlers.updateItem('events', {
+                  ...sourceEvent,
+                  matterId: newMatter.id,
+                  matterTitle: newMatter.title || matterData?.title,
+                  updatedAt: new Date().toISOString(),
+                }, 'Matter Link');
+                addToast(`Matter linked back to the calendar event — "${newMatter.title || matterData?.title}".`, { type: 'success' });
+              }
+            } catch (linkErr: any) {
+              console.warn('[DockedModal] event link-back failed (matter is saved):', linkErr?.message || linkErr);
+            }
+          }
+          return res;
+        };
         content = (
           <MatterForm
             matters={matterState.matters} users={coreState.users} contacts={matterState.contacts} workflows={executionState.workflows}
-            onAddMatter={dataHandlers.onAddMatter} onUpdateMatter={dataHandlers.handleUpdateMatter}
+            onAddMatter={modalContext?.linkBackToEventId ? handleAddMatterWithLinkBack : dataHandlers.onAddMatter} onUpdateMatter={dataHandlers.handleUpdateMatter}
             onClose={closeModal} matterToEdit={matter} currentUser={currentUser!} appMode={appMode}
             handleAddWorkflow={executionActions.handleAddWorkflow} handleAddWorkflowSubCategory={() => {}}
             onNavigate={navigateTo} initialContext={modalContext}
@@ -502,6 +531,25 @@ export const DockedModal: React.FC = () => {
           content = <EventDetailModal
             event={event}
             readOnly={isVirtualEvent}
+            isRecurringVirtual={isVirtualEvent && !!(event as any).recurrence}
+            // HIDE auto-generated reminders (owner brief 2026-11-24) —
+            // anchored dismissal; renewed leases re-surface their reminders.
+            onDismissVirtual={isVirtualEvent ? () => {
+              closeModal();
+              setTimeout(() => openModal('deleteConfirmation', null, {
+                title: (event as any).recurrence ? 'Hide rent series?' : 'Hide lease reminder?',
+                message: (event as any).recurrence
+                  ? 'This reminder is generated from the tenancy on the property record. Hiding it removes the whole rent-due series from your calendar — rent still tracks in the ledger. Renew or edit the lease and the series re-appears with the new dates. Continue?'
+                  : 'This reminder is generated from the lease on the property record — it is not a deletable event. Hiding it removes just this reminder from your calendar. Renew or edit the lease and the reminder re-appears with the new dates. Continue?',
+                onConfirm: () => {
+                  dismissVirtualEvent(event as any);
+                  closeModal();
+                  addToast('Hidden from your calendar — it returns automatically if the lease changes.', { type: 'success' });
+                },
+                confirmText: (event as any).recurrence ? 'Hide Series' : 'Hide Reminder',
+                confirmButtonClass: 'bg-slate-700 hover:bg-slate-800'
+              }), 100);
+            } : undefined}
             matters={matterState.matters}
             users={coreState.users}
             eventTypes={coreState.eventTypes}
@@ -537,6 +585,31 @@ export const DockedModal: React.FC = () => {
               setHighlightTarget({ view: 'calendar', filter: { id: eventId }, color: 'red' });
               closeModal();
               navigateTo('calendar', null, { date });
+            }}
+            // Vox provenance round (owner spec 2026-12-03): one-click Create
+            // Matter for an event dictated before a matter file was opened —
+            // pre-populated from the event, linked back after creation.
+            onCreateMatter={(ev: any) => {
+              const prefill = matterPrefillFromEvent(ev);
+              closeModal();
+              setTimeout(() => openModal('newMatter', null, {
+                title: prefill.title,
+                matterType: prefill.matterType,
+                newClientName: prefill.newClientName,
+                court: prefill.court,
+                judicialDivision: prefill.judicialDivision,
+                // ROUND 49: hearing date → Next Adjourned / Hearing Date
+                // (editable), and the extracted party names seed the two
+                // party lists on the nomenclature-appropriate sides.
+                nextAdjournedDate: prefill.nextAdjournedDate,
+                claimantNames: prefill.claimantNames,
+                defendantNames: prefill.defendantNames,
+                fromEvent: {
+                  title: prefill.sourceEventTitle,
+                  description: prefill.description,
+                },
+                linkBackToEventId: prefill.linkBackToEventId,
+              }), 100);
             }}
             openedFrom={modalContext?.openedFrom}
           />;

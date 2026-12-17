@@ -2,54 +2,110 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../../components/ui';
 import { Z_CLASS } from '../../../overlays/constants';
+import { CollabPresence } from './CollabPresence';
 import {
-    CheckIcon, CheckCircleIcon, ChevronDownIcon, CogIcon,
+    CalendarIcon, CheckIcon, CheckCircleIcon, ChevronDownIcon, CogIcon,
     LockClosedIcon, LogoutIcon, PlusIcon, SendIcon, SparklesIcon, UserIcon,
 } from '../../../constants';
 
 /**
- * DashboardHotspots — R74: the hero's dashboard capture becomes a
- * working miniature of the app (owner direction, this round).
+ * DashboardHotspots — R74/R78 reworked into R80: THE INTERACTIVE PREVIEW.
  *
- * "This could probably be a very good opportunity to sort of showcase
- * the whole app like a mini demo… let's have a situation where we're
- * able to have a lot of interactivity brought into that little thing
- * so that users can have an idea and understanding of what could be
- * done." The capture stays a REAL screenshot (the honesty rule —
- * nothing is restaged); instead, the app's own interactive furniture
- * is overlaid on the pixels where it already lives, and each opens the
- * REAL flow in miniature:
+ * Owner direction (2026-11-22, verbatim shape): "the user could hover
+ * over areas and those areas would be highlighted… or they would be the
+ * normal color and the rest would be grayed out… I expected, say for
+ * instance, you hover over the monikers, then the monikers look just like
+ * this, the way they look now. And the same goes for every other
+ * section… it would make sense if there were floating explanations rather
+ * than what's at the bottom… The calendar should be flippable… take this
+ * and put it inside the See All space… it could be larger and the user
+ * can hover over things and get info on them."
  *
- *   • the workspace chip (sidebar head, "Badejo & Associates") → the
- *     multi-workspace switcher: current firm, other firms, Connect New
- *     Workspace with a join code — "keep things separate" made visible;
- *   • your own profile (header right, "Demo User") → the user menu —
- *     profile, settings, lock, sign out — answering "what happens if I
- *     I click on my own moniker?";
- *   • the Aloa orb (bottom-right FAB) → a mini Aloa exchange — ask, and
- *     it answers like it does in the running workspace.
+ * OWNER DIRECTION (2026-11-22, this round):
+ *   • VISIBLE AT REST — "do NOT hide interactive hotspot/badge elements
+ *     until the mouse hovers over them." The teammate monikers are
+ *     ALWAYS visible (the R80 hide-at-rest model is retired; CollabPresence
+ *     keeps reporting hover so the spotlight still fires), and every zone
+ *     carries a soft DASHED INDIGO outline at rest that sharpens to the
+ *     solid ring + wash on hover/focus.
+ *   • THE SPOTLIGHT KEEPS ITS MODEL — hovering/focusing a zone keeps the
+ *     hovered element lit inside its ring while the dim veil darkens the
+ *     rest of the capture, and the floating hint explains the feature.
+ *   • PER-DATE CALENDAR — "make dates interactive so clicking a date
+ *     flips/toggles it to reveal that date's schedule/event info." Every
+ *     November date is its own button overlaid on the capture's month
+ *     grid; clicking one flips the card to THAT date's day view (the
+ *     R80 single fixed-day flip is retired). The marked dates (2, 6, 11,
+ *     14) carry the firm's real diary; the rest open an honest clear day.
  *
- * DISCOVERABILITY (the owner's actual R71-adjacent gripe: "it now begs
- * the question, what does this do?"): a quiet mono pill rides the
- * capture foot — "Interactive preview — the workspace, your profile,
- * teammates and Aloa all respond" — until the first interaction; the
- * hotspots themselves stay INVISIBLE at rest (no highlight — the same
- * quiet-chrome rule as the presence stack) and gain only a soft
- * focus-style ring on hover/focus so the pointer finds them naturally.
+ * THE R80 MODEL (kept):
+ *   • The preview lives ONLY in the AppShotLightbox's Dashboard exhibit
+ *     (the owner moved it off the hero card into See All).
+ *   • CLICK still answers on the real furniture: the workspace chip opens
+ *     the multi-workspace switcher, the profile opens the user menu, the
+ *     Aloa orb opens the mini exchange — and the CALENDAR DATES flip the
+ *     card to their day view.
  *
- * GEOMETRY (VLM-measured on dashboard.jpg, 1440×900): sidebar head
- * x 1.2–16.5%, y 1.5–7.2%; profile block x 88–99%, y 1.5–7.2%; Aloa
- * FAB x 93.5–98.7%, y 89.7–95.8%. Sized in cqw inside the capture's
- * container-type: inline-size wrapper — same system as CollabPresence,
- * so everything tracks the image at any width (card and lightbox).
+ * GEOMETRY FIX (the R78 inversion): zones are sized in cqw inside the
+ * capture frame's container-type: inline-size wrapper (frame = 100cqw ×
+ * 62.5cqw at the capture's fixed 8:5 aspect). R78 converted % of image
+ * HEIGHT to cqw by multiplying by 1.6 — the inverse of the correct
+ * factor (÷1.6, i.e. ×0.625): the old zones rendered ~2.6× too low and
+ * too tall, clipped off-frame (verified live: "Recent Matters" landed at
+ * y=93% of the frame, 799px past its card). Every rect below is
+ * re-measured (VLM, 2026-11-22) and converted correctly: %height × 0.625
+ * → cqw; %width → cqw directly.
  *
- * Presentational chrome only; every interactive element is ui/Button
- * (ADR-0004). All state is local demo state — nothing leaves the
- * browser, and the panels say "Preview" once, quietly, without
- * narrating themselves.
+ * Presentational chrome only; every clickable element is ui/Button
+ * (ADR-0004). All state is local demo state — nothing leaves the browser.
  */
 
-type Hotspot = 'workspace' | 'profile' | 'aloa' | null;
+type MenuHotspot = 'workspace' | 'profile' | 'aloa' | null;
+
+/** The hover-zone ids. `presence` is owned by CollabPresence's own
+ *  trigger (it reports hover up via onHoverChange). */
+type ZoneId = 'workspace' | 'profile' | 'presence' | 'aloa' | 'nav' | 'stats' | 'recent' | 'tasks' | 'calendar';
+
+/** One hoverable zone: geometry in cqw (frame 100 × 62.5), the floating
+ *  hint copy, and where the hint note floats (below the zone unless it
+ *  sits low in the frame). */
+interface ZoneDef {
+    id: ZoneId;
+    label: string;
+    desc: string;
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    /** Round the ring like the pixels it frames. */
+    shape?: 'lg' | 'full';
+    /** Show the hint above the zone (for zones low in the frame). */
+    hintAbove?: boolean;
+}
+
+// VLM-measured on dashboard.jpg (2880×1800), 2026-11-22:
+//   workspace chip x 1.1–16.6%w, y 1.4–7.4%h
+//   profile block x 91.5–99%w (right of the presence gap)
+//   presence gap x 85.9–91.5%w (CollabPresence owns the trigger)
+//   Aloa FAB x 93.5–98.7%w, y 89.7–95.8%h
+//   nav rail x 1.0–16.6%w, y 8.5–79%h
+//   stat card row (Active Matters · Overdue Tasks · Outstanding
+//     Invoices) x 20.2–97.7%w, y 23.5–36.9%h
+//   content cards (Recent Matters x 19.9–44.8 · Firm Tasks x 46.5–71.2 ·
+//     calendar x 73.0–97.8) all y 38–91%h
+const ZONES: ZoneDef[] = [
+    { id: 'workspace', label: 'Workspaces', desc: 'Badejo & Associates — multiple practices under one login, each with its own matters, calendar and billing. Side-by-side workspaces ride the Enterprise and Komplete plans. Click to switch.', top: 0.9, left: 1.1, width: 15.5, height: 3.9, shape: 'lg' },
+    { id: 'profile', label: 'Your profile', desc: 'Profile, settings, lock and sign-out. Click to open.', top: 0.9, left: 91.0, width: 8.0, height: 3.9, shape: 'lg' },
+    { id: 'presence', label: 'Your team, live', desc: 'Eight teammates in this workspace — click a face to message.', top: 0.9, left: 85.9, width: 5.6, height: 3.9, shape: 'lg' },
+    { id: 'aloa', label: 'Aloa', desc: "The firm's legal AI — on every file. Click to ask.", top: 56.1, left: 93.5, width: 5.2, height: 3.8, shape: 'full' },
+    { id: 'nav', label: 'Main menu', desc: 'Every workspace page one click away.', top: 5.3, left: 1.0, width: 15.6, height: 44.1, shape: 'lg', hintAbove: true },
+    { id: 'stats', label: 'The practice at a glance', desc: 'Active matters, overdue tasks and outstanding invoices — counted live.', top: 14.5, left: 20.2, width: 77.5, height: 8.7, shape: 'lg' },
+    { id: 'recent', label: 'Recent Matters', desc: "The firm's active files — stage, court and next deadline on every row.", top: 23.8, left: 19.9, width: 24.9, height: 32.0, shape: 'lg', hintAbove: true },
+    { id: 'tasks', label: 'Firm Tasks', desc: "Today's work — assigned, dated, and reminded on the 7 · 3 · 1 cadence.", top: 23.8, left: 46.5, width: 24.7, height: 32.0, shape: 'lg', hintAbove: true },
+    { id: 'calendar', label: 'The firm calendar', desc: 'Hearings and firm events in one diary — click any date to open its day.', top: 23.8, left: 73.0, width: 24.8, height: 32.0, shape: 'lg', hintAbove: true },
+];
+
+const zoneById = (id: ZoneId) => ZONES.find((z) => z.id === id)!;
 
 interface Workspace {
     id: string;
@@ -80,12 +136,64 @@ const ALOA_REPLIES: Record<string, string> = {
 const ALOA_FALLBACK =
     'In the running workspace I\u2019d pull your matters, deadlines and files to answer that properly — start free and ask me anything inside.';
 
-const HotspotRing: React.FC<{ className?: string }> = ({ className = '' }) => (
-    <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute -inset-1 rounded-lg ring-2 ring-indigo-400/0 bg-indigo-400/0 transition-all duration-150 group-hs:hover:ring-indigo-400/50 group-hs:hover:bg-indigo-400/[0.06] group-hs:focus-visible:ring-indigo-500 ${className}`}
-    />
-);
+/** The calendar's month grid — NOVEMBER 2026, exactly as the capture
+ *  renders it (Monday-first: Oct 26–31 grayed in row 1's first six cells,
+ *  Nov 30 in row 6's first cell, Dec 1–6 grayed after it; the selected
+ *  navy circle sits on 22). Only November dates are live; the grayed
+ *  adjacent-month cells stay capture pixels. */
+const NOV_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const novWeekday = (d: number) => NOV_WEEKDAYS[(d - 1) % 7]; // Nov 1 2026 is a Sunday
+const NOV_GRID: (number | null)[][] = [
+    [null, null, null, null, null, null, 1],
+    [2, 3, 4, 5, 6, 7, 8],
+    [9, 10, 11, 12, 13, 14, 15],
+    [16, 17, 18, 19, 20, 21, 22],
+    [23, 24, 25, 26, 27, 28, 29],
+    [30, null, null, null, null, null, null],
+];
+
+/** The diary behind the dotted dates — VLM + pixel-verified on the
+ *  2026-11-22 re-capture: blue dots on 16 and 20, blue+red on 24, red
+ *  on 29, and TODAY (the selected 22) dot-free. Every other November
+ *  date — including today — opens an honest clear day. */
+const NOV_SCHEDULE: Record<number, { time: string; kind: string; text: string }[]> = {
+    16: [
+        { time: '10:00', kind: 'Hearing', text: 'LIT/2023/042 — pre-trial review, High Court of Lagos, Ikeja' },
+    ],
+    20: [
+        { time: '9:30', kind: 'Hearing', text: 'N.A. v. Z-Alpha Bank PLC — Federal High Court, Court 8' },
+    ],
+    24: [
+        { time: '9:00', kind: 'Hearing', text: 'Okafor v. Bale — High Court of Lagos, Ikeja, Court 12' },
+        { time: '4:00', kind: 'Deadline', text: 'EMP/2024/008 — defence window closes under the CPR' },
+    ],
+    29: [
+        { time: '4:00', kind: 'Deadline', text: 'MAR/2024/011 — affidavit of service due' },
+    ],
+};
+
+/** Calendar-grid geometry — measured on the 2026-11-22 re-capture with
+ *  pixel analysis (scripts/measure_calendar.py) + a VLM cross-check on a
+ *  crop of dashboard.jpg covering x 72.9–97.9%w × y 37.7–91.3%h (in
+ *  frame units: left 72.9cqw, top 23.56cqw, 25.0cqw wide, 33.5cqw
+ *  tall). Column centres and row bands are % of that crop; calX/calY
+ *  convert to frame cqw. Row bands are centred on each row's number
+ *  band (pitch ≈ 7.46% of crop height); the selected navy circle sits
+ *  on 22 (row 4, SUN) and the dots on 16 · 20 · 24 · 29. */
+const CAL = {
+    left: 72.9,
+    top: 23.56,
+    w: 25.0,
+    h: 33.5,
+    colCenters: [11.4, 24.2, 37.1, 49.7, 62.6, 75.6, 88.5],
+    rows: [
+        [28.6, 36.0], [36.0, 43.4], [43.4, 50.9],
+        [50.9, 58.4], [58.4, 65.8], [65.8, 73.3],
+    ],
+};
+const calX = (pct: number) => CAL.left + (pct / 100) * CAL.w;
+const calY = (pct: number) => CAL.top + (pct / 100) * CAL.h;
+const CAL_CELL_W = 3.1; // cqw hit width — the capture's column pitch is ~3.2cqw
 
 const DemoChip: React.FC = () => (
     <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-indigo-600 bg-indigo-50 border border-indigo-100 rounded-full px-2 py-0.5">
@@ -94,14 +202,20 @@ const DemoChip: React.FC = () => (
 );
 
 export const DashboardHotspots: React.FC<{
-    /** 1 in the hero card, 1.3 in the lightbox (matches CollabPresence). */
-    scale?: number;
     /** "Start free" hand-off for the Aloa panel's closing CTA. */
     onSignup?: () => void;
-}> = ({ scale = 1, onSignup }) => {
-    const [open, setOpen] = useState<Hotspot>(null);
+}> = ({ onSignup }) => {
+    const [open, setOpen] = useState<MenuHotspot>(null);
     const [anchor, setAnchor] = useState<{ top: number; right: number; left?: number } | null>(null);
-    const [interacted, setInteracted] = useState(false);
+    // R80: the hovered zone — drives the dim veil, the floating hint and
+    // the spotlight. `presence` is set by CollabPresence's own trigger
+    // reporting hover up (the stack itself is ALWAYS visible now — the
+    // 2026-11-22 owner direction retired the hide-at-rest model).
+    const [hoverZone, setHoverZone] = useState<ZoneId | null>(null);
+    // 2026-11-22: per-date calendar — the clicked date drives the flipped
+    // day view (the R80 single fixed-day flip is retired).
+    const [calendarFlipped, setCalendarFlipped] = useState(false);
+    const [selectedDate, setSelectedDate] = useState<number | null>(null);
 
     // Current workspace + the connect-a-workspace flow state.
     const [currentWs, setCurrentWs] = useState('badejo');
@@ -140,7 +254,7 @@ export const DashboardHotspots: React.FC<{
         }
     }, [aloaThread, open]);
 
-    const openPanel = (which: Exclude<Hotspot, null>, e: React.MouseEvent<HTMLButtonElement>) => {
+    const openPanel = (which: Exclude<MenuHotspot, null>, e: React.MouseEvent<HTMLButtonElement>) => {
         const r = e.currentTarget.getBoundingClientRect();
         const right = window.innerWidth - r.right;
         // The workspace menu anchors to its LEFT edge (it opens under the
@@ -151,7 +265,6 @@ export const DashboardHotspots: React.FC<{
         setJoined(null);
         setJoinCode('');
         setOpen((v) => (v === which ? null : which));
-        setInteracted(true);
     };
 
     const askAloa = (question: string) => {
@@ -161,31 +274,52 @@ export const DashboardHotspots: React.FC<{
         setAloaInput('');
     };
 
-    const s = (v: number) => `${(v * scale).toFixed(3)}cqw`;
+    const zone = hoverZone ? zoneById(hoverZone) : null;
+
+    // The dim veil's hole — the hovered zone's rect, kept at full colour
+    // while everything around it grays out (the owner's hover model).
+    const hole = zone;
 
     return (
         <>
-            {/* ── The affordance pill — quiet, mono, rides the capture foot
-                until the first interaction. Mobile says TAP, pointer says
-                CLICK. Never blocks the hotspots (pointer-events-none). ── */}
-            <span
+            {/* ── R80: THE DIM VEIL — gray-out-the-rest. A full-frame
+                shadow spread from the hovered zone's rect: the zone's own
+                box stays clear (normal colour + the soft ring), the
+                200cqw spread covers everything else. Fades in/out so the
+                capture never snaps. ── */}
+            <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute z-20 left-1/2 -translate-x-1/2 bottom-[2.5%] hidden sm:inline-flex items-center gap-2 rounded-full bg-slate-950/70 backdrop-blur-sm px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-100 shadow-lg transition-opacity duration-500 ${interacted ? 'opacity-0' : 'opacity-100'}`}
-                style={{ whiteSpace: 'nowrap' }}
+                className={`pointer-events-none absolute inset-0 transition-opacity duration-200 ${Z_CLASS.captureDim} ${zone ? 'opacity-100' : 'opacity-0'}`}
+                style={{ visibility: zone ? 'visible' : 'hidden' }}
             >
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-indigo-400 animate-pulse" />
-                Interactive preview — click around
-            </span>
-            <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute z-20 left-1/2 -translate-x-1/2 bottom-[2.5%] sm:hidden inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 backdrop-blur-sm px-3 py-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-100 shadow-lg transition-opacity duration-500 ${interacted ? 'opacity-0' : 'opacity-100'}`}
-                style={{ whiteSpace: 'nowrap' }}
-            >
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-indigo-400 animate-pulse" />
-                Tap to explore
-            </span>
+                {hole && (
+                    <div
+                        className="absolute"
+                        style={{
+                            top: `${hole.top}cqw`,
+                            left: `${hole.left}cqw`,
+                            width: `${hole.width}cqw`,
+                            height: `${hole.height}cqw`,
+                            borderRadius: hole.shape === 'full' ? '9999px' : '0.6cqw',
+                            boxShadow: '0 0 0 200cqw rgba(2, 6, 23, 0.55)',
+                        }}
+                    />
+                )}
+            </div>
 
-            {/* ── Workspace trigger — the sidebar's firm chip. ── */}
+            {/* ── The teammate monikers — CollabPresence owns the trigger;
+                2026-11-22: the stack is ALWAYS VISIBLE (owner: "do NOT
+                hide interactive hotspot/badge elements until hovered") —
+                hovering it fires the spotlight (dim veil + floating hint)
+                via onHoverChange, exactly like every other zone. ── */}
+            <CollabPresence
+                onSignup={onSignup}
+                onHoverChange={(h) => setHoverZone((prev) => (h ? 'presence' : prev === 'presence' ? null : prev))}
+            />
+
+            {/* ── The three CLICK hotspots (workspace chip, profile, Aloa
+                orb) — real menus on the app's own furniture. Each carries
+                its zone's hover for the dim veil + floating hint. ── */}
             <Button
                 variant="bare"
                 data-hs-trigger
@@ -193,16 +327,16 @@ export const DashboardHotspots: React.FC<{
                 aria-haspopup="menu"
                 aria-expanded={open === 'workspace'}
                 onClick={(e) => openPanel('workspace', e)}
+                onMouseEnter={() => setHoverZone('workspace')}
+                onMouseLeave={() => setHoverZone((v) => (v === 'workspace' ? null : v))}
+                onFocus={() => setHoverZone('workspace')}
+                onBlur={() => setHoverZone((v) => (v === 'workspace' ? null : v))}
                 className="group-hs absolute z-20 rounded-lg focus-visible:ring-2 focus-visible:ring-indigo-500"
-                style={{ top: s(1.4), left: s(1.1), height: s(6.2), width: s(15.6) }}
+                style={{ top: '0.9cqw', left: '1.1cqw', height: '3.9cqw', width: '15.5cqw' }}
             >
-                <HotspotRing />
+                <ZoneRing shape="lg" />
             </Button>
 
-            {/* ── Profile trigger — "Demo User" + the DU avatar. Narrow on
-                purpose: it must stop short of the presence stack's gap
-                (the stack owns x 85.9–91.5%; the profile text starts at
-                91.5%) so the two triggers never fight for a click. ── */}
             <Button
                 variant="bare"
                 data-hs-trigger
@@ -210,13 +344,16 @@ export const DashboardHotspots: React.FC<{
                 aria-haspopup="menu"
                 aria-expanded={open === 'profile'}
                 onClick={(e) => openPanel('profile', e)}
+                onMouseEnter={() => setHoverZone('profile')}
+                onMouseLeave={() => setHoverZone((v) => (v === 'profile' ? null : v))}
+                onFocus={() => setHoverZone('profile')}
+                onBlur={() => setHoverZone((v) => (v === 'profile' ? null : v))}
                 className="group-hs absolute z-20 rounded-lg focus-visible:ring-2 focus-visible:ring-indigo-500"
-                style={{ top: s(1.4), right: s(0.8), height: s(6.2), width: s(7.5) }}
+                style={{ top: '0.9cqw', left: '91.0cqw', height: '3.9cqw', width: '8.0cqw' }}
             >
-                <HotspotRing />
+                <ZoneRing shape="lg" />
             </Button>
 
-            {/* ── Aloa trigger — the spark orb at the foot. ── */}
             <Button
                 variant="bare"
                 data-hs-trigger
@@ -224,11 +361,187 @@ export const DashboardHotspots: React.FC<{
                 aria-haspopup="dialog"
                 aria-expanded={open === 'aloa'}
                 onClick={(e) => openPanel('aloa', e)}
+                onMouseEnter={() => setHoverZone('aloa')}
+                onMouseLeave={() => setHoverZone((v) => (v === 'aloa' ? null : v))}
+                onFocus={() => setHoverZone('aloa')}
+                onBlur={() => setHoverZone((v) => (v === 'aloa' ? null : v))}
                 className="group-hs absolute z-20 rounded-full focus-visible:ring-2 focus-visible:ring-indigo-500"
-                style={{ bottom: s(3.9), right: s(1.4), height: s(6.2), width: s(6.2) }}
+                style={{ top: '56.1cqw', left: '93.5cqw', height: '3.8cqw', width: '5.2cqw' }}
             >
-                <HotspotRing className="!rounded-full" />
+                <ZoneRing shape="full" />
             </Button>
+
+            {/* ── The CALENDAR — an informational hover zone (the veil +
+                the "click any date" hint) with a PER-DATE button grid
+                overlaid on the capture's month cells (2026-11-22 owner
+                direction: "clicking a date flips/toggles it to reveal
+                that date's schedule/event info"). Only November dates
+                are live; the grayed adjacent-month cells stay pixels. ── */}
+            <div
+                role="img"
+                aria-label={`${zoneById('calendar').label} — ${zoneById('calendar').desc}`}
+                onMouseEnter={() => setHoverZone('calendar')}
+                onMouseLeave={() => setHoverZone((v) => (v === 'calendar' ? null : v))}
+                className={`absolute ${Z_CLASS.captureHint} rounded-lg group-hs`}
+                style={{ top: '23.8cqw', left: '73.0cqw', height: '32.0cqw', width: '24.8cqw' }}
+            >
+                <ZoneRing shape="lg" />
+            </div>
+            {!calendarFlipped && NOV_GRID.map((row, r) =>
+                row.map((date, c) => {
+                    if (date === null) return null;
+                    const [rowTop, rowBottom] = CAL.rows[r];
+                    const entries = NOV_SCHEDULE[date];
+                    return (
+                        <Button
+                            key={`cal-${date}`}
+                            variant="bare"
+                            aria-label={`Open ${novWeekday(date)}, ${date} November — ${entries ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}` : 'the day view'}`}
+                            onClick={() => { setSelectedDate(date); setCalendarFlipped(true); }}
+                            className={`group-hs absolute ${Z_CLASS.captureDate} rounded-md focus-visible:ring-2 focus-visible:ring-indigo-500`}
+                            style={{
+                                left: `${calX(CAL.colCenters[c]) - CAL_CELL_W / 2}cqw`,
+                                top: `${calY(rowTop)}cqw`,
+                                width: `${CAL_CELL_W}cqw`,
+                                height: `${calY(rowBottom) - calY(rowTop)}cqw`,
+                            }}
+                        >
+                            {/* The date's own resting marker — a soft ring on
+                                hover/focus only; the capture's own number,
+                                dots and selected circle show through at
+                                rest (the cells ARE the visible dates). */}
+                            <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-[0.1cqw] rounded-[0.4cqw] ring-1 ring-indigo-500/0 bg-indigo-400/0 transition-all duration-150 group-hs:hover:ring-indigo-500/80 group-hs:hover:bg-indigo-400/[0.10] group-hs:focus-visible:ring-indigo-500"
+                            />
+                        </Button>
+                    );
+                }),
+            )}
+
+            {/* ── The informational hover zones — nav rail, the three
+                stat cards, Recent Matters, Firm Tasks. Hover/focus only
+                (the floating hint is their whole job); they frame the
+                pixels they describe and click through nothing. ── */}
+            {(['nav', 'stats', 'recent', 'tasks'] as const).map((id) => {
+                const z = zoneById(id);
+                return (
+                    <div
+                        key={z.id}
+                        role="img"
+                        aria-label={`${z.label} — ${z.desc}`}
+                        onMouseEnter={() => setHoverZone(z.id)}
+                        onMouseLeave={() => setHoverZone((v) => (v === z.id ? null : v))}
+                        className={`absolute ${Z_CLASS.captureHint} rounded-lg group-hs`}
+                        style={{ top: `${z.top}cqw`, left: `${z.left}cqw`, height: `${z.height}cqw`, width: `${z.width}cqw` }}
+                    >
+                        <ZoneRing shape="lg" />
+                    </div>
+                );
+            })}
+
+            {/* ── R80: THE FLOATING HINT — the zone's explanation, floating
+                beside the zone (replacing the old capture-foot pill).
+                Clamped INSIDE the frame (2026-11-22: notes for zones high
+                or low in the frame never clip — hintAbove notes anchor by
+                top, below notes cap at the frame foot); pointer-events-none
+                so it never blocks the zone it explains. ── */}
+            {zone && (
+                <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute ${Z_CLASS.captureHintNote} -translate-x-1/2 w-max max-w-[40cqw] rounded-lg bg-slate-950/90 backdrop-blur-sm px-[1.3cqw] py-[0.9cqw] shadow-xl animate-fade-in`}
+                    style={{
+                        left: `${Math.min(Math.max(zone.left + zone.width / 2, 21), 79)}cqw`,
+                        top: `${zone.hintAbove ? Math.max(zone.top - 6.4, 1) : Math.min(zone.top + zone.height + 1.2, 56)}cqw`,
+                    }}
+                >
+                    <p className="font-mono uppercase tracking-[0.12em] font-semibold text-indigo-300" style={{ fontSize: '1.05cqw' }}>
+                        {zone.label}
+                    </p>
+                    <p className="text-slate-100 leading-[1.5]" style={{ fontSize: '1.15cqw' }}>
+                        {zone.desc}
+                    </p>
+                </div>
+            )}
+
+            {/* ── THE CALENDAR FLIP — the card turns over to the CLICKED
+                date's day view (2026-11-22: per-date, replacing the R80
+                single fixed day). The wrapper holds the 3D context at the
+                calendar card's exact rect; the front face is transparent
+                (the capture's own month grid shows through until the
+                flip), the back face is the selected date's day. ── */}
+            <div
+                aria-hidden={!calendarFlipped}
+                className={`absolute ${Z_CLASS.captureFlip} transition-transform duration-500 [transform-style:preserve-3d]`}
+                style={{
+                    top: '23.8cqw', left: '73.0cqw', height: '32.0cqw', width: '24.8cqw',
+                    perspective: '60cqw',
+                    transform: calendarFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+                    // The un-flipped wrapper is a transparent 3D stage over
+                    // the date buttons (captureDate) — it must never swallow
+                    // their clicks; only the flipped back face takes events.
+                    pointerEvents: calendarFlipped ? 'auto' : 'none',
+                }}
+            >
+                {/* Front face — transparent: the capture's month grid. */}
+                <div className="absolute inset-0 [backface-visibility:hidden]" />
+                {/* Back face — the CLICKED date's day view, mirrored back
+                    upright. Empty dates open an honest clear day. */}
+                <div
+                    className="absolute inset-0 [backface-visibility:hidden] rounded-lg bg-white border border-slate-200 shadow-xl overflow-hidden flex flex-col [transform:rotateY(180deg)]"
+                    style={{ fontSize: '1.05cqw' }}
+                >
+                    <div className="flex items-center justify-between gap-[0.8cqw] px-[1.2cqw] py-[0.9cqw] border-b border-slate-100 bg-slate-50">
+                        <div className="min-w-0">
+                            <p className="font-bold text-slate-900 truncate" style={{ fontSize: '1.25cqw' }}>
+                                {selectedDate ? `${novWeekday(selectedDate)}, ${selectedDate} November` : 'The day view'}
+                            </p>
+                            <p className="text-slate-500" style={{ fontSize: '0.95cqw' }}>
+                                {selectedDate && NOV_SCHEDULE[selectedDate]
+                                    ? `${NOV_SCHEDULE[selectedDate].length} entr${NOV_SCHEDULE[selectedDate].length === 1 ? 'y' : 'ies'} · reminders fired 7 · 3 · 1 days out`
+                                    : 'Nothing scheduled — the diary is clear'}
+                            </p>
+                        </div>
+                        <DemoChip />
+                    </div>
+                    <div className="flex-1 min-h-0 overflow-hidden px-[1.2cqw] py-[1cqw] flex flex-col gap-[0.9cqw]">
+                        {selectedDate && NOV_SCHEDULE[selectedDate] ? (
+                            NOV_SCHEDULE[selectedDate].map((e) => (
+                                <div key={e.time + e.kind} className="flex gap-[0.9cqw] items-start">
+                                    <span className="font-mono font-semibold text-indigo-700 shrink-0" style={{ fontSize: '1cqw' }}>{e.time}</span>
+                                    <span className="min-w-0">
+                                        <span className="block font-semibold text-slate-900" style={{ fontSize: '1.05cqw' }}>{e.kind}</span>
+                                        <span className="block text-slate-600 leading-[1.4]" style={{ fontSize: '0.95cqw' }}>{e.text}</span>
+                                    </span>
+                                </div>
+                            ))
+                        ) : (
+                            <div className="flex-1 flex flex-col items-center justify-center text-center gap-[0.5cqw] px-[1cqw]">
+                                <span className="flex items-center justify-center rounded-full bg-slate-100 text-slate-400" style={{ width: '2.6cqw', height: '2.6cqw' }} aria-hidden="true">
+                                    <CalendarIcon className="h-[1.3cqw] w-[1.3cqw]" />
+                                </span>
+                                <p className="font-semibold text-slate-700" style={{ fontSize: '1.05cqw' }}>A clear day</p>
+                                <p className="text-slate-500 leading-[1.4]" style={{ fontSize: '0.95cqw' }}>
+                                    Hearings and deadlines land here from the matter diary — each one reminded 7 · 3 · 1 days out.
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                    <div className="border-t border-slate-100 px-[1.2cqw] py-[0.8cqw]">
+                        <Button
+                            variant="bare"
+                            onClick={() => setCalendarFlipped(false)}
+                            className="w-full inline-flex items-center justify-center gap-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors"
+                            style={{ fontSize: '1cqw', padding: '0.55cqw 0' }}
+                        >
+                            <span className="inline-flex" style={{ width: '1cqw', height: '1cqw' }} aria-hidden="true">
+                                <ChevronDownIcon className="rotate-90 h-full w-full" />
+                            </span>
+                            Back to the month
+                        </Button>
+                    </div>
+                </div>
+            </div>
 
             {/* ── The open panel — one at a time, portal'd. ── */}
             {open && anchor && createPortal(
@@ -236,7 +549,7 @@ export const DashboardHotspots: React.FC<{
                     role={open === 'aloa' ? 'dialog' : 'menu'}
                     aria-label={open === 'workspace' ? 'Workspaces' : open === 'profile' ? 'Your menu' : 'Aloa'}
                     data-hs-menu
-                    className={`fixed ${Z_CLASS.hotspot} w-[300px] rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20 overflow-hidden`}
+                    className={`fixed ${Z_CLASS.hotspot} w-[300px] rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20 overflow-hidden`}
                     style={anchor.left !== undefined
                         ? { top: Math.min(anchor.top, window.innerHeight - 300), left: anchor.left }
                         : { top: Math.min(anchor.top, window.innerHeight - 380), right: anchor.right }}
@@ -382,7 +695,7 @@ export const DashboardHotspots: React.FC<{
                             <div className="max-h-[240px] overflow-y-auto px-3.5 py-3 space-y-2.5">
                                 {aloaThread.map((m, i) => (
                                     <div key={i} className={`flex ${m.from === 'you' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`max-w-[85%] rounded-xl px-3 py-2 text-[12px] leading-relaxed ${
+                                        <div className={`max-w-[85%] rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
                                             m.from === 'you'
                                                 ? 'rounded-br-sm bg-indigo-600 text-white'
                                                 : 'rounded-bl-sm bg-slate-100 text-slate-800 border border-slate-200'
@@ -443,6 +756,20 @@ export const DashboardHotspots: React.FC<{
         </>
     );
 };
+
+/** The zone's resting marker — a soft DASHED INDIGO outline, VISIBLE
+ *  AT REST (2026-11-22 owner direction: interactive markers are never
+ *  hidden until hover), sharpening to the solid ring + indigo wash on
+ *  hover/focus while the zone's own pixels stay at normal colour inside
+ *  it (the spotlight veil handles the dimming of everything else).
+ *  Exported for MattersHotspots — the same marker contract on both
+ *  interactive exhibits. */
+export const ZoneRing: React.FC<{ shape?: 'lg' | 'full' }> = ({ shape = 'lg' }) => (
+    <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute -inset-[0.25cqw] ${shape === 'full' ? 'rounded-full' : 'rounded-[0.7cqw]'} border-2 border-dashed border-indigo-500/70 transition-all duration-150 group-hs:hover:border-solid group-hs:hover:border-indigo-500 group-hs:hover:bg-indigo-400/[0.08] group-hs:focus-visible:border-solid group-hs:focus-visible:border-indigo-500`}
+    />
+);
 
 /** A profile-menu row — click unfolds the one-line explanation of what
  * it does inside the app, right under the item (the menu stays put). */

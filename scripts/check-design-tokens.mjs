@@ -57,11 +57,30 @@ const Z_INDEX_EXEMPT = /src[\\/]overlays[\\/]constants\.ts$/;
 // UX-47 (loading-state consistency): animate-pulse is reserved for the
 // skeleton family (src/components/ui/Skeleton.tsx — the one home) and
 // for SEMANTIC attention states (live dots, unread badges, recording
-// rings). 80 semantic uses remain; hand-rolled skeleton blocks were
-// migrated to the family. New raw animate-pulse loading placeholders
+// rings). 85 semantic uses remain (the ALOA/ARIA landing "live AI"
+// indicator, owner bug report 2026-11-19, is a legitimate live dot;
+// +1 2026-11-19 for the Aloa X watchdog's CRITICAL alert dot in
+// src/admin/views/AloaX.tsx — an attention state, not a loading
+// placeholder; +1 2026-11-20 for the landing ALOA typewriter caret —
+// a blinking text cursor, the streaming-reveal attention state;
+// +1 2026-11-22 for the Vox session-capture recording mic — the
+// live-recording attention ring, same class as the Legal Pad dot;
+// +1 2026-12-12 for the estate walkthrough's action health dot — the
+// landing replica of the app's own UnitHealthBadge action pulse);
+// hand-rolled skeleton blocks were migrated to the
+// family. New raw animate-pulse loading placeholders
 // fail this ratchet — use <Skeleton>/<SkeletonList>/composites.
 const ANIMATE_PULSE_RE = /\banimate-pulse\b/g;
-const ANIMATE_PULSE_BASELINE = 80;
+// +1 2026-12-16 for the Estate Operations "Task active" live dot — an
+// attention state (an open cadence task in flight), same class as the
+// live-AI dot and the recording mic, not a loading placeholder.
+// +1 2026-12-16 for the Practice Notes dictation "Listening…" live dot —
+// a recording attention state (voice capture in flight), same class as
+// the Vox session-capture recording mic, not a loading placeholder.
+// 2026-12-17 (ALOA Phase R): +1 for the Phase R "generating / loading
+// conversation" attention bars (AloaChat) — semantic in-flight-turn states,
+// same class as the recording mic; the promised dated comment.
+const ANIMATE_PULSE_BASELINE = 88;
 const ANIMATE_PULSE_EXEMPT = /src[\\/]components[\\/]ui[\\/]Skeleton\.tsx$/;
 
 /** Recursively collect .tsx/.ts files under a directory. */

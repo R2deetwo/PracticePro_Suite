@@ -607,14 +607,18 @@ describe('E2(d) — source contracts', () => {
     expect(dir).toContain("from '../ui'");
   });
 
-  it('ContactDetailView renders the profile panel; BillingView hosts the directory', () => {
+  it('ContactDetailView renders the profile panel; the directory left Financials for its operational home', () => {
     const contactDetail = read('src/components/details/ContactDetailView.tsx');
     expect(contactDetail).toContain('ResidentProfilePanel');
     expect(contactDetail).toContain('ROUND E (Wave E2)');
 
+    // 2026-12-17 (owner direction — Financials focus): the Residents tab was
+    // removed from Financials. ResidentDirectory itself is untouched — it is
+    // reachable from the property operations surfaces, just not from money
+    // screens.
     const billing = read('src/components/BillingView.tsx');
-    expect(billing).toContain("id: 'residents'");
-    expect(billing).toContain('ResidentDirectory');
-    expect(billing).toContain("| 'residents'");
+    expect(billing).not.toContain("id: 'residents'");
+    expect(billing).not.toContain('ResidentDirectory');
+    expect(billing).not.toContain("| 'residents'");
   });
 });

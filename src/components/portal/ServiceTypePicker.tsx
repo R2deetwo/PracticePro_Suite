@@ -237,7 +237,7 @@ export const ServiceTypePicker: React.FC<ServiceTypePickerProps> = ({
                     {/* Mobile bottom-sheet (sm:hidden) — slides up from bottom */}
                     <div
                         ref={sheetRef}
-                        className="sm:hidden fixed inset-x-0 bottom-0 z-50 bg-white dark:bg-zinc-900 rounded-t-3xl shadow-premium max-h-[75vh] flex flex-col animate-[slideUp_0.25s_ease-out]"
+                        className="sm:hidden fixed inset-x-0 bottom-0 z-50 bg-white dark:bg-zinc-900 rounded-t-3xl shadow-premium max-h-[75vh] flex flex-col animate-[slideUp_0.25s_ease-out] pb-safe"
                         role="dialog"
                         aria-modal="true"
                         aria-label={label}

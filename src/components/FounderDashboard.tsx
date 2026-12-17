@@ -3,7 +3,8 @@
  *
  * FEATURES:
  *   - Product filter toggle (All / Atrium / Vega / Komplete)
- *   - Clickable product breakdown cards → navigate to Signals
+ *   - Clickable product breakdown cards → filter the dashboard (plus a
+ *     "View signals →" link that hands the current filter to Signals)
  *   - Top Entities toggle (Organizations by Properties vs Firms by Matters)
  *   - Compact currency formatting (no overflow)
  *   - Atrium-first layout (property metrics take priority)
@@ -14,6 +15,7 @@ import { useQuery, useConvex } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useFounderAuth } from '../admin/FounderContexts';
 import NairaSymbol from './NairaSymbol';
+import { Button } from './ui';
 
 const KPI_CARD = 'bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm overflow-hidden cursor-pointer transition-colors hover:border-primary-400';
 const KPI_LABEL = 'text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest';
@@ -50,7 +52,7 @@ interface FounderDashboardProps {
     onNavigateToSubscriptions?: () => void;
 }
 
-export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateToSignals: _onNavigateToSignals, onNavigateToSubscriptions }) => {
+export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateToSignals, onNavigateToSubscriptions }) => {
     const { currentUser, bearerToken } = useFounderAuth();
     const [productFilter, setProductFilter] = useState<ProductFilter>('all');
     const [entityToggle, setEntityToggle] = useState<'properties' | 'matters'>('properties');
@@ -274,7 +276,20 @@ export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateTo
 
                 {/* ─── PRODUCT BREAKDOWN (clickable → filter dashboard) ──── */}
                 <div className="bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm overflow-hidden">
-                    <p className={SECTION_TITLE}>Product Breakdown — Tap to filter dashboard</p>
+                    <div className="flex items-center justify-between gap-2">
+                        <p className={SECTION_TITLE}>Product Breakdown — Tap to filter dashboard</p>
+                        {onNavigateToSignals && (
+                            <Button
+                                variant="bare"
+                                size="sm"
+                                activePress
+                                onClick={() => onNavigateToSignals(productFilter)}
+                                className="text-2xs font-bold text-primary-600 dark:text-primary-400 flex-shrink-0 py-0.5 px-1"
+                            >
+                                View signals →
+                            </Button>
+                        )}
+                    </div>
                     <div className="grid grid-cols-3 gap-3">
                         {/* Atrium */}
                         <button
@@ -323,12 +338,16 @@ export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateTo
                         <p className={KPI_LABEL}>{productFilter === 'property' ? 'Properties' : productFilter === 'legal' ? 'Matters' : 'Matters + Properties'}</p>
                         <p className={KPI_VALUE}>{displayMatters}</p>
                     </div>
-                    <div className={KPI_CARD} title={`Full: ₦${(displayMRR || 0).toLocaleString('en-NG')}/mo`}>
+                    <div className={KPI_CARD} title={`Full: ₦${(displayMRR || 0).toLocaleString('en-NG')}/mo — paying firms only (active trials and suspended firms excluded, audit 2026-12-10)`}>
                         <p className={KPI_LABEL}>
-                            {productFilter === 'all' ? 'Platform MRR' : `${PRODUCT_LABEL[productFilter] || ''} MRR`}
+                            {productFilter === 'all' ? 'Platform MRR (paying)' : `${PRODUCT_LABEL[productFilter] || ''} MRR (paying)`}
                         </p>
                         <p className={KPI_VALUE}><NairaSymbol />{formatCompact(displayMRR)}</p>
-                        <p className="text-3xs text-slate-400 mt-1 truncate">Annual: <NairaSymbol />{formatCompact(displayRevenue)}</p>
+                        <p className="text-3xs text-slate-400 mt-1 truncate">
+                            Annual: <NairaSymbol />{formatCompact(displayRevenue)}
+                            {typeof metrics.payingFirmCount === 'number' && ` · ${metrics.payingFirmCount} paying`}
+                            {typeof metrics.trialFirmCount === 'number' && metrics.trialFirmCount > 0 && ` · ${metrics.trialFirmCount} trial`}
+                        </p>
                     </div>
                 </div>
 

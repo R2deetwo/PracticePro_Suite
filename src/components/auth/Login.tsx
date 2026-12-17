@@ -150,6 +150,21 @@ const Login: React.FC<LoginProps> = ({ onSwitchToSignup, forClient }) => {
   try {
    const result = await login(email, password, (requiresMfa || requiresInitialPassword) ? mfaCode : undefined, rememberMe);
    if (result.success) {
+    // ── PORTAL ROUTING (2026-12-13 portal-isolation round) ─────────────
+    // A Resident/Client who logs in directly through the MAIN entry flow
+    // (this modal — web or APK "Log In") is routed straight into their
+    // dedicated portal. verifyLogin resolved and authenticated their
+    // PORTAL record, login() already stored the session as a portal
+    // session, and this hard navigation boots the clean portal shell
+    // (TenantPortal / ClientDashboard) — zero internal chrome, zero staff
+    // controls. Biometric unlock registration is skipped: it restores the
+    // APP shell, not the portal.
+    if ((result as any).portalRedirect) {
+     addToast('Welcome — taking you to your portal.', { type: 'success' });
+     setIsSessionLocked(false);
+     window.location.href = String((result as any).portalRedirect);
+     return;
+    }
     addToast("Welcome back", { type: 'success' });
     setIsSessionLocked(false);
     closeModal();

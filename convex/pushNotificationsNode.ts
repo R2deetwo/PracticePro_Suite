@@ -123,20 +123,65 @@ export function stringifyData(data: any): Record<string, string> {
 }
 
 // ─── Smart categorization (2026-09-14 round) ─────────────────────────────────
-// The client creates FOUR Android notification channels (see
+// The client creates the Android notification channels (see
 // src/utils/notifications.ts ensureNotificationChannels) so users can tune
 // sound/vibration per category in system settings:
 //   practicepro-messages (MAX)  — chat/portal/support messages, heads-up + sound
+//   practicepro-reminders (HIGH) — NEW (2026-12-11): court dates, hearings and
+//                                 diary/calendar event reminders — their own
+//                                 channel so a hearing can get a distinct sound
+//                                 (the owner's per-category sound request).
 //   practicepro-tasks    (HIGH) — task assignments, deadlines, request status
 //   practicepro-signups  (HIGH) — NEW (round 2): growth events — registrations,
 //                                 new orgs, sales leads, subscriptions. The
 //                                 founder's watchlist gets its own channel so
 //                                 it can be tuned separately from messages.
+//   practicepro-watchdog (HIGH) — Aloa X health + founder login security alerts.
 //   practicepro-general  (DEFAULT) — everything else
 // The server must ROUTE each push to the right channel — before this round
 // every push landed on practicepro-general, so messages buzzed like chores.
-// Mirrors getChannelForType() client-side; kept in sync deliberately.
+// Mirrors getChannelForType() client-side and channelForType() in
+// PracticeProMessagingService.java; kept in sync deliberately.
 export function channelForType(type?: string): string {
+  // ── UNIFIED PASS (2026-12-15): the four semantic categories — team DMs &
+  // internal mentions, clients' & residents' portal traffic + SentryPass,
+  // court hearings/deadlines/tasks, and general & system alerts. Kept in
+  // sync with getChannelForType() client-side and channelForType() in
+  // PracticeProMessagingService.java; tests/unit/notificationChannelsParity.test.ts
+  // pins the parity. The legacy practicepro-* channels stay for watchdog/
+  // signups (founder console) and as safe catch-alls for stale payloads.
+  if (
+    type === "chat_message" || type === "message" || type === "team_mention" ||
+    type === "internal_mention" || type === "automation_digest"
+  ) {
+    return "team_messages";
+  }
+  if (
+    type === "portal_reply" || type === "portal_message" || type === "portal_new_message" ||
+    type === "incoming_message" || type === "portal_maintenance_ticket" ||
+    type === "portal_service_request" || type === "maintenance_status" ||
+    type === "sentry_pass_request" || type === "visitor_arrival" || type === "security"
+  ) {
+    return "client_resident";
+  }
+  if (
+    type === "court_reminder" || type === "event_reminder" ||
+    type === "calendar_reminder" || type === "court_date" ||
+    type === "diary_reminder" || type === "task" || type === "task_assignment" ||
+    type === "deadline" || type === "overdue"
+  ) {
+    return "matters_deadlines";
+  }
+  // ── Aloa X watchdog + founder security (2026-11-19): platform health
+  // alerts and founder login alerts get their own HIGH-importance channel
+  // so they can be tuned separately from everything else. ──
+  if (
+    type === "alox_alert" || type === "alox_resolved" || type === "alox_test" ||
+    type === "founder_login" || type === "founder_login_failed" ||
+    type === "founder_login_locked"
+  ) {
+    return "practicepro-watchdog";
+  }
   // ── Growth events (founder watchlist): registrations, leads, revenue ──
   if (
     type === "new_signup" || type === "signup" || type === "new_org" ||
@@ -146,26 +191,7 @@ export function channelForType(type?: string): string {
   ) {
     return "practicepro-signups";
   }
-  if (
-    type === "chat_message" || type === "message" || type === "portal_reply" ||
-    type === "portal_message" || type === "portal_new_message" ||
-    type === "incoming_message" || type === "feedback_user_reply" ||
-    type === "feedback_reply" || type === "feedback_new" ||
-    type === "feedback_issue" || type === "feedback_auto_reply" ||
-    // Automation digest (2026-09-14): messaging-activity summary — belongs
-    // with the other message notifications, deep-links to the Scheduled tab.
-    type === "automation_digest"
-  ) {
-    return "practicepro-messages";
-  }
-  if (
-    type === "task" || type === "task_assignment" || type === "deadline" ||
-    type === "overdue" || type === "portal_maintenance_ticket" ||
-    type === "portal_service_request" || type === "maintenance_status"
-  ) {
-    return "practicepro-tasks";
-  }
-  return "practicepro-general";
+  return "system_general";
 }
 
 /** Truncate a message body to a lock-screen-friendly preview. */
@@ -312,6 +338,9 @@ async function dispatchFcm(
                     __title: args.title,
                     __body: body,
                     __channel: channelId,
+                    // Dispatch time — the native service uses it for the
+                    // header timestamp slot on non-conversation rows (2026-12-11).
+                    __ts: String(Date.now()),
                     ...(args.tag ? { __tag: args.tag } : {}),
                     ...(args.notificationCount
                       ? { __count: String(args.notificationCount) }

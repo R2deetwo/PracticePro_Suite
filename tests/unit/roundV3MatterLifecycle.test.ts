@@ -290,6 +290,34 @@ describe('V3 — the matter status state machine (V-MATTER-1)', () => {
 // 1. MATTER CREATION AND ASSIGNMENT (acceptance #1)
 // ═══════════════════════════════════════════════════════════════════════════
 describe('V3 — matter creation and assignment through the REAL createItem', () => {
+    it('criminal matter creation strips representative-only party fields server-side (D6: the strip feeds the typed contract — the flags land as explicit false/null, never dropped keys)', async () => {
+        const { ctx, tables } = makeWorld();
+        await call(createItem, ctx, {
+            table: 'matters',
+            data: {
+                id: 'cust-m-criminal',
+                title: 'Criminal Matter',
+                type: 'Criminal Defense',
+                stage: 'Intake',
+                parties: [
+                    { id: 'party-1', name: 'John Doe', role: 'Defendant', isRepresentative: true, capacity: 'Minor' },
+                ],
+            },
+            userEmail: 'lawyer@example.com',
+            sessionToken: 'tok-lawyer',
+        });
+        const created = tables.matters.find((m: any) => m.id === 'cust-m-criminal');
+        // ROUND 2 — D6: the strip runs first (the representative flag and its
+        // capacity are removed), then the create gate normalizes into the
+        // typed LitigationParty shape the narrowed schema believes. The
+        // Round 54 SEMANTIC holds: a criminal matter's parties carry no
+        // representative information (isRepresentative false, capacity null)
+        // — and no key the contract does not model survives.
+        expect(created.parties).toEqual([
+            { id: 'party-1', name: 'John Doe', contactId: null, role: 'Defendant', isRepresentative: false, capacity: null, isRepresented: false },
+        ]);
+    });
+
     it('creation defaults to Active, records firmActivity and seeds stage history (V-MATTER-11/12)', async () => {
         const { ctx, tables } = makeWorld();
         (ctx as any).__tables = tables;
@@ -696,6 +724,80 @@ describe('V3 — document matter links: fence, readers, backfill (V-MATTER-13)',
         expect(titles).toContain('Another snapshot');
         // The legacy row itself was never rewritten.
         expect(tables.documents.find((d: any) => d.title === 'Snapshot-only').matterId).toBeUndefined();
+    });
+
+    it('matter detail reads child records under either id convention without crossing firms', async () => {
+        const { ctx } = makeWorld({
+            notePages: [
+                { _id: 'note-custom', firmId: 'firm-1', matterId: 'cust-m-1', title: 'Custom-id note' },
+                { _id: 'note-convex', firmId: 'firm-1', matterId: 'm-convex-1', title: 'Convex-id note' },
+                { _id: 'note-other-firm', firmId: 'firm-2', matterId: 'cust-m-1', title: 'Private to another firm' },
+            ],
+            tasks: [
+                { _id: 'task-custom', firmId: 'firm-1', matterId: 'cust-m-1', title: 'Custom-id task' },
+                { _id: 'task-convex', firmId: 'firm-1', matterId: 'm-convex-1', title: 'Convex-id task' },
+            ],
+            events: [
+                { _id: 'event-convex', firmId: 'firm-1', matterId: 'm-convex-1', title: 'Convex-id hearing' },
+            ],
+        });
+        const details = await call(getMatterDetails, ctx, {
+            matterId: 'cust-m-1', firmId: 'firm-1', requestUserId: 'u-lawyer',
+            userEmail: 'lawyer@example.com', sessionToken: 'tok-lawyer',
+        });
+
+        expect(details.notes.map((row: any) => row.title)).toEqual(expect.arrayContaining([
+            'Custom-id note', 'Convex-id note',
+        ]));
+        expect(details.notes.map((row: any) => row.title)).not.toContain('Private to another firm');
+        expect(details.tasks.map((row: any) => row.title)).toEqual(expect.arrayContaining([
+            'Custom-id task', 'Convex-id task',
+        ]));
+        expect(details.events.map((row: any) => row.title)).toContain('Convex-id hearing');
+    });
+
+    it('server-stamps endorsement follow-up completion instead of trusting client attribution', async () => {
+        const { ctx, tables } = makeWorld({
+            notePages: [{
+                _id: 'note-follow-up', id: 'note-follow-up', firmId: 'firm-1',
+                type: 'endorsement', title: 'Court endorsement', content: 'Endorsement: Matter adjourned.',
+                followUpActionStates: [],
+            }],
+        });
+        const saveState = (completed: boolean) => call(updateItem, ctx, {
+            table: 'notePages',
+            id: 'note-follow-up',
+            data: {
+                id: 'note-follow-up',
+                firmId: 'firm-1',
+                type: 'endorsement',
+                followUpActionStates: [{
+                    actionIndex: 0,
+                    actionText: 'Obtain appeal number.',
+                    completed,
+                    completedAt: '1999-01-01T00:00:00.000Z',
+                    completedBy: 'Forged name',
+                }],
+            },
+            userEmail: 'lawyer@example.com',
+            sessionToken: 'tok-lawyer',
+        });
+
+        await saveState(true);
+        const completed = tables.notePages[0].followUpActionStates[0];
+        expect(completed.completedBy).toBe('Bola Lawyer');
+        expect(Date.parse(completed.completedAt)).toBeGreaterThan(Date.now() - 60_000);
+
+        await saveState(true);
+        expect(tables.notePages[0].followUpActionStates[0].completedAt).toBe(completed.completedAt);
+        expect(tables.notePages[0].followUpActionStates[0].completedBy).toBe('Bola Lawyer');
+
+        await saveState(false);
+        expect(tables.notePages[0].followUpActionStates[0]).toMatchObject({
+            completed: false,
+            completedAt: null,
+            completedBy: null,
+        });
     });
 
     it('the additive backfill: dry-run reports, real run links, re-run is a no-op, unresolvable is never guessed', async () => {

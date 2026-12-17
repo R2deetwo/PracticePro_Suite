@@ -7,6 +7,10 @@ export interface DraftSessionData {
   documentType?: string | null;
   // FIX 5b: Persist citations so they survive new-tab navigation and tab-close recovery
   citations?: any[];
+  // VOICE → DRAFTPRO PIPELINE (owner spec 2026-11-19): the assembled bundle
+  // behind this draft — enables bundle tabs, placeholder navigation and
+  // AST-first exports in the editor. Optional: free-form drafts have none.
+  draftBundle?: import("../legal/drafting/types").DraftBundle;
   updatedAt: string;
   savedAt: number;
 }
@@ -133,4 +137,45 @@ export function pruneStaleDrafts(firmId: string): number {
     /* ignore */
   }
   return pruned;
+}
+
+// ─── Stale-session guard (DraftPro rebuild, audit B-8) ─────────────────────
+// A localStorage draft session for an EXISTING vault document
+// (`draft:doc:<id>`) can be OLDER than the document itself — another tab or
+// device committed a newer version to the repository after this browser
+// saved its session. Opening the document must then show the SAVED version,
+// never silently resurrect the superseded session. The stale session is
+// kept (never destroyed here) so the earlier text can still be compared.
+
+export type DraftContentSource = 'context' | 'session' | 'vault' | 'none';
+
+export interface DraftContentResolution {
+  content: string;
+  source: DraftContentSource;
+  /** True when a stored session was superseded by a newer vault save. */
+  staleSession: boolean;
+}
+
+export function resolveDraftSessionContent(input: {
+  /** Content handed over explicitly by the carrier (ALOA / hash / memory). */
+  contextContent?: string | null;
+  stored?: DraftSessionData | null;
+  /** The current vault document row (content + updatedAt) when the session edits one. */
+  vault?: { content?: string | null; updatedAt?: string | null } | null;
+}): DraftContentResolution {
+  const ctx = (input.contextContent || '').trim();
+  if (ctx) return { content: input.contextContent as string, source: 'context', staleSession: false };
+
+  const stored = input.stored;
+  const sessionContent = (stored?.content || '').trim() ? stored!.content : '';
+  const vaultContent = (input.vault?.content || '').trim() ? input.vault!.content as string : '';
+  const vaultAt = input.vault?.updatedAt ? Date.parse(input.vault.updatedAt) : NaN;
+  const savedAt = typeof stored?.savedAt === 'number' ? stored.savedAt : NaN;
+
+  if (sessionContent && vaultContent && !Number.isNaN(vaultAt) && !Number.isNaN(savedAt) && vaultAt > savedAt) {
+    return { content: vaultContent, source: 'vault', staleSession: true };
+  }
+  if (sessionContent) return { content: sessionContent, source: 'session', staleSession: false };
+  if (vaultContent) return { content: vaultContent, source: 'vault', staleSession: false };
+  return { content: '', source: 'none', staleSession: false };
 }

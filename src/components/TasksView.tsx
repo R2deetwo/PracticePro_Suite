@@ -76,7 +76,16 @@ export const TasksView: React.FC = () => {
     }, [updateCurrentHistoryEntry]);
 
     const filteredTasks = useMemo(() => {
-        let tasks = allTasks;
+        // APP-10 (2026-12-10 audit): one malformed row (a legacy import with a
+        // missing title or assignedUsers) used to crash the whole Tasks view
+        // on .includes/.toLowerCase. Drop malformed rows once, up front —
+        // every downstream filter and the list render see only valid tasks.
+        let tasks = allTasks.filter(task =>
+            !!task &&
+            typeof task.id === 'string' && task.id.length > 0 &&
+            typeof task.title === 'string' &&
+            Array.isArray(task.assignedUsers)
+        );
         if (activeUserFilter === '__currentUser__') {
             tasks = tasks.filter(task => task.assignedUsers.includes(currentUser?.id || ''));
         } else if (activeUserFilter !== '__all__') {
@@ -187,7 +196,7 @@ export const TasksView: React.FC = () => {
 
     return (
         <div ref={containerRef} className="flex flex-col h-full overflow-hidden bg-surface dark:bg-zinc-900">
-            <div className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-hairline dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-hairline dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-4 flex-grow">
                     <h2 className="text-xl sm:text-3xl font-bold text-strong dark:text-white tracking-tight">Tasks</h2>
 

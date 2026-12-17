@@ -92,3 +92,37 @@ export function renderAriaIdentity(params: {
     .replace(/{{currentTime}}/g, params.currentTime)
     .replace(/{{propertySummary}}/g, params.propertySummary);
 }
+
+/**
+ * 2026-12-17 (Master Blueprint CHUNK 1 + 2.5 — assistant↔engine access
+ * map): the folder-style governance contract, in code. ALOA (Vega's
+ * assistant) may read the LEGAL rule engines only; ARIA (Atrium's
+ * assistant) may read the PROPERTY tax engine only. Atrium surfaces must
+ * never receive Evidence Act / Supreme Court rules context, and Vega
+ * surfaces must never receive property tax context — this map is the
+ * single place that contract lives, so tests can pin it and prompts can
+ * reference it by name.
+ */
+export const ASSISTANT_ENGINE_ACCESS = {
+  aloa: {
+    product: 'vega',
+    engines: [
+      'src/legal/taxEngine.ts',      // legal VAT/WHT matrix (CHUNK 3)
+      'src/legal/affidavits.ts',     // Evidence Act affidavit builder (CHUNK 2.1)
+      'src/legal/courtRules.ts',     // SC 2024 Order 4 Rule 15 (CHUNK 2.2)
+      'src/legal/frep.ts',           // FREP 2009 (CHUNK 2.3)
+      'src/legal/enforcement.ts',    // SCPA chains (CHUNK 2.4)
+      'src/legal/ethics.ts',         // filing-readiness gate (CHUNK 2.5)
+      'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
+    ],
+    forbidden: ['src/legal/propertyTax.ts'],
+  },
+  aria: {
+    product: 'atrium',
+    engines: [
+      'src/legal/propertyTax.ts',    // rent WHT, service-charge VAT, stamp duty, LUC (CHUNK 4)
+      'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
+    ],
+    forbidden: ['src/legal/taxEngine.ts', 'src/legal/affidavits.ts', 'src/legal/courtRules.ts', 'src/legal/frep.ts', 'src/legal/enforcement.ts'],
+  },
+} as const;

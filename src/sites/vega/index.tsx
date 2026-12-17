@@ -4,15 +4,18 @@ import { useUI } from '../../contexts/UIContext';
 import { useSiteChrome } from '../shared/useSiteChrome';
 import { useSiteScroll } from '../shared/useSiteScroll';
 import { useSignupOpener, useContactSales } from '../shared/useSignupOpener';
-import { PrimaryButton, GhostButton } from '../shared/ctas';
+import { PrimaryButton } from '../shared/ctas';
 import ContactSalesDrawer from '../shared/ContactSalesDrawer';
+import LegalDirectoriesDrawer from '../shared/LegalDirectoriesDrawer';
 import AloaAssistantFab from '../shared/AloaAssistantFab';
 import { VegaNavBar, VegaFooter, VegaMobileStickyCTA } from './VegaShell';
 import { vegaSiteConfig } from './siteConfig';
 import { VegaHero } from './sections/VegaHero';
 import { VegaSuite } from './sections/VegaSuite';
+import { VegaVox } from './sections/VegaVox';
 import { VegaWhyNigeria } from './sections/VegaWhyNigeria';
 import { VegaTrust } from './sections/VegaTrust';
+import { VegaInstitutional } from './sections/VegaInstitutional';
 import { VegaPricing } from './sections/VegaPricing';
 import { VegaFinalCTA } from './sections/VegaFinalCTA';
 
@@ -44,14 +47,15 @@ export const VegaSite: React.FC = () => {
     const { openModal } = useUI();
     useSiteChrome('vega');
     const { scrollRef, activeSection, scrollTo } = useSiteScroll(
-        ['home', 'suite', 'practice-areas', 'pricing']
+        ['home', 'suite', 'vox', 'practice-areas', 'pricing']
     );
     const openSignup = useSignupOpener('vega');
-    // R64 — the demo entry: "View Live Demo" opens the demo-access modal
-    // (the home of the Vega | Atrium toggle), pre-toggled to THIS page's
-    // product. In dev it launches the chosen demo; in production the email
-    // capture hands off to signup with the product preselected.
-    const openDemo = () => openModal('leadCapture', null, { demoProduct: 'vega' });
+    // 2026-11-25 — the false demo entry is retired: the hero's old outline
+    // CTA opened the LeadCaptureModal ("Access Interactive Demo"), whose
+    // production behavior was a bait-and-switch — the email capture handed
+    // the visitor to the signup modal. /vega now carries ONE honest primary
+    // CTA: "Get Started" opens the Vega-scoped signup modal directly
+    // (Vega — Legal OS pre-selected).
     const {
         isContactDrawerOpen,
         contactDrawerSource,
@@ -60,6 +64,13 @@ export const VegaSite: React.FC = () => {
         openContactSales,
         closeContactSales,
     } = useContactSales();
+
+    // The Official Legal Directories drawer (2026-11-22 owner spec):
+    // triggered by the ALOA panel's legal-question action pill and the
+    // audience toggle's non-lawyer link. RPC-neutral NBA resources only.
+    const [isDirectoriesOpen, setDirectoriesOpen] = React.useState(false);
+    const openDirectories = React.useCallback(() => setDirectoriesOpen(true), []);
+    const closeDirectories = React.useCallback(() => setDirectoriesOpen(false), []);
 
     // R22 "The Night Chambers" — scroll-reveal machinery for /vega. Sections
     // opt in with [data-vg-reveal]; ONE observer reveals them as they enter
@@ -106,15 +117,13 @@ export const VegaSite: React.FC = () => {
         };
     }, []);
 
-    // W14 (navigation truth): from a product page, the mark is the way HOME.
-    const handleBackToHub = () => {
-        if (window.location.pathname !== vegaSiteConfig.hubUrl) navigate(vegaSiteConfig.hubUrl);
-    };
-
-    // R21 (owner direction): selecting a product OPENS ITS OWN PAGE IN A
-    // NEW TAB.
+    // HIJACK FIX (2026-12-15, supersedes the R21 new-tab rule): a router
+    // navigation keeps the product page IN THIS TAB. The old
+    // window.open('/atrium', '_blank') was a new-browsing-context navigation
+    // inside every installed PWA's scope ('/'), so Android Chrome launched
+    // the installed WebAPK instead of a browser tab.
     const openProductPage = (p: 'vega' | 'atrium') => {
-        window.open(p === 'vega' ? '/vega' : '/atrium', '_blank', 'noopener,noreferrer');
+        navigate(p === 'vega' ? '/vega' : '/atrium');
     };
 
     return (
@@ -132,7 +141,6 @@ export const VegaSite: React.FC = () => {
                 onResources={() => navigate(vegaSiteConfig.resourcesPath)}
                 onContactSales={() => openContactSales('Nav')}
                 onOpenProduct={openProductPage}
-                onBackToHub={handleBackToHub}
             />
 
             {/* Skip to content link — Vega's focus state lands on ink. */}
@@ -150,20 +158,24 @@ export const VegaSite: React.FC = () => {
                             Get Started
                         </PrimaryButton>
                     )}
-                    demoCta={(
-                        <GhostButton onClick={openDemo} tone="vega" className="text-base px-8 py-4">
-                            View Live Demo
-                        </GhostButton>
-                    )}
-                    onSignup={openSignup}
                 />
                 {/* The six core bands (R56): the tabbed suite hub, the
                     Nigeria differentiators, the trust/segments band, the
                     pricing matrix with its compact FAQ, and the navy
                     final-CTA close. */}
                 <VegaSuite onSignup={openSignup} />
+                {/* The ALOA Vox band (owner spec 2026-11-22): the dual-mode
+                    voice workspace — instant dictation + structured session
+                    capture — with the interactive session preview. */}
+                <VegaVox />
                 <VegaWhyNigeria />
                 <VegaTrust />
+                {/* Institutional & cross-border readiness (2026-11-22): the
+                    quiet positioning beat between the trust band and the
+                    pricing matrix — why demanding institutional clients,
+                    due-diligence reviews and cross-border instructions reward
+                    higher operational standards. */}
+                <VegaInstitutional />
                 <VegaPricing onContactSales={(s) => openContactSales(s || 'Vega Pricing')} onSignup={openSignup} />
                 <VegaFinalCTA
                     onSignup={openSignup}
@@ -174,9 +186,15 @@ export const VegaSite: React.FC = () => {
             {/* Mobile sticky bottom CTA bar */}
             <VegaMobileStickyCTA onSignup={openSignup} onContactSales={() => openContactSales('Mobile Sticky CTA')} />
 
-            {/* Website assistant FAB — the non-lawyer-first "ask ALOA" bubble
-                (proactive nudge + quick topics + question handoff). */}
-            <AloaAssistantFab product="vega" onContactSales={openContactSales} onSignup={() => openSignup()} />
+            {/* Website assistant FAB — Vega's PRODUCT GUIDE (2026-11-22):
+                features, workflows, plans & onboarding with concrete
+                examples; legal questions route to the boundary reply + the
+                Official Legal Directories drawer (NBA resources). */}
+            <AloaAssistantFab product="vega" onContactSales={openContactSales} onSignup={() => openSignup()} onOpenDirectories={openDirectories} />
+
+            {/* Official Legal Directories (Lagos & Nigeria) — the RPC-neutral
+                NBA referral surface for visitors seeking representation. */}
+            <LegalDirectoriesDrawer isOpen={isDirectoriesOpen} onClose={closeDirectories} />
 
             <ContactSalesDrawer
                 isOpen={isContactDrawerOpen}
@@ -192,7 +210,6 @@ export const VegaSite: React.FC = () => {
                 onUsageClick={() => navigate(vegaSiteConfig.legal.usage)}
                 onResources={() => navigate(vegaSiteConfig.resourcesPath)}
                 onContactSales={() => openContactSales('Footer')}
-                onOpenProduct={openProductPage}
             />
         </div>
     );

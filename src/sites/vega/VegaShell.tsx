@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeftIcon, ExternalLinkIcon } from '../../constants';
+import { ExternalLinkIcon } from '../../constants';
 import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMarks';
 import { PrimaryButton } from '../shared/ctas';
 import { vegaSiteConfig } from './siteConfig';
@@ -15,6 +15,13 @@ import { Z_CLASS } from '../../overlays/constants';
  * white page — slate links, navy accents, cool hairlines. The footer
  * joins the light system (white stock, slate type, navy accents). No
  * activeProduct ternaries remain.
+ *
+ * TOP-LEFT BEHAVIOR (owner, 2026-11-22): the Vega mark is THIS PAGE's
+ * brand — clicking it RELOADS the current page (window.location.reload)
+ * and NEVER routes back to the PracticePro hub; the "← ALL PRODUCTS"
+ * breadcrumb is retired from both the desktop masthead and the mobile
+ * sheet. Cross-product discovery keeps its two honest homes: the
+ * Products dropdown and the footer.
  */
 
 // R30 motion pass — every chrome affordance carries press feedback
@@ -34,8 +41,7 @@ export const VegaNavBar: React.FC<{
     onResources: () => void;
     onContactSales: () => void;
     onOpenProduct: (p: 'vega' | 'atrium') => void;
-    onBackToHub: () => void;
-}> = ({ activeSection, scrollTo, onLogin, onSignup, onResources, onContactSales, onOpenProduct, onBackToHub }) => {
+}> = ({ activeSection, scrollTo, onLogin, onSignup, onResources, onContactSales, onOpenProduct }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
     // Products dropdown — click-toggle (not hover) so iPad/tablet touch users
     // can open it. Outside-pointer closes, Escape closes, choosing closes.
@@ -93,11 +99,15 @@ export const VegaNavBar: React.FC<{
         <div className="absolute inset-0 backdrop-blur-md border-b transition-colors duration-500 bg-white/90 border-slate-200/80" />
 
         <div className="relative container mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            {/* Product lockup + back-to-hub breadcrumb */}
+            {/* Product lockup — the page's OWN brand (2026-11-22): the
+                mark reloads the current page; it never routes back to the
+                PracticePro hub, and the "← ALL PRODUCTS" breadcrumb is
+                retired (the Products dropdown and the footer carry
+                cross-product discovery instead). */}
             <div className="flex items-center gap-3">
                 <button
-                    onClick={onBackToHub}
-                    aria-label="Vega — a PracticePro product, back to all products"
+                    onClick={() => window.location.reload()}
+                    aria-label="Vega — reload this page"
                     className="flex items-center gap-2.5 group"
                 >
                     <VegaMark className="h-8 w-8 group-hover:scale-105 active:scale-[0.98] transition-transform duration-150" />
@@ -106,14 +116,6 @@ export const VegaNavBar: React.FC<{
                             Vega
                         </span>
                     </span>
-                </button>
-                <button
-                    onClick={onBackToHub}
-                    className="hidden md:flex items-center gap-1 pl-3 border-l h-7 text-xs font-black uppercase tracking-widest transition-colors border-slate-200 text-slate-500 hover:text-[#1E3A8A]"
-                    aria-label="Back to all products"
-                >
-                    <ArrowLeftIcon className="w-3 h-3" />
-                    <span>All Products</span>
                 </button>
             </div>
 
@@ -133,7 +135,7 @@ export const VegaNavBar: React.FC<{
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1.5 w-[210px] menu-in origin-top-left">
-                            <div className="border rounded-xl shadow-lg shadow-slate-900/10 flex flex-col p-1 bg-white border-slate-200">
+                            <div className="border rounded-2xl shadow-lg shadow-slate-900/10 flex flex-col p-1 bg-white border-slate-200">
                                 <button
                                     onClick={() => { onOpenProduct('vega'); setProductsOpen(false); }}
                                     className={`px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-all duration-150 active:scale-[0.98] flex items-center gap-2 ${vegaItemCls}`}
@@ -165,6 +167,20 @@ export const VegaNavBar: React.FC<{
                 >
                     The Suite
                 </button>
+                {/* ALOA Vox (owner spec 2026-11-22): the voice-workspace band
+                    gets its own nav anchor between the suite and the
+                    practice-areas band. */}
+                <button
+                    onClick={() => scrollTo('vox')}
+                    data-nav-id="vox"
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
+                        activeSection === 'vox'
+                            ? navLinkActiveCls
+                            : navLinkCls
+                    }`}
+                >
+                    Vox
+                </button>
                 <button
                     onClick={() => scrollTo('practice-areas')}
                     data-nav-id="practice-areas"
@@ -193,7 +209,9 @@ export const VegaNavBar: React.FC<{
                 </button>
             </nav>
 
-            {/* Right Actions — Log In / Start Free Trial on product pages. */}
+            {/* Right Actions — Log In / Get Started on product pages. One
+                honest primary CTA (2026-11-25): the same Vega-scoped signup the
+                hero opens — the competing trial-button label is retired. */}
             <div className="flex items-center gap-2">
                 <div className="hidden lg:block h-4 w-px mx-1 bg-slate-200" />
                 <button
@@ -210,7 +228,7 @@ export const VegaNavBar: React.FC<{
                     tone="vega"
                     className="!px-3 !py-2 sm:!px-3 sm:!py-1.5 !rounded-full !text-xs sm:!text-2xs ml-1 lg:ml-2 lg:!text-sm lg:!px-5 lg:!py-2.5"
                 >
-                    Start Free Trial
+                    Get Started
                 </PrimaryButton>
 
                 {/* Mobile hamburger button — shown below lg (1024px). */}
@@ -234,13 +252,6 @@ export const VegaNavBar: React.FC<{
         {mobileMenuOpen && (
             <div className={`lg:hidden fixed inset-0 top-[calc(4rem+env(safe-area-inset-top,0px))] ${Z_CLASS.shellMenu} overflow-y-auto bg-white menu-in-top origin-top`}>
                 <nav className="container mx-auto px-4 py-6 flex flex-col gap-1" aria-label="Mobile navigation">
-                    {/* Back-to-hub affordance — mobile users need a way back. */}
-                    <button
-                        onClick={() => handleNavClick(onBackToHub)}
-                        className={`w-full text-left px-4 py-3 mb-2 rounded-lg text-sm font-semibold flex items-center gap-3 ${menuItemCls}`}
-                    >
-                        <ArrowLeftIcon className="w-5 h-5 opacity-70" /> All Products
-                    </button>
                     <div className="mb-2">
                         <p className="text-2xs font-bold uppercase tracking-wider text-slate-600 px-4 py-2">Products</p>
                         <button onClick={() => handleNavClick(() => onOpenProduct('vega'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold flex items-center gap-3 transition-all duration-150 active:scale-[0.98] ${vegaItemCls}`}>
@@ -251,13 +262,14 @@ export const VegaNavBar: React.FC<{
                         </button>
                     </div>
                     <button onClick={() => handleNavClick(() => scrollTo('suite'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>The Suite</button>
+                    <button onClick={() => handleNavClick(() => scrollTo('vox'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>ALOA Vox</button>
                     <button onClick={() => handleNavClick(() => scrollTo('practice-areas'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Practice Areas</button>
                     <button onClick={() => handleNavClick(onResources)} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Resources</button>
                     <button onClick={() => handleNavClick(onContactSales)} className={`w-full text-left px-4 py-3 rounded-sm text-sm font-semibold ${menuItemCls}`}>Contact</button>
                     <div className="h-px my-3 bg-slate-200" />
                     <button onClick={() => handleNavClick(onLogin)} className={`w-full text-left px-4 py-3 rounded-sm text-sm font-semibold ${menuItemCls}`}>Log In</button>
                     <PrimaryButton onClick={() => handleNavClick(onSignup)} className="!w-full !py-3 !rounded-full !text-sm mt-2">
-                        Start Free Trial
+                        Get Started
                     </PrimaryButton>
                     <p className="text-2xs text-slate-400 text-center mt-4">No credit card required · 30-day free trial</p>
                 </nav>
@@ -274,31 +286,25 @@ export const VegaFooter: React.FC<{
     onUsageClick: () => void;
     onResources: () => void;
     onContactSales: () => void;
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
-}> = ({ onPrivacyClick, onTermsClick, onCookieClick, onUsageClick, onResources, onContactSales, onOpenProduct }) => (
+}> = ({ onPrivacyClick, onTermsClick, onCookieClick, onUsageClick, onResources, onContactSales }) => (
     <footer className="bg-white border-t border-slate-200 py-10 md:py-16 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-16">
         <div className="container mx-auto px-4 sm:px-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 md:gap-10 mb-12">
-                {/* Brand — the product's own mark; the company as attribution. */}
+                {/* Brand — the product's own lockup, mirroring the
+                    header (mark + wordmark horizontal), with the company
+                    attribution seated below, aligned to the mark's start
+                    (2026-11-22 footer cleanup). */}
                 <div>
-                    <div className="flex items-center gap-2.5 mb-4">
-                        <VegaMark className="h-7 w-7" />
-                        <span className="flex flex-col leading-none">
-                            <span className="text-slate-900 font-bold text-lg font-display">
+                    <div className="mb-4">
+                        <div className="flex items-center gap-2.5">
+                            <VegaMark className="h-8 w-8" />
+                            <span className="text-lg font-bold tracking-tight font-display text-slate-900">
                                 Vega
                             </span>
-                            <span className="font-mono text-2xs tracking-[0.18em] text-slate-400 mt-1">BY PRACTICEPRO</span>
-                        </span>
+                        </div>
+                        <p className="font-mono text-2xs tracking-[0.18em] text-slate-400 mt-2">by Practice Pro</p>
                     </div>
                     <p className="text-slate-600 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — two products, Vega and Atrium, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
-                    <div className="mt-4 flex items-center gap-3">
-                        <button
-                            onClick={() => onOpenProduct('atrium')}
-                            className="text-2xs font-bold uppercase tracking-widest flex items-center gap-1.5 py-1 px-2 rounded-lg border transition-all duration-150 active:scale-[0.98] text-[#1E3A8A] hover:text-[#1E40AF] border-slate-300 hover:border-[#1E3A8A] hover:bg-indigo-50"
-                        >
-                            Open Atrium <span className="text-xs">↗</span>
-                        </button>
-                    </div>
                 </div>
                 {/* Product */}
                 <div>
@@ -326,15 +332,18 @@ export const VegaFooter: React.FC<{
                         <span onClick={onCookieClick} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Cookie Policy</span>
                         <span onClick={onUsageClick} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Usage Policy</span>
                         <span onClick={onContactSales} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Contact Sales</span>
-                        <a href="mailto:dpo@practicepro.ng" className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
+                        <a href="mailto:practiceprosystems@gmail.com" className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
                         <span onClick={onResources} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Security</span>
                     </div>
                 </div>
             </div>
-            <div className="border-t border-slate-200 pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-                <p className="text-xs text-slate-500">© {new Date().getFullYear()} PracticePro Systems Limited Lagos, Nigeria.</p>
-                <p className="text-xs text-slate-500 order-last md:order-none">Vega &amp; Atrium · Built by PracticePro</p>
-                <p className="text-xs text-slate-500">NDPA 2023 Compliant · TLS 1.3 Encrypted · *Encryption provided by infrastructure</p>
+            {/* The close — one clean line, no divider rules above or
+                below (2026-11-22 footer cleanup): the redundant
+                built-by attribution and the NDPA/TLS strip are retired;
+                the © ends the page, left-aligned with the columns
+                above. */}
+            <div className="flex items-center">
+                <p className="text-xs text-slate-500">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
             </div>
         </div>
     </footer>
@@ -350,12 +359,13 @@ export const VegaMobileStickyCTA: React.FC<{ onSignup: () => void; onContactSale
             Talk to Sales
         </button>
         {/* TASK 54: no-arg invocation — never leak the click event into the
-            product override. R56: Vega's primary is the navy pill. */}
+            product override. One honest primary CTA — the same Vega-scoped
+            signup the hero carries (2026-11-25). */}
         <button
             onClick={() => onSignup()}
             className="flex-[1.5] py-3 rounded-full text-sm font-semibold transition-all duration-150 active:scale-[0.98] bg-[#1E3A8A] text-white hover:bg-[#1E40AF]"
         >
-            Start Free Trial
+            Get Started
         </button>
     </div>
 );

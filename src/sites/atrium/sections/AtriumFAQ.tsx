@@ -14,7 +14,7 @@ import React, { useState } from 'react';
 const SHARED_FAQS = [
     {
         q: "Is my data secure?",
-        a: "Yes. Your data is fully isolated and never shared with other firms. We're NDPA 2023 compliant, offer 2FA, and never train AI on your data. All data is encrypted at rest and in transit.",
+        a: "Yes. Your data is fully isolated and never shared with other firms. We maintain NDPA 2023-aligned safeguards, offer 2FA, and never train AI on your data. All data is encrypted at rest and in transit.",
     },
     {
         q: "Can I pay in Naira?",
@@ -30,7 +30,7 @@ const SHARED_FAQS = [
     },
     {
         q: "How much does Atrium cost?",
-        a: "Atrium is priced per portfolio, based on the number of units you manage. Start with the 30-day free trial, or talk to sales for a quote that fits your portfolio. Annual plans include a 30-day money-back guarantee.",
+        a: "Atrium is priced per portfolio, based on the number of units you manage, and is billed annually. Portfolios start at ₦490,000/year for up to 10 units (₦4,083 per unit per month — a framing of the annual price, not a monthly billing option). Start with the 30-day free trial, or talk to sales for a quote that fits your portfolio. Annual plans include a 30-day money-back guarantee.",
     },
 ];
 
@@ -45,7 +45,7 @@ const ATRIUM_FAQS = [
     },
     {
         q: "How does Sentry Pass (visitor management) work?",
-        a: "Residents generate 6-digit access codes and QR passes for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The system works offline with a 100-visitor cache. Includes a 30-day free trial, then ₦7,500/month as an add-on (included at no extra cost on Komplete).",
+        a: "Residents generate 6-digit access codes and QR passes for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The system works offline with a 100-visitor cache. Includes a 30-day free trial, then ₦7,500/month as an add-on — available to every plan, including Komplete.",
     },
     {
         q: "What happens if a resident doesn't pay?",
@@ -63,32 +63,34 @@ export const AtriumFAQ: React.FC = () => {
     return (
         <section className="py-20 md:py-28 bg-white">
             <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-3xl">
-                <div className="mb-12 md:mb-16 text-center">
+                {/* Split header — the title left, the orientation line right;
+                    the band answers in rows, not tiles */}
+                <div className="mb-10 md:mb-14 flex flex-col md:flex-row md:items-end md:justify-between gap-3 md:gap-10">
                     <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900">
                         Questions? Answered.
                     </h2>
-                    <p className="text-lg text-slate-500 mt-4">
+                    <p className="text-base md:text-lg text-slate-500 md:text-right md:max-w-xs md:leading-relaxed md:pb-1">
                         Everything you need to know about Atrium for property managers.
                     </p>
                 </div>
                 <div className="space-y-3">
                     {allFaqs.map((item, i) => (
-                        <div key={i} className="border border-slate-200 overflow-hidden bg-white rounded-lg">
+                        <div key={i} className={`border overflow-hidden bg-white rounded-lg transition-colors ${openIndex === i ? 'border-emerald-300 shadow-sm' : 'border-slate-200'}`}>
                             <button
                                 onClick={() => setOpenIndex(openIndex === i ? null : i)}
-                                className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-emerald-50 transition-colors"
+                                className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-emerald-50 transition-colors"
                                 aria-expanded={openIndex === i}
                             >
                                 <span className="font-semibold text-slate-900 text-sm md:text-base">{item.q}</span>
                                 <svg
-                                    className={`w-5 h-5 text-slate-400 flex-shrink-0 ml-3 transition-transform ${openIndex === i ? 'rotate-180' : ''}`}
+                                    className={`w-5 h-5 flex-shrink-0 transition-transform duration-300 ${openIndex === i ? 'rotate-180 text-emerald-600' : 'text-slate-400'}`}
                                     fill="none" stroke="currentColor" viewBox="0 0 24 24"
                                 >
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                                 </svg>
                             </button>
                             {openIndex === i && (
-                                <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">
+                                <div className="px-5 pb-4 pt-3.5 text-sm text-slate-600 leading-relaxed border-t border-slate-100">
                                     {item.a}
                                 </div>
                             )}

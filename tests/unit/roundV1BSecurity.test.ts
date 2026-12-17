@@ -31,7 +31,13 @@ import {
     updateFeedbackStatus,
     userReplyToFeedback,
 } from '../../convex/feedback';
-import { regenerateInviteCode, getOrgPayoutDetails } from '../../convex/myFunctions';
+import {
+    regenerateInviteCode,
+    getOrgPayoutDetails,
+    getOrgPayoutConfigStatus,
+    updateOrgPayoutDetails,
+    setOrgPayoutAccountEnabled,
+} from '../../convex/myFunctions';
 import { getEnvStatus } from '../../convex/debug_env';
 import { hashSessionToken } from '../../convex/sessions';
 
@@ -393,6 +399,145 @@ describe('V1-B SEC-12 — corporate bank details', () => {
         expect(staff?.bankName).toBe('Guaranty Trust Bank');
         const portal: any = await call(getOrgPayoutDetails, world.w.ctx, { ...world.PORTAL_AUTH });
         expect(portal?.accountNumber).toBe('0123456789');
+    });
+});
+
+// ── 2026-12-16 founder payment account workstream: currency + billing
+//    notes on the save, pause/resume toggle, and the founder-only status
+//    read. Same matrix: anonymous / wrong-role / authorised founder.
+describe('V1-B SEC-12b — founder payout configuration (update + pause/resume)', () => {
+    const FOUNDER_SAVE = {
+        corporateName: 'PracticePro Systems Limited',
+        bankName: 'Providus Bank',
+        accountNumber: '9876543210',
+        accountName: 'PracticePro Systems Limited',
+        founderEmail: 'founder@practicepro.ng',
+    };
+
+    it('anonymous and revoked-session callers cannot save or toggle the receiving account', async () => {
+        await expect(call(updateOrgPayoutDetails, world.w.ctx, { ...FOUNDER_SAVE })).rejects.toThrow(/Unauthenticated/i);
+        await expect(call(updateOrgPayoutDetails, world.w.ctx, { ...FOUNDER_SAVE, sessionToken: 'never-issued' })).rejects.toThrow(/Unauthenticated/i);
+        await expect(call(setOrgPayoutAccountEnabled, world.w.ctx, { enabled: false, founderEmail: 'founder@practicepro.ng' })).rejects.toThrow(/Unauthenticated/i);
+        await expect(call(setOrgPayoutAccountEnabled, world.w.ctx, {
+            enabled: true, founderEmail: 'founder@practicepro.ng', sessionToken: 'never-issued',
+        })).rejects.toThrow(/Unauthenticated/i);
+    });
+
+    it('non-founder staff cannot save or toggle — the receiving account is founder-scoped', async () => {
+        await expect(call(updateOrgPayoutDetails, world.w.ctx, {
+            ...FOUNDER_SAVE, founderEmail: 'admin@firm1.com', ...world.ADMIN_AUTH,
+        })).rejects.toThrow(/Founder|founder|Forbidden|Unauthorised|Unauthorized|only/i);
+        await expect(call(setOrgPayoutAccountEnabled, world.w.ctx, {
+            enabled: false, founderEmail: 'admin@firm1.com', ...world.ADMIN_AUTH,
+        })).rejects.toThrow(/Founder|founder|Forbidden|Unauthorised|Unauthorized|only/i);
+    });
+
+    it('founder save writes the new active record with currency defaulting to NGN and keeps audit history', async () => {
+        const result: any = await call(updateOrgPayoutDetails, world.w.ctx, {
+            ...FOUNDER_SAVE, ...world.FOUNDER_AUTH,
+        });
+        expect(result.success).toBe(true);
+
+        const rows = world.w.tables.organization_payout_details;
+        const active = rows.filter((r) => r.isActive);
+        expect(active).toHaveLength(1);
+        expect(active[0].bankName).toBe('Providus Bank');
+        expect(active[0].accountNumber).toBe('9876543210');
+        expect(active[0].currency).toBe('NGN');           // defaulted
+        expect(active[0].updatedBy).toBe('founder@practicepro.ng');
+        // The previously seeded active record (payout-1) is deactivated, not deleted.
+        const old = rows.find((r) => r._id === 'payout-1');
+        expect(old?.isActive).toBe(false);
+
+        // Checkout audiences immediately see the NEW details — the dead end lifts.
+        const checkout: any = await call(getOrgPayoutDetails, world.w.ctx, { ...world.PORTAL_AUTH });
+        expect(checkout?.accountNumber).toBe('9876543210');
+    });
+
+    it('founder save persists currency and billing notes; validation rejects junk', async () => {
+        const ok: any = await call(updateOrgPayoutDetails, world.w.ctx, {
+            ...FOUNDER_SAVE,
+            currency: 'usd',                                  // normalised to uppercase
+            billingNotes: '  Use your workspace name as the transfer narration.  ',
+            ...world.FOUNDER_AUTH,
+        });
+        expect(ok.success).toBe(true);
+        const active = world.w.tables.organization_payout_details.filter((r) => r.isActive);
+        expect(active[0].currency).toBe('USD');
+        expect(active[0].billingNotes).toBe('Use your workspace name as the transfer narration.');
+
+        await expect(call(updateOrgPayoutDetails, world.w.ctx, {
+            ...FOUNDER_SAVE, currency: 'GBP', ...world.FOUNDER_AUTH,
+        })).rejects.toThrow(/Currency/);
+        await expect(call(updateOrgPayoutDetails, world.w.ctx, {
+            ...FOUNDER_SAVE, billingNotes: 'x'.repeat(301), ...world.FOUNDER_AUTH,
+        })).rejects.toThrow(/300/);
+        await expect(call(updateOrgPayoutDetails, world.w.ctx, {
+            ...FOUNDER_SAVE, accountNumber: '12345', ...world.FOUNDER_AUTH,
+        })).rejects.toThrow(/NUBAN/);
+    });
+
+    it('pause makes getOrgPayoutDetails return null for checkout; resume reactivates the most recent complete record', async () => {
+        // Seed an even MORE RECENT complete record — the shared `world` has
+        // rows inserted by earlier tests (updatedAt = Date.now()), so the
+        // deterministic winner is the newest updatedAt, not a fixed id.
+        const rows = world.w.tables.organization_payout_details;
+        rows.push({
+            _id: 'payout-newest', corporateName: 'PracticePro Systems Limited',
+            bankName: 'First Bank', accountNumber: '0111111111',
+            accountName: 'PracticePro Systems Limited', isActive: false,
+            updatedAt: Date.now() + 10000,
+        });
+        rows[0].updatedAt = 5000; // payout-1 is old now
+
+        const paused: any = await call(setOrgPayoutAccountEnabled, world.w.ctx, {
+            enabled: false, founderEmail: 'founder@practicepro.ng', ...world.FOUNDER_AUTH,
+        });
+        expect(paused).toMatchObject({ success: true, enabled: false });
+        expect(rows.filter((r) => r.isActive)).toHaveLength(0);
+        await expect(call(getOrgPayoutDetails, world.w.ctx, { ...world.PORTAL_AUTH })).resolves.toBeNull();
+
+        const resumed: any = await call(setOrgPayoutAccountEnabled, world.w.ctx, {
+            enabled: true, founderEmail: 'founder@practicepro.ng', ...world.FOUNDER_AUTH,
+        });
+        expect(resumed).toMatchObject({ success: true, enabled: true });
+        const active = rows.filter((r) => r.isActive);
+        expect(active).toHaveLength(1);
+        expect(active[0]._id).toBe('payout-newest'); // most recent complete record wins
+    });
+
+    it('resume with NO saved details fails with an actionable error', async () => {
+        const w2 = makeWorld();
+        w2.w.tables.organization_payout_details = [];
+        await expect(call(setOrgPayoutAccountEnabled, w2.w.ctx, {
+            enabled: true, founderEmail: 'founder@practicepro.ng', ...w2.FOUNDER_AUTH,
+        })).rejects.toThrow(/Save the account details first/i);
+    });
+
+    it('getOrgPayoutConfigStatus is founder-only and distinguishes paused from never-configured', async () => {
+        // Non-founder and anonymous are rejected.
+        await expect(call(getOrgPayoutConfigStatus, world.w.ctx, { ...world.ADMIN_AUTH })).rejects.toThrow(/Founder|founder|Forbidden|Unauthorised|Unauthorized|only/i);
+        await expect(call(getOrgPayoutConfigStatus, world.w.ctx, {})).rejects.toThrow(/Unauthenticated/i);
+
+        // Paused world: hasConfig true, enabled false, details still returned.
+        const wPaused = makeWorld();
+        wPaused.w.tables.organization_payout_details[0].isActive = false;
+        const pausedStatus: any = await call(getOrgPayoutConfigStatus, wPaused.w.ctx, { ...wPaused.FOUNDER_AUTH });
+        expect(pausedStatus.hasConfig).toBe(true);
+        expect(pausedStatus.enabled).toBe(false);
+        expect(pausedStatus.details.accountNumber).toBe('0123456789');
+
+        // Empty world: never configured.
+        const wEmpty = makeWorld();
+        wEmpty.w.tables.organization_payout_details = [];
+        const emptyStatus: any = await call(getOrgPayoutConfigStatus, wEmpty.w.ctx, { ...wEmpty.FOUNDER_AUTH });
+        expect(emptyStatus.hasConfig).toBe(false);
+        expect(emptyStatus.enabled).toBe(false);
+        expect(emptyStatus.details).toBeNull();
+
+        // Active world: enabled true.
+        const activeStatus: any = await call(getOrgPayoutConfigStatus, world.w.ctx, { ...world.FOUNDER_AUTH });
+        expect(activeStatus.enabled).toBe(true);
     });
 });
 

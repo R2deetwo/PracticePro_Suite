@@ -198,6 +198,14 @@ export const getSystemInstruction = (
                 const matterTasks = (appState.tasks || []).filter(t => t.matterId === activeMatter.id && t.status !== TaskStatus.Done);
                 const matterEvents = (appState.events || []).filter(e => e.matterId === activeMatter.id);
                 const matterDocs = (appState.documents || []).filter(d => d.matterId === activeMatter.id);
+                const originatingProcessContext = matterDocs
+                    .filter(document => document.tag === 'originating-process' && document.aldiaReport)
+                    .map(document => {
+                        const report = document.aldiaReport!;
+                        const process = report.processAnalysis;
+                        return `- ${document.title}: ${report.summary}${process ? ` Process: ${process.detectedProcessType}; number: ${process.suitOrChargeNumber || 'not identified'}; court: ${process.courtAndDivision || 'not identified'}; parties: ${(process.parties || []).map(party => `${party.name} (${party.role})`).join(', ') || 'not identified'}.` : ''}`;
+                    })
+                    .join('\n      ');
 
                 contextualMatterInsight = `
     **ACTIVE CONTEXT - OPEN MATTER DETAIL:**
@@ -205,7 +213,9 @@ export const getSystemInstruction = (
     - **Pending Tasks for this Matter:** ${matterTasks.length > 0 ? matterTasks.map(t => `- ${t.title} (Priority: ${t.priority || 'Medium'})`).join('\n      ') : 'None'}
     - **Upcoming Events/Deadlines:** ${matterEvents.length > 0 ? matterEvents.map(e => `- ${e.title} (${new Date(e.date).toLocaleDateString('en-GB')})`).join('\n      ') : 'None'}
     - **Documents attached:** ${matterDocs.length}
+    - **ALDIA originating-process analysis (preliminary):** ${originatingProcessContext || 'None'}
     When the user asks "What do I have to do in this matter?", list the pending tasks above and provide a strategic summary.
+    Treat ALDIA process analysis as preliminary document extraction, not a confirmed legal conclusion or deadline; ask the user to verify it against the original filing.
     `;
             }
         }
@@ -230,6 +240,9 @@ export const getSystemInstruction = (
             const userNameOf = (uid: string) => appState.users?.find(u => u.id === uid)?.name;
             const rollLines = activeMatters.map(m => {
                 const docs = (appState.documents || []).filter(d => d.matterId === m.id);
+                const originatingProcesses = docs
+                    .filter(d => d.tag === 'originating-process' && d.aldiaReport)
+                    .map(d => `${d.title}: ${d.aldiaReport?.summary || 'analysis available'}`);
                 const docStatus = (d: any) => String(d.litigationStatus || d.status || 'Draft');
                 const servedFiled = docs.filter(d => ['Served', 'Filed', 'Filed at Court', 'Registered'].includes(docStatus(d)));
                 const pendingDrafts = docs.filter(d => ['Draft', 'Drafted', 'Under Review'].includes(docStatus(d)));
@@ -242,6 +255,7 @@ export const getSystemInstruction = (
                     `- ${m.title}${m.suitNumber ? ` [${m.suitNumber}]` : ''}${m.court ? ` (${m.court})` : ''}:`,
                     `${pendingDrafts.length} pending draft(s)${pendingDrafts.slice(0, 3).map(d => ` — "${d.title}"`).join('')}`,
                     `${servedFiled.length} filed/served`,
+                    originatingProcesses.length ? `originating process: ${originatingProcesses.join('; ')}` : '',
                     nextEvent ? `next: ${nextEvent.title} on ${new Date(nextEvent.date).toLocaleDateString('en-GB')}` : 'no upcoming dates',
                     `${openTasks.length} open task(s)`,
                     team.length ? `team: ${team.join(', ')}` : 'unassigned',

@@ -9,6 +9,7 @@ import {
 } from '../../utils/statuteLibrary';
 import type { RiskFlag, RiskLevel, ContractClause } from '../../utils/contractAnalysis';
 import type { StatuteViolation } from '../../utils/statuteLibrary';
+import { currencyStatusLabel, currencyStatusChipClass, currencyStatusCaveat } from '../../legal/currencyStatus';
 import { ScalesIcon, LockClosedIcon, DocumentIcon } from '../../constants';
 import RegulatoryGateModal from './RegulatoryGateModal';
 
@@ -41,7 +42,7 @@ const RISK_BORDER: Record<RiskLevel, string> = {
     Low: 'border-l-sky-500',
 };
 
-export const ContractAnalyzer: React.FC = () => {
+export const ContractAnalyzer: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
     const analysis = useContractAnalysis();
     const features = useFeatures();
     const [tab, setTab] = useState<'analysis' | 'regulatory'>('analysis');
@@ -104,9 +105,14 @@ export const ContractAnalyzer: React.FC = () => {
     };
 
     return (
-        <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-32">
-            {/* Header — navy on light, thin border, no heavy shadow */}
-            <header className="sticky top-0 pt-safe z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 mb-6">
+        <div className={`h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 ${embedded ? 'pb-10' : 'pb-32'}`}>
+            {/* Header — navy on light, thin border, no heavy shadow.
+                EMBEDDED MODE (Research page tab): the Research view already
+                provides the page chrome (icon, "Research" title, tab pills),
+                so a second sticky header would stack two glass bars — hide it
+                and keep only the workspace. */}
+            {!embedded && (
+            <header className="sticky top-0 z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 mb-6">
                 <div className="flex flex-wrap items-center gap-4">
                     <div className="p-2 bg-slate-900 dark:bg-zinc-800 rounded-lg">
                         <ScalesIcon className="w-6 h-6 text-white dark:text-zinc-100" />
@@ -128,8 +134,9 @@ export const ContractAnalyzer: React.FC = () => {
                     )}
                 </div>
             </header>
+            )}
 
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 ${embedded ? 'pt-5' : ''}`}>
                 {/* Control bar: doc type + upload + phase */}
                 <div className="flex flex-wrap items-end gap-4 mb-5">
                     <div className="w-full sm:w-72">
@@ -530,6 +537,20 @@ const RegulatoryTab: React.FC<{
                                     <div key={v.id} className="p-5">
                                         <div className="flex items-center gap-2 mb-2">
                                             <Badge tone={v.severity === 'Violation' ? 'danger' : 'warning'}>{v.severity}</Badge>
+                                            {/* Workstream B (2026-11-24): the currency badge — the
+                                                exact cited provision's status, same four-value
+                                                vocabulary as every consumer. */}
+                                            <span
+                                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-3xs font-semibold ${currencyStatusChipClass(v.statute.currencyStatus ?? 'unverified_archive')}`}
+                                                title={currencyStatusCaveat(v.statute.currencyStatus ?? 'unverified_archive')}
+                                            >
+                                                {currencyStatusLabel(v.statute.currencyStatus ?? 'unverified_archive')}
+                                            </span>
+                                            {(v.statute.currencyStatus ?? 'unverified_archive') !== 'active_verified' && (
+                                                <span className="text-3xs text-slate-500 dark:text-zinc-400 leading-snug">
+                                                    {currencyStatusCaveat(v.statute.currencyStatus ?? 'unverified_archive')}
+                                                </span>
+                                            )}
                                             {v.clauseId && (
                                                 <Button variant="bare" className="text-xs font-mono text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300 p-0" onClick={() => scrollToClause(v.clauseId!)}>
                                                     → {v.clauseId}

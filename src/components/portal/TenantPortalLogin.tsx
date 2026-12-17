@@ -16,8 +16,13 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
-import { Logo, MailIcon } from '../../constants';
+import { MailIcon } from '../../constants';
+// APP-SHELL EXTERNAL HANDOFF (Chunk 2, 2026-12-15): inside an installed
+// PWA or the APK, "Back to website" opens the marketing site in the
+// EXTERNAL browser — the shell never navigates to a landing page.
+import { isAppShell, openMainSiteExternal, websiteUrlForShell } from '../../utils/pwaInstall';
 import { AtriumMark } from '../marketing/brand/ProductMarks';
+import { portalTypeStorageKey, bearerStorageKey } from '../../utils/authStorage';
 
 // Inline icon for alert circle
 const AlertCircleIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -135,8 +140,8 @@ const TenantPortalLogin: React.FC = () => {
                     }
                 }
                 addToast("Welcome to the Residents' Portal.", { type: 'success' });
-                sessionStorage.setItem('practicepro_portal_type', 'tenant');
-                localStorage.setItem('practicepro_portal_type', 'tenant');
+                sessionStorage.setItem(portalTypeStorageKey(), 'tenant');
+                localStorage.setItem(portalTypeStorageKey(), 'tenant');
                 // Try to get the portal access token for a token-based URL
                 try {
                     const token = await ensureToken({
@@ -145,7 +150,7 @@ const TenantPortalLogin: React.FC = () => {
                         // caller's own portal session — read the bearer the
                         // login gateway just persisted (AuthContext.login
                         // writes it synchronously before this runs).
-                        sessionToken: (sessionStorage.getItem('practicepro_session_bearer') || localStorage.getItem('practicepro_session_bearer')) ?? undefined,
+                        sessionToken: (sessionStorage.getItem(bearerStorageKey()) || localStorage.getItem(bearerStorageKey())) ?? undefined,
                     });
                     if (token) {
                         navigate(`/portal/tenant/${token}`, { replace: true });
@@ -249,17 +254,16 @@ const TenantPortalLogin: React.FC = () => {
             {/* Ambient glow */}
             <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[800px] h-[400px] rounded-full blur-[120px] bg-yellow-500/10 pointer-events-none" />
 
-            {/* Brand header */}
+            {/* Brand header — Unified Pass (2026-12-15): the Residents'
+                Portal wears ONLY Atrium (amber AtriumMark + wordmark). The
+                green PracticePro logo/text is gone from the header; the
+                company attribution lives in the subtle footer below. */}
             <div className="relative z-10 flex-shrink-0">
                 <div className="container mx-auto px-4 sm:px-6 h-16 flex items-center">
                     <div className="flex items-center gap-2.5">
-                        <Logo className="h-7 w-7 text-primary-500" />
-                        <span className="text-lg font-bold tracking-tight text-white flex items-center">
-                            Practice<span className="text-primary-500">Pro</span>
-                            <span className="ml-2 inline-flex items-center gap-1.5 text-sm font-black uppercase tracking-tight text-yellow-400">
-                                <AtriumMark className="h-4 w-4" title="" />
-                                Atrium
-                            </span>
+                        <AtriumMark className="h-7 w-7" title="Atrium" />
+                        <span className="text-lg font-bold tracking-tight text-white">
+                            Atrium
                         </span>
                     </div>
                 </div>
@@ -403,11 +407,11 @@ const TenantPortalLogin: React.FC = () => {
                                 </button>
 
                                 <button
-                                    onClick={() => { window.location.href = '/'; }}
+                                    onClick={() => { if (isAppShell()) { openMainSiteExternal(websiteUrlForShell('/atrium')); } else { window.location.href = '/'; } }}
                                     disabled={isSubmitting}
                                     className="w-full py-3 rounded-lg text-slate-400 text-sm font-medium hover:text-white hover:bg-white/[0.04] border border-white/[0.06] transition-all disabled:opacity-50"
                                 >
-                                    Back to PracticePro
+                                    Back to website
                                 </button>
                             </div>
                         </div>
@@ -579,6 +583,13 @@ const TenantPortalLogin: React.FC = () => {
                     )}
                 </div>
             </div>
+
+            {/* Subtle company attribution — Unified Pass: the Residents'
+                Portal is branded Atrium; PracticePro stays only as this
+                quiet footer line. */}
+            <footer className="relative z-10 flex-shrink-0 py-4 text-center">
+                <p className="text-3xs text-slate-500">Powered by PracticePro</p>
+            </footer>
         </div>
     );
 };
