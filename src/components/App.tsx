@@ -723,8 +723,11 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                             detailOwnsMobileHeader={!!selectedId}
                             resizable
                             storageKey="documents"
-                            defaultMaster={420}
                             collapseControlsInline
+                            defaultMaster={380}
+                            minMaster={280}
+                            maxMaster={700}
+                            detailFloor={480}
                             isDetailVisible={(view === 'documentDetail' && !!selectedId) || !!localPreviewDoc}
                             onCloseDetail={() => {
                                 if (localPreviewDoc) setLocalPreviewDoc(null);

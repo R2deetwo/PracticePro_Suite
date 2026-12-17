@@ -172,7 +172,8 @@ describe('Round 41 DOM — file row craft', () => {
         const row = container!.querySelector('[title="KOZY - THE KEEP TENANCY AGREEMENT"]') as HTMLElement;
         expect(row).toBeTruthy();
         // Selection ring + the mockup's left blue accent bar.
-        expect(row.className).toContain('ring-primary-400');
+        expect(row.className).toContain('ring-primary-300');
+        expect(row.className).toContain('bg-primary-50/70');
         expect(row.innerHTML).toContain('bg-primary-500');
     });
 });

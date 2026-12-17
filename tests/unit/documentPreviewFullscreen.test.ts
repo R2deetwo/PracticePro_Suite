@@ -61,89 +61,125 @@ describe('full-screen document reader', () => {
         expect(globalStyles).toMatch(/\.selectable,\s*\.selectable \*[\s\S]*user-select: text !important/);
     });
 
-    // ─── ROUND 43 (2026-12-01): immersive-bar + tooltip naming pins ───
-    //     (owner report image_8ad733/8ad74c/8ad74f + "asked 3 times")
-    it('labels the immersive entry point "Immersive Mode" everywhere', () => {
+    it('names the expand affordance "Expanded view" everywhere', () => {
         const detail = read('src/components/details/DocumentDetailView.tsx');
         const htmlPreview = read('src/components/documents/HtmlPagePreview.tsx');
 
-        // The expand control's tooltip/title/aria-label is Immersive Mode
-        // (twice in the detail view: mobile header + desktop toolbar).
-        expect(detail.match(/Tooltip text="Immersive Mode"/g)?.length).toBe(2);
-        expect(detail).toContain('aria-label="Open Immersive Mode"');
-        expect(detail).not.toContain('Open in immersive full-screen reader');
-        expect(detail).not.toContain('aria-label="Full screen preview"');
-        // The in-page expand toggle too.
-        expect(htmlPreview).toContain('title="Immersive Mode"');
-        expect(htmlPreview).toContain('aria-label="Open Immersive Mode"');
+        expect(detail).toContain('label="Expanded view"');
+        expect(detail).not.toContain('Open Immersive Mode');
+        expect(htmlPreview).toContain('title="Expanded view"');
+        expect(htmlPreview).toContain('aria-label="Open expanded view"');
     });
 
-    it('immersive bar: left side is ONLY file type + name; the Close pill is ALWAYS visible in row 1', () => {
+    it('expanded reader: one bar with the title, page controls and an always-visible Exit', () => {
         const pdfViewer = read('src/components/documents/PdfViewer.tsx');
-        const htmlPreview = read('src/components/documents/HtmlPagePreview.tsx');
         const modal = read('src/components/documents/DocumentPreviewModal.tsx');
 
-        for (const [name, src] of [['PdfViewer', pdfViewer], ['HtmlPagePreview', htmlPreview]] as const) {
-            // No close button on the left side anymore.
-            expect(src).not.toContain('Left: file info + close');
-            expect(src).toContain('Left: file info ONLY');
-            // Owner polish round (2026-12-16): the exit is the row-1 Close
-            // pill — always visible (no Tools expansion, no force-quit),
-            // dark-solid styling, explicit aria-label.
-            expect(src).toContain('title="Close viewer (Esc)"');
-            expect(src).toContain('aria-label="Close document viewer"');
-            expect(src).toContain('bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200');
-            // The old tools-strip × (hidden until Tools was expanded) is gone.
-            expect(src).not.toContain('title="Exit Immersive Mode (Esc)"');
-            expect(src).not.toContain('aria-label="Exit Immersive Mode"');
-        }
+        // The exit is in the reader bar, top-right, with an explicit name.
+        expect(modal).toContain('aria-label="Exit expanded view"');
+        expect(modal).toContain('title="Exit expanded view (Esc)"');
+        expect(modal).toContain('ViewerPageNav');
+        expect(modal).toContain('ViewerZoom');
+        expect(modal).toContain('ViewerThumbnailsButton');
 
-        // The floating overlapping close (top-3 right-3 circle) is GONE —
-        // it sat on top of the Print cluster (image_8ad74f).
-        expect(modal).not.toContain('absolute top-3 right-3');
-        expect(modal).not.toContain('aria-label="Close preview"');
-        // Esc still exits from anywhere (both viewers).
-        expect(pdfViewer).toMatch(/e\.key === 'Escape'[\s\S]{0,400}?onClose\(\)/);
-        expect(htmlPreview).toMatch(/e\.key === 'Escape'[\s\S]{0,400}?onRequestClose\(\)/);
+        // The viewer itself renders no duplicate title row or Close pill —
+        // the owning bar is the one control surface.
+        expect(pdfViewer).not.toContain('title="Close viewer (Esc)"');
+        expect(pdfViewer).not.toContain('Left: file info ONLY');
+        expect(pdfViewer).not.toContain('aria-label="Close document viewer"');
     });
 
-    it('mobile viewer ergonomics: back-button exit, scrollable tools strip, transform-based pinch', () => {
+    it('mobile viewer ergonomics: back-button exit, floating toolbar, transform-based pinch', () => {
         const pdfViewer = read('src/components/documents/PdfViewer.tsx');
-        const htmlPreview = read('src/components/documents/HtmlPagePreview.tsx');
         const modal = read('src/components/documents/DocumentPreviewModal.tsx');
 
-        // Back-button support (owner polish round 2026-12-16): Android back
-        // closes the viewer via a sentinel history entry, balanced on unmount.
+        // Back-button support: Android back closes the reader via a sentinel
+        // history entry, balanced on unmount.
         expect(modal).toContain('practiceProDocPreview');
         expect(modal).toContain("window.addEventListener('popstate', handlePop)");
 
-        // The tools strip scrolls horizontally on phones instead of wrapping
-        // into clipped rows — << < > > stays the FIRST cluster in the strip.
-        for (const src of [pdfViewer, htmlPreview]) {
-            expect(src).toMatch(/flex flex-nowrap items-center gap-x-2[\s\S]{0,220}?overflow-x-auto custom-scrollbar sm:flex-wrap/);
-        }
+        // Narrow panes get the compact floating toolbar instead of a
+        // permanently expanded tools strip.
+        expect(pdfViewer).toContain('floatingToolbar');
+        expect(pdfViewer).toContain('bottom-3 left-1/2 -translate-x-1/2');
 
         // Pinch-to-zoom is a CSS transform during the gesture (no re-render
         // per touchmove) committed ONCE on release.
         expect(pdfViewer).toContain('root.style.transformOrigin');
         expect(pdfViewer).toContain("root.style.transform = `scale(");
-        expect(pdfViewer).toContain('el.style.touchAction = \'none\'');
+        expect(pdfViewer).toContain("el.style.touchAction = 'none'");
     });
 
     it('wraps long document titles and keeps status pills readable in dark mode', () => {
-        // Round 39: the middle panel became the Drive-style file manager
-        // (documents/DocumentsFileManager + fileManagerParts) — the title-wrap
-        // and dark-mode status-pill contracts live in the card/row markup now.
         const parts = read('src/components/documents/fileManagerParts.tsx');
 
-        // Long titles wrap across two lines (line-clamp-2 + break-words),
-        // never a single-line ellipsis that eats party names.
         expect(parts).toContain('line-clamp-2 break-words');
-        // Card metadata rows keep wrapping (status badge + date + size).
         expect(parts).toContain('flex flex-wrap items-center gap-1.5');
-        // Dark-mode pill contrast preserved for the litigation lifecycle.
         expect(parts).toContain('dark:text-green-300');
         expect(parts).toContain('dark:text-blue-300');
         expect(parts).toContain('dark:text-orange-300');
+    });
+});
+
+describe('documents workspace', () => {
+    it('removes the redundant Documents breadcrumb and the Preview/ALDIA/History tab row', () => {
+        const detail = read('src/components/details/DocumentDetailView.tsx');
+
+        expect(detail).not.toContain('<Breadcrumbs');
+        expect(detail).not.toContain('activeTab');
+        expect(detail).toContain('label="More actions"');
+        expect(detail).toContain('role="dialog"');
+        expect(detail).toContain('Close panel');
+    });
+
+    it('keeps ALDIA Analysis, History and the pipeline one click away in the overflow menu', () => {
+        const detail = read('src/components/details/DocumentDetailView.tsx');
+
+        expect(detail).toMatch(/MenuLabel>Analysis[\s\S]*?ALDIA/);
+        expect(detail).toMatch(/History[\s\S]*?setPanel\('history'\)/);
+        expect(detail).toMatch(/setPanel\('litigation'\)/);
+        expect(detail).toContain('Fit to width');
+        expect(detail).toContain('Actual size');
+        expect(detail).toContain('Rotate left');
+    });
+
+    it('renders the PDF directly in the pane with no nested viewer card', () => {
+        const detail = read('src/components/details/DocumentDetailView.tsx');
+        const fileViewer = detail.slice(detail.indexOf('const FileViewer'), detail.indexOf('const DocxPreview'));
+
+        expect(fileViewer).not.toContain('<PdfViewer');
+        expect(detail).toContain('floatingToolbar={!viewerControlsInHeader}');
+        expect(detail).toContain('onViewStateChange={setViewerState}');
+        expect(detail).toContain('resolvedFile.src');
+    });
+
+    it('defaults the PDF to fit-width so the page uses the pane width', () => {
+        const pdfViewer = read('src/components/documents/PdfViewer.tsx');
+
+        expect(pdfViewer).toContain("useState<ZoomState>({ mode: 'fit-width' })");
+        expect(pdfViewer).toContain("if (z.mode === 'fit-width') return { mode: 'fit-page' }");
+        expect(pdfViewer).toContain('maxFitScale');
+        expect(pdfViewer).toContain('setResizeKey');
+    });
+
+    it('gives the documents split a larger detail floor and a narrower default list', () => {
+        const app = read('src/components/App.tsx');
+        const split = read('src/components/layout/SplitMasterDetail.tsx');
+
+        expect(app).toContain('defaultMaster={380}');
+        expect(app).toContain('detailFloor={480}');
+        expect(split).toContain('detailFloor = 360');
+        expect(split).toContain('containerW - detailFloor');
+    });
+
+    it('syncs the list selection with the routed document and scrolls it into view', () => {
+        const manager = read('src/components/documents/DocumentsFileManager.tsx');
+        const parts = read('src/components/documents/fileManagerParts.tsx');
+
+        expect(manager).toContain('selectedId');
+        expect(manager).toContain('scrollIntoView');
+        expect(parts).toContain('aria-selected={selected}');
+        expect(parts).toContain('id={`doc-row-${doc.id}`}');
+        expect(parts).toContain('DocumentsEmptyState');
     });
 });

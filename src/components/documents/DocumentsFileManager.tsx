@@ -16,7 +16,7 @@ import {
 import { Z_CLASS } from '../../overlays/constants';
 import {
     ModalShell, DocActionMenu, FolderActionMenu, MoveModal,
-    FolderGridContent, FolderRowsContent, SearchResults, DocRow,
+    FolderGridContent, FolderRowsContent, SearchResults, DocRow, DocumentsEmptyState,
 } from './fileManagerParts';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
     documents, matters, categories, folders, currentUser, matterLabel,
     onViewDetails, onDownload, onEdit, onDelete, onUploadFiles, onCreateDocument, onQuickPreview, actionsRef,
 }) => {
-    const { addToast } = useUI();
+    const { addToast, selectedId } = useUI();
     const { documentActions } = useDocumentState();
 
     // ─── Navigation state ────────────────────────────────────────────────
@@ -119,6 +119,22 @@ export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
     );
 
     const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+    // Follow the routed detail selection (deep link, back/forward, the
+    // detail pane's own navigation) while keeping local selection for
+    // quick previews. Previously the highlight lived only in local state,
+    // so a deep-linked document rendered with no row selected.
+    useEffect(() => {
+        if (selectedId) setSelectedDocId(selectedId);
+    }, [selectedId]);
+    // Keep the selected row visible when the selection changes from outside
+    // the list (keyboard navigation, deep links) without jumping the scroll.
+    useEffect(() => {
+        if (!selectedDocId) return;
+        const raf = requestAnimationFrame(() => {
+            document.getElementById(`doc-row-${selectedDocId}`)?.scrollIntoView({ block: 'nearest' });
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [selectedDocId]);
     const [newMenuOpen, setNewMenuOpen] = useState(false);
     const newAnchorRef = useRef<HTMLDivElement>(null);
     // Round 47: the ⋮ menus are ANCHORED dropdowns (the shared Menu
@@ -551,7 +567,9 @@ export const DocumentsFileManager: React.FC<DocumentsFileManagerProps> = ({
 
             {/* ─── Content ─── */}
             <div className={`flex-1 overflow-y-auto custom-scrollbar ${paneWide ? 'p-4' : 'p-3'} min-h-0`}>
-                {activeSearch ? (
+                {!activeSearch && scopedDocuments.length === 0 && folders.length === 0 && visibleFolders.every(n => n.kind === 'general') ? (
+                    <DocumentsEmptyState onUpload={triggerUpload} />
+                ) : activeSearch ? (
                     <SearchResults
                         hits={searchHits}
                         folderHits={searchFolderHits}
