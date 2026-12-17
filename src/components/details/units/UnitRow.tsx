@@ -1,8 +1,10 @@
 /**
  * UnitRow — one quiet, work-first row (§3.3).
  * Columns: health dot · unit (+floor/type/tickets subline) · occupancy chip
- * (click = the existing quick status dropdown) · resident · lease (with
- * +Nd overstayed in red, "Not recorded" in amber) · arrears tokens · ⋯ menu
+ * (click = the existing quick status dropdown) with the TENANCY badge
+ * stacked beneath it (Phase 2, brief §7 — two separate dimensions, two
+ * separate badges) · resident · lease (with +Nd overstayed in red, "Not
+ * recorded" in amber) · arrears tokens (+ unverified/advance cues) · ⋯ menu
  * (every quick action from the old card). Click = expand the detail band
  * below the row — no grid reflow.
  */
@@ -11,7 +13,7 @@ import { Button, Menu, MenuItem as UIMenuItem, MenuSeparator } from '../../ui';
 import { Receipt, Megaphone, MessageSquare, EditIcon, Share2, MoreHorizontal, Wrench, Scale, Trash2, ChevronDown } from './rowIcons';
 import UnitHealthBadge from './UnitHealthBadge';
 import { arrearsTokens } from './useUnitHealth';
-import { STATUS_CLASS } from './statusClasses';
+import { STATUS_CLASS, TENANCY_LABEL, TENANCY_CLASS, TENANCY_HINT } from './statusClasses';
 import type { UnitEntry, UnitsActions } from './types';
 
 const STATUSES = ['Occupied', 'Vacant', 'Maintenance', 'Listed'] as const;
@@ -50,6 +52,10 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
     const occupied = uStatus === 'Occupied';
     const tokens = arrearsTokens(health.streams);
     const ticketsOpen = entry.tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress');
+    // Phase 2 (brief §7): the tenancy dimension gets its OWN badge, separate
+    // from occupancy — occupied + expired lease renders "OCCUPIED" + "Lease
+    // expired", never "VACANT".
+    const tenancy = health.dimensions.tenancy;
 
     const leaseCell = () => {
         if (health.daysOverstayed > 0 || (occupied && d.leaseEnd && new Date(d.leaseEnd).getTime() < Date.now())) {
@@ -90,6 +96,15 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
                     ))}
                 </span>
             );
+        }
+        // Phase 2 (brief §7): distinct financial cues — unverified is amber
+        // (missing information, never a confirmed debt); advance is a quiet
+        // green note (paid ahead). Red stays reserved for confirmed overdue.
+        if (health.dimensions.financial === 'unverified') {
+            return <span className="text-2xs font-bold text-amber-500 dark:text-amber-400 italic" title="No billing stream configured — the money story cannot be verified from records">unverified</span>;
+        }
+        if (health.dimensions.financial === 'advance') {
+            return <span className="text-2xs font-bold text-emerald-600/70 dark:text-emerald-400/70" title="Paid ahead of the current cycle">advance</span>;
         }
         if (health.level === 'watch' && health.reasons.some(r => r.includes('needs info'))) {
             return <span className="text-2xs font-bold text-amber-500 dark:text-amber-400 italic">needs info</span>;
@@ -132,44 +147,55 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
                 </p>
             </div>
 
-            {/* Occupancy chip + quick dropdown (preserved interaction) —
-                CHUNK 5: the listbox rides the shared ui/Menu primitive so it
-                flips/clamps with the viewport instead of clipping in the
-                scroll pane. */}
+            {/* Occupancy chip + quick dropdown (preserved interaction) with the
+                TENANCY badge stacked beneath (Phase 2, brief §7) — two separate
+                dimensions, two separate badges. The listbox rides the shared
+                ui/Menu primitive so it flips/clamps with the viewport. */}
             <div role="gridcell" className="relative" onClick={(e) => e.stopPropagation()}>
-                <div ref={statusRef}>
-                    <Button
-                        size="sm"
-                        variant="bare"
-                        onClick={() => setStatusOpen(v => !v)}
-                        title="Click to change status"
-                        aria-haspopup="listbox"
-                        aria-expanded={statusOpen}
-                        className={`px-2 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wide border ${STATUS_CLASS[uStatus] || STATUS_CLASS['Vacant']}`}
-                    >
-                        <span className="hidden sm:inline">{uStatus}</span>
-                        <span className="sm:hidden">{uStatus.slice(0, 3)}</span>
-                        <ChevronDown className="w-2.5 h-2.5 opacity-60" />
-                    </Button>
-                    <Menu
-                        anchorRef={statusRef}
-                        open={statusOpen}
-                        onClose={() => setStatusOpen(false)}
-                        align="start"
-                        minWidth={176}
-                        maxWidth={220}
-                        ariaLabel="Unit status"
-                    >
-                        {STATUSES.map(s => (
-                            <UIMenuItem
-                                key={s}
-                                active={uStatus === s}
-                                onClick={() => { actions.onSetStatus(unit, s, d); setStatusOpen(false); }}
-                            >
-                                {s}
-                            </UIMenuItem>
-                        ))}
-                    </Menu>
+                <div className="flex flex-col items-start gap-1">
+                    <div ref={statusRef}>
+                        <Button
+                            size="sm"
+                            variant="bare"
+                            onClick={() => setStatusOpen(v => !v)}
+                            title="Click to change status"
+                            aria-haspopup="listbox"
+                            aria-expanded={statusOpen}
+                            className={`px-2 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wide border ${STATUS_CLASS[uStatus] || STATUS_CLASS['Vacant']}`}
+                        >
+                            <span className="hidden sm:inline">{uStatus}</span>
+                            <span className="sm:hidden">{uStatus.slice(0, 3)}</span>
+                            <ChevronDown className="w-2.5 h-2.5 opacity-60" />
+                        </Button>
+                        <Menu
+                            anchorRef={statusRef}
+                            open={statusOpen}
+                            onClose={() => setStatusOpen(false)}
+                            align="start"
+                            minWidth={176}
+                            maxWidth={220}
+                            ariaLabel="Unit status"
+                        >
+                            {STATUSES.map(s => (
+                                <UIMenuItem
+                                    key={s}
+                                    active={uStatus === s}
+                                    onClick={() => { actions.onSetStatus(unit, s, d); setStatusOpen(false); }}
+                                >
+                                    {s}
+                                </UIMenuItem>
+                            ))}
+                        </Menu>
+                    </div>
+                    {health.level !== 'none' && (
+                        <span
+                            title={`Tenancy: ${TENANCY_HINT[tenancy]}`}
+                            aria-label={`Tenancy: ${TENANCY_HINT[tenancy]}`}
+                            className={`px-2 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wide border cursor-help ${TENANCY_CLASS[tenancy]}`}
+                        >
+                            {TENANCY_LABEL[tenancy]}
+                        </span>
+                    )}
                 </div>
             </div>
 

@@ -3,6 +3,11 @@
  * One dot, one word, one tooltip listing the reasons. Shared by console
  * rows and cards. Color is spent ONLY here (and in the arrears tokens) —
  * the rest of the row stays quiet by design.
+ *
+ * Phase 2 (brief §7): the label is no longer the generic "ACTION"/"WATCH" —
+ * it is the unit's PRIMARY issue, badge-safe ("LEASE EXPIRED", "SC OVERDUE",
+ * "NOT RECORDED"…), and the tooltip still lists every reason. OK/none keep
+ * their quiet vocabulary.
  */
 import React from 'react';
 import Tooltip from '../../Tooltip';
@@ -38,6 +43,13 @@ interface UnitHealthBadgeProps {
 
 const UnitHealthBadge: React.FC<UnitHealthBadgeProps> = ({ health, withLabel = true, size = 'md' }) => {
     const dot = size === 'sm' ? 'w-1.5 h-1.5' : 'w-2 h-2';
+    // Phase 2 (brief §7): action/watch units name their primary issue, never
+    // a bare "ACTION". The fallback keeps the rubric word if a future rubric
+    // change introduces an action trigger without a primary mapping (tests
+    // pin that action-level units always carry a primary).
+    const label = (health.level === 'action' || health.level === 'watch') && health.primary
+        ? health.primary.short
+        : LABEL_TEXT[health.level];
     const tip = health.level === 'none'
         ? 'No tenancy health — occupancy only'
         : health.reasons.length > 0
@@ -47,13 +59,13 @@ const UnitHealthBadge: React.FC<UnitHealthBadgeProps> = ({ health, withLabel = t
         <Tooltip text={tip} allowWrap>
             <span
                 className="inline-flex items-center gap-1.5 cursor-help"
-                aria-label={`Health: ${LABEL_TEXT[health.level]} — ${health.reasons.join('; ')}`}
+                aria-label={`Health: ${label}${health.reasons.length > 0 ? ` — ${health.reasons.join('; ')}` : ''}`}
                 role="img"
             >
                 <span className={`${dot} rounded-full flex-shrink-0 ${DOT_CLASS[health.level]} ${health.level === 'action' ? 'animate-pulse' : ''}`} />
                 {withLabel && (
                     <span className={`text-2xs font-black uppercase tracking-wide ${LABEL_CLASS[health.level]}`}>
-                        {LABEL_TEXT[health.level]}
+                        {label}
                     </span>
                 )}
             </span>

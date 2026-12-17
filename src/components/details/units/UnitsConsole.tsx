@@ -35,11 +35,11 @@ import { useDataActions } from '../../../contexts/DataContext';
 import { Home, Plus, ChevronDown, Keyboard as KeyboardIcon } from 'lucide-react';
 import { Property, Contact } from '../../../types';
 import { getUnitDisplay } from '../../../utils/propertyPayload';
-import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, type UnitGroupKey, type UnitHealth } from './useUnitHealth';
+import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, matchesAttentionCategory, buildAttentionQueue, ATTENTION_SEVERITY_ORDER, type UnitGroupKey, type UnitHealth, type AttentionCategory } from './useUnitHealth';
 import UnitRow from './UnitRow';
 import UnitDetailBand from './UnitDetailBand';
 import UnitsToolbar, { type UnitsViewMode, type UnitFilter } from './UnitsToolbar';
-import UnitsAttentionBar, { type AttentionBreakdown } from './UnitsAttentionBar';
+import UnitsAttentionBar from './UnitsAttentionBar';
 import UnitsCardsView from './UnitsCardsView';
 import type { TenancyStatusEntry, TenancyPanelUnit } from '../TenancyLifecyclePanel';
 import type { UnitEntry, UnitsActions, UnitDisplay } from './types';
@@ -181,7 +181,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
 
     // ── Filters / search / grouping ──
     const counts = useMemo(() => {
-        const c: Record<'all' | UnitFilter, number> = { all: entries.length, occupied: 0, vacant: 0, maintenance: 0, listed: 0, expired: 0, action: 0, watch: 0 };
+        const c: Record<'all' | UnitFilter, number> = { all: entries.length, occupied: 0, vacant: 0, maintenance: 0, listed: 0, expired: 0, action: 0, watch: 0, eviction: 0, arrears: 0, tickets: 0, expiring: 0, unrecorded: 0, incomplete: 0 };
         for (const e of entries) {
             const s = String(e.unit.status || 'Vacant').toLowerCase();
             if (s === 'occupied') c.occupied++;
@@ -191,6 +191,11 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             if (e.health.daysOverstayed > 0) c.expired++;
             if (e.health.level === 'action') c.action++;
             else if (e.health.level === 'watch') c.watch++;
+            // Phase 2 (brief §8): the queue categories count through the SAME
+            // predicate the chips filter with — counts === filtered rows.
+            for (const cat of ATTENTION_SEVERITY_ORDER) {
+                if (matchesAttentionCategory(e.health, cat)) c[cat]++;
+            }
         }
         return c;
     }, [entries]);
@@ -199,7 +204,10 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     // A focused arrival: replace whatever filters/search are active with the
     // one requested filter, so the user lands on exactly the slice the pill
     // promised. Re-applying the same value is a no-op (it is already on).
-    const VALID_FILTERS: UnitFilter[] = ['occupied', 'vacant', 'maintenance', 'listed', 'expired', 'action', 'watch'];
+    // PHASE 2 (2026-12-18, brief §8): the attention categories joined the
+    // valid filter set — the base list stays, the severity-ordered queue
+    // categories spread after it (the queue chips drive the same machinery).
+    const VALID_FILTERS: UnitFilter[] = ['occupied', 'vacant', 'maintenance', 'listed', 'expired', 'action', 'watch', ...ATTENTION_SEVERITY_ORDER];
     useEffect(() => {
         if (!deepLinkFilter) return;
         const f = deepLinkFilter as UnitFilter;
@@ -218,6 +226,9 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                     if (f === 'action') return e.health.level === 'action';
                     if (f === 'watch') return e.health.level === 'watch';
                     if (f === 'expired') return e.health.daysOverstayed > 0;
+                    // Phase 2 (brief §8): the queue categories filter through
+                    // the same predicate that counted the chips.
+                    if (ATTENTION_SEVERITY_ORDER.includes(f as AttentionCategory)) return matchesAttentionCategory(e.health, f as AttentionCategory);
                     return true; // health filters don't constrain status; status filters checked below
                 });
                 const hasStatusFilter = activeFilters.some(f => ['occupied', 'vacant', 'maintenance', 'listed'].includes(f));
@@ -267,21 +278,25 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
         return groups;
     }, [visible, groupBy]);
 
-    // ── Attention bar breakdown (same rubric as the rows) ──
-    const attention: AttentionBreakdown = useMemo(() => {
-        const b: AttentionBreakdown = { total: 0, expired: 0, arrears: 0, unrecorded: 0, incomplete: 0, staleTickets: 0, eviction: 0 };
-        for (const e of entries) {
-            if (e.health.level !== 'action') continue;
-            b.total++;
-            if (e.health.daysOverstayed > 0) b.expired++;
-            if (e.health.reasons.some(r => r.includes('overdue'))) b.arrears++;
-            if (e.health.reasons.some(r => r.includes('without a tenancy ledger'))) b.unrecorded++;
-            if (e.health.reasons.some(r => r.includes('records incomplete'))) b.incomplete++;
-            if (e.health.reasons.some(r => r.includes('ticket pending'))) b.staleTickets++;
-            if (e.health.reasons.some(r => r.includes('Quit notice') || r.includes('7-Day'))) b.eviction++;
-        }
-        return b;
-    }, [entries]);
+    // ── Attention work queue (brief §8 — replaces the old action-only breakdown) ──
+    // Affected units vs outstanding issues counted SEPARATELY, categories in
+    // severity order; built from the same healths the rows render.
+    const attention = useMemo(() => buildAttentionQueue(entries.map(e => e.health)), [entries]);
+
+    /** The applied single-category filter, if the current state is one. */
+    const activeAttentionCategory = useMemo<AttentionCategory | null>(() => {
+        if (activeFilters.length !== 1) return null;
+        const f = activeFilters[0];
+        return (ATTENTION_SEVERITY_ORDER as string[]).includes(f) ? (f as AttentionCategory) : null;
+    }, [activeFilters]);
+
+    /** Chip click: focus that category (deep-link style, one filter), or
+     *  clear the focus when the same chip is re-selected. */
+    const selectAttentionCategory = useCallback((cat: AttentionCategory) => {
+        setActiveFilters(prev => (prev.length === 1 && prev[0] === cat) ? [] : [cat]);
+        setSearch('');
+        setCursorIdx(0);
+    }, []);
 
     // ── Actions bundle — every handler re-homed, none rewritten ──
     const actions: UnitsActions = useMemo(() => ({
@@ -567,8 +582,14 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 onAddUnit={() => setShowAddUnitForm(v => !v)}
             />
 
-            {!attentionDismissed && attention.total > 0 && (
-                <UnitsAttentionBar breakdown={attention} onReview={reviewAttention} onDismiss={() => setAttentionDismissed(true)} />
+            {!attentionDismissed && attention.affectedUnits > 0 && (
+                <UnitsAttentionBar
+                    queue={attention}
+                    activeCategory={activeAttentionCategory}
+                    onSelectCategory={selectAttentionCategory}
+                    onReview={reviewAttention}
+                    onDismiss={() => setAttentionDismissed(true)}
+                />
             )}
 
             {/* Add Unit inline form (moved verbatim; ui/ primitives) */}

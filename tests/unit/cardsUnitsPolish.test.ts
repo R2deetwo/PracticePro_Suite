@@ -116,7 +116,10 @@ describe("CHUNK 5 — Units tab declutter + search", () => {
   it("the console supports the expired filter (deep link + ⋮ row share one rubric)", () => {
     const src = read("src/components/details/units/UnitsConsole.tsx");
     expect(src).toContain("if (f === 'expired') return e.health.daysOverstayed > 0;");
-    expect(src).toContain("const VALID_FILTERS: UnitFilter[] = ['occupied', 'vacant', 'maintenance', 'listed', 'expired', 'action', 'watch'];");
+    // PHASE 2 (2026-12-18, brief §8) ratchet: the attention categories joined
+    // the valid filter set — the base list is unchanged, the severity-ordered
+    // queue categories spread after it (queue chips drive the same machinery).
+    expect(src).toContain("const VALID_FILTERS: UnitFilter[] = ['occupied', 'vacant', 'maintenance', 'listed', 'expired', 'action', 'watch', ...ATTENTION_SEVERITY_ORDER];");
     // The deep-link effect replaces filters/search for a focused arrival.
     expect(src).toContain("setActiveFilters(prev => (prev.length === 1 && prev[0] === f ? prev : [f]));");
     expect(src).toContain("setSearch('');");

@@ -2,10 +2,12 @@
  * UnitsCardsView — the calm spatial alternative (§3.6).
  * Cards remain for managers who prefer spatial scanning (typically small
  * portfolios), dieted to FIVE signals: name + subline, occupancy chip,
- * health dot + label, resident, ONE key line (the single most important
- * fact) and — when Action — one primary button (the fix). Clicking a card
- * opens the same detail content in a right drawer. No washes, no badge
- * stacks, no inline forms in the card.
+ * health dot + primary-issue label, resident, ONE key line (the single most
+ * important fact) and — when Action — one primary button whose verb matches
+ * the displayed issue (Phase 2, brief §7: "The action button must correspond
+ * to the displayed issue"). Occupied units carry a separate tenancy badge.
+ * Clicking a card opens the same detail content in a right drawer. No
+ * washes, no badge stacks, no inline forms in the card.
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -13,8 +15,8 @@ import { Z_CLASS } from '../../../overlays/constants';
 import { Button, Card } from '../../ui';
 import UnitHealthBadge from './UnitHealthBadge';
 import UnitDetailBand from './UnitDetailBand';
-import { STATUS_CLASS } from './statusClasses';
-import { ClipboardCheck } from './rowIcons';
+import { STATUS_CLASS, TENANCY_LABEL, TENANCY_CLASS, TENANCY_HINT } from './statusClasses';
+import { ClipboardCheck, Wrench } from './rowIcons';
 import type { UnitEntry, UnitsActions } from './types';
 import type { TenancyStatusEntry, TenancyPanelUnit } from '../TenancyLifecyclePanel';
 import type { Property } from '../../../types';
@@ -32,36 +34,59 @@ interface UnitsCardsViewProps {
     onClose: () => void;
 }
 
-/** The single most important fact about a unit, one line. */
+/** The single most important fact about a unit, one line — Phase 2: driven
+ *  by the engine's primary issue (label + severity tone), so the card, the
+ *  badge and the action button all tell ONE story. */
 const keyLine = (entry: UnitEntry): { text: string; cls: string } => {
     const { health, display: d } = entry;
     const uStatus = String(entry.unit.status || 'Vacant');
-    if (health.daysOverstayed > 0) return { text: `Lease ended +${health.daysOverstayed}d overstayed`, cls: 'text-rose-600 dark:text-rose-400' };
-    const overdue = health.reasons.find(r => r.includes('overdue'));
-    if (overdue) return { text: overdue, cls: 'text-rose-600 dark:text-rose-400' };
-    if (uStatus === 'Vacant') return { text: 'Vacant — share the application link', cls: 'text-slate-400 dark:text-zinc-500' };
-    if (uStatus === 'Maintenance') return { text: 'Under maintenance', cls: 'text-amber-600 dark:text-amber-400' };
-    if (health.reasons.some(r => r.includes('without a tenancy ledger'))) return { text: 'Tenancy not recorded', cls: 'text-amber-600 dark:text-amber-400' };
-    const due = health.reasons.find(r => r.includes('due this cycle'));
-    if (due) return { text: due, cls: 'text-amber-600 dark:text-amber-400' };
-    if (health.reasons.some(r => r.includes('Missing'))) return { text: 'Records incomplete', cls: 'text-amber-600 dark:text-amber-400' };
+    if (health.level === 'none') {
+        if (uStatus === 'Vacant') return { text: 'Vacant — share the application link', cls: 'text-slate-400 dark:text-zinc-500' };
+        if (uStatus === 'Maintenance') return { text: 'Under maintenance', cls: 'text-amber-600 dark:text-amber-400' };
+    }
+    if (health.primary) {
+        return {
+            text: health.primary.label,
+            cls: health.level === 'action'
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-amber-600 dark:text-amber-400',
+        };
+    }
     return { text: 'Everything on track', cls: 'text-emerald-600/80 dark:text-emerald-400/80' };
 };
 
-/** The fix — one primary button for the most urgent need. */
-const PrimaryFix: React.FC<{ entry: UnitEntry; actions: UnitsActions }> = ({ entry, actions }) => {
+/** The fix — one primary button whose verb MATCHES the displayed issue.
+ *  Phase 2 (brief §7): never "Record tenancy" as the universal action — the
+ *  engine's primary category picks both the verb and the handler. */
+const PrimaryFix: React.FC<{ entry: UnitEntry; actions: UnitsActions; onOpen: (entry: UnitEntry) => void }> = ({ entry, actions, onOpen }) => {
     const { health, display: d, unit } = entry;
-    if (health.level !== 'action') return null;
-    if (health.reasons.some(r => r.includes('without a tenancy ledger'))) {
-        return <Button size="sm" variant="primary" icon={ClipboardCheck} fullWidth onClick={(e) => { e.stopPropagation(); actions.onEditUnit(unit); }}>Record tenancy</Button>;
+    const p = health.primary;
+    if (health.level !== 'action' || !p) return null;
+    switch (p.category) {
+        case 'arrears':
+            if (d.tenantName && actions.rentCollecting) {
+                return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); actions.onCollectRent(unit, d); }}>Collect rent</Button>;
+            }
+            return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); onOpen(entry); }}>View arrears</Button>;
+        case 'tickets':
+            return <Button size="sm" variant="primary" icon={Wrench} fullWidth onClick={(e) => { e.stopPropagation(); actions.onOpenTickets(unit); }}>Open maintenance request</Button>;
+        case 'expired':
+        case 'expiring':
+            return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); onOpen(entry); }}>Review tenancy</Button>;
+        case 'records':
+            return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); actions.onEditUnit(unit); }}>Complete unit record</Button>;
+        case 'unrecorded':
+            return <Button size="sm" variant="primary" icon={ClipboardCheck} fullWidth onClick={(e) => { e.stopPropagation(); actions.onEditUnit(unit); }}>Record tenancy</Button>;
+        case 'eviction':
+            return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); actions.onInitializeMatter(unit); }}>Review legal file</Button>;
+        case 'due':
+            if (d.tenantName && actions.rentCollecting) {
+                return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); actions.onCollectRent(unit, d); }}>Record payment</Button>;
+            }
+            return null;
+        default:
+            return null;
     }
-    if (health.reasons.some(r => r.toLowerCase().includes('overdue')) && d.tenantName && actions.rentCollecting) {
-        return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); actions.onCollectRent(unit, d); }}>Collect rent</Button>;
-    }
-    if (health.reasons.some(r => r.includes('records incomplete'))) {
-        return <Button size="sm" variant="primary" fullWidth onClick={(e) => { e.stopPropagation(); actions.onEditUnit(unit); }}>Complete records</Button>;
-    }
-    return null;
 };
 
 const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
@@ -90,6 +115,7 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                     const { unit, display: d, health } = entry;
                     const uStatus = String(unit.status || 'Vacant');
                     const line = keyLine(entry);
+                    const tenancy = health.dimensions.tenancy;
                     return (
                         <Card
                             key={unit.id}
@@ -112,12 +138,26 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                                     {uStatus}
                                 </span>
                             </div>
-                            <div className="flex items-center justify-between gap-2 mb-1">
+                            {/* Phase 2 (brief §7): the TENANCY badge sits on its own
+                                line beside the health badge — occupancy (above) and
+                                tenancy never merge into one dot. */}
+                            <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                                 <UnitHealthBadge health={health} />
-                                {d.tenantName && <span className="text-xs text-slate-500 dark:text-zinc-400 truncate">{d.tenantName}</span>}
+                                <div className="flex items-center gap-2 min-w-0">
+                                    {health.level !== 'none' && (
+                                        <span
+                                            title={`Tenancy: ${TENANCY_HINT[tenancy]}`}
+                                            aria-label={`Tenancy: ${TENANCY_HINT[tenancy]}`}
+                                            className={`px-2 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wide border cursor-help flex-shrink-0 whitespace-nowrap ${TENANCY_CLASS[tenancy]}`}
+                                        >
+                                            {TENANCY_LABEL[tenancy]}
+                                        </span>
+                                    )}
+                                    {d.tenantName && <span className="text-xs text-slate-500 dark:text-zinc-400 truncate">{d.tenantName}</span>}
+                                </div>
                             </div>
                             <p className={`text-xs font-semibold mb-2 ${line.cls}`}>{line.text}</p>
-                            <PrimaryFix entry={entry} actions={actionsWithDrawerAwareEdit} />
+                            <PrimaryFix entry={entry} actions={actionsWithDrawerAwareEdit} onOpen={onOpen} />
                         </Card>
                     );
                 })}

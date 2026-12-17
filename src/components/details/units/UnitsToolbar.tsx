@@ -16,10 +16,12 @@
 import React, { useRef, useState } from 'react';
 import { Button, Input, Select, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../ui';
 import { Plus, MoreHorizontal, Search, SlidersHorizontal, CheckCircle2 } from 'lucide-react';
-import type { UnitGroupKey } from './useUnitHealth';
+import type { UnitGroupKey, AttentionCategory } from './useUnitHealth';
 
 export type UnitsViewMode = 'console' | 'cards';
-export type UnitFilter = 'occupied' | 'vacant' | 'maintenance' | 'listed' | 'expired' | 'action' | 'watch';
+// PHASE 2 (2026-12-18, brief §8): the attention categories joined the filter
+// vocabulary — the same keys the queue chips set (severity-ordered upstream).
+export type UnitFilter = 'occupied' | 'vacant' | 'maintenance' | 'listed' | 'action' | 'watch' | AttentionCategory;
 
 interface UnitsToolbarProps {
     counts: Record<'all' | UnitFilter, number>;
@@ -45,6 +47,17 @@ const OVERFLOW_FILTERS: { key: UnitFilter; label: string; description: string }[
     { key: 'expired', label: 'Expired leases', description: 'Tenancy end date passed' },
     { key: 'action', label: '● Needs action', description: 'Health rubric: action' },
     { key: 'watch', label: '◐ Watch', description: 'Health rubric: watch' },
+];
+
+/** The attention work-queue categories (brief §8) — the same keys the queue
+ *  chips apply; also filterable from here, with live counts. */
+const QUEUE_FILTERS: { key: UnitFilter; label: string; description: string }[] = [
+    { key: 'eviction', label: 'In eviction', description: 'Statutory notices in flight' },
+    { key: 'arrears', label: 'Confirmed arrears', description: 'Billing cycles overdue' },
+    { key: 'tickets', label: 'Maintenance open', description: 'Open tickets (incl. stale)' },
+    { key: 'expiring', label: 'Expiring soon', description: 'Lease past 75% of term' },
+    { key: 'unrecorded', label: 'Tenancy records missing', description: 'Occupied, no ledger row' },
+    { key: 'incomplete', label: 'Incomplete records', description: 'Tier-1/tier-2 missing' },
 ];
 
 const UnitsToolbar: React.FC<UnitsToolbarProps> = ({
@@ -154,6 +167,23 @@ const UnitsToolbar: React.FC<UnitsToolbarProps> = ({
                 >
                     <MenuLabel>Filter units</MenuLabel>
                     {OVERFLOW_FILTERS.map(f => {
+                        const active = activeFilters.includes(f.key);
+                        return (
+                            <MenuItem
+                                key={f.key}
+                                icon={<SlidersHorizontal className="w-4 h-4" aria-hidden="true" />}
+                                description={`${f.description} · ${counts[f.key]}`}
+                                active={active}
+                                onClick={() => onToggleFilter(f.key)}
+                            >
+                                {f.label}
+                            </MenuItem>
+                        );
+                    })}
+                    {/* PHASE 2 (brief §8): the attention work queue also lives
+                        here — same keys the severity-ordered chips apply. */}
+                    <MenuLabel>Attention queues</MenuLabel>
+                    {QUEUE_FILTERS.map(f => {
                         const active = activeFilters.includes(f.key);
                         return (
                             <MenuItem

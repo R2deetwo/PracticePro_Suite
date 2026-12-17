@@ -21,6 +21,15 @@
  *             softer) · tier-2 records missing (phone or rent amount) ·
  *             occupied without a tenancy-ledger row · open (non-stale) ticket
  *   OK      — occupied, streams clear, records complete, no flags
+ *
+ * Phase 2 of the Atrium/Komplete brief (docs/audits/ATRIUM_KOMPLETE_
+ * Properties_Units_Discovery_and_Implementation_Plan.md, brief §7–§8):
+ * a unit is not simply Occupied/Vacant — it has FIVE separate status
+ * dimensions (occupancy · tenancy · financial · records · maintenance),
+ * all DERIVED here from existing records (no new state fields), plus the
+ * ONE primary issue with its matching action verb that replaces the old
+ * generic "ACTION" badge, and the attention work-queue builder that
+ * counts affected units vs outstanding issues SEPARATELY (§8).
  */
 import { Property } from '../../../types';
 import { getUnitDisplay } from '../../../utils/propertyPayload';
@@ -35,6 +44,65 @@ import { getEvictionTracker, type EvictionTracker } from './evictionTracker';
 import type { TenancyStatusEntry } from '../TenancyLifecyclePanel';
 
 export type UnitHealthLevel = 'action' | 'watch' | 'ok' | 'none';
+
+// ── The five status dimensions (brief §7) ───────────────────────────────────
+// Occupied + expired lease is NOT vacant: physical occupancy, contractual
+// tenancy state, whether a ledger row exists, the money story, record
+// completeness and maintenance are separate axes. Every value is derived
+// from records that already exist (brief §7: "Do not create duplicate state
+// fields if equivalent information can be derived reliably").
+export type OccupancyDim = 'occupied' | 'vacant' | 'listed' | 'maintenance' | 'other';
+export type TenancyDim = 'active' | 'expiring' | 'expired' | 'not_recorded';
+export type FinancialDim = 'up_to_date' | 'due' | 'in_arrears' | 'advance' | 'unverified';
+export type RecordsDim = 'complete' | 'incomplete';
+export type MaintenanceDim = 'normal' | 'attention' | 'in_progress';
+
+export interface UnitDimensions {
+    /** Physical occupancy — unit.status, never inferred from lease expiry. */
+    occupancy: OccupancyDim;
+    /** Ledger-backed tenancy state (the tenancies ledger is canonical). */
+    tenancy: TenancyDim;
+    /** Money story across the SC/RENT/MV timelines. */
+    financial: FinancialDim;
+    /** Tier-1/tier-2 record completeness (occupied units only). */
+    records: RecordsDim;
+    /** Maintenance tickets: none / open / stale-attention. */
+    maintenance: MaintenanceDim;
+}
+
+// ── Attention work queue (brief §8) ───────────────────────────────────────
+/** Data-supported attention categories. "Inspection overdue" is deliberately
+ *  absent — inspections live in the cadence system with no per-unit feed in
+ *  the Units console yet (brief §8: "only where supported by actual data"). */
+export type AttentionCategory =
+    | 'eviction'      // quit notice served / 7-day notice due — statutory countdown
+    | 'expired'       // lease ended with the resident in place
+    | 'arrears'       // CONFIRMED overdue billing cycles (never mere missing data)
+    | 'tickets'       // open (incl. stale) maintenance tickets
+    | 'expiring'      // lease past 75% of its term — notice window compressed
+    | 'unrecorded'    // occupied without a tenancy-ledger row
+    | 'incomplete';   // tier-1/tier-2 records missing
+
+/** Severity order for the work queue — NOT count order (brief §8). Red is
+ *  reserved for the first three (confirmed overdue/expired/serious); the
+ *  amber tail is missing-information, never classified as a breach. */
+export const ATTENTION_SEVERITY_ORDER: AttentionCategory[] = [
+    'eviction', 'expired', 'arrears', 'tickets', 'expiring', 'unrecorded', 'incomplete',
+];
+
+/** The ONE most urgent issue on a unit — replaces the generic ACTION badge.
+ *  `label` explains the issue, `verb` is the action that answers it, and the
+ *  two MUST stay paired (brief §7: "The action button must correspond to the
+ *  displayed issue"). */
+export interface PrimaryIssue {
+    category: AttentionCategory | 'records' | 'due';
+    /** Badge-safe short label (rendered uppercase by the badge). */
+    short: string;
+    /** Full human issue line — "Lease expired · 65 days". */
+    label: string;
+    /** Matching action verb — "Review tenancy". */
+    verb: string;
+}
 
 export interface StreamHealth {
     rent: TimelineSummary;
@@ -53,6 +121,11 @@ export interface UnitHealth {
     termProgress: number | null;
     streams: StreamHealth;
     eviction: EvictionTracker;
+    /** The five separate status dimensions (brief §7) — derived, no new state. */
+    dimensions: UnitDimensions;
+    /** The single most urgent issue + its action verb; null when OK/none.
+     *  Action-level units ALWAYS carry one (pinned in tests). */
+    primary: PrimaryIssue | null;
 }
 
 export interface UnitHealthArgs {
@@ -75,6 +148,7 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
     const rental = (unit.rentalDetails || {}) as Record<string, any>;
     const uStatus = String(unit.status || 'Vacant');
     const eviction = getEvictionTracker(unit);
+    const now = Date.now();
 
     // ── The three live billing timelines (same engine as the card strips) ──
     const sc = serviceChargeTimeline({ unit, rental: unit.rentalDetails, defaultProperty: property });
@@ -104,9 +178,73 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
     const reasons: string[] = [];
     let level: UnitHealthLevel = 'ok';
 
+    // ── The five dimensions (brief §7) — every value DERIVED, none stored ──
+    const leaseEndMs = d.leaseEnd ? new Date(d.leaseEnd).getTime() : NaN;
+    const leaseExpired = !isNaN(leaseEndMs) && leaseEndMs < now;
+    // CRITICAL business rule (brief §7): lease expiry NEVER flips occupancy —
+    // an occupied unit with an expired lease stays occupied and is flagged on
+    // the TENANCY axis instead. No auto-terminate, no auto-vacate.
+    const tenancyExpired = uStatus === 'Occupied' && leaseExpired;
+    const daysOverstayed = tenancyExpired ? Math.max(0, Math.floor((now - leaseEndMs) / DAY_MS)) : 0;
+
+    const occupancy: OccupancyDim = uStatus === 'Occupied' ? 'occupied'
+        : uStatus === 'Vacant' ? 'vacant'
+        : uStatus === 'Listed' ? 'listed'
+        : uStatus === 'Maintenance' ? 'maintenance'
+        : 'other';
+
+    // Tenancy: the ledger row is canonical; lease dates refine Active into
+    // Expiring (≥75% of term) / Expired. A resolved feed with no active row
+    // = not_recorded (amber — missing information, never a confirmed breach).
+    const dateTenancy = (): TenancyDim =>
+        leaseExpired ? 'expired'
+        : d.termProgress !== null && d.termProgress >= 0.75 ? 'expiring'
+        : 'active';
+    const ledgerActive = !!(tenancyStatus && tenancyStatus.active);
+    const tenancy: TenancyDim = ledgerActive
+        ? dateTenancy()
+        : tenancyStatus
+            ? 'not_recorded'
+            : uStatus === 'Occupied' && !isNaN(leaseEndMs)
+                ? dateTenancy() // feed not loaded yet — lease dates still never lie
+                : 'not_recorded';
+
+    // Financial: "0 is a real value" — a configured stream that is clear is
+    // up-to-date. An occupied unit with NO configured stream at all cannot be
+    // verified from records → 'unverified' (amber), never a confirmed debt.
+    const streamConfigured = rentPeriods.length > 0 || sc.periods.length > 0 || mvPeriods.length > 0;
+    const anyOverdue = streams.rent.state === 'overdue' || streams.sc.state === 'overdue' || streams.mv.state === 'overdue';
+    const anyDue = streams.rent.state === 'due' || streams.sc.state === 'due' || streams.mv.state === 'due';
+    // Advance = money banked for a FUTURE cycle: stored advance rows (the
+    // timeline appends them beyond the elapsed head) or a recorded payment
+    // whose period starts after today. Money owed now still outranks it.
+    const anyAdvance =
+        [rentPeriods, sc.periods, mvPeriods].some(ps => ps.some(p => p.isAdvance && new Date(p.dueDate).getTime() > now)) ||
+        ((unit as any).rentPaymentHistory || []).some((p: any) =>
+            p?.periodStart && Number(p.amount) > 0 && new Date(p.periodStart).getTime() > now);
+    const financial: FinancialDim = uStatus !== 'Occupied'
+        ? 'up_to_date' // nothing is expected of a vacant unit — occupancy axis only
+        : !streamConfigured ? 'unverified'
+        : anyOverdue ? 'in_arrears'
+        : anyDue ? 'due'
+        : anyAdvance ? 'advance'
+        : 'up_to_date';
+
+    const hasTier1 = !!(d.tenantName && d.leaseEnd);
+    const hasTier2 = !!((rental.tenantPhone || (unit as any).tenantPhone) && d.rentAmount > 0);
+    const records: RecordsDim = uStatus !== 'Occupied' ? 'complete'
+        : (!hasTier1 || !hasTier2 || (tenancyStatus ? !tenancyStatus.active : false)) ? 'incomplete'
+        : 'complete';
+
+    const openTickets = tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress');
+    const staleTicket = openTickets.some((t: any) => t.isStale);
+    const maintenance: MaintenanceDim = staleTicket ? 'attention' : openTickets.length > 0 ? 'in_progress' : 'normal';
+
+    const dimensions: UnitDimensions = { occupancy, tenancy, financial, records, maintenance };
+
     // Vacant / Listed units carry NO health — occupancy axis only.
     if (uStatus === 'Vacant' || uStatus === 'Listed') {
-        return { level: 'none', reasons: [], daysOverstayed: 0, termProgress: d.termProgress, streams, eviction };
+        return { level: 'none', reasons: [], daysOverstayed: 0, termProgress: d.termProgress, streams, eviction, dimensions, primary: null };
     }
 
     const bump = (to: UnitHealthLevel, reason: string) => {
@@ -115,10 +253,7 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
         reasons.push(reason);
     };
 
-    // ── ACTION triggers ──
-    const leaseEndMs = d.leaseEnd ? new Date(d.leaseEnd).getTime() : NaN;
-    const tenancyExpired = uStatus === 'Occupied' && !isNaN(leaseEndMs) && leaseEndMs < Date.now();
-    const daysOverstayed = tenancyExpired ? Math.max(0, Math.floor((Date.now() - leaseEndMs) / DAY_MS)) : 0;
+    // ── ACTION triggers (unchanged rubric — the dimensions re-express it) ──
     if (tenancyExpired) {
         bump('action', `Lease ended ${new Date(d.leaseEnd!).toLocaleDateString('en-GB')} — ${daysOverstayed === 0 ? 'today' : `${daysOverstayed}d overstayed`}`);
     }
@@ -130,18 +265,15 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
         }
     }
 
-    const sevenDayDue = eviction.sevenDayNoticeStatus === 'due' && eviction.sevenDayNoticeDueDate != null && Date.now() >= eviction.sevenDayNoticeDueDate;
+    const sevenDayDue = eviction.sevenDayNoticeStatus === 'due' && eviction.sevenDayNoticeDueDate != null && now >= eviction.sevenDayNoticeDueDate;
     if (eviction.quitNoticeStatus === 'served' || sevenDayDue) {
         bump('action', sevenDayDue ? '7-Day Notice due — recovery of premises' : 'Quit notice served — statutory countdown active');
     }
 
-    const hasTier1 = !!(d.tenantName && d.leaseEnd);
     if (uStatus === 'Occupied' && !hasTier1) {
         bump('action', `Missing ${!d.tenantName ? 'resident name' : 'lease end date'} — records incomplete`);
     }
 
-    const openTickets = tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress');
-    const staleTicket = openTickets.some((t: any) => t.isStale);
     if (staleTicket) bump('action', 'Maintenance ticket pending >24h');
     else if (openTickets.length > 0) bump('watch', `${openTickets.length} open maintenance ticket${openTickets.length > 1 ? 's' : ''}`);
 
@@ -157,7 +289,6 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
         else if (pct >= 50) bump('watch', `Tenancy ${pct}% elapsed — statutory notice window active`);
     }
 
-    const hasTier2 = !!((rental.tenantPhone || (unit as any).tenantPhone) && d.rentAmount > 0);
     if (uStatus === 'Occupied' && hasTier1 && !hasTier2) {
         bump('watch', 'Missing phone or rent amount — needs info');
     }
@@ -169,7 +300,112 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
 
     if (level === 'ok' && uStatus === 'Occupied') reasons.push('Records complete · billing clear');
 
-    return { level, reasons, daysOverstayed, termProgress: d.termProgress, streams, eviction };
+    // ── The ONE primary issue (brief §7 — replaces the generic ACTION) ──
+    // Priority = severity, not count: statutory first, then confirmed
+    // overdue/expired, then stale work, then missing information (amber).
+    const primary: PrimaryIssue | null = (() => {
+        if (eviction.quitNoticeStatus === 'served' || sevenDayDue) {
+            return { category: 'eviction' as const, short: 'LEGAL ACTION', label: sevenDayDue ? '7-Day Notice due — recovery of premises' : 'Quit notice served — statutory countdown active', verb: 'Review legal file' };
+        }
+        if (tenancyExpired) {
+            return { category: 'expired' as const, short: 'LEASE EXPIRED', label: `Lease expired · ${daysOverstayed === 0 ? 'today' : `${daysOverstayed} day${daysOverstayed === 1 ? '' : 's'}`}`, verb: 'Review tenancy' };
+        }
+        if (financial === 'in_arrears') {
+            const stream = (['rent', 'sc', 'mv'] as const).find(k => streams[k].state === 'overdue' && streams[k].overdueCount > 0)!;
+            const tag = stream === 'rent' ? 'RENT' : stream === 'sc' ? 'SC' : 'MV';
+            const name = stream === 'rent' ? 'Rent' : stream === 'sc' ? 'Service charge' : 'Minimum vend';
+            const n = streams[stream].overdueCount;
+            return { category: 'arrears' as const, short: `${tag} OVERDUE`, label: `${name} overdue · ${n} cycle${n > 1 ? 's' : ''}`, verb: 'View arrears' };
+        }
+        if (staleTicket) {
+            return { category: 'tickets' as const, short: 'TICKET STALE', label: 'Maintenance request open · pending 24h+', verb: 'Open maintenance request' };
+        }
+        if (uStatus === 'Occupied' && !hasTier1) {
+            return { category: 'records' as const, short: 'RECORD MISSING', label: `Unit record incomplete — missing ${!d.tenantName ? 'resident name' : 'lease end date'}`, verb: 'Complete unit record' };
+        }
+        if (tenancy === 'not_recorded') {
+            return { category: 'unrecorded' as const, short: 'NOT RECORDED', label: 'Tenancy record missing', verb: 'Record tenancy' };
+        }
+        if (tenancy === 'expiring') {
+            const pct = d.termProgress !== null ? Math.round(d.termProgress * 100) : null;
+            return { category: 'expiring' as const, short: 'EXPIRING SOON', label: `Lease expiring${pct !== null ? ` · ${pct}% elapsed` : ''}`, verb: 'Review tenancy' };
+        }
+        if (openTickets.length > 0) {
+            return { category: 'tickets' as const, short: 'TICKET OPEN', label: `${openTickets.length} open maintenance ticket${openTickets.length > 1 ? 's' : ''}`, verb: 'Open maintenance request' };
+        }
+        if (financial === 'due') {
+            const stream = (['rent', 'sc', 'mv'] as const).find(k => streams[k].state === 'due')!;
+            const tag = stream === 'rent' ? 'RENT' : stream === 'sc' ? 'SC' : 'MV';
+            const name = stream === 'rent' ? 'Rent' : stream === 'sc' ? 'Service charge' : 'Minimum vend';
+            return { category: 'due' as const, short: `${tag} DUE`, label: `${name} due this cycle`, verb: 'Record payment' };
+        }
+        if (uStatus === 'Occupied' && hasTier1 && !hasTier2) {
+            return { category: 'records' as const, short: 'NEEDS INFO', label: 'Resident contact or rent amount missing', verb: 'Complete unit record' };
+        }
+        return null;
+    })();
+
+    return { level, reasons, daysOverstayed, termProgress: d.termProgress, streams, eviction, dimensions, primary };
+}
+
+// ── Attention work queue (brief §8) ──────────────────────────────────────────
+
+/** The per-category predicate — ONE definition shared by the queue builder,
+ *  the queue chips and the console filter. Derived from the same dimensions
+ *  the rows render, so counts === filtered rows by construction.
+ *  NOTE on 'expired': it keeps the console's established daysOverstayed > 0
+ *  semantics (the EXPIRED deep-link pill shares it) so toolbar counts, chips
+ *  and filtered rows always agree; a lease that ended today is already
+ *  badge-red and enters the queue slice once it crosses the day boundary. */
+export function matchesAttentionCategory(h: UnitHealth, cat: AttentionCategory): boolean {
+    switch (cat) {
+        case 'eviction':
+            return h.eviction.quitNoticeStatus === 'served' ||
+                (h.eviction.sevenDayNoticeStatus === 'due' && h.eviction.sevenDayNoticeDueDate != null && Date.now() >= h.eviction.sevenDayNoticeDueDate);
+        case 'expired':
+            return h.daysOverstayed > 0;
+        case 'arrears':
+            return h.streams.rent.state === 'overdue' || h.streams.sc.state === 'overdue' || h.streams.mv.state === 'overdue';
+        case 'tickets':
+            return h.dimensions.maintenance !== 'normal';
+        case 'expiring':
+            return h.dimensions.occupancy === 'occupied' && h.dimensions.tenancy === 'expiring';
+        case 'unrecorded':
+            return h.dimensions.occupancy === 'occupied' && h.dimensions.tenancy === 'not_recorded';
+        case 'incomplete':
+            return h.dimensions.records === 'incomplete';
+    }
+}
+
+export interface AttentionQueue {
+    /** Unique units carrying ONE OR MORE issues (brief §8 counting rule). */
+    affectedUnits: number;
+    /** Total issue instances across those units — a unit may appear in
+     *  several categories; these are NOT mutually exclusive. */
+    outstandingIssues: number;
+    /** Non-empty categories in SEVERITY order (not count order). */
+    categories: { key: AttentionCategory; count: number }[];
+}
+
+/** Build the work queue from the per-unit healths. Pure — testable against a
+ *  hand-computed fixture (the brief's acceptance criteria). */
+export function buildAttentionQueue(healths: UnitHealth[]): AttentionQueue {
+    const counts = new Map<AttentionCategory, number>();
+    let affectedUnits = 0;
+    let outstandingIssues = 0;
+    for (const h of healths) {
+        const present = ATTENTION_SEVERITY_ORDER.filter(cat => matchesAttentionCategory(h, cat));
+        if (present.length > 0) affectedUnits++;
+        outstandingIssues += present.length;
+        for (const cat of present) counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return {
+        affectedUnits,
+        outstandingIssues,
+        categories: ATTENTION_SEVERITY_ORDER
+            .filter(key => counts.has(key))
+            .map(key => ({ key, count: counts.get(key)! })),
+    };
 }
 
 // ── Arrears tokens (the row's compact billing vocabulary, §3.2) ─────────────
