@@ -1683,6 +1683,18 @@ export default defineSchema({
     toolAction: v.optional(v.any()),
     id: v.string(),
     createdAt: v.number(),
+    // ─── PHASE R (2026-12-17): persisted turn lifecycle ───
+    // aloaMessages rows for MODEL turns carry an execution status so the UI
+    // can render an honest in-flight/interrupted state after a remount or a
+    // page refresh instead of silently showing an unanswered question.
+    // `queued` | `streaming` | `completed` | `failed`. Rows from before this
+    // field have status === undefined, which readers treat as `completed`
+    // (no backfill migration needed — additive only).
+    status: v.optional(v.string()),
+    statusUpdatedAt: v.optional(v.number()),
+    // Links the user turn and its assistant response rows; retries reuse the
+    // same turnId so a retry can never append a duplicate question.
+    turnId: v.optional(v.string()),
   }).index("by_conversation", ["conversationId"]).index("by_firm", ["firmId"]),
 
   analytics_events: defineTable({

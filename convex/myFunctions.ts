@@ -8832,6 +8832,107 @@ export const saveAloaMessage = mutation({
   },
 });
 
+/**
+ * PHASE R (2026-12-17) — persisted turn lifecycle.
+ *
+ * AloaChat inserts each assistant response row EARLY (status `streaming`,
+ * empty content) and patches it at every lifecycle transition:
+ * streaming → completed | failed. This is what lets the UI render an
+ * honest in-flight/interrupted state after a remount or page refresh
+ * instead of silently showing an unanswered question (the Phase 0 audit's
+ * failure windows F2/F3/F5 — "messages that never appear").
+ *
+ * Security mirrors saveAloaMessage: bearer caller + O(1) conversation
+ * firm check. The patch is field-WHITELISTED (never a blind spread) so a
+ * compromised client cannot overwrite conversationId/firmId/createdAt.
+ */
+export const updateAloaMessage = mutation({
+  args: {
+    conversationId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userId: v.optional(v.string()),
+    // The client-side `id` field carried on the aloaMessages row (not the
+    // Convex _id — the client only knows its own uuid).
+    messageId: v.string(),
+    patch: v.any(),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userId: args.userId,
+    });
+    const conversation = await ctx.db.get(args.conversationId as any) as { firmId?: string | null } | null;
+    if (!conversation || String(conversation.firmId) !== String(caller.firmId)) {
+      throw new Error("Conversation not found in your firm.");
+    }
+    const rows = await ctx.db
+      .query("aloaMessages")
+      .withIndex("by_conversation", (q: any) => q.eq("conversationId", args.conversationId))
+      .take(500);
+    const row = rows.find((r: any) => r.id === args.messageId);
+    if (!row) return null;
+
+    const ALLOWED = new Set([
+      "content", "status", "isError", "errorDetails", "retryPrompt",
+      "modelUsed", "modelRequested", "citations", "aiConfidence",
+      "unverifiedCitations", "interactiveForm", "turnId",
+    ]);
+    const patch: Record<string, any> = { statusUpdatedAt: Date.now() };
+    const supplied = (args.patch && typeof args.patch === "object") ? args.patch as Record<string, any> : {};
+    for (const key of Object.keys(supplied)) {
+      if (ALLOWED.has(key) && supplied[key] !== undefined) patch[key] = supplied[key];
+    }
+    await ctx.db.patch(row._id, patch);
+    return row._id;
+  },
+});
+
+/**
+ * PHASE R (2026-12-17) — durable turn truncation for Regenerate and
+ * Edit-and-resend. Those flows previously truncated only the client-side
+ * optimistic list: the superseded rows stayed in aloaMessages forever, so
+ * a reload resurrected the dropped turn (the "question appears twice with
+ * one answer" defect) and the model payload rebuilt from server history
+ * drifted from what the user saw.
+ *
+ * Deletes the rows whose client `id` is in `messageIds`, scoped to one
+ * conversation the caller's firm owns. Never touches other conversations.
+ */
+export const truncateAloaMessages = mutation({
+  args: {
+    conversationId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userId: v.optional(v.string()),
+    messageIds: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userId: args.userId,
+    });
+    const conversation = await ctx.db.get(args.conversationId as any) as { firmId?: string | null; _id?: any } | null;
+    if (!conversation || String(conversation.firmId) !== String(caller.firmId)) {
+      throw new Error("Conversation not found in your firm.");
+    }
+    if (args.messageIds.length === 0) return 0;
+    const ids = new Set(args.messageIds);
+    const rows = await ctx.db
+      .query("aloaMessages")
+      .withIndex("by_conversation", (q: any) => q.eq("conversationId", args.conversationId))
+      .take(500);
+    let deleted = 0;
+    for (const row of rows) {
+      if (ids.has(String(row.id))) {
+        await ctx.db.delete(row._id);
+        deleted++;
+      }
+    }
+    if (conversation._id) await ctx.db.patch(conversation._id as any, { updatedAt: Date.now() });
+    return deleted;
+  },
+});
+
+
 export const deleteAloaConversation = mutation({
   args: { sessionToken: v.optional(v.string()), conversationId: v.string(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {

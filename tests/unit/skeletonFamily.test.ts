@@ -112,6 +112,8 @@ describe('UX-47: ONE skeleton family', () => {
   // an attention state (an open cadence task in flight), not a skeleton.
     // +1 2026-12-16: the Practice Notes dictation "Listening…" live dot —
   // a recording attention state (voice capture in flight), not a skeleton.
-  expect(semantic).toBeLessThanOrEqual(87);
+  // +1 2026-12-17: the ALOA history "Loading conversation…" inline pulse —
+  // a live status line (reactive history fetch in flight), not a skeleton block.
+  expect(semantic).toBeLessThanOrEqual(88);
   });
 });
