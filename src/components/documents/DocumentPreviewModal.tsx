@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import PdfViewer, { type PdfViewState, type PdfViewerHandle } from './PdfViewer';
 import HtmlPagePreview from './HtmlPagePreview';
+import { DocxPreview, ImageViewerSurface, UnpreviewableFileSurface, isImageFile, isDocxFile } from './previewSurfaces';
 import {
     ViewerPageNav,
     ViewerZoom,
@@ -16,7 +17,12 @@ import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 
 export interface DocumentPreviewModalProps {
     html?: string;
+    /** PDF documents: the resolved (blob-backed) URL for pdfjs. */
     fileUrl?: string;
+    /** Non-PDF file documents: the raw File object (image / DOCX / other). */
+    file?: any;
+    /** Resolved URL for `file` (data: URL or fetched storage URL). */
+    rawUrl?: string | null;
     title: string;
     onClose: () => void;
     onDownload?: () => void;
@@ -25,6 +31,8 @@ export interface DocumentPreviewModalProps {
 const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     html,
     fileUrl,
+    file,
+    rawUrl,
     title,
     onClose,
     onDownload,
@@ -35,6 +43,12 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     const [helpOpen, setHelpOpen] = useState(false);
     const helpAnchorRef = useRef<HTMLDivElement>(null);
     const isPdf = !!fileUrl;
+    const fileActiveUrl = rawUrl || file?.dataUrl || '';
+    const isImage = !isPdf && !html && !!file && isImageFile(file);
+    const isDocx = !isPdf && !html && !!file && isDocxFile(file);
+    const isOtherFile = !isPdf && !html && !!file && !isImage && !isDocx;
+    // The reader-bar badge tells the truth about WHAT is expanded.
+    const badge = isPdf ? 'PDF' : isDocx ? 'DOCX' : isImage ? 'IMG' : isOtherFile ? 'FILE' : 'HTML';
 
     // The overlay renders via createPortal to document.body — OUTSIDE the
     // .app-container that carries the accent skin class. Without re-applying
@@ -146,7 +160,7 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             {/* ─── Expanded reader bar — ONE compact header ─── */}
             <header className="flex-shrink-0 h-12 flex items-center gap-2 px-3 sm:px-4 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
                 <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-widest flex-shrink-0 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400">
-                    {isPdf ? 'PDF' : 'HTML'}
+                    {badge}
                 </span>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate" title={title}>
@@ -155,6 +169,9 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                     <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
                         {isPdf
                             ? pdfState?.numPages ? `${pdfState.numPages} page${pdfState.numPages === 1 ? '' : 's'}` : 'Expanded view'
+                            : isDocx ? 'Word document — expanded view'
+                            : isImage ? 'Image — expanded view'
+                            : isOtherFile ? file?.name || 'Expanded view'
                             : 'Expanded view'}
                     </p>
                 </div>
@@ -206,7 +223,10 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 </button>
             </header>
 
-            {/* ─── Document surface — no nested card, no padding frame ─── */}
+            {/* ─── Document surface — no nested card, no padding frame. ───
+                Every previewable kind renders here: PDF (pdfjs), paginated
+                HTML content, and — the gap this closes — image and DOCX
+                file documents, which previously expanded to a blank sheet. */}
             <div ref={containerRef} tabIndex={-1} className="flex-1 min-h-0 outline-none flex flex-col">
                 {isPdf ? (
                     <PdfViewer
@@ -220,15 +240,21 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                         maxFitScale={1.8}
                         onViewStateChange={setPdfState}
                     />
-                ) : (
+                ) : html ? (
                     <HtmlPagePreview
-                        html={html || ''}
+                        html={html}
                         title={title}
                         isFullScreen
                         bare
                         onRequestClose={onClose}
                     />
-                )}
+                ) : isImage && fileActiveUrl ? (
+                    <ImageViewerSurface file={file} activeUrl={fileActiveUrl} />
+                ) : isDocx && fileActiveUrl ? (
+                    <DocxPreview file={file} activeUrl={fileActiveUrl} />
+                ) : file ? (
+                    <UnpreviewableFileSurface file={file} activeUrl={fileActiveUrl} onDownload={onDownload} />
+                ) : null}
             </div>
         </div>,
         document.body

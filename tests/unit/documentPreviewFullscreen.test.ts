@@ -140,12 +140,40 @@ describe('documents workspace', () => {
         expect(detail).toMatch(/setPanel\('litigation'\)/);
         expect(detail).toContain('Fit to width');
         expect(detail).toContain('Actual size');
-        expect(detail).toContain('Rotate left');
+    });
+
+    it('expands image and DOCX file documents with the SAME surfaces the inline pane uses', () => {
+        const modal = read('src/components/documents/DocumentPreviewModal.tsx');
+        const surfaces = read('src/components/documents/previewSurfaces.tsx');
+        const detail = read('src/components/details/DocumentDetailView.tsx');
+
+        // The reader bar tells the truth about WHAT is expanded.
+        expect(modal).toContain("isPdf ? 'PDF' : isDocx ? 'DOCX' : isImage ? 'IMG'");
+        // The surfaces live in ONE place shared by the inline pane and the
+        // expanded reader — no divergence, no blank sheet on expand.
+        expect(surfaces).toContain('export const ImageViewerSurface');
+        expect(surfaces).toContain('export const DocxPreview');
+        expect(surfaces).toContain('export const UnpreviewableFileSurface');
+        expect(surfaces).toContain('aria-label="Rotate left"');
+        expect(surfaces).toContain('aria-label="Rotate right"');
+        expect(surfaces).toContain("await import('mammoth')");
+        // The detail pane renders the shared surfaces and passes the raw
+        // file to the expanded reader.
+        expect(detail).toContain("from '../documents/previewSurfaces'");
+        expect(detail).toContain('<ImageViewerSurface file={file} activeUrl={activeUrl} />');
+        expect(detail).toMatch(/file=\{document\.file\}[\s\S]*?rawUrl=\{resolvedFile\.activeUrl\}/);
+        // The modal body switches on the resolved kind.
+        expect(modal).toContain('<ImageViewerSurface file={file} activeUrl={fileActiveUrl} />');
+        expect(modal).toContain('<DocxPreview file={file} activeUrl={fileActiveUrl} />');
+        expect(modal).toContain('<UnpreviewableFileSurface file={file} activeUrl={fileActiveUrl} onDownload={onDownload} />');
     });
 
     it('renders the PDF directly in the pane with no nested viewer card', () => {
         const detail = read('src/components/details/DocumentDetailView.tsx');
-        const fileViewer = detail.slice(detail.indexOf('const FileViewer'), detail.indexOf('const DocxPreview'));
+        const fileViewer = detail.slice(
+            detail.indexOf('const FileViewer'),
+            detail.indexOf('const DocumentDetailViewContent'),
+        );
 
         expect(fileViewer).not.toContain('<PdfViewer');
         expect(detail).toContain('floatingToolbar={!viewerControlsInHeader}');
