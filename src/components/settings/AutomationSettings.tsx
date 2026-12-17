@@ -7,6 +7,7 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { PlusIcon, TrashIcon, ZapIcon, LockClosedIcon, MailIcon, CalendarIcon, CheckCircleIcon, ChevronRightIcon, EditIcon, ArchiveIcon, DocumentIcon, ChatAltIcon, ClockIcon } from '../../constants';
+import { Select as UiSelect } from '../ui';
 import { useFeatures } from '../../hooks/useFeatures';
 import { useUI } from '../../contexts/UIContext';
 import { useProduct } from '../../contexts/ProductContext';
@@ -226,15 +227,19 @@ const RuleBuilder: React.FC<{
                         </div>
                     )}
                     {triggerType === 'task_completed' && (
-                        <div>
-                            <label className="block text-xs mb-1">Task Priority</label>
-                            <select value={triggerValue} onChange={e => setTriggerValue(e.target.value)} className={inputClass}>
-                                <option value="any">Any Priority</option>
-                                <option value="High">High Priority</option>
-                                <option value="Medium">Medium Priority</option>
-                                <option value="Low">Low Priority</option>
-                            </select>
-                        </div>
+                        <UiSelect
+                            label="Task Priority"
+                            value={triggerValue}
+                            onChange={e => setTriggerValue(e.target.value)}
+                            options={[
+                                { value: 'any', label: 'Any Priority' },
+                                { value: 'High', label: 'High Priority' },
+                                { value: 'Medium', label: 'Medium Priority' },
+                                { value: 'Low', label: 'Low Priority' },
+                            ]}
+                            styleVariant="settings"
+                            containerClassName="w-full"
+                        />
                     )}
                 </div>
 

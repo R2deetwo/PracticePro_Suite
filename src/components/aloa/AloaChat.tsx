@@ -250,6 +250,26 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             : 'skip'
     );
 
+    // ─── WORKFLOW INTELLIGENCE: APPROVED AGENT KNOWLEDGE ────────────────
+    // Until now only the server drafting pipeline read the knowledge system;
+    // chat ignored it entirely. Fetch this agent's approved, authority-ranked
+    // knowledge (sanitised server-side against prompt injection) and inject
+    // it into the system instruction. Failure degrades to plain chat.
+    const agentKeyForKnowledge = isAtrium ? 'aria' : 'aloa';
+    const knowledgeQuery = useQuery(
+        api.knowledgeSystem.getAgentKnowledge,
+        firmId && bearerToken
+            ? {
+                agentKey: agentKeyForKnowledge,
+                product: isAtrium ? 'atrium' : 'vega',
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser?.email ?? undefined,
+                maxItems: 8,
+            }
+            : 'skip'
+    );
+    const knowledgeContext = (knowledgeQuery as any)?.rendered ?? null;
+
     // ─── TASK 64 — ACCOUNT / TIER / ONBOARDING AWARENESS ─────────────────
     // The user asked ALOA for help with Getting Started and got nothing
     // useful: the system prompt had NO idea which product the firm is on,
@@ -1043,7 +1063,50 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             }
 
             try {
-                if (name === 'query_firm_data') {
+                if (name === 'get_workflow_history') {
+                    // Workflow Intelligence (2026-12-17): the AI reads the
+                    // firm's workflow_events orchestration ledger — the same
+                    // execution history the Automation Studio timeline shows
+                    // — so its "what has happened on this matter?" answers
+                    // cite recorded transitions, not guesswork. READ-ONLY:
+                    // this tool never mutates anything (intentGate treats it
+                    // as safe).
+                    const matterId = String(args.matterId || '');
+                    if (!matterId) {
+                        toolOutput = { error: 'No matterId provided. Resolve the matter with query_firm_data first.' };
+                        feedbackMessage = 'I need to find the matter first.';
+                    } else {
+                        try {
+                            const rows: any[] = await convex.query(api.workflowEvents.getWorkflowEvents, {
+                                firmId,
+                                entityType: 'matter',
+                                entityId: matterId,
+                                limit: Math.max(1, Math.min(100, Number(args.limit) || 30)),
+                                sessionToken: (bearerToken ?? undefined) || undefined,
+                                userEmail: currentUser?.email ?? undefined,
+                            });
+                            const timeline = (rows || []).map((r) => ({
+                                type: r.type,
+                                title: r.title || null,
+                                detail: r.detail || null,
+                                actor: r.actorName || null,
+                                at: r.createdAt ? new Date(Number(r.createdAt)).toISOString() : null,
+                            }));
+                            toolOutput = {
+                                matterId,
+                                count: timeline.length,
+                                events: timeline,
+                                note: 'Recorded lifecycle transitions, newest first. Cite only these; if empty, the matter has no recorded transitions yet.',
+                            };
+                            feedbackMessage = timeline.length
+                                ? `Fetched ${timeline.length} recorded transitions for this matter.`
+                                : 'No recorded transitions for this matter yet.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'Could not read the workflow history.' };
+                            feedbackMessage = 'Could not read the workflow history.';
+                        }
+                    }
+                } else if (name === 'query_firm_data') {
                     const query = (args.query || '').toLowerCase();
                     const category = args.category || 'all';
                     const results: any = { tasks: [], notes: [], matters: [], documents: [] };
@@ -2141,6 +2204,9 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                 title: i.title,
                 body: i.body,
             })) ?? null,
+            // WORKFLOW INTELLIGENCE (2026-12-17): the firm's approved agent
+            // knowledge rides into every chat turn (see the query above).
+            knowledgeContext,
             // TASK 64 — account/tier/onboarding awareness (see the builder
             // above): the assistant knows the product, plan, trial state and
             // the exact remaining Getting Started steps, and can offer to
@@ -2695,6 +2761,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                 try { return `reading ${new URL(String(a.url)).hostname}`; } catch { return 'reading page'; }
                             }
                             if (name === 'query_firm_data') return a.query ? `searching your records for “${trunc(String(a.query))}”` : 'searching your records';
+                            if (name === 'get_workflow_history') return 'reading the matter’s workflow history';
                             if (name === 'plan_document_packet') return 'structuring your document packet';
                             if (name === 'start_drafting') return a.title ? `preparing “${trunc(String(a.title))}” in DraftPro` : 'preparing a draft';
                             if (name === 'analyze_document') return 'analysing the document';
@@ -3483,6 +3550,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             await convex.mutation(api.myFunctions.updateItem, { table: 'tasks', id: targetId, data: { priority: value }, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
         } else if (action === 'assign_user') {
             await convex.mutation(api.myFunctions.updateItem, { table: targetType, id: targetId, data: { assignedUserId: value }, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+        } else if (action === 'archive' && targetType === 'matters') {
+            // Workflow Intelligence: matter archiving is a legal-file decision
+            // gated by the confirm card — and it must run through the
+            // audited archiveMatter mutation (ghost-guard + priorStatus
+            // snapshot), never a generic patch.
+            await convex.mutation(api.matterLifecycle.archiveMatter, { matterId: targetId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
         } else if (action === 'delete_item') {
             await deleteItem(targetType as any, targetId, 'Item');
         } else {

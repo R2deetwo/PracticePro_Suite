@@ -14,6 +14,7 @@ import { assembleBundle, buildProseFillPrompt, collectProseSlotSpecs, validatePr
 import { bundleToHtml } from "../src/legal/drafting/astToHtml";
 import type { AuthorityEntry } from "../src/legal/drafting/authorityLibrary";
 import { QUALITY_MODEL } from "./aiModels";
+import { SYSTEM_FIRM_ID } from "./agentSystemShared";
 
 /**
  * Layer 3 — Execution Engine.
@@ -68,6 +69,27 @@ export const loadPipelineInputs = internalQuery({
   handler: async (ctx, args) => {
     const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
     const agentKey = args.agentKey;
+
+    // WORKFLOW INTELLIGENCE (2026-12-17): the per-firm agent switch is now
+    // ENFORCED here, not advisory. A firm that disabled the drafting agent
+    // (Admin → Agents & Knowledge) previously still got pipeline runs — the
+    // status was displayed but never checked. Resolve the system row + the
+    // firm override exactly like agentDirectory.listAgents and refuse when
+    // the effective status is "disabled".
+    const systemAgent = await ctx.db
+      .query("agentDirectory")
+      .withIndex("by_agentKey", (q: any) => q.eq("agentKey", agentKey))
+      .filter((q: any) => q.eq(q.field("firmId"), SYSTEM_FIRM_ID))
+      .first();
+    const firmOverride = await ctx.db
+      .query("agentDirectory")
+      .withIndex("by_agentKey", (q: any) => q.eq("agentKey", agentKey))
+      .filter((q: any) => q.eq(q.field("firmId"), firmId))
+      .first();
+    const effectiveStatus = String(firmOverride?.status ?? systemAgent?.status ?? "active");
+    if (effectiveStatus === "disabled") {
+      throw new Error(`The "${agentKey}" agent is disabled for this firm. An admin can re-enable it under Settings → Agents & Knowledge.`);
+    }
 
     // Matter facts are reference data; only this firm's matter may be read.
     let matter: any = null;

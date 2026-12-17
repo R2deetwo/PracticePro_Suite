@@ -47,7 +47,11 @@ describe('roundG wave2 — requiresQuickActionConfirmation (the deterministic ga
   });
 
   it('day-to-day tweaks stay immediate — no confirmation fatigue', () => {
-    expect(requiresQuickActionConfirmation('update_status', 'matters')).toBe(false);
+    // Workflow Intelligence (2026-12-17): matter STATUS changed sides — a
+    // legal-file decision (Active/Closed/Archived drives deadlines, portals
+    // and billing) now requires the explicit human Confirm click. Day-to-day
+    // tweaks (priority, assignment) remain immediate.
+    expect(requiresQuickActionConfirmation('update_status', 'matters')).toBe(true);
     expect(requiresQuickActionConfirmation('update_status', 'tasks')).toBe(false);
     expect(requiresQuickActionConfirmation('set_priority', 'tasks')).toBe(false);
     expect(requiresQuickActionConfirmation('assign_user', 'matters')).toBe(false);
