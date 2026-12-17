@@ -89,6 +89,12 @@ export interface QueuedCapture {
   finalizeNextAttemptAt: number;
   status: "pending" | "uploading" | "transcribing" | "ready" | "failed";
   finalizeError?: string;
+  /** PHASE V (audit §153): high-water mark of CONFIRMED uploads, patched on
+   *  every successful segment upload. Uploaded segments are deleted from the
+   *  queue, so a cleanly-uploaded orphan capture otherwise leaves NO local
+   *  evidence of what landed — this field is what the orphan sweep recovers
+   *  the transcript from. */
+  uploadedProgress?: { maxIndex: number; maxEndMs: number };
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -187,6 +193,61 @@ export function backoffDelayMs(attempts: number): number {
 
 export function segmentKey(clientLocalId: string, segmentIndex: number): string {
   return `${clientLocalId}:${segmentIndex}`;
+}
+
+// ─── PHASE V (ALOA audit §153, 2026-12-17): the orphan-finalize sweep ────────
+// The audit: if the browser/WebView dies mid-recording (lock screen, call,
+// battery — the normal courtroom condition), closeCapture never runs, the
+// capture row keeps segmentCount unset, and the old finalize condition
+// (`expectedCount > 0`) can never be satisfied — the capture is stuck
+// `recording` forever on the server with no path to recover the
+// transcript from the uploaded audio.
+//
+// THE SWEEP RULE (pure, tested): a capture is an ORPHAN when
+//   • it was never closed (no closeCapture), and
+//   • it predates THIS app session — a capture created by the current
+//     live page is, by definition, still in the user's hands (a live tab
+//     may be deliberately paused mid-capture), and
+//   • at least one segment exists, and
+//   • no segment is still pending (everything recorded is uploaded or
+//     dead-lettered).
+// The sweep then synthesises the close the dead browser never sent:
+// segmentCount = the highest segment index + 1, and totalDurationMs from
+// the segment offsets — the honest "complete as recorded" recovery, never
+// more than what actually uploaded.
+const APP_SESSION_STARTED_AT = Date.now();
+
+export interface OrphanSweepDecision {
+  segmentCount: number;
+  totalDurationMs: number;
+}
+
+export function orphanSweepDecision(
+  cap: QueuedCapture,
+  segments: QueuedSegment[],
+  now: number,
+  appSessionStartedAt: number = APP_SESSION_STARTED_AT,
+): OrphanSweepDecision | null {
+  if (cap.closed) return null;
+  if (cap.segmentCount != null) return null; // a close arrived once — not an orphan
+  if (cap.createdAt >= appSessionStartedAt) return null; // this session's live capture
+  if (segments.some((s) => s.status === "pending")) return null; // still uploading
+  void now;
+  // The evidence set: the uploaded high-water mark on the capture row (the
+  // only trace of segments that uploaded cleanly — they are deleted from the
+  // queue on success) plus any dead-lettered survivors still on the row.
+  const progress = cap.uploadedProgress ?? { maxIndex: -1, maxEndMs: 0 };
+  let maxIndex = progress.maxIndex;
+  let maxEndMs = progress.maxEndMs;
+  for (const seg of segments) {
+    if (seg.segmentIndex > maxIndex) maxIndex = seg.segmentIndex;
+    if (typeof seg.endMs === "number" && seg.endMs > maxEndMs) maxEndMs = seg.endMs;
+  }
+  if (maxIndex < 0) return null; // nothing ever landed — nothing to recover
+  return {
+    segmentCount: maxIndex + 1,
+    totalDurationMs: Math.max(maxEndMs, 500),
+  };
 }
 
 // ─── Sync events ───────────────────────────────────────────────────────────
@@ -511,6 +572,20 @@ export class VoiceSyncManager {
                 multiSpeaker: cap.multiSpeaker,
               });
         if (this.isPurged(cap.clientLocalId)) return; // deleted while uploading
+        // PHASE V (audit §153): persist the high-water mark BEFORE deleting
+        // the uploaded segment — the orphan sweep's only evidence for a
+        // capture whose browser died before closeCapture.
+        const progress = cap.uploadedProgress ?? { maxIndex: -1, maxEndMs: 0 };
+        if (seg.segmentIndex > progress.maxIndex || seg.endMs > progress.maxEndMs) {
+          cap = {
+            ...cap,
+            uploadedProgress: {
+              maxIndex: Math.max(progress.maxIndex, seg.segmentIndex),
+              maxEndMs: Math.max(progress.maxEndMs, typeof seg.endMs === "number" ? seg.endMs : 0),
+            },
+          };
+          await putCapture(cap).catch(() => undefined);
+        }
         await deleteSegment(seg.key).catch(() => undefined);
         this.emit({
           type: "segment-uploaded",
@@ -550,6 +625,24 @@ export class VoiceSyncManager {
     // only PENDING segments can block it, and dead ones are cleaned up.)
     const remaining = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
     const stillPending = remaining.some((s) => s.status === "pending");
+
+    // PHASE V (audit §153): the orphan sweep — a capture whose browser died
+    // before closeCapture (predates this app session, nothing pending)
+    // gets its close synthesised from the segments that actually landed,
+    // then flows into the SAME finalize below.
+    const sweep = orphanSweepDecision(cap, remaining, Date.now());
+    if (sweep) {
+      await putCapture({
+        ...cap,
+        closed: true,
+        segmentCount: sweep.segmentCount,
+        totalDurationMs: cap.totalDurationMs ?? sweep.totalDurationMs,
+        status: "uploading",
+      }).catch(() => undefined);
+      this.emit({ type: "status" });
+      cap = { ...cap, closed: true, segmentCount: sweep.segmentCount, totalDurationMs: cap.totalDurationMs ?? sweep.totalDurationMs };
+    }
+
     const expectedCount = cap.segmentCount ?? 0;
     const done = !stillPending && expectedCount > 0;
     if (!stillPending && done && cap.status !== "ready" && !this.isPurged(cap.clientLocalId)) {

@@ -25,6 +25,12 @@ import { appealChainOf, appealChipTier, appealChipIdentifier, appealWhoLabel, is
 // deadline chips (the drawer's compact read of the Court Orders card).
 import { useCourtOrders } from "../../../hooks/useCourtOrders";
 import { orderDaysUntilDeadline } from "../../../../convex/legalCourtReminderLogic";
+// PHASE C (ALOA audit §6/§175, 2026-12-17): the respondent's CPR response
+// clock — computed by the SAME engine the document detail view uses
+// (computeServiceDeadlines), surfaced on the briefing so a lawyer in Court
+// Mode finally sees the single most litigation-relevant fact the app can
+// compute. Read-only, verified windows only.
+import { computeServiceDeadlines, isCriminalProcess } from "../../../legal/cprWindows";
 import { copyToClipboard } from "../../../utils/clipboard";
 import { useUI } from "../../../contexts/UIContext";
 import { formatDayKeyLong, safeDayKeyOf, timeLabelOf } from "./format";
@@ -102,6 +108,36 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
   // `today` is the prop day key — the same wall-clock definition.
   const { orders } = useCourtOrders(matter.id);
   const activeOrders = orders.filter((o) => (o.status || "active") === "active");
+  // PHASE C — the response clock: the LATEST service event on the matter's
+  // originating processes drives the CPR windows; verified windows only (an
+  // unprofiled court yields nothing — the honest no-coverage behaviour,
+  // same as the document detail view), criminal instruments yield nothing.
+  const responseClock = useMemo(() => {
+    let latest: { date: string; instrument: string } | null = null;
+    for (const document of documents) {
+      const events = (document as { serviceEvents?: Array<{ date: string }> }).serviceEvents || [];
+      const instrument = String(
+        (document as { processType?: string }).processType ||
+        (matter as { originatingProcess?: string }).originatingProcess || "",
+      );
+      for (const serviceEvent of events) {
+        if (!serviceEvent?.date) continue;
+        if (!latest || serviceEvent.date > latest.date) {
+          latest = { date: serviceEvent.date, instrument };
+        }
+      }
+    }
+    if (!latest || isCriminalProcess(latest.instrument)) return [] as ReturnType<typeof computeServiceDeadlines>;
+    try {
+      return computeServiceDeadlines({
+        court: matter.court,
+        fromDate: latest.date,
+        originatingProcess: latest.instrument,
+      });
+    } catch {
+      return [] as ReturnType<typeof computeServiceDeadlines>;
+    }
+  }, [documents, matter.court, (matter as { originatingProcess?: string }).originatingProcess]);
   // ROUND 23: "No next date recorded." opens the SAME inline editor directly
   // — one press, no round-trip through Record outcome.
   const [settingNextDate, setSettingNextDate] = useState(false);
@@ -330,6 +366,37 @@ export const MatterBriefing: React.FC<MatterBriefingProps> = ({
                 {activeOrders.length > 4 ? (
                   <span className="text-2xs text-subtle">+{activeOrders.length - 4} more</span>
                 ) : null}
+              </div>
+            ) : null}
+            {/* PHASE C (audit §175) — the CPR RESPONSE CLOCK: the respondent's
+                filing windows computed from the latest service event under
+                the matter's court rules. Verified windows only — nothing
+                renders for unprofiled courts (no invented deadlines). */}
+            {responseClock.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                <span className="text-2xs font-black uppercase tracking-widest text-subtle mr-0.5">Response clock</span>
+                {responseClock.slice(0, 3).map((deadline) => {
+                  const due = String(deadline.dueDate || "").slice(0, 10);
+                  const days = due ? orderDaysUntilDeadline(due, today) : Number.NaN;
+                  const label = Number.isNaN(days)
+                    ? due
+                    : days < 0
+                      ? `overdue ${Math.abs(days) === 1 ? "1 day" : `${Math.abs(days)} days`}`
+                      : days === 0
+                        ? "due today"
+                        : `${days} days`;
+                  const tone = days <= 0 ? "danger" : "info";
+                  return (
+                    <span
+                      key={deadline.window.id}
+                      className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 rounded-full border px-2 py-0.5 text-2xs font-semibold break-words"
+                      title={`${deadline.window.citation} — ${deadline.note}`}
+                    >
+                      <span className="font-bold">{deadline.window.action}</span>
+                      <Badge tone={tone as "danger" | "info"} size="xs">{label}</Badge>
+                    </span>
+                  );
+                })}
               </div>
             ) : null}
             {matter.opposingCounsel ? <p className="mt-1 break-words text-sm text-body">Opposing counsel: {matter.opposingCounsel}</p> : null}

@@ -16,9 +16,9 @@ import { SYSTEM_FIRM_ID, requireFirmContext } from "./agentSystemShared";
  */
 
 export const seedAgentDirectory = mutation({
-  args: { userEmail: v.optional(v.string()) },
+  args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx, args.userEmail);
+    await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const now = Date.now();
     let agentsUpserted = 0;
     for (const spec of AGENT_REGISTRY) {
@@ -83,7 +83,7 @@ export const seedAgentDirectory = mutation({
           await ctx.db.patch(existing._id, row);
         } else {
           const id = await ctx.db.insert("knowledgeFolders", { ...row, createdAt: now });
-          byKey.set(seed.key, { _id: id, key: seed.key });
+          byKey.set(seed.key, { _id: id, key: seed.key } as any);
         }
         foldersUpserted++;
       }
@@ -122,9 +122,9 @@ export const seedAgentDirectory = mutation({
 });
 
 export const listAgents = query({
-  args: { userEmail: v.optional(v.string()) },
+  args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const systemAgents = await ctx.db
       .query("agentDirectory")
       .withIndex("by_firm", (q: any) => q.eq("firmId", SYSTEM_FIRM_ID))
@@ -144,9 +144,9 @@ export const listAgents = query({
 });
 
 export const getAgent = query({
-  args: { agentKey: v.string(), userEmail: v.optional(v.string()) },
+  args: { agentKey: v.string(), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    await requireFirmContext(ctx, args.userEmail);
+    await requireFirmContext(ctx, args.sessionToken);
     return await ctx.db
       .query("agentDirectory")
       .withIndex("by_agentKey", (q: any) => q.eq("agentKey", args.agentKey))
@@ -156,9 +156,9 @@ export const getAgent = query({
 });
 
 export const setAgentStatusForFirm = mutation({
-  args: { agentKey: v.string(), status: v.union(v.literal("active"), v.literal("disabled")), userEmail: v.optional(v.string()) },
+  args: { agentKey: v.string(), status: v.union(v.literal("active"), v.literal("disabled")), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const system = await ctx.db
       .query("agentDirectory")
       .withIndex("by_agentKey", (q: any) => q.eq("agentKey", args.agentKey))
@@ -193,9 +193,9 @@ export const setAgentStatusForFirm = mutation({
 });
 
 export const listAgentAssignments = query({
-  args: { agentKey: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: { agentKey: v.optional(v.string()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const folders = new Map((await loadVisibleFolders(ctx, firmId)).map((f) => [f._id, f]));
     const collect = async (scope: string) => {
       let chain: any = ctx.db.query("agentFolderAssignments").withIndex("by_firm", (q: any) => q.eq("firmId", scope));
@@ -210,9 +210,9 @@ export const listAgentAssignments = query({
 });
 
 export const assignFolderToAgent = mutation({
-  args: { agentKey: v.string(), folderId: v.string(), role: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: { agentKey: v.string(), folderId: v.id("knowledgeFolders"), role: v.optional(v.string()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const visible = await loadVisibleFolders(ctx, firmId);
     const folder = visible.find((f) => f._id === args.folderId);
     if (!folder) throw new Error("Folder not found in this firm's scope.");
@@ -233,9 +233,9 @@ export const assignFolderToAgent = mutation({
 });
 
 export const unassignFolderFromAgent = mutation({
-  args: { assignmentId: v.string(), userEmail: v.optional(v.string()) },
+  args: { assignmentId: v.string(), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     let assignment: any = null;
     try {
       assignment = await ctx.db.get(args.assignmentId as any);

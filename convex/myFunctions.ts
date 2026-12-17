@@ -37,7 +37,8 @@ import { resolveUserBySessionToken, hashSessionToken } from "./sessions";
 // Task 48: Automation Studio rule-execution engine (event-driven triggers
 // are dispatched from createItem/updateItem below; time-based triggers
 // run in the ruleEngineSweep cron — convex/automationRules.ts).
-import { dispatchRulesForEvent } from "./automationRules";
+import { dispatchWorkflowEvent, emitTaskCompletedIfClosed } from "./workflowEvents";
+import { taskOverdueNotificationLink, LEASE_EXPIRY_WINDOW_DAYS } from "./proactive";
 import { notifyFounders } from "./founderNotifications";
 import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
@@ -5130,19 +5131,52 @@ export const createItem = mutation({
       }
     }
 
-    // ─── AUTOMATION RULE ENGINE HOOKS (Task 48, 2026-09-16) ────────────
-    // Event-driven triggers for Automation Studio rules (Settings → Firm
-    // Configuration → Automations). Runs in the SAME transaction but every
-    // failure is caught: an engine error can NEVER fail the user's save.
-    // Idempotency is the engine's contract — a ledger row per rule+entity
-    // means re-creating/re-saving never double-fires a rule.
-    if (table === "matters" || table === "leads" || table === "events" || table === "documents") {
+    // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE (2026-12-17) ────────────
+    // Lifecycle events for Automation Studio rules + execution-history
+    // ledger (workflow_events) + blueprint task generation. Runs in the
+    // SAME transaction but every leg is caught inside dispatchWorkflowEvent
+    // AND here: an orchestration error can NEVER fail the user's save.
+    // Idempotency: rules dedup per rule+entity in automation_dispatch_log;
+    // the ledger dedups per event+entity+day in workflow_events.
+    if (table === "matters" || table === "leads" || table === "events" || table === "documents" || table === "invoices") {
       try {
         const entityId = String((dataWithTimestamp as any).id || id);
-        if (table === "matters") {
-          await dispatchRulesForEvent(ctx, {
+        if (table === "invoices") {
+          // Workflow Intelligence: an issued invoice is a recorded lifecycle
+          // event (billing-milestone rules can now react — e.g. thank-you or
+          // receipt-follow-up). The money math itself is untouched: totals
+          // remain the invoiceFinancials contract's alone.
+          const invClient: any = (dataWithTimestamp as any).client && typeof (dataWithTimestamp as any).client === "object" ? (dataWithTimestamp as any).client : {};
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "invoice_issued",
+            entityType: "invoice",
+            entityId,
+            title: (dataWithTimestamp as any).invoiceNumber || null,
+            detail: "Invoice issued",
+            ruleEvent: {
+              triggerType: "invoice_issued",
+              value: "any",
+              entityId,
+              invoice: {
+                invoiceNumber: (dataWithTimestamp as any).invoiceNumber || null,
+                total: Number((dataWithTimestamp as any).total_amount ?? (dataWithTimestamp as any).subTotal ?? 0) || null,
+                dueDate: (dataWithTimestamp as any).dueDate || null,
+                matterId: (dataWithTimestamp as any).matterId || (dataWithTimestamp as any).matter?.id || null,
+                clientName: invClient.name || null,
+                clientEmail: invClient.email || null,
+              },
+            },
+          });
+        } else if (table === "matters") {
+          await dispatchWorkflowEvent(ctx, {
+            firmId: effectiveFirmId,
+            type: "matter_created",
+            entityType: "matter",
+            entityId,
+            title: (dataWithTimestamp as any).title || null,
+            detail: "Matter created",
+            ruleEvent: {
               triggerType: "matter_created",
               value: "any",
               entityId,
@@ -5159,9 +5193,14 @@ export const createItem = mutation({
             },
           });
         } else if (table === "leads") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "lead_created",
+            entityType: "lead",
+            entityId,
+            title: (dataWithTimestamp as any).name || null,
+            detail: "Lead created",
+            ruleEvent: {
               triggerType: "lead_created",
               value: "any",
               entityId,
@@ -5172,9 +5211,14 @@ export const createItem = mutation({
             },
           });
         } else if (table === "events") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "event_created",
+            entityType: "event",
+            entityId,
+            title: (dataWithTimestamp as any).title || null,
+            detail: String((dataWithTimestamp as any).type || "Event created"),
+            ruleEvent: {
               triggerType: "event_created",
               value: (dataWithTimestamp as any).type || "any",
               entityId,
@@ -5186,9 +5230,14 @@ export const createItem = mutation({
             },
           });
         } else if (table === "documents") {
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId: effectiveFirmId,
-            event: {
+            type: "document_uploaded",
+            entityType: "document",
+            entityId,
+            title: (dataWithTimestamp as any).title || null,
+            detail: String((dataWithTimestamp as any).source || "internal"),
+            ruleEvent: {
               triggerType: "document_uploaded",
               value: (dataWithTimestamp as any).source || "internal",
               entityId,
@@ -5202,7 +5251,7 @@ export const createItem = mutation({
           });
         }
       } catch (ruleErr: any) {
-        console.warn("[createItem] automation-rule dispatch failed (non-blocking):", ruleErr?.message);
+        console.warn("[createItem] workflow event dispatch failed (non-blocking):", ruleErr?.message);
       }
     }
     return id;
@@ -6400,6 +6449,18 @@ export const updateItem = mutation({
     let priorMatterStage: string | null | undefined = undefined;
     let priorMatterStatus: string | null | undefined = undefined;
     let priorAssignedUsers: string[] | null = null;
+    // Workflow Intelligence: prior task status for the task_completed event
+    // on the generic updateItem('tasks') path (capture BEFORE the patch).
+    let priorTaskStatus: string | null | undefined = undefined;
+    if (table === "tasks" && typeof (data as any).status === "string") {
+      let existingTask: any = null;
+      try {
+        existingTask = await ctx.db.get(docId);
+      } catch {
+        existingTask = null;
+      }
+      priorTaskStatus = existingTask?.status ?? null;
+    }
     if (
       table === "matters" &&
       ((data as any).status !== undefined ||
@@ -6417,8 +6478,6 @@ export const updateItem = mutation({
       priorAssignedUsers = Array.isArray(existingDoc?.assignedUsers)
         ? existingDoc.assignedUsers
         : [];
-
-      // Status: canonicalise + enforce the transition graph.
       if ((data as any).status !== undefined && (data as any).status !== null) {
         const normalized = normalizeMatterStatus((data as any).status);
         if (!normalized) {
@@ -6710,12 +6769,13 @@ export const updateItem = mutation({
       }
     }
 
-    // ─── AUTOMATION RULE ENGINE HOOK (Task 48): matter_stage_change ─────
-    // Fires when a matter's stage actually CHANGED in this write. Wrapped
-    // in try/catch — a rule failure can never fail the stage save itself.
-    // The engine's ledger guarantees one dispatch per rule per matter per
-    // stage event (re-saving the same stage is a no-op here, and even a
-    // back-and-forth flip only fires the rule once per matter, forever).
+    // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE: matter_stage_change ─────
+    // Fires when a matter's stage actually CHANGED in this write — now
+    // THROUGH the backbone: execution-history ledger (workflow_events),
+    // firm-authored rules (same once-per-rule-per-entity ledger as
+    // before), AND blueprint stage-entry task generation (the firm's own
+    // per-stage checklist/tasks finally execute server-side). Wrapped in
+    // try/catch — a backbone failure can never fail the stage save itself.
     if (
       table === "matters" &&
       priorMatterStage !== undefined &&
@@ -6727,9 +6787,15 @@ export const updateItem = mutation({
         try {
           const matterDoc: any = await ctx.db.get(docId);
           const entityId = String(matterDoc?.id || docId);
-          await dispatchRulesForEvent(ctx, {
+          await dispatchWorkflowEvent(ctx, {
             firmId,
-            event: {
+            type: "matter_stage_change",
+            entityType: "matter",
+            entityId,
+            title: matterDoc?.title || null,
+            detail: `${oldStage} → ${newStage}`,
+            meta: { fromStage: oldStage, toStage: newStage },
+            ruleEvent: {
               triggerType: "matter_stage_change",
               value: newStage,
               entityId,
@@ -6746,8 +6812,29 @@ export const updateItem = mutation({
             },
           });
         } catch (ruleErr: any) {
-          console.warn("[updateItem] automation-rule dispatch failed (non-blocking):", ruleErr?.message);
+          console.warn("[updateItem] workflow event dispatch failed (non-blocking):", ruleErr?.message);
         }
+      }
+    }
+
+    // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE: task_completed ─────────
+    // Completion through the generic updateItem('tasks') path (checklist
+    // cards, board drops, quick actions) is recorded exactly like the
+    // dedicated task mutations — one shared emit helper, same ledger,
+    // same self-loop guard. Non-blocking.
+    if (table === "tasks" && typeof (patchData as any).status === "string") {
+      try {
+        // Re-read AFTER the patch: the doc carries the real title/priority/
+        // matterId/creatorId the event snapshot and self-loop guard need.
+        const taskDoc: any = await ctx.db.get(docId);
+        await emitTaskCompletedIfClosed(ctx, {
+          firmId,
+          task: taskDoc,
+          priorStatus: priorTaskStatus,
+          newStatus: String((patchData as any).status),
+        });
+      } catch (evtErr: any) {
+        console.warn("[updateItem] task_completed dispatch failed (non-blocking):", evtErr?.message);
       }
     }
   },
@@ -7036,6 +7123,19 @@ export const updateTaskStatus = mutation({
       updatedAt: new Date().toISOString(),
     });
 
+    // Workflow Intelligence: a REAL open→closed transition is a recorded
+    // lifecycle event (execution-history ledger + rules). Non-blocking.
+    try {
+      await emitTaskCompletedIfClosed(ctx, {
+        firmId,
+        task,
+        priorStatus: task.status,
+        newStatus: args.status,
+      });
+    } catch (evtErr: any) {
+      console.warn("[updateTaskStatus] task_completed dispatch failed (non-blocking):", evtErr?.message);
+    }
+
     return { success: true, taskId: task._id, status: args.status };
   },
 });
@@ -7116,6 +7216,19 @@ export const updateTask = mutation({
       ...patchData,
       updatedAt: new Date().toISOString(),
     });
+
+    // Workflow Intelligence: task completion through the dedicated patch
+    // path is recorded exactly like updateTaskStatus (non-blocking).
+    try {
+      await emitTaskCompletedIfClosed(ctx, {
+        firmId,
+        task,
+        priorStatus: task.status,
+        newStatus: typeof (patchData as any).status === "string" ? String((patchData as any).status) : null,
+      });
+    } catch (evtErr: any) {
+      console.warn("[updateTask] task_completed dispatch failed (non-blocking):", evtErr?.message);
+    }
 
     return { success: true, taskId: task._id };
   },
@@ -8623,7 +8736,17 @@ export const getAloaConversations = query({
 });
 
 export const getAloaMessages = query({
-  args: { conversationId: v.string(), sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: {
+    conversationId: v.string(),
+    // PHASE A residual (audit §12 render-loop mitigation): the reactive
+    // history read is now paginated — the newest `limit` rows (default 80,
+    // clamped 20–500) instead of always-500. The UI raises the limit via
+    // "Load earlier messages"; the merge is id-keyed, so a capped window
+    // never corrupts in-flight optimistic rows.
+    limit: v.optional(v.number()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     // V1-A (SEC-4): conversation ownership AND firm membership, both
     // verified against the session caller. Previously ANY caller could
@@ -8647,11 +8770,13 @@ export const getAloaMessages = query({
       console.error(`[SECURITY] getAloaMessages: conversation ${args.conversationId} is not the caller's — rejected`);
       return [];
     }
-    return await ctx.db
+    const limit = Math.max(20, Math.min(500, Math.round(args.limit ?? 80)));
+    const newestFirst = await ctx.db
       .query("aloaMessages")
       .withIndex("by_conversation", (q) => q.eq("conversationId", args.conversationId))
-      .order("asc")
-      .take(500);
+      .order("desc")
+      .take(limit);
+    return newestFirst.reverse();
   },
 });
 
@@ -8718,6 +8843,107 @@ export const saveAloaMessage = mutation({
     return msgId;
   },
 });
+
+/**
+ * PHASE R (2026-12-17) — persisted turn lifecycle.
+ *
+ * AloaChat inserts each assistant response row EARLY (status `streaming`,
+ * empty content) and patches it at every lifecycle transition:
+ * streaming → completed | failed. This is what lets the UI render an
+ * honest in-flight/interrupted state after a remount or page refresh
+ * instead of silently showing an unanswered question (the Phase 0 audit's
+ * failure windows F2/F3/F5 — "messages that never appear").
+ *
+ * Security mirrors saveAloaMessage: bearer caller + O(1) conversation
+ * firm check. The patch is field-WHITELISTED (never a blind spread) so a
+ * compromised client cannot overwrite conversationId/firmId/createdAt.
+ */
+export const updateAloaMessage = mutation({
+  args: {
+    conversationId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userId: v.optional(v.string()),
+    // The client-side `id` field carried on the aloaMessages row (not the
+    // Convex _id — the client only knows its own uuid).
+    messageId: v.string(),
+    patch: v.any(),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userId: args.userId,
+    });
+    const conversation = await ctx.db.get(args.conversationId as any) as { firmId?: string | null } | null;
+    if (!conversation || String(conversation.firmId) !== String(caller.firmId)) {
+      throw new Error("Conversation not found in your firm.");
+    }
+    const rows = await ctx.db
+      .query("aloaMessages")
+      .withIndex("by_conversation", (q: any) => q.eq("conversationId", args.conversationId))
+      .take(500);
+    const row = rows.find((r: any) => r.id === args.messageId);
+    if (!row) return null;
+
+    const ALLOWED = new Set([
+      "content", "status", "isError", "errorDetails", "retryPrompt",
+      "modelUsed", "modelRequested", "citations", "aiConfidence",
+      "unverifiedCitations", "interactiveForm", "turnId",
+    ]);
+    const patch: Record<string, any> = { statusUpdatedAt: Date.now() };
+    const supplied = (args.patch && typeof args.patch === "object") ? args.patch as Record<string, any> : {};
+    for (const key of Object.keys(supplied)) {
+      if (ALLOWED.has(key) && supplied[key] !== undefined) patch[key] = supplied[key];
+    }
+    await ctx.db.patch(row._id, patch);
+    return row._id;
+  },
+});
+
+/**
+ * PHASE R (2026-12-17) — durable turn truncation for Regenerate and
+ * Edit-and-resend. Those flows previously truncated only the client-side
+ * optimistic list: the superseded rows stayed in aloaMessages forever, so
+ * a reload resurrected the dropped turn (the "question appears twice with
+ * one answer" defect) and the model payload rebuilt from server history
+ * drifted from what the user saw.
+ *
+ * Deletes the rows whose client `id` is in `messageIds`, scoped to one
+ * conversation the caller's firm owns. Never touches other conversations.
+ */
+export const truncateAloaMessages = mutation({
+  args: {
+    conversationId: v.string(),
+    sessionToken: v.optional(v.string()),
+    userId: v.optional(v.string()),
+    messageIds: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userId: args.userId,
+    });
+    const conversation = await ctx.db.get(args.conversationId as any) as { firmId?: string | null; _id?: any } | null;
+    if (!conversation || String(conversation.firmId) !== String(caller.firmId)) {
+      throw new Error("Conversation not found in your firm.");
+    }
+    if (args.messageIds.length === 0) return 0;
+    const ids = new Set(args.messageIds);
+    const rows = await ctx.db
+      .query("aloaMessages")
+      .withIndex("by_conversation", (q: any) => q.eq("conversationId", args.conversationId))
+      .take(500);
+    let deleted = 0;
+    for (const row of rows) {
+      if (ids.has(String(row.id))) {
+        await ctx.db.delete(row._id);
+        deleted++;
+      }
+    }
+    if (conversation._id) await ctx.db.patch(conversation._id as any, { updatedAt: Date.now() });
+    return deleted;
+  },
+});
+
 
 export const deleteAloaConversation = mutation({
   args: { sessionToken: v.optional(v.string()), conversationId: v.string(), userEmail: v.optional(v.string()) },
@@ -9320,6 +9546,12 @@ export const scanTaskHalfwayReminders = internalMutation({
     }
 
     // Also check for overdue tasks (due date passed, not done)
+    // Workflow Intelligence (2026-12-17): this pass and the 6-hourly
+    // scanDeadlines used to ring the bell TWICE for the same overdue task
+    // (independent dedup). Both now attach the SHARED
+    // taskOverdueNotificationLink and check for it first — one notification
+    // per recipient per day no matter which scanner gets there first.
+    const overdueDayKey = new Date(now).toISOString().split("T")[0];
     for (const taskRaw of allTasks) {
       const task = taskRaw as any;
       if (task.dueDate && task.status !== 'done' && task.status !== 'pending_verification' && !task.overdueNotificationSent) {
@@ -9327,20 +9559,28 @@ export const scanTaskHalfwayReminders = internalMutation({
         if (now > dueDate) {
           // Notify the task creator that the task is overdue
           if (task.creatorId) {
-            const notificationId = crypto.randomUUID();
-            await ctx.db.insert("notifications", {
-              id: notificationId,
-              firmId: task.firmId,
-              userId: task.creatorId,
-              title: "Task Overdue",
-              message: `"${task.title}" is past its due date and hasn't been completed.`,
-              type: "task_overdue",
-              isRead: false,
-              link: { view: "tasks", id: task.id || task._id.toString(), context: { taskId: task.id } },
-              timestamp: Date.now(),
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            });
+            const overdueLink = taskOverdueNotificationLink(String(task.id || task._id), overdueDayKey);
+            const alreadyNotified = await ctx.db
+              .query("notifications")
+              .withIndex("by_user", (q: any) => q.eq("userId", String(task.creatorId)))
+              .filter((q: any) => q.eq(q.field("link"), overdueLink as any))
+              .first();
+            if (!alreadyNotified) {
+              const notificationId = crypto.randomUUID();
+              await ctx.db.insert("notifications", {
+                id: notificationId,
+                firmId: task.firmId,
+                userId: task.creatorId,
+                title: "Task Overdue",
+                message: `"${task.title}" is past its due date and hasn't been completed.`,
+                type: "task_overdue",
+                isRead: false,
+                link: overdueLink,
+                timestamp: Date.now(),
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+              });
+            }
           }
           await ctx.db.patch(task._id, { overdueNotificationSent: true } as any);
         }
@@ -9773,7 +10013,11 @@ export const scanLeaseExpiries = internalMutation({
   handler: async (ctx) => {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
-    const thresholds = [30, 60, 90]; // days
+    // Workflow Intelligence (2026-12-17): the alert ladder is derived from
+    // the ONE lease-expiry definition (proactive.LEASE_EXPIRY_WINDOW_DAYS)
+    // instead of a private [30,60,90] — same behavior, single source of
+    // truth (ascending, so the "closest threshold only" break stays exact).
+    const thresholds = [...Object.values(LEASE_EXPIRY_WINDOW_DAYS)].sort((a, b) => a - b) as number[];
 
     const allProperties = await ctx.db.query("properties").take(2000);
 

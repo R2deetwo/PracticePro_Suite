@@ -14,6 +14,12 @@
  *   - updateMaintenanceTicketStatus — status transitions + priority + resolution
  *   - assignTicketToTeamMember — delegation with notification
  *
+ * COMMAND CENTRE PHASE 2 (estate-ops audit §7.2 A, 2026-12-17): the console
+ * is REVIVED as the Command Centre's Maintenance pane with an optional
+ * estate filter (the audit's per-estate slicing). The dual-id reality is
+ * honoured: rows created through the portal carry the Convex _id while
+ * legacy rows may carry the old UUID — the filter matches BOTH forms.
+ *
  * Built on ui/ primitives per ADR-0004 (the raw-element ratchet must not grow).
  */
 
@@ -71,7 +77,12 @@ const PRIORITY_TONES: Record<string, 'danger' | 'warning' | 'info' | 'neutral'> 
 
 const STAFF_ROLES = ['Admin', 'Founder', 'Lawyer', 'Paralegal', 'ExternalCounsel'];
 
-export const MaintenanceQueue: React.FC = () => {
+export const MaintenanceQueue: React.FC<{
+    /** COMMAND CENTRE PHASE 2: optional estate scope — the estate's Convex _id
+     *  AND legacy UUID are both matched (dual-id reality). Absent/null = the
+     *  full firm queue, the console's original behaviour. */
+    estateFilter?: { id: string; legacyId?: string | null; label?: string } | null;
+}> = ({ estateFilter }) => {
     const { currentUser, bearerToken } = useAuth();
     const { coreState } = useCoreState();
     const { addToast } = useUI();
@@ -116,6 +127,13 @@ export const MaintenanceQueue: React.FC = () => {
         if (!tickets) return [];
         let rows = tickets;
         if (statusFilter !== 'all') rows = rows.filter((t) => t.status === statusFilter);
+        // COMMAND CENTRE PHASE 2: estate slicing — match BOTH id forms
+        // (new rows carry String(prop._id); legacy rows may carry the UUID).
+        if (estateFilter) {
+            const ids = new Set<string>([estateFilter.id]);
+            if (estateFilter.legacyId) ids.add(String(estateFilter.legacyId));
+            rows = rows.filter((t) => ids.has(t.propertyId));
+        }
         const q = search.trim().toLowerCase();
         if (q) {
             rows = rows.filter((t) =>
@@ -126,18 +144,20 @@ export const MaintenanceQueue: React.FC = () => {
             );
         }
         return rows;
-    }, [tickets, statusFilter, search, properties]);
+    }, [tickets, statusFilter, search, properties, estateFilter]);
 
+    // COMMAND CENTRE PHASE 2: the KPI chips follow the estate slice (the
+    // same numbers the rows below show), not the raw firm queue.
     const counts = useMemo(() => {
         const c = { open: 0, in_progress: 0, done: 0, cancelled: 0 } as Record<string, number>;
-        for (const t of tickets || []) {
+        for (const t of filtered) {
             if (t.status === 'open') c.open++;
             else if (t.status === 'in_progress') c.in_progress++;
             else if (t.status === 'resolved' || t.status === 'closed') c.done++;
             else c.cancelled++;
         }
         return c;
-    }, [tickets]);
+    }, [filtered]);
 
     const handleStatusChange = async (ticket: MaintenanceTicket, newStatus: 'open' | 'in_progress' | 'resolved' | 'closed') => {
         const needsResolution = newStatus === 'resolved' || newStatus === 'closed';

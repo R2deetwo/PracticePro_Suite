@@ -30,10 +30,10 @@ export const createProposal = mutation({
     proposedContent: v.optional(v.string()),
     evidence: v.optional(v.any()),
     supersedesProposalId: v.optional(v.id("improvementProposals")),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
     if (args.targetItemId) {
       const item = await ctx.db.get(args.targetItemId);
       if (!item || item.firmId !== firmId) throw new Error("Target knowledge item not found in this firm.");
@@ -58,9 +58,9 @@ export const createProposal = mutation({
 });
 
 export const listProposals = query({
-  args: { status: v.optional(v.string()), agentKey: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: { status: v.optional(v.string()), agentKey: v.optional(v.string()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     let rows = await ctx.db
       .query("improvementProposals")
       .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
@@ -72,9 +72,9 @@ export const listProposals = query({
 });
 
 export const startReview = mutation({
-  args: { proposalId: v.id("improvementProposals"), userEmail: v.optional(v.string()) },
+  args: { proposalId: v.id("improvementProposals"), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const proposal = await ctx.db.get(args.proposalId);
     if (!proposal || proposal.firmId !== firmId) throw new Error("Proposal not found in this firm.");
     if (proposal.status !== "proposed") throw new Error(`Only proposals in status "proposed" can enter review (current: ${proposal.status}).`);
@@ -84,9 +84,9 @@ export const startReview = mutation({
 });
 
 export const rejectProposal = mutation({
-  args: { proposalId: v.id("improvementProposals"), reviewNote: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: { proposalId: v.id("improvementProposals"), reviewNote: v.optional(v.string()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireAdmin(ctx, args.userEmail);
+    const { firmId, user } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const proposal = await ctx.db.get(args.proposalId);
     if (!proposal || proposal.firmId !== firmId) throw new Error("Proposal not found in this firm.");
     if (!["proposed", "under_review"].includes(proposal.status)) throw new Error(`Cannot reject a proposal in status ${proposal.status}.`);
@@ -96,9 +96,9 @@ export const rejectProposal = mutation({
 });
 
 export const approveProposal = mutation({
-  args: { proposalId: v.id("improvementProposals"), reviewNote: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: { proposalId: v.id("improvementProposals"), reviewNote: v.optional(v.string()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireAdmin(ctx, args.userEmail);
+    const { firmId, user } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const proposal = await ctx.db.get(args.proposalId);
     if (!proposal || proposal.firmId !== firmId) throw new Error("Proposal not found in this firm.");
     if (!["proposed", "under_review"].includes(proposal.status)) throw new Error(`Cannot approve a proposal in status ${proposal.status}.`);
@@ -193,9 +193,9 @@ export const approveProposal = mutation({
 });
 
 export const getDashboard = query({
-  args: { userEmail: v.optional(v.string()) },
+  args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
 
     const systemAgents = await ctx.db

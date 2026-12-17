@@ -9,7 +9,12 @@
  */
 
 import type * as addonCatalog from "../addonCatalog.js";
+import type * as agentDirectory from "../agentDirectory.js";
+import type * as agentExecution from "../agentExecution.js";
+import type * as agentImprovement from "../agentImprovement.js";
+import type * as agentSystemShared from "../agentSystemShared.js";
 import type * as ai from "../ai.js";
+import type * as knowledgeSystem from "../knowledgeSystem.js";
 import type * as aiAudit from "../aiAudit.js";
 import type * as aiModels from "../aiModels.js";
 import type * as alox from "../alox.js";
@@ -78,6 +83,9 @@ import type * as legalRepo from "../legalRepo.js";
 import type * as litigationParties from "../litigationParties.js";
 import type * as litigationPartyContract from "../litigationPartyContract.js";
 import type * as matterLifecycle from "../matterLifecycle.js";
+import type * as automationDocuments from "../automationDocuments.js";
+import type * as leadConversion from "../leadConversion.js";
+import type * as workflowEvents from "../workflowEvents.js";
 import type * as matterVisibility from "../matterVisibility.js";
 import type * as migrations from "../migrations.js";
 import type * as moneyUtils from "../moneyUtils.js";
@@ -152,7 +160,12 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   addonCatalog: typeof addonCatalog;
+  agentDirectory: typeof agentDirectory;
+  agentExecution: typeof agentExecution;
+  agentImprovement: typeof agentImprovement;
+  agentSystemShared: typeof agentSystemShared;
   ai: typeof ai;
+  knowledgeSystem: typeof knowledgeSystem;
   aiAudit: typeof aiAudit;
   aiModels: typeof aiModels;
   alox: typeof alox;
@@ -220,7 +233,10 @@ declare const fullApi: ApiFromModules<{
   legalRepo: typeof legalRepo;
   litigationParties: typeof litigationParties;
   litigationPartyContract: typeof litigationPartyContract;
+  automationDocuments: typeof automationDocuments;
+  leadConversion: typeof leadConversion;
   matterLifecycle: typeof matterLifecycle;
+  workflowEvents: typeof workflowEvents;
   matterVisibility: typeof matterVisibility;
   migrations: typeof migrations;
   moneyUtils: typeof moneyUtils;

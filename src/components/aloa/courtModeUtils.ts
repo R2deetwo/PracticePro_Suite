@@ -48,7 +48,18 @@ function dateKey(value?: string | null): string | null {
 }
 
 function isCourtEvent(event: CalendarEvent): boolean {
-  return /court|hearing|mention|trial|sitting|adjourn|appearance/i.test(
+  // PHASE C (ALOA audit §6/§176, 2026-12-17): the TYPED path is
+  // authoritative — (1) the courtModeEligible stamp Court Mode and
+  // proceedings write on every court event they create, (2) the typed
+  // court event-type names (courtEventLabels' alias set, the same
+  // canonicalisation the write path uses). The keyword regex remains ONLY
+  // as the legacy fallback for rows older than both. An explicit FALSE
+  // stamp is authoritative too — a writer that recorded "not a court
+  // appearance" is never resurrected by a "…at court" title.
+  if (event.courtModeEligible === true) return true;
+  if (event.courtModeEligible === false) return false;
+  if (isCourtTypeName(event.type)) return true;
+  return /court|hearing|mention|trial|sitting|adjourn|appearance|arraignment|ruling/i.test(
     `${event.type} ${event.title} ${event.court || ""} ${event.judicialDivision || ""}`,
   );
 }
@@ -983,6 +994,11 @@ export interface OutcomeDraft {
   matterId: string;
   noteType: "endorsement" | "user";
   text: string;
+  /** PHASE C (ALOA audit §10, 2026-12-17) — the sitting-date field: the
+   *  date the court ACTUALLY sat, when counsel records after the fact.
+   *  "" (and undefined on stored drafts) = today — the save moment, the
+   *  pre-Phase-C behaviour, unchanged. */
+  sittingDateISO?: string;
   nextDate: {
     /** ROUND 21: "" = purpose/time chosen but the date itself not picked
      * yet (the draft survives without text; see useCourtDrafts). A plan
@@ -1053,6 +1069,9 @@ export function buildOutcomePlan(
     viewerName: string;
     eventTypeNames: string[];
     nowISO: string;
+    /** PHASE C: the sitting date (YYYY-MM-DD or ""), overriding the save
+     * moment on the jacket's Date line when the record is backdated. */
+    sittingDateISO?: string;
     /** ROUND 49: extracted action items (DetectedActionsList tasks) — become
      * separate bullet lines in the case-note jacket. */
     actionItems?: string[];
@@ -1081,12 +1100,12 @@ export function buildOutcomePlan(
     title: noteTitle,
     content:
       draft.noteType === "endorsement"
-        ? formatEndorsementJacket({ matter, viewerName: ctx.viewerName, bodyText: text, nowISO: ctx.nowISO, nextDate })
+        ? formatEndorsementJacket({ matter, viewerName: ctx.viewerName, bodyText: text, nowISO: ctx.sittingDateISO || ctx.nowISO, nextDate })
         : formatCaseNoteJacket({
             matter,
             viewerName: ctx.viewerName,
             bodyText: text,
-            nowISO: ctx.nowISO,
+            nowISO: ctx.sittingDateISO || ctx.nowISO,
             actionItems: ctx.actionItems,
             nextDate,
           }),

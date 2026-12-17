@@ -16,6 +16,7 @@ import {
   FEDERAL_HIGH_COURT,
   FCT_HIGH_COURT,
   LAGOS_HIGH_COURT,
+  NICN,
   resolveJurisdictionProfile,
 } from "../../../src/legal/drafting/jurisdictionProfiles";
 
@@ -77,5 +78,40 @@ describe("Lagos stays populated (regression pin)", () => {
     expect(LAGOS_HIGH_COURT.motionEnablingRule.text).toContain(
       "Order 29 of the High Court of Lagos State (Civil Procedure) Rules 2019"
     );
+  });
+});
+
+// ─── NICN (populated 2026-12-17 — document-level citations) ─────────────────
+describe('NICN profile — populated at the document level, honest about the rest', () => {
+  it('carries the real caption with the judicial-division line (Order 2)', () => {
+    expect(NICN.headingTemplates[0]).toBe('IN THE NATIONAL INDUSTRIAL COURT OF NIGERIA');
+    expect(NICN.headingTemplates[1]).toContain('{{DIVISION}} JUDICIAL DIVISION');
+    expect(NICN.headingTemplates.join(' ')).not.toContain('TO BE VERIFIED');
+  });
+
+  it('cites the 2017 Rules for motions — generic, never an invented order number', () => {
+    expect(NICN.motionEnablingRule.text).toContain(
+      'National Industrial Court of Nigeria (Civil Procedure) Rules 2017',
+    );
+    // the anti-fabrication contract: no order-level citation was verified
+    expect(NICN.motionEnablingRule.text).not.toMatch(/Order \d+/);
+    expect(NICN.motionEnablingRule.text).not.toContain('TO BE VERIFIED');
+    expect(NICN.motionEnablingRule.verifyBy).toBe('counsel');
+  });
+
+  it('keeps the UNVERIFIED furniture null so hydration renders placeholders, never guesses', () => {
+    expect(NICN.garnisheeProvisions).toBeNull();
+    expect(NICN.noticePeriodRule).toBeNull();
+    expect(NICN.frontloading.required).toBe(false);
+    expect(NICN.frontloading.rule).toBeNull();
+  });
+
+  it('FREP Rules 2009 ride along (verified — they govern every court)', () => {
+    expect(NICN.frepRules?.text).toContain('Fundamental Rights (Enforcement Procedure) Rules 2009');
+  });
+
+  it('resolves by the usual free-text forms', () => {
+    expect(resolveJurisdictionProfile('National Industrial Court, Lagos Division').key).toBe('nicn');
+    expect(resolveJurisdictionProfile('nicn abuja').key).toBe('nicn');
   });
 });

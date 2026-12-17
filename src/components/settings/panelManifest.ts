@@ -26,6 +26,7 @@ export type SettingsTab =
     | 'security'
     | 'templates'
     | 'agents'
+    | 'agentSystem'
     | 'help'
     | 'data'
     | 'changelog'
@@ -59,6 +60,7 @@ export const PANEL_ADVANCED_MAP: Record<SettingsTab, string[]> = {
     security: [],
     templates: [],
     agents: ['api-config', 'brain-index', 'legal-knowledge-index', 'agent-config'],
+    agentSystem: [],
     help: [],
     data: ['danger-zone'],
     changelog: [],

@@ -182,7 +182,9 @@ export const useTasks = (appState: AppState, actions: any) => {
         const promises = template.items.map((item: any) => actions.addItem('tasks', {
             title: item.text, status: 'todo', matterId, stage,
             dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-            isSharedWithClient: shareWithClient, createdAt: new Date().toISOString()
+            // SCHEMA FIX (2026-12-17): tasks.isSharedWithPortal is the real
+            // column — isSharedWithClient was silently dropped by storage.
+            isSharedWithPortal: shareWithClient, createdAt: new Date().toISOString()
         }, 'Task'));
         await Promise.all(promises);
         addToast(`Applied checklist to ${stage}`, { type: 'success' });

@@ -167,10 +167,12 @@ export default defineSchema({
     whatsappOptInAt: nullableString,
     lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
-    // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief): the signed-in
-    // user's default role lens in the Operations workspace — 'pm' | 'fm' |
+    // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief; extended 2026-12-17
+    // by the estate-ops audit §7.4): the signed-in user's default role lens
+    // in the Operations workspace — 'pm' | 'fm' | 'cso' | 'estate_admin' |
     // absent (admins / merged leads / anyone else see All). Self-service
-    // only, via estateOperations.setOperationalRole.
+    // only, via estateOperations.setOperationalRole; the workspace maps
+    // 'estate_admin' onto the All lens and 'cso' onto the Security lens.
     operationalRole: v.optional(v.string()),
     accessibleMatterIds: v.optional(v.array(v.string())),
     namePronunciation: nullableString,
@@ -1683,6 +1685,18 @@ export default defineSchema({
     toolAction: v.optional(v.any()),
     id: v.string(),
     createdAt: v.number(),
+    // ─── PHASE R (2026-12-17): persisted turn lifecycle ───
+    // aloaMessages rows for MODEL turns carry an execution status so the UI
+    // can render an honest in-flight/interrupted state after a remount or a
+    // page refresh instead of silently showing an unanswered question.
+    // `queued` | `streaming` | `completed` | `failed`. Rows from before this
+    // field have status === undefined, which readers treat as `completed`
+    // (no backfill migration needed — additive only).
+    status: v.optional(v.string()),
+    statusUpdatedAt: v.optional(v.number()),
+    // Links the user turn and its assistant response rows; retries reuse the
+    // same turnId so a retry can never append a duplicate question.
+    turnId: v.optional(v.string()),
   }).index("by_conversation", ["conversationId"]).index("by_firm", ["firmId"]),
 
   analytics_events: defineTable({
@@ -2559,6 +2573,11 @@ export default defineSchema({
     cancelledAt: v.optional(v.number()),
     conversationId: v.optional(v.string()), // links to portal_conversations (NEW)
     images: v.optional(v.array(v.string())), // storageIds for attached images
+    // ── COMMAND CENTRE PHASE 2 (estate-ops audit §7.4, 2026-12-17): additive
+    // optional SLA due date (epoch ms) — machine-computable per-estate SLA
+    // targets. Absent on all rows today; readers treat absent as "no SLA
+    // clock" exactly like the legacy behaviour.
+    slaDueAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
 })
@@ -2567,7 +2586,12 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"])
     .index("by_status", ["status"])
     .index("by_firm_status", ["firmId", "status"])
-    .index("by_conversation", ["conversationId"]),
+    .index("by_conversation", ["conversationId"])
+    // COMMAND CENTRE PHASE 2 (audit §8.2): status slicing WITHIN an estate
+    // (the overview's per-estate live-ticket seeks) previously fell to a
+    // post-filter over every estate ticket; this compound makes the
+    // status-bucket seek exact.
+    .index("by_property_status", ["propertyId", "status"]),
 
   portal_invites: defineTable({
     firmId: v.string(),
@@ -3077,6 +3101,11 @@ export default defineSchema({
     dedupKey: v.string(),                // deterministic key for dedup per day
     dismissed: v.boolean(),
     dismissedAt: v.optional(v.number()),
+    // Workflow Intelligence (2026-12-17): "Remind me later" is a REAL
+    // snooze now — while set (and in the future) the insight is hidden
+    // from getInsights and resurfaces automatically when the window
+    // passes. Optional/additive; legacy rows simply leave it unset.
+    snoozedUntil: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_firm", ["firmId"])
@@ -4129,6 +4158,13 @@ export default defineSchema({
   // 1. Amenities — admin-defined bookable resources
   estate_amenities: defineTable({
     firmId: v.string(),
+    // ── COMMAND CENTRE PHASE 2 (estate-ops audit §7.4, 2026-12-17): additive
+    // optional estate binding — amenities have been firm-scoped since 2026-08;
+    // this optional field lets a firm scope an amenity to ONE estate. Absent
+    // = firm-wide (legacy semantics, unchanged). Bookings already carry their
+    // own propertyId (the resident's), so amenity-level scoping is purely a
+    // management/display concern for now.
+    propertyId: v.optional(v.string()),
     name: v.string(),
     description: v.optional(v.string()),
     location: v.optional(v.string()),            // e.g. "Clubhouse, 2nd floor"
@@ -4172,7 +4208,11 @@ export default defineSchema({
     .index("by_amenity", ["amenityId"])
     .index("by_resident", ["residentUserId"])
     .index("by_date", ["bookingDate"])
-    .index("by_firm_status", ["firmId", "status"]),
+    .index("by_firm_status", ["firmId", "status"])
+    // COMMAND CENTRE PHASE 2 (audit §8.2): "today's bookings across the
+    // firm" was impossible without a filter scan (by_date is firm-less);
+    // this compound powers the overview's today/upcoming booking seeks.
+    .index("by_firm_date", ["firmId", "bookingDate"]),
 
   // 3. Estate Bulletin — community announcements (NOT operational notices)
   // Distinct from portal_notices which are firm→tenant operational (rent, SC).
@@ -4267,6 +4307,37 @@ export default defineSchema({
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId", "changedAt"]),
+
+  // ─── WORKFLOW INTELLIGENCE: LIFECYCLE EVENT LEDGER (2026-12-17) ────────
+  // The single execution history for the orchestration layer. Every
+  // lifecycle event (matter created/stage change/closed/reopened/archived/
+  // restored, task completed, lead converted, tenancy allocated/ended/
+  // renewed, invoice issued) is APPENDED here once, in the same transaction
+  // as the mutation that caused it, and fans out from
+  // convex/workflowEvents.ts dispatchWorkflowEvent to the existing
+  // consumers (Automation Studio rules, stage-entry orchestration). This
+  // table is the orchestration AUDIT trail — it never drives state on its
+  // own (the source tables remain the only sources of truth) and it is
+  // deduplicated by `dedupKey` so a retried mutation cannot double-record.
+  workflow_events: defineTable({
+    firmId: v.string(),
+    type: v.string(),                    // WORKFLOW_EVENT_TYPES member
+    entityType: v.string(),              // 'matter' | 'task' | 'lead' | 'event' | 'invoice' | 'tenancy' | 'document'
+    entityId: v.string(),                // canonical custom id (or Convex _id fallback)
+    title: v.optional(v.string()),       // human-readable subject (matter title, task title, …)
+    detail: v.optional(v.string()),      // e.g. "Intake → Trial", "moved to Done"
+    // Compact machine context for downstream consumers (rule merge vars,
+    // ALOA workflow-history tool). Never a full document copy.
+    meta: v.optional(v.any()),
+    actorId: v.optional(v.string()),
+    actorName: v.optional(v.string()),
+    dedupKey: v.string(),                // firm|type|entityId|detail-day (see buildWorkflowEventDedupKey)
+    createdAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_created", ["firmId", "createdAt"])
+    .index("by_firm_entity", ["firmId", "entityType", "entityId"])
+    .index("by_firm_dedup", ["firmId", "dedupKey"]),
 
   // ─── V3: CONFLICT-OF-INTEREST SCREENING (V-MATTER-6, 2026-11-11) ───────
   // Every conflict screen run before matter creation is recorded with its

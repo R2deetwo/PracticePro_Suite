@@ -1729,7 +1729,10 @@ export function gateQuickAskActions(
 
 /** Message thrown when a Free-tier workspace calls a Vox action. */
 export const VOX_UPGRADE_REQUIRED_MESSAGE =
-  "UPGRADE_REQUIRED_FOR_VOX: Vox — voice capture, speaker diarization and the hybrid Legal Pad — is available on the Growth plan and above. Upgrade to unlock it.";
+  // PHASE V (ALOA audit §6, stale-copy fix): the gate is Pro-and-above
+  // (tierLimits.VOX_ENTITLED_PLANS — the same list the upsell modal reads);
+  // the old Growth-tier wording contradicted it.
+  "UPGRADE_REQUIRED_FOR_VOX: Vox — voice capture, speaker diarization and the hybrid Legal Pad — is available on the Pro plan and above. Upgrade to unlock it.";
 
 /** Throws UPGRADE_REQUIRED_FOR_VOX when the firm's effective plan is Free. */
 async function requireVoxEntitlement(ctx: any, firmId: string): Promise<void> {

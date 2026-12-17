@@ -93,9 +93,9 @@ async function recomputeFirmConflicts(ctx: any, firmId: string) {
 // ─── Folders ────────────────────────────────────────────────────────────────
 
 export const listFolders = query({
-  args: { userEmail: v.optional(v.string()) },
+  args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const folders = await loadFoldersForFirm(ctx, firmId);
     const byId = foldersById(folders);
     const itemsPerFolder = new Map<string, number>();
@@ -129,10 +129,10 @@ export const createFolder = mutation({
     jurisdiction: v.optional(v.string()),
     authorityFloor: v.optional(v.number()),
     description: v.optional(v.string()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     if (!FOLDER_CLASSES.some((c) => c.key === args.folderClass)) throw new Error("Invalid folder class.");
     const key = args.key.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
     if (!key) throw new Error("Folder key is required.");
@@ -167,7 +167,7 @@ export const createFolder = mutation({
       parentId: args.parentId,
       product,
       jurisdiction,
-      authorityFloor: floor,
+      authorityFloor: floor ?? undefined,
       inheritanceMode: "strict",
       description: args.description,
       sortOrder: folders.length,
@@ -184,10 +184,10 @@ export const updateFolder = mutation({
     description: v.optional(v.string()),
     authorityFloor: v.optional(v.number()),
     jurisdiction: v.optional(v.string()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const folder = await ctx.db.get(args.folderId);
     if (!folder) throw new Error("Folder not found.");
     if (folder.firmId !== firmId) throw new Error("Forbidden: system folders cannot be edited by a firm.");
@@ -221,10 +221,10 @@ export const listKnowledgeItems = query({
     folderId: v.optional(v.id("knowledgeFolders")),
     status: v.optional(v.string()),
     includeArchived: v.optional(v.boolean()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const systemRows = await ctx.db
       .query("knowledgeItems")
       .withIndex("by_firm", (q: any) => q.eq("firmId", SYSTEM_FIRM_ID))
@@ -258,10 +258,10 @@ export const createKnowledgeItem = mutation({
     sourceType: v.optional(v.string()),
     storageId: v.optional(v.id("_storage")),
     approveImmediately: v.optional(v.boolean()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
     const folders = await loadFoldersForFirm(ctx, firmId);
     const folder = folders.find((f) => f._id === args.folderId);
     if (!folder) throw new Error("Folder not found in this firm's scope.");
@@ -306,9 +306,9 @@ export const createKnowledgeItem = mutation({
 });
 
 export const approveKnowledgeItem = mutation({
-  args: { itemId: v.id("knowledgeItems"), userEmail: v.optional(v.string()) },
+  args: { itemId: v.id("knowledgeItems"), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireAdmin(ctx, args.userEmail);
+    const { firmId, user } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const item = await ctx.db.get(args.itemId);
     if (!item) throw new Error("Knowledge item not found.");
     if (item.firmId !== firmId) throw new Error("Forbidden: only this firm's knowledge items can be approved here.");
@@ -337,10 +337,10 @@ export const createKnowledgeItemVersion = mutation({
     jurisdiction: v.optional(v.string()),
     authority: v.optional(v.string()),
     approveImmediately: v.optional(v.boolean()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
     const current = await ctx.db.get(args.itemId);
     if (!current) throw new Error("Knowledge item not found.");
     if (current.firmId !== firmId) throw new Error("Forbidden: versions can only be created for this firm's knowledge items.");
@@ -391,9 +391,9 @@ export const createKnowledgeItemVersion = mutation({
 });
 
 export const rollbackKnowledgeItem = mutation({
-  args: { itemId: v.id("knowledgeItems"), userEmail: v.optional(v.string()) },
+  args: { itemId: v.id("knowledgeItems"), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const current = await ctx.db.get(args.itemId);
     if (!current) throw new Error("Knowledge item not found.");
     if (current.firmId !== firmId) throw new Error("Forbidden: rollback is limited to this firm's knowledge items.");
@@ -409,9 +409,9 @@ export const rollbackKnowledgeItem = mutation({
 });
 
 export const archiveKnowledgeItem = mutation({
-  args: { itemId: v.id("knowledgeItems"), userEmail: v.optional(v.string()) },
+  args: { itemId: v.id("knowledgeItems"), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     const item = await ctx.db.get(args.itemId);
     if (!item) throw new Error("Knowledge item not found.");
     if (item.firmId !== firmId) throw new Error("Forbidden: only this firm's knowledge items can be archived here.");
@@ -421,9 +421,9 @@ export const archiveKnowledgeItem = mutation({
 });
 
 export const recomputeConflicts = mutation({
-  args: { userEmail: v.optional(v.string()) },
+  args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireAdmin(ctx, args.userEmail);
+    const { firmId } = await requireAdmin(ctx, args.userEmail, args.sessionToken);
     return await recomputeFirmConflicts(ctx, firmId);
   },
 });
@@ -437,10 +437,10 @@ export const getAgentKnowledge = query({
     topicHint: v.optional(v.string()),
     authorityFloor: v.optional(v.number()),
     maxItems: v.optional(v.number()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const folders = await loadFoldersForFirm(ctx, firmId);
     const byId = new Map(folders.map((f) => [f._id, f]));
     const assigned = await loadAssignedFolderIds(ctx, firmId, args.agentKey);
@@ -470,9 +470,9 @@ export const getAgentKnowledge = query({
 });
 
 export const getKnowledgeDashboard = query({
-  args: { userEmail: v.optional(v.string()) },
+  args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     const firmItems = await ctx.db
       .query("knowledgeItems")
       .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
@@ -512,10 +512,10 @@ export const submitAgentFeedback = mutation({
     executionId: v.optional(v.id("agentExecutions")),
     evaluationId: v.optional(v.id("agentEvaluations")),
     idempotencyKey: v.optional(v.string()),
-    userEmail: v.optional(v.string()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { firmId, user } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId, user } = await requireFirmContext(ctx, args.sessionToken);
     if (args.idempotencyKey) {
       const recent = await ctx.db
         .query("user_feedback")
@@ -548,9 +548,9 @@ export const submitAgentFeedback = mutation({
 });
 
 export const listAgentFeedback = query({
-  args: { agentId: v.optional(v.string()), limit: v.optional(v.number()), userEmail: v.optional(v.string()) },
+  args: { agentId: v.optional(v.string()), limit: v.optional(v.number()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmContext(ctx, args.userEmail);
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
     let rows = await ctx.db
       .query("user_feedback")
       .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))

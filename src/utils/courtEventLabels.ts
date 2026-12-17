@@ -30,6 +30,10 @@ const COURT_TYPE_ALIASES = new Set([
   "court session",
   "court appearance",
   "court date",
+  // PHASE C (ALOA audit §176): the CANONICAL name itself — the set mapped
+  // legacy aliases TO "Court Hearing" but never included it, so the typed
+  // predicate missed the one type name every court event now carries.
+  "court hearing",
   "hearing",
   "trial",
   "arraignment",

@@ -187,6 +187,29 @@ export function isMicStreamWarm(): boolean {
   return isLive(shared);
 }
 
+// ─── PHASE V (ALOA audit §154, 2026-12-17): HOLD-ON-HIDE ────────────────────
+// The audit's conflict: the global visibilitychange → forceRelease() fired
+// at the SAME instant a recording consumer tried to auto-pause on hide, so
+// resume came back on ENDED tracks and the capture died. A consumer that
+// manages its own hidden-state (pause the recorder, keep the capture alive
+// for resume — a court session into a locked phone is the core case) may
+// register a hold: while ANY hold is set, the hidden-tab release is
+// SKIPPED and the consumer's own pause governs. pagehide still always
+// releases — the page is going away, and the offline queue's segments are
+// the recovery path.
+const micHoldOnHide = new Set<string>();
+
+/** Register/unregister a hold-on-hide claim (idempotent per consumer id). */
+export function holdMicOnHide(consumerId: string, hold: boolean): void {
+  if (hold) micHoldOnHide.add(consumerId);
+  else micHoldOnHide.delete(consumerId);
+  // Releasing the last hold while hidden releases at once — the privacy
+  // posture never depends on the consumer unmounting at a lucky moment.
+  if (!hold && micHoldOnHide.size === 0 && typeof document !== 'undefined' && document.hidden) {
+    forceRelease();
+  }
+}
+
 // ─── Lifecycle wiring (once per page) ──────────────────────────────────────
 function forceRelease(): void {
   cancelIdleRelease();
@@ -200,7 +223,12 @@ function forceRelease(): void {
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' || document.hidden) {
-      forceRelease();
+      // PHASE V (audit §154): a recording consumer with a live hold is
+      // PAUSING on this same event — its pause owns the transition and
+      // the mic stays warm for the resume. No hold → privacy release.
+      if (micHoldOnHide.size === 0) {
+        forceRelease();
+      }
     }
   });
   window.addEventListener('pagehide', forceRelease);

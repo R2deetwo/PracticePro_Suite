@@ -3,7 +3,11 @@ import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { User } from '../../types';
 import { DOCUMENT_CATEGORIES, CATEGORY_LABELS } from '../../agent-system/qcProfiles';
+import { SOURCE_AUTHORITY_LEVELS } from '../../agent-system/authority';
+import { FOLDER_CLASSES } from '../../agent-system/folders';
 import type { PipelineResult } from '../../agent-system/draftingPipeline';
+import { Button, Input, Select, Textarea } from '../ui';
+import { useAuth } from '../../contexts/AuthContext';
 
 /**
  * AgentSystemPanel — Phase 6 dashboard for the Agent & Knowledge System.
@@ -11,12 +15,13 @@ import type { PipelineResult } from '../../agent-system/draftingPipeline';
  * Admin-only. Surfaces the five layers in one place:
  *   Layer 1  agent directory (registry + per-firm enable/disable)
  *   Layer 2  knowledge dashboard (folders, items, conflicts)
- *   Layer 3  pipeline test runner (runs the real 7-stage drafting pipeline)
+ *   Layer 3  pipeline test runner (runs the real 7-stage drafting pipeline,
+ *            AST engine path or prose path)
  *   Layer 4  QC results (score, pass/fail, failed checks)
  *   Layer 5  improvement proposals (Proposed → Under review → Approved/Rejected)
  *
- * Every Convex call derives the firm from the verified session (userEmail);
- * the panel never passes a firmId.
+ * Auth (R16): every Convex call presents the bearer sessionToken; the server
+ * derives the firm from the verified session — the panel never passes a firmId.
  */
 
 const PRODUCT_OPTIONS = [
@@ -53,19 +58,25 @@ function Stat({ label, value, hint }: { label: string; value: string | number | 
   );
 }
 
-const btn = 'inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed';
-const btnPrimary = `${btn} bg-primary text-primary-foreground border-primary hover:bg-primary/90`;
-
 export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
-  const email = currentUser?.email || undefined;
-  const dashboard = useQuery(api.agentImprovement.getDashboard, { userEmail: email });
-  const agents = useQuery(api.agentDirectory.listAgents, { userEmail: email });
-  const knowledge = useQuery(api.knowledgeSystem.getKnowledgeDashboard, { userEmail: email });
-  const proposals = useQuery(api.agentImprovement.listProposals, { userEmail: email });
+  const { bearerToken } = useAuth();
+  const sessionArgs = { userEmail: currentUser?.email || undefined, sessionToken: bearerToken ?? undefined };
+
+  const dashboard = useQuery(api.agentImprovement.getDashboard, sessionArgs);
+  const agents = useQuery(api.agentDirectory.listAgents, sessionArgs);
+  const knowledge = useQuery(api.knowledgeSystem.getKnowledgeDashboard, sessionArgs);
+  const proposals = useQuery(api.agentImprovement.listProposals, sessionArgs);
+  // PHASE A (ALOA audit §10 — population path): the firm's folders, so an
+  // admin can file new knowledge where the agents actually read it.
+  const folders = useQuery(api.knowledgeSystem.listFolders, sessionArgs);
 
   const seedDirectory = useMutation(api.agentDirectory.seedAgentDirectory);
   const setAgentStatus = useMutation(api.agentDirectory.setAgentStatusForFirm);
   const approveItem = useMutation(api.knowledgeSystem.approveKnowledgeItem);
+  // PHASE A population path: create mutations (admin-only panel; the server
+  // still validates authority/jurisdiction/product against the folder).
+  const createItem = useMutation(api.knowledgeSystem.createKnowledgeItem);
+  const createFolder = useMutation(api.knowledgeSystem.createFolder);
   const createProposal = useMutation(api.agentImprovement.createProposal);
   const startReview = useMutation(api.agentImprovement.startReview);
   const approveProposal = useMutation(api.agentImprovement.approveProposal);
@@ -81,6 +92,27 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
   const [proposalTitle, setProposalTitle] = useState('');
   const [proposalProblem, setProposalProblem] = useState('');
   const [proposalText, setProposalText] = useState('');
+
+  // PHASE A: the add-knowledge form (population path).
+  const isAdmin = currentUser?.role === 'Admin';
+  const [itemFolderId, setItemFolderId] = useState('');
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemSummary, setItemSummary] = useState('');
+  const [itemContent, setItemContent] = useState('');
+  const [itemAuthority, setItemAuthority] = useState<string>('case_law');
+  const [itemCitation, setItemCitation] = useState('');
+  const [itemSourceUrl, setItemSourceUrl] = useState('');
+  const [itemJurisdiction, setItemJurisdiction] = useState('NG');
+  const [itemTags, setItemTags] = useState('');
+  const [itemApproveNow, setItemApproveNow] = useState(true);
+
+  // PHASE A: the create-folder form.
+  const [folderKey, setFolderKey] = useState('');
+  const [folderName, setFolderName] = useState('');
+  const [folderClass, setFolderClass] = useState<string>('B_knowledge_reference');
+  const [folderParentId, setFolderParentId] = useState('');
+  const [folderJurisdiction, setFolderJurisdiction] = useState('NG');
+  const [folderDescription, setFolderDescription] = useState('');
 
   const guard = async (key: string, fn: () => Promise<unknown>, success?: string) => {
     setBusy(key);
@@ -101,17 +133,17 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
     <div className="space-y-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Agents & Knowledge</h2>
+          <h2 className="text-lg font-semibold text-foreground">Agents &amp; Knowledge</h2>
           <p className="text-sm text-muted-foreground">Agent directory, knowledge folders, drafting quality and continuous improvement for your firm.</p>
         </div>
-        <button
+        <Button
           type="button"
-          className={btnPrimary}
-          disabled={busy === 'seed'}
-          onClick={() => guard('seed', async () => { await seedDirectory({ userEmail: email }); }, needsSeed ? 'Agent directory initialised.' : 'Agent directory refreshed from the registry.')}
+          variant="primary"
+          loading={busy === 'seed'}
+          onClick={() => guard('seed', async () => { await seedDirectory({ ...sessionArgs }); }, needsSeed ? 'Agent directory initialised.' : 'Agent directory refreshed from the registry.')}
         >
           {needsSeed ? 'Initialise agent directory' : 'Refresh agent directory'}
-        </button>
+        </Button>
       </div>
 
       {notice ? (
@@ -133,46 +165,27 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
         ) : agents.length === 0 ? (
           <p className="text-sm text-muted-foreground">The directory has not been initialised yet. Click “Initialise agent directory” to register the agents that exist in this build.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">Agent</th>
-                  <th className="py-2 pr-4 font-medium">Product</th>
-                  <th className="py-2 pr-4 font-medium">Model</th>
-                  <th className="py-2 pr-4 font-medium">Audit findings</th>
-                  <th className="py-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {agents.map((agent) => (
-                  <tr key={agent.agentKey} className="border-t border-border align-top">
-                    <td className="py-2 pr-4">
-                      <p className="font-medium text-foreground">{agent.name}</p>
-                      <p className="text-xs text-muted-foreground">{agent.purpose}</p>
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">{agent.product}</td>
-                    <td className="py-2 pr-4 text-xs text-muted-foreground">{agent.model}</td>
-                    <td className="py-2 pr-4 text-xs text-muted-foreground" title={(agent.auditWeaknesses ?? []).join('\n')}>
-                      {(agent.auditWeaknesses ?? []).length} recorded
-                    </td>
-                    <td className="py-2">
-                      <button
-                        type="button"
-                        className={btn}
-                        disabled={busy === `agent-${agent.agentKey}`}
-                        onClick={() => guard(`agent-${agent.agentKey}`, async () => {
-                          await setAgentStatus({ agentKey: agent.agentKey, status: agent.status === 'disabled' ? 'active' : 'disabled', userEmail: email });
-                        }, agent.status === 'disabled' ? `${agent.name} enabled for this firm.` : `${agent.name} disabled for this firm.`)}
-                      >
-                        {agent.status === 'disabled' ? 'Enable' : 'Disable'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-border">
+            {agents.map((agent) => (
+              <li key={agent.agentKey} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">{agent.name} <span className="ml-1 text-xs text-muted-foreground">({agent.product})</span></p>
+                  <p className="text-xs text-muted-foreground">{agent.purpose}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Model: {agent.model} · Audit findings: {(agent.auditWeaknesses ?? []).length}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={busy === `agent-${agent.agentKey}`}
+                  onClick={() => guard(`agent-${agent.agentKey}`, async () => {
+                    await setAgentStatus({ agentKey: agent.agentKey, status: agent.status === 'disabled' ? 'active' : 'disabled', ...sessionArgs });
+                  }, agent.status === 'disabled' ? `${agent.name} enabled for this firm.` : `${agent.name} disabled for this firm.`)}
+                >
+                  {agent.status === 'disabled' ? 'Enable' : 'Disable'}
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
 
@@ -184,8 +197,149 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             <p className="text-sm text-muted-foreground">
               {knowledge.systemFolders} system folders · {knowledge.folders - knowledge.systemFolders} firm folders · {knowledge.openConflicts} unresolved source conflicts
             </p>
+
+            {/* PHASE A (ALOA audit §10 — population path): the firm's
+                folders, visible so an admin can see WHERE agents read from
+                and how many items each folder holds. */}
+            {folders !== undefined && folders.length > 0 && (
+              <ul className="grid gap-1 sm:grid-cols-2">
+                {folders.map((f) => (
+                  <li key={f._id} className="flex items-baseline justify-between gap-2 rounded-lg bg-background px-3 py-1.5 text-xs">
+                    <span className="truncate text-foreground">{f.isSystem ? '📦 ' : '🏢 '}{f.name}</span>
+                    <span className="shrink-0 text-muted-foreground">{f.itemCount} item{f.itemCount === 1 ? '' : 's'} · floor {f.effective?.authorityFloor ?? '—'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* PHASE A: ADD KNOWLEDGE — until now no surface could create an
+                item (zero createKnowledgeItem callers repo-wide), so the
+                wired knowledge injection had nothing firm-specific to read.
+                Drafts queue for approval; admins may approve immediately
+                (the server re-checks the role). */}
+            <div className="grid gap-2 border-t border-border pt-3">
+              <p className="text-sm font-medium text-foreground">Add knowledge</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Select
+                  label="Folder"
+                  value={itemFolderId}
+                  onChange={(e) => setItemFolderId(e.target.value)}
+                  options={[
+                    { value: '', label: 'Pick a folder…' },
+                    ...(folders ?? []).map((f) => ({ value: String(f._id), label: `${f.isSystem ? '📦 ' : '🏢 '}${f.name}` })),
+                  ]}
+                />
+                <Select
+                  label="Authority"
+                  value={itemAuthority}
+                  onChange={(e) => setItemAuthority(e.target.value)}
+                  options={SOURCE_AUTHORITY_LEVELS.map((l) => ({ value: l.key, label: `${l.rank} — ${l.label}` }))}
+                />
+                <Input label="Title" value={itemTitle} onChange={(e) => setItemTitle(e.target.value)} />
+                <Input label="Citation (optional)" value={itemCitation} onChange={(e) => setItemCitation(e.target.value)} />
+                <Input label="Jurisdiction (NG, NG-LA, all)" value={itemJurisdiction} onChange={(e) => setItemJurisdiction(e.target.value)} />
+                <Input label="Tags (comma-separated, optional)" value={itemTags} onChange={(e) => setItemTags(e.target.value)} />
+                <Input label="Source URL (optional)" value={itemSourceUrl} onChange={(e) => setItemSourceUrl(e.target.value)} />
+                <Input label="Summary (one sentence, optional)" value={itemSummary} onChange={(e) => setItemSummary(e.target.value)} />
+              </div>
+              <Textarea
+                label="Content — what the assistant should know"
+                value={itemContent}
+                onChange={(e) => setItemContent(e.target.value)}
+                className="min-h-24"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isAdmin ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setItemApproveNow((v) => !v)}
+                    aria-pressed={itemApproveNow}
+                  >
+                    {itemApproveNow ? '☑' : '☐'} Approve immediately
+                  </Button>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Non-admin saves create a draft for admin approval.</p>
+                )}
+                <Button
+                  type="button"
+                  variant="primary"
+                  loading={busy === 'create-item'}
+                  disabled={!itemFolderId || !itemTitle.trim() || !itemContent.trim()}
+                  onClick={() => guard('create-item', async () => {
+                    await createItem({
+                      folderId: itemFolderId as any,
+                      title: itemTitle,
+                      summary: itemSummary || undefined,
+                      content: itemContent,
+                      authority: itemAuthority,
+                      citation: itemCitation || undefined,
+                      sourceUrl: itemSourceUrl || undefined,
+                      jurisdiction: itemJurisdiction || undefined,
+                      tags: itemTags ? itemTags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
+                      sourceType: 'manual',
+                      approveImmediately: isAdmin ? itemApproveNow : undefined,
+                      ...sessionArgs,
+                    });
+                    setItemTitle(''); setItemSummary(''); setItemContent(''); setItemCitation(''); setItemSourceUrl(''); setItemTags('');
+                  }, 'Knowledge item saved.')}
+                >
+                  Save knowledge item
+                </Button>
+              </div>
+            </div>
+
+            {/* PHASE A: CREATE FOLDER — firm folders for estate-specific or
+                practice-specific groupings; system folders stay read-only. */}
+            <div className="grid gap-2 border-t border-border pt-3">
+              <p className="text-sm font-medium text-foreground">Create folder</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input label="Key (lowercase-with-dashes)" value={folderKey} onChange={(e) => setFolderKey(e.target.value)} />
+                <Input label="Name" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+                <Select
+                  label="Class"
+                  value={folderClass}
+                  onChange={(e) => setFolderClass(e.target.value)}
+                  options={FOLDER_CLASSES.map((c) => ({ value: c.key, label: c.label }))}
+                />
+                <Select
+                  label="Parent (optional)"
+                  value={folderParentId}
+                  onChange={(e) => setFolderParentId(e.target.value)}
+                  options={[
+                    { value: '', label: 'No parent' },
+                    ...(folders ?? []).filter((f) => !f.isSystem).map((f) => ({ value: String(f._id), label: f.name })),
+                  ]}
+                />
+                <Input label="Jurisdiction (NG default)" value={folderJurisdiction} onChange={(e) => setFolderJurisdiction(e.target.value)} />
+                <Input label="Description (optional)" value={folderDescription} onChange={(e) => setFolderDescription(e.target.value)} />
+              </div>
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={busy === 'create-folder'}
+                  disabled={!folderKey.trim() || !folderName.trim()}
+                  onClick={() => guard('create-folder', async () => {
+                    await createFolder({
+                      key: folderKey,
+                      name: folderName,
+                      folderClass,
+                      parentId: folderParentId ? (folderParentId as any) : undefined,
+                      jurisdiction: folderJurisdiction || undefined,
+                      description: folderDescription || undefined,
+                      ...sessionArgs,
+                    });
+                    setFolderKey(''); setFolderName(''); setFolderDescription('');
+                  }, 'Folder created.')}
+                >
+                  Create folder
+                </Button>
+              </div>
+            </div>
+
             {knowledge.recentItems.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No knowledge items yet. Items added through the knowledge API appear here with their authority rank and jurisdiction.</p>
+              <p className="text-sm text-muted-foreground">No knowledge items yet — add the first one above; approved items are what ALOA/ARIA actually read.</p>
             ) : (
               <ul className="divide-y divide-border">
                 {knowledge.recentItems.map((item) => (
@@ -199,14 +353,14 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                       <p className="text-xs text-muted-foreground">Authority rank {item.authorityRank} · {item.jurisdiction} · {item.status}</p>
                     </div>
                     {item.status === 'draft' ? (
-                      <button
+                      <Button
                         type="button"
-                        className={btn}
-                        disabled={busy === `approve-${item.id}`}
-                        onClick={() => guard(`approve-${item.id}`, async () => { await approveItem({ itemId: item.id as any, userEmail: email }); }, 'Knowledge item approved.')}
+                        variant="secondary"
+                        loading={busy === `approve-${item.id}`}
+                        onClick={() => guard(`approve-${item.id}`, async () => { await approveItem({ itemId: item.id as any, ...sessionArgs }); }, 'Knowledge item approved.')}
                       >
                         Approve
-                      </button>
+                      </Button>
                     ) : null}
                   </li>
                 ))}
@@ -218,44 +372,45 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
 
       <Card title="Drafting pipeline — test run" actions={<span className="text-xs text-muted-foreground">Runs the real 7-stage pipeline and records the execution + QC evaluation</span>}>
         <div className="grid gap-3 lg:grid-cols-3">
-          <label className="text-sm">
-            <span className="text-muted-foreground">Product</span>
-            <select className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground" value={product} onChange={(e) => setProduct(e.target.value as typeof product)}>
-              {PRODUCT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          </label>
-          <label className="text-sm">
-            <span className="text-muted-foreground">Document category (optional — otherwise classified automatically)</span>
-            <select className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
-              <option value="">Auto-classify</option>
-              {DOCUMENT_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
-            </select>
-          </label>
+          <Select
+            label="Product"
+            value={product}
+            onChange={(e) => setProduct(e.target.value as typeof product)}
+            options={PRODUCT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
+          <Select
+            label="Document category (optional — otherwise classified automatically)"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as typeof category)}
+            options={[{ value: '', label: 'Auto-classify' }, ...DOCUMENT_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))]}
+          />
           <div className="text-sm">
             <span className="text-muted-foreground">Pipeline stages</span>
             <p className="mt-1 text-xs leading-6 text-muted-foreground">Task understanding → Classification → Knowledge retrieval → Planning → Draft generation → Quality review → Finalisation</p>
           </div>
         </div>
-        <textarea
-          className="min-h-24 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+        <Textarea
+          label="Drafting instruction"
           placeholder="Drafting instruction, e.g. Draft an affidavit of service for the court bailiff in Adeyemi v. State"
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
+          className="min-h-24"
         />
-        <button
+        <Button
           type="button"
-          className={btnPrimary}
-          disabled={busy === 'pipeline' || instructions.trim().length < 10}
+          variant="primary"
+          loading={busy === 'pipeline'}
+          disabled={instructions.trim().length < 10}
           onClick={() => guard('pipeline', async () => {
             const result = await runPipeline({
               task: { instructions: instructions.trim(), product, documentCategory: category || null },
-              userEmail: email,
+              ...sessionArgs,
             });
             setPipeline(result as PipelineResult & { executionId?: string });
           })}
         >
-          {busy === 'pipeline' ? 'Running pipeline…' : 'Run pipeline'}
-        </button>
+          Run pipeline
+        </Button>
 
         {pipeline ? (
           <div className="space-y-3 rounded-2xl bg-muted/30 p-4">
@@ -271,7 +426,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             </div>
             <ol className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
               {pipeline.stages.map((s) => (
-                <li key={s.stage} className="flex items-center justify-between gap-2 rounded-xl bg-background px-3 py-1.5">
+                <li key={s.stage} className="flex items-center justify-between gap-2 rounded-lg bg-background px-3 py-1.5">
                   <span>{s.stage.replace(/_/g, ' ')}</span>
                   <span className={s.status === 'completed' ? 'text-emerald-700' : s.status === 'skipped' ? 'text-muted-foreground' : 'text-destructive'}>{s.status}</span>
                 </li>
@@ -284,7 +439,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             {pipeline.draft ? (
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-foreground">Draft output (shown as text — not rendered)</summary>
-                <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-xl bg-background p-3 text-xs text-foreground">{pipeline.draft}</pre>
+                <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 text-xs text-foreground">{pipeline.draft}</pre>
               </details>
             ) : null}
           </div>
@@ -312,12 +467,12 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               </div>
               <div className="flex shrink-0 gap-2">
                 {p.status === 'proposed' ? (
-                  <button type="button" className={btn} disabled={busy === `review-${p._id}`} onClick={() => guard(`review-${p._id}`, async () => { await startReview({ proposalId: p._id, userEmail: email }); }, 'Proposal moved to review.')}>Start review</button>
+                  <Button type="button" variant="secondary" loading={busy === `review-${p._id}`} onClick={() => guard(`review-${p._id}`, async () => { await startReview({ proposalId: p._id, ...sessionArgs }); }, 'Proposal moved to review.')}>Start review</Button>
                 ) : null}
                 {(p.status === 'proposed' || p.status === 'under_review') ? (
                   <>
-                    <button type="button" className={btnPrimary} disabled={busy === `approve-${p._id}`} onClick={() => guard(`approve-${p._id}`, async () => { await approveProposal({ proposalId: p._id, userEmail: email }); }, 'Proposal approved and applied.')}>Approve</button>
-                    <button type="button" className={btn} disabled={busy === `reject-${p._id}`} onClick={() => guard(`reject-${p._id}`, async () => { await rejectProposal({ proposalId: p._id, reviewNote: 'Rejected from the agent dashboard.', userEmail: email }); }, 'Proposal rejected.')}>Reject</button>
+                    <Button type="button" variant="primary" loading={busy === `approve-${p._id}`} onClick={() => guard(`approve-${p._id}`, async () => { await approveProposal({ proposalId: p._id, ...sessionArgs }); }, 'Proposal approved and applied.')}>Approve</Button>
+                    <Button type="button" variant="secondary" loading={busy === `reject-${p._id}`} onClick={() => guard(`reject-${p._id}`, async () => { await rejectProposal({ proposalId: p._id, reviewNote: 'Rejected from the agent dashboard.', ...sessionArgs }); }, 'Proposal rejected.')}>Reject</Button>
                   </>
                 ) : null}
               </div>
@@ -325,20 +480,21 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           ))}
         </ul>
         <div className="grid gap-2 border-t border-border pt-3">
-          <input className="rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Proposal title" value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} />
-          <input className="rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Problem (the recurring weakness)" value={proposalProblem} onChange={(e) => setProposalProblem(e.target.value)} />
-          <textarea className="min-h-16 rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Proposed change" value={proposalText} onChange={(e) => setProposalText(e.target.value)} />
-          <button
+          <Input label="Proposal title" value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} />
+          <Input label="Problem (the recurring weakness)" value={proposalProblem} onChange={(e) => setProposalProblem(e.target.value)} />
+          <Textarea label="Proposed change" value={proposalText} onChange={(e) => setProposalText(e.target.value)} className="min-h-16" />
+          <Button
             type="button"
-            className={btn}
-            disabled={busy === 'create-proposal' || !proposalTitle.trim() || !proposalProblem.trim() || !proposalText.trim()}
+            variant="secondary"
+            loading={busy === 'create-proposal'}
+            disabled={!proposalTitle.trim() || !proposalProblem.trim() || !proposalText.trim()}
             onClick={() => guard('create-proposal', async () => {
-              await createProposal({ title: proposalTitle, problem: proposalProblem, proposal: proposalText, agentKey: 'drafting', userEmail: email });
+              await createProposal({ title: proposalTitle, problem: proposalProblem, proposal: proposalText, agentKey: 'drafting', ...sessionArgs });
               setProposalTitle(''); setProposalProblem(''); setProposalText('');
             }, 'Proposal created.')}
           >
             Create proposal
-          </button>
+          </Button>
         </div>
       </Card>
     </div>

@@ -3,7 +3,7 @@ import { Document } from '../../types';
 import {
     DocumentIcon, LargeFolderIcon, EditIcon, TrashIcon, DownloadIcon, EyeIcon, ShareIcon,
     ChevronRightIcon, ArrowsExpandIcon, LinkIcon, UserUploadIcon,
-    SparklesIcon, ImageIcon, ChartBarIcon, UserCircleIcon,
+    SparklesIcon, ImageIcon, ChartBarIcon, UserCircleIcon, UploadIcon,
 } from '../../constants';
 import Tooltip from '../Tooltip';
 import { Button, Input, Menu, MenuItem, MenuSeparator } from '../ui';
@@ -25,7 +25,7 @@ import { Z_CLASS } from '../../overlays/constants';
 
 // Light-mode aesthetic per the owner's craft spec: white cards, hairline
 // borders, slate-900 titles, slate-500 metadata. Dark classes preserved.
-const CARD = 'relative bg-white dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700 rounded-lg hover:border-primary-400/70 hover:shadow-sm transition-all';
+const CARD = 'relative bg-white dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700 rounded-md hover:border-primary-400/70 hover:shadow-sm transition-all';
 // Round 40: WIDE cards only — cramped 3–5 column tiles truncated titles to
 // 3–4 characters. ROUND 46 (Phase 1): the column count is INTRINSIC to the
 // pane (auto-fill + minmax), not to the viewport — a resizable master pane
@@ -411,26 +411,41 @@ export const DocRow: React.FC<DocRowProps> = ({ doc, selected, isTouch, category
     const ext = fileExtensionSafe(fileName, '');
     return (
         <div
+            id={`doc-row-${doc.id}`}
             draggable={!isTouch && !!onDragStart}
             onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStart?.(); }}
             onDragEnd={onDragEnd}
             onClick={() => (isTouch ? onOpen() : onSelect())}
             onDoubleClick={onOpen}
+            onKeyDown={(e) => {
+                // Keyboard parity with the pointer row: Enter opens the
+                // preview on touch-style layouts, Space/Enter selects.
+                if (e.key === 'Enter') { e.preventDefault(); onSelect(); }
+                else if (e.key === ' ') { e.preventDefault(); onSelect(); }
+            }}
+            role="option"
+            aria-selected={selected}
+            aria-label={`${doc.title}${doc.file ? `, ${formatBytes(doc.file.size)}` : ''}`}
+            tabIndex={0}
             title={doc.title}
-            className={`${CARD} flex items-center gap-3 px-3 py-2.5 cursor-pointer ${selected ? 'ring-2 ring-primary-400 border-primary-400' : ''}`}
+            className={`${CARD} group flex items-start gap-2.5 px-2.5 py-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 ${
+                selected
+                    ? 'bg-primary-50/70 dark:bg-primary-900/15 border-primary-300 dark:border-primary-700 ring-1 ring-primary-300 dark:ring-primary-700'
+                    : ''
+            }`}
         >
             {/* Selection accent — the mockup's left blue edge. */}
-            {selected && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-primary-500 flex-shrink-0" />}
+            {selected && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r-full bg-primary-500 flex-shrink-0" />}
             {getFileIcon(fileName, doc.file?.type)}
             <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                     <DocStatusBadge doc={doc} categoryName={categoryName} />
                     {doc.analysisState === 'complete' && <SparklesIcon className="w-3 h-3 text-purple-500 flex-shrink-0" />}
                 </div>
-                <p className="text-sm font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2 break-words">{doc.title}</p>
+                <p className={`text-xs font-semibold leading-snug line-clamp-2 break-words ${selected ? 'text-primary-900 dark:text-primary-100' : 'text-slate-900 dark:text-white'}`}>{doc.title}</p>
                 {subtitle && <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400 truncate">{subtitle}</p>}
                 {/* Meta footer — below a hairline divider, Drive-style. */}
-                <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-zinc-700/60 flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
+                <div className="mt-1 pt-1 border-t border-slate-100 dark:border-zinc-700/60 flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
                     <span className="font-bold truncate">{doc.file ? `${formatBytes(doc.file.size)}${ext ? ` · ${ext.toUpperCase()}` : ''}` : categoryName || 'Document'}</span>
                     <span className="ml-auto pl-2 whitespace-nowrap flex-shrink-0">{formatDateSafe(doc.dateFiled)}</span>
                 </div>
@@ -446,6 +461,30 @@ export const DocRow: React.FC<DocRowProps> = ({ doc, selected, isTouch, category
         </div>
     );
 };
+
+/** Empty state for a workspace with no documents yet. Replaces the old
+ *  one-line "No documents yet" text with a clear next action. */
+export const DocumentsEmptyState: React.FC<{ onUpload?: () => void }> = ({ onUpload }) => (
+    <div className="flex flex-col items-center justify-center text-center px-6 py-14">
+        <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-zinc-800 flex items-center justify-center mb-4">
+            <LargeFolderIcon className="w-6 h-6 text-slate-400" />
+        </div>
+        <h3 className="text-sm font-semibold text-slate-800 dark:text-zinc-100">No documents yet</h3>
+        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400 max-w-xs leading-relaxed">
+            Upload a file or create a document to get started. Files are organised into matter folders automatically.
+        </p>
+        {onUpload && (
+            <Button
+                variant="bare"
+                onClick={onUpload}
+                className="mt-4 h-8 px-3 rounded-md bg-primary-600 text-white text-xs font-semibold hover:bg-primary-700 transition-colors inline-flex items-center gap-1.5"
+            >
+                <UploadIcon className="w-3.5 h-3.5" />
+                Upload a file
+            </Button>
+        )}
+    </div>
+);
 
 export interface FolderRowsContentProps {
     current: FolderNode;

@@ -23,10 +23,12 @@ export interface FirmContext {
 
 export async function requireFirmContext(
   ctx: any,
-  userEmail?: string,
+  sessionToken: string | null | undefined,
   requestedFirmId?: string,
 ): Promise<FirmContext> {
-  const auth = await requireFirmUser(ctx, userEmail);
+  // R16 auth model: the bearer sessionToken is the only accepted proof —
+  // caller-supplied emails are ignored by requireFirmUser.
+  const auth = await requireFirmUser(ctx, undefined, sessionToken);
   if (!auth.firmId || !auth.user) {
     throw new Error("Unauthenticated: a verified firm user is required for the agent & knowledge system.");
   }

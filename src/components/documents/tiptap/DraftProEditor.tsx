@@ -63,7 +63,21 @@ import { FontSize } from './extensions/FontSize';
 import { LineHeight } from './extensions/LineHeight';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
-import { PAGE_CSS_PRINT } from '../../../utils/pageFormat';
+import { PAGE_CSS_PRINT, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
+import { AutoPagination } from '../draftpro/extensions/AutoPagination';
+import { FONTS, FONT_SIZES } from '../draftpro/constants';
+import { DraftProRibbon } from '../draftpro/components/DraftProRibbon';
+import { ToolbarGroup, ToolbarBtn } from '../draftpro/components/ToolbarPrimitives';
+import { DocumentOutline } from '../draftpro/components/DocumentOutline';
+import { TrackChanges, TrackInsert, TrackDelete, listTrackedChanges } from '../draftpro/review/tracking/TrackChanges';
+import { Comments, CommentMark, CommentsStore, getThreads } from '../draftpro/review/comments/Comments';
+import { SearchHighlight } from '../draftpro/review/search/SearchHighlight';
+import { Footnote } from '../draftpro/footnotes/Footnote';
+import { AloaProposalPanel, ALOA_MODE_LABEL, type AloaProposalMode } from '../draftpro/components/AloaProposalPanel';
+import { newChangeAttrs } from '../draftpro/review/tracking/engine';
+import { footnotesBlockHtml, footnotesFromHtml } from '../../../utils/docxFootnotes';
+import { DocumentReviewPanel, type ReviewView } from '../draftpro/components/DocumentReviewPanel';
+import { reviewDocument } from '../draftpro/review/prefinalisation';
 import { letterheadToStaticHtml } from '../../../utils/letterhead';
 import { uploadBlobToConvex } from '../../../utils/convexUpload';
 import { useProduct, useSignerContext } from '../../../contexts/ProductContext';
@@ -137,6 +151,7 @@ const DocumentHeaderIcon: React.FC<{className?:string}> = ({className}) => <svg 
 
 // New Document icon — a clean blank page with a folded corner (standard
 // "new document" affordance, like Word/Google Docs)
+const KeyboardIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><rect x="3" y="6" width="18" height="12" rx="2" strokeWidth={1.2} /><path strokeLinecap="round" strokeLinejoin="round" d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" /></svg>;
 const NewDocumentIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M6 2h8l6 6v12a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z" /><path strokeLinecap="round" strokeLinejoin="round" d="M14 2v6h6" /><line x1="8" y1="13" x2="16" y2="13" strokeWidth={1} /><line x1="8" y1="17" x2="13" y2="17" strokeWidth={1} /></svg>;
 
 // Redraft / AI Sparkle icon — stands out as an AI feature
@@ -144,13 +159,17 @@ const RedraftIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="
 
 
 
-// ─── A4 Page Dimensions at 96 dpi ────────────────────────────────────────────
-const PAGE_WIDTH_PX  = 794;   // 210 mm
-const PAGE_HEIGHT_PX = 1123;  // 297 mm
-const PAGE_MARGIN_PX = 96;    // ~25.4 mm (1 inch)
-const PAGE_GAP_PX    = 40;    // Gap between page sheets in the canvas
-const HEADER_HEIGHT_PX = 80;  // Space reserved for letterhead below top margin
-const FOOTER_HEIGHT_PX = 40;  // Space reserved for page number above bottom margin
+// ─── A4 Page Dimensions at 96 dpi — DERIVED from the shared layout contract
+// (utils/pageFormat.ts, V-DOC-11 + rebuild Phase 3). Never redefine page
+// geometry locally: canvas, print preview, PDF and DOCX all derive from the
+// same contract. The canvas margin is now the true 25 mm (≈94 px) instead
+// of the old 96 px (1 inch) — the canvas/print mismatch is gone. ───────────
+const PAGE_WIDTH_PX = A4_SHEET_PX.width;                    // 794  (210 mm)
+const PAGE_HEIGHT_PX = A4_SHEET_PX.height;                  // 1123 (297 mm)
+const PAGE_MARGIN_PX = Math.round(PAGE_MARGIN_CONTRACT.px); // 94   (25 mm @ 96 dpi)
+const PAGE_GAP_PX = PAGE_SHEET_GAP_PX;                      // 40   gap between sheets
+const HEADER_HEIGHT_PX = PAGE_HEADER_RESERVE_PX;             // 80   letterhead reserve
+const FOOTER_HEIGHT_PX = PAGE_FOOTER_RESERVE_PX;             // 40   page-number reserve
 // Usable body height per page (content area between header and footer)
 const USABLE_CONTENT_HEIGHT = PAGE_HEIGHT_PX - (PAGE_MARGIN_PX * 2) - HEADER_HEIGHT_PX - FOOTER_HEIGHT_PX;
 
@@ -166,15 +185,6 @@ const hasLetterheadContent = (config?: import('../../../types').HeaderConfigurat
         !!(config.firmName && typeof config.firmName.text === 'string' && config.firmName.text.trim() !== '') ||
         !!(config.address && typeof config.address.text === 'string' && config.address.text.trim() !== '')
     );
-
-const FONTS = [
-    { label: 'Times New Roman', value: "'Times New Roman', serif" },
-    { label: 'Arial', value: 'Arial, sans-serif' },
-    { label: 'Calibri', value: 'Calibri, sans-serif' },
-    { label: 'Georgia', value: 'Georgia, serif' },
-    { label: 'Courier New', value: "'Courier New', monospace" },
-    { label: 'Verdana', value: 'Verdana, sans-serif' },
-];
 
 // ─── Clipboard HTML Cleaner ──────────────────────────────────────────────────
 // Strips background colours, dark-mode artifacts, and DraftPro-specific
@@ -254,8 +264,6 @@ function cleanForClipboard(html: string): string {
     return doc.body.innerHTML;
 }
 
-const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36, 48, 72];
-
 const COLORS = [
     '#000000', '#374151', '#6B7280', '#D1D5DB', '#EF4444', '#F97316',
     '#F59E0B', '#10B981', '#3B82F6', '#6366F1', '#8B5CF6', '#EC4899'
@@ -265,248 +273,16 @@ const HIGHLIGHTS = [
     '#FEF08A', '#BBF7D0', '#BAE6FD', '#FBCFE8', '#FED7AA', '#E9D5FF', '#F1F5F9'
 ];
 
-// ─── Shared Components ────────────────────────────────────────────────────────
+// ─── Shared toolbar primitives ───────────────────────────────────────────────
+// ToolbarGroup/ToolbarBtn now live in draftpro/components/ToolbarPrimitives
+// (shared with the rebuilt tabbed ribbon) — imported below.
 
-// Ultra-slim toolbar with STRICT label baseline alignment.
-// Structure: [buttons area (flex-1, items-end)] + [fixed-height label row]
-// This ensures every group's label sits on the exact same horizontal line
-// regardless of how many buttons or rows the group has.
-const ToolbarGroup: React.FC<{ label?: string; children: React.ReactNode; className?: string; variant?: 'default' | 'ai' }> = ({ label, children, className = '', variant = 'default' }) => {
-    const variantClass = variant === 'ai'
-        ? 'bg-gradient-to-b from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/40 border-l border-blue-200/50 dark:border-blue-800/30'
-        : '';
-    const labelClass = variant === 'ai'
-        ? 'text-3xs uppercase font-bold text-blue-600 dark:text-blue-400 tracking-tight leading-none h-[11px] flex items-center justify-center pb-0.5'
-        : 'text-3xs uppercase font-bold text-slate-400 dark:text-zinc-500 tracking-tight leading-none h-[11px] flex items-center justify-center pb-0.5';
-    return (
-    <div className={`flex flex-col border-r border-slate-200 dark:border-zinc-800 px-1 last:border-r-0 ${variantClass} ${className}`}>
-        {/* Buttons area — items-end so all groups align at the bottom */}
-        <div className="flex items-end gap-0 py-0.5 flex-1 min-h-[24px]">
-            {children}
-        </div>
-        {/* Strict baseline label — fixed height, perfectly level across all groups */}
-        {label && (
-            <span className={labelClass}>
-                {label}
-            </span>
-        )}
-        {/* Spacer for groups without a label — keeps the baseline consistent */}
-        {!label && <span className="h-[11px] block" />}
-    </div>
-    );
-};
-
-const ToolbarBtn: React.FC<{
-    icon: any;
-    label?: string;
-    onClick: () => void;
-    active?: boolean;
-    disabled?: boolean;
-    size?: 'sm' | 'md' | 'lg';
-    className?: string;
-}> = ({ icon: Icon, label, onClick, active, disabled, size = 'md', className = '' }) => {
-    // Compact sizing — tight enough to fit all groups on one line.
-    // Still tappable (28px+ on desktop, 32px on mobile via p-2).
-    const sizeClasses = {
-        sm: 'p-1.5 sm:p-1',
-        md: 'p-1.5 sm:p-1',
-        lg: 'p-1.5 sm:p-1 flex-col gap-0 min-w-[30px] sm:min-w-[34px]'
-    };
-
-    return (
-        <button
-            type="button"
-            onMouseDown={e => { e.preventDefault(); onClick(); }}
-            disabled={disabled}
-            title={label}
-            className={`
-        flex items-center justify-center rounded transition-all
-        ${sizeClasses[size]}
-        ${active
-                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
-                    : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'}
-        ${disabled ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'}
-        ${className}
-      `}
-        >
-            <Icon className="w-3.5 h-3.5" />
-            {size === 'lg' && label && <span className="text-3xs font-medium leading-none">{label}</span>}
-        </button>
-    );
-};
-
-// ─── Auto Pagination Extension ───────────────────────────────────────────────
-// 2026-09-24 REWRITE (user report: "the text is overlapping — we should never
-// have a situation where text is overlapping like this; I have never seen it
-// happen in any other word processor").
-//
-// WHY THE OLD VERSION OVERLAPPED: it kept a hand-rolled running total of
-// block heights (`offsetHeight + marginBottom`) and ignored margin-TOP,
-// CSS margin collapse, and blocks taller than a page. Every drift error
-// accumulated silently until content bled across a sheet boundary straight
-// on top of the next page's text. A block taller than one usable page was
-// "jumped" to the next page top — where its own tail already was —
-// guaranteeing text-on-text overlap.
-//
-// THE NEW VERSION IS POSITION-BASED:
-//   1. Measure every top-level node's REAL layout box (offsetTop /
-//      offsetHeight — margins and collapse are already baked in by the
-//      browser, so there is nothing to hand-count).
-//   2. Recover each node's natural position by subtracting the jump margin
-//      it currently carries (known from the previous decoration set).
-//   3. Simulate pages sequentially in flow space: a node that would cross
-//      its page's usable bottom is pushed to the next page's content top —
-//      UNLESS (a) it is already the first node on its page, or (b) it is
-//      taller than a full usable page, in which case it can never fit on
-//      any page: it flows naturally across the boundary (a real word
-//      processor would split it) and the following node continues right
-//      after it — never stacked on top of it.
-//   4. Re-measure triggers: every document change, plus forced passes on
-//      zoom change, webfont load and window resize (see the
-//      forcePagination effects in the component) — stale decorations at
-//      stale metrics were a second overlap source.
-const AutoPagination = Extension.create({
-    name: 'autoPagination',
-
-    addProseMirrorPlugins() {
-        const pluginKey = new PluginKey('autoPagination');
-        const PAGE_STRIDE = PAGE_HEIGHT_PX + PAGE_GAP_PX;
-        const FIRST_CONTENT_TOP = PAGE_MARGIN_PX + HEADER_HEIGHT_PX;
-        const pageContentTop = (page: number) => page * PAGE_STRIDE + FIRST_CONTENT_TOP;
-        const pageUsableBottom = (page: number) => page * PAGE_STRIDE + PAGE_HEIGHT_PX - PAGE_MARGIN_PX - FOOTER_HEIGHT_PX;
-
-        const runPass = (view: any) => {
-            // 1. Current jump decorations → pos → applied margin, so each
-            // node's NATURAL (un-jumped) position can be recovered.
-            const currentSet = pluginKey.getState(view.state) as DecorationSet;
-            const appliedJump = new Map<number, number>();
-            for (const d of currentSet.find()) {
-                const style = (d as any).type?.attrs?.style || '';
-                const m = /margin-top:\s*([\d.]+)px/.exec(style);
-                if (m) appliedJump.set(d.from, parseFloat(m[1]));
-            }
-
-            // 2. Measure the real boxes of all top-level blocks.
-            const nodes: { pos: number; nodeSize: number; naturalTop: number; height: number }[] = [];
-            view.state.doc.forEach((node: any, offset: number) => {
-                const dom = view.nodeDOM(offset) as HTMLElement | null;
-                if (!dom) return;
-                const jump = appliedJump.get(offset) || 0;
-                nodes.push({
-                    pos: offset,
-                    nodeSize: node.nodeSize,
-                    naturalTop: dom.offsetTop - jump,
-                    height: dom.offsetHeight,
-                });
-            });
-
-            // 3. Simulate page assignment in flow space.
-            const decos: Decoration[] = [];
-            let prevSimBottom: number | null = null;
-            let prevNaturalBottom: number | null = null;
-            let lastPage = 0;
-
-            for (const n of nodes) {
-                // Natural gap to the previous node — margin collapse is
-                // already embedded in the measured positions.
-                const gap: number = prevNaturalBottom === null
-                    ? 0
-                    : Math.max(0, n.naturalTop - prevNaturalBottom);
-
-                let simTop: number = prevSimBottom === null
-                    ? Math.max(n.naturalTop, FIRST_CONTENT_TOP)
-                    : (prevSimBottom as number) + gap;
-
-                // Which page sheet does simTop land on? (Clamped forward —
-                // content never moves to an earlier page than its peers.)
-                let page = Math.max(lastPage, Math.floor((simTop - FIRST_CONTENT_TOP) / PAGE_STRIDE));
-                if (page < 0) page = 0;
-
-                const isAtPageContentTop = simTop <= pageContentTop(page) + 2; // first node on its page
-                const fitsInOnePage = n.height <= USABLE_CONTENT_HEIGHT + 1;
-                let jump = 0;
-                if (fitsInOnePage && !isAtPageContentTop && simTop + n.height > pageUsableBottom(page)) {
-                    page += 1;
-                    jump = Math.max(0, Math.round(pageContentTop(page) - simTop));
-                    simTop = pageContentTop(page);
-                }
-
-                if (jump > 0) {
-                    decos.push(
-                        Decoration.node(n.pos, n.pos + n.nodeSize, {
-                            style: `margin-top: ${jump}px !important;`,
-                            class: 'auto-paginated-node',
-                        })
-                    );
-                }
-
-                lastPage = Math.max(lastPage, page);
-                prevSimBottom = simTop + n.height;
-                prevNaturalBottom = n.naturalTop + n.height;
-            }
-
-            // 4. Only dispatch when something actually changed — otherwise
-            // this pass (fired on every doc update) would loop.
-            const currentArray = currentSet.find();
-            let isDifferent = decos.length !== currentArray.length;
-            if (!isDifferent) {
-                for (let i = 0; i < decos.length; i++) {
-                    const d1 = decos[i] as any;
-                    const d2 = currentArray[i] as any;
-                    if (d1.from !== d2.from || d1.to !== d2.to || d1.type.attrs.style !== d2.type.attrs.style) {
-                        isDifferent = true;
-                        break;
-                    }
-                }
-            }
-            if (isDifferent) {
-                view.dispatch(view.state.tr.setMeta(pluginKey, DecorationSet.create(view.state.doc, decos)));
-            }
-        };
-
-        return [
-            new Plugin({
-                key: pluginKey,
-                state: {
-                    init() {
-                        return DecorationSet.empty;
-                    },
-                    apply(tr, set) {
-                        const meta = tr.getMeta(pluginKey);
-                        if (meta) {
-                            return meta;
-                        }
-                        // TS-only shim: prosemirror-transform vendors a nested
-                        // prosemirror-model, so tr.doc's Node type is nominally
-                        // different from the top-level one DecorationSet.map
-                        // expects (runtime-identical shape).
-                        return set.map(tr.mapping, tr.doc as never);
-                    },
-                },
-                props: {
-                    decorations(state) {
-                        return pluginKey.getState(state);
-                    },
-                },
-                view() {
-                    return {
-                        update(view, prevState) {
-                            if (prevState.doc.eq(view.state.doc) && !view.state.tr.getMeta('forcePagination')) return;
-                            // rAF: measure after the DOM has actually laid
-                            // the new content out.
-                            requestAnimationFrame(() => {
-                                if (view.isDestroyed) return;
-                                try { runPass(view); } catch (e) {
-                                    console.warn('[AutoPagination] pass failed:', e);
-                                }
-                            });
-                        },
-                    };
-                },
-            }),
-        ];
-    },
-});
+// ─── Auto Pagination ────────────────────────────────────────────────────────
+// The pagination extension now lives in draftpro/extensions/AutoPagination.ts
+// (rebuild Phase 1 extraction) with its rules in the pure, testable
+// draftpro/pagination/flow.ts (Phase 3: keep-with-next for headings,
+// keep-together for the jurat, explicit page breaks respected on canvas).
+// All page geometry derives from utils/pageFormat.ts — no local constants.
 
 // ─── Main Editor Component ───────────────────────────────────────────────────
 
@@ -886,6 +662,134 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const rejectVoiceEdit = () => { setVoiceEditProposal(null); setVoiceEditState('idle'); voiceSelectionRef.current = null; };
     const retryVoiceEdit = async () => { setVoiceEditProposal(null); setVoiceEditState('idle'); await startVoiceEdit(); };
 
+    // ─── ALOA contextual editing — CONTROLLED application (rebuild Phase 6 §14) ──
+    // ALOA works on the SELECTED passage with surrounding context. Its output is
+    // a proposal the lawyer applies explicitly (Replace · Insert below · Copy ·
+    // Reject · Retry) — never a silent overwrite. With Track Changes on, a
+    // replacement is recorded as a real revision (new text inserted, old text
+    // struck). Refusal rules for protected passages reuse voiceEditGuards.
+    const [aloaProposal, setAloaProposal] = useState<{ mode: AloaProposalMode; before: string; after: string } | null>(null);
+    const [aloaBusyMode, setAloaBusyMode] = useState<AloaProposalMode | null>(null);
+    const aloaSelectionRef = useRef<{ from: number; to: number; text: string; mode: AloaProposalMode } | null>(null);
+    const aloaAbortRef = useRef<AbortController | null>(null);
+
+    const runAloaOnSelection = async (mode: AloaProposalMode) => {
+        if (!editor || aloaBusyMode) return;
+        const { from, to } = editor.state.selection;
+        if (from === to) { addToast('Select the passage first — ALOA edits only what you select.', { type: 'info' }); return; }
+        const selectedText = editor.state.doc.textBetween(from, to, ' ');
+        const refusal = voiceEditGuarded(from, to, selectedText);
+        if (refusal) { addToast(refusal, { type: 'error' }); return; }
+        const contextBefore = editor.state.doc.textBetween(Math.max(0, from - 600), from, ' ').slice(-600);
+        const contextAfter = editor.state.doc.textBetween(to, Math.min(editor.state.doc.content.size, to + 400), ' ');
+        const instructions: Record<AloaProposalMode, string> = {
+            improve: 'Improve the selected passage: clearer, more precise legal prose. Preserve every placeholder written in [BRACKETS], every number, date, name and citation exactly. Do not add facts, authorities or citations that are not in the selected text.',
+            expand: 'Expand the selected passage into fuller legal prose. Preserve every [BRACKETED] placeholder, number, date and name exactly. Do not invent facts, statutes, cases or citations.',
+            summarise: 'Summarise the selected passage concisely without losing any operative term, number, date or [BRACKETED] placeholder.',
+            explain: 'Explain in plain language what the selected passage means for a client. Do not rewrite it.',
+        };
+        const prompt = [
+            instructions[mode],
+            '',
+            `Return ONLY the ${mode === 'explain' ? 'explanation' : 'replacement text'} — no preamble, no headings, no quotation marks, no commentary.`,
+            '',
+            'Context before the passage (do not rewrite):',
+            contextBefore,
+            '',
+            'Selected passage:',
+            selectedText,
+            '',
+            'Context after the passage (do not rewrite):',
+            contextAfter,
+        ].join('\n');
+        aloaSelectionRef.current = { from, to, text: selectedText, mode };
+        setAloaProposal(null);
+        setAloaBusyMode(mode);
+        const controller = new AbortController();
+        aloaAbortRef.current = controller;
+        let buffer = '';
+        try {
+            await aiService.streamDraft(
+                [{ role: 'user', content: prompt }],
+                { appState, currentUser: currentUser!, signerContext },
+                (chunk) => { buffer += chunk; },
+                controller.signal,
+            );
+            const after = buffer.trim().replace(/^["“]|["”]$/g, '').trim();
+            if (!after) {
+                addToast('ALOA returned no suggestion — try Retry.', { type: 'info' });
+            } else if (mode !== 'explain' && after === selectedText.trim()) {
+                addToast('ALOA suggests no change to this passage.', { type: 'info' });
+            } else {
+                setAloaProposal({ mode, before: selectedText, after });
+            }
+        } catch (err: any) {
+            if (err?.name !== 'AbortError') addToast(err?.message || 'ALOA could not process the selection.', { type: 'error' });
+        } finally {
+            setAloaBusyMode(null);
+            aloaAbortRef.current = null;
+        }
+    };
+
+    /** Apply a replacement; with tracking on, record it as a revision. */
+    const applyAloaReplace = () => {
+        const p = aloaProposal;
+        const sel = aloaSelectionRef.current;
+        if (!p || !sel || !editor) return;
+        const trackingOn = !!(editor.storage.trackChanges as any)?.enabled;
+        try {
+            if (trackingOn) {
+                const now = Date.now();
+                const insAttrs = newChangeAttrs(currentUser?.name || 'DraftPro', now, 1);
+                const delAttrs = newChangeAttrs(currentUser?.name || 'DraftPro', now, 2);
+                const schema = editor.schema as any;
+                const tr = editor.state.tr;
+                // Old text stays, struck; new text precedes it — exactly as Word records a replacement.
+                tr.insertText(p.after, sel.from, sel.from);
+                tr.addMark(sel.from, sel.from + p.after.length, schema.marks.trackInsert.create(insAttrs));
+                tr.addMark(sel.from + p.after.length, sel.to + p.after.length, schema.marks.trackDelete.create(delAttrs));
+                tr.setMeta('draftpro:trackSkip', true);
+                editor.view.dispatch(tr);
+            } else {
+                editor.chain().focus().insertContentAt({ from: sel.from, to: sel.to }, p.after).run();
+            }
+            addToast(trackingOn ? 'Suggestion applied as a tracked change.' : 'Passage updated. Ctrl/Cmd+Z undoes it.', { type: 'success' });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not apply the suggestion.', { type: 'error' });
+        } finally {
+            setAloaProposal(null);
+            aloaSelectionRef.current = null;
+        }
+    };
+
+    const applyAloaInsertBelow = () => {
+        const p = aloaProposal;
+        const sel = aloaSelectionRef.current;
+        if (!p || !sel || !editor) return;
+        try {
+            editor.chain().focus().insertContentAt(sel.to, { type: 'paragraph', content: [{ type: 'text', text: p.after }] }).run();
+            addToast('Suggestion inserted below the passage.', { type: 'success' });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not insert the suggestion.', { type: 'error' });
+        } finally {
+            setAloaProposal(null);
+            aloaSelectionRef.current = null;
+        }
+    };
+
+    const rejectAloaProposal = () => {
+        aloaAbortRef.current?.abort();
+        setAloaProposal(null);
+        setAloaBusyMode(null);
+        aloaSelectionRef.current = null;
+    };
+    const retryAloaProposal = () => {
+        const mode = aloaSelectionRef.current?.mode;
+        setAloaProposal(null);
+        if (mode) void runAloaOnSelection(mode);
+    };
+
+
     // Cleanup the recorder on unmount.
     useEffect(() => () => { try { voiceRecorderRef.current?.destroy(); } catch { /* recorder already gone */ } }, []);
 
@@ -894,6 +798,40 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const [pageBreakCount, setPageBreakCount] = useState(0);
     const [zoom, setZoom] = useState(1);
     const [focusMode, setFocusMode] = useState(false);
+    // ─── Rebuilt workspace UI (rebuild Phase 2) ──────────────────────────
+    // The tabbed ribbon + outline are the NEW DraftPro workspace; the old
+    // single-strip toolbar stays one toggle away as "Classic Toolbar" for
+    // the whole rebuild (same reversibility rule as the Classic Workspace
+    // during the navigation redesign). Preference is persisted per user.
+    const [workspaceMode, setWorkspaceMode] = useState<'new' | 'classic'>(() => {
+        try {
+            return localStorage.getItem('draftpro:workspace') === 'classic' ? 'classic' : 'new';
+        } catch { return 'new'; }
+    });
+    const [outlineOpen, setOutlineOpen] = useState(false);
+    // ─── Review workspace (rebuild Phase 5/6) ─────────────────────────────
+    // Tracked changes, comments, pre-finalisation review, find & compare
+    // live in one right-hand panel; the gate mode is set when the panel is
+    // opened BY print/export so the lawyer can resolve blockers in place.
+    const [reviewView, setReviewView] = useState<ReviewView | null>(null);
+    const [reviewGateMode, setReviewGateMode] = useState(false);
+    const [tracking, setTracking] = useState(false);
+    const [changeCount, setChangeCount] = useState(0);
+    const [commentCount, setCommentCount] = useState(0);
+    const [hasSelection, setHasSelection] = useState(false);
+    const [focusFootnotePos, setFocusFootnotePos] = useState(0);
+    const [initialPlaceholderCount] = useState(() => {
+        const n = (initialContent || '').split('data-type="legal-placeholder"').length - 1;
+        return Math.max(0, n);
+    });
+    const baselineHtmlRef = useRef<string | null>(null);
+    const pendingFinalActionRef = useRef<(() => void) | null>(null);
+    const gateBypassRef = useRef(false);
+
+    const setWorkspaceModePersisted = (mode: 'new' | 'classic') => {
+        setWorkspaceMode(mode);
+        try { localStorage.setItem('draftpro:workspace', mode); } catch { /* private mode */ }
+    };
     const [watermark, setWatermark] = useState<string | null>(null);
     const [showPrintPreview, setShowPrintPreview] = useState(false);
     // Page numbering configuration — gives the user control over whether
@@ -1025,6 +963,8 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
         return () => clearTimeout(timer);
     }, [draftPrompt, autoStartDrafting]);
 
+
+
     // Keep persistDraftRef updated with the latest onContentChange handler
     // so the AI drafting completion can persist content even if the user
     // hasn't triggered onUpdate yet.
@@ -1092,7 +1032,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     }, [isSaved]);
 
     // Modals
-    const [activeModal, setActiveModal] = useState<'placeholder' | 'link' | 'image' | 'table' | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft' | null>(null);
+    const [activeModal, setActiveModal] = useState<'placeholder' | 'link' | 'image' | 'table' | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft' | 'shortcuts' | null>(null);
 
     // ─── Placeholder save-gate preference (Round 10 user request) ────────
     // DraftPro hard-blocks printing / PDF / DOCX saving while [PLACEHOLDER]
@@ -1215,6 +1155,14 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             PageBreak,
             Citation,
             AutoPagination,
+            TrackInsert,
+            TrackDelete,
+            TrackChanges.configure({ author: () => currentUser?.name || 'DraftPro' }),
+            CommentMark,
+            CommentsStore,
+            Comments.configure({ author: () => currentUser?.name || 'DraftPro' }),
+            SearchHighlight,
+            Footnote,
         ],
         content: initialContent || '',
         editorProps: {
@@ -1223,9 +1171,32 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 style: 'font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.5; color: #111827; background: transparent;',
             },
             handleKeyDown: (view, event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+                const mod = event.ctrlKey || event.metaKey;
+                if (mod && event.key === 's') {
                     event.preventDefault();
                     if (!isDrafting) handleManualSave();
+                    return true;
+                }
+                if (mod && event.altKey && event.key.toLowerCase() === 'f') {
+                    event.preventDefault();
+                    editor.commands.setFootnote('');
+                    setReviewView('notes');
+                    return true;
+                }
+                // Rebuild Phase 6 — review shortcuts (also listed in the Shortcuts dialog)
+                if (mod && event.altKey && event.key.toLowerCase() === 't') {
+                    event.preventDefault();
+                    view.dispatch(view.state.tr.setMeta('draftpro:toggleTracking', true));
+                    return true;
+                }
+                if (mod && event.altKey && event.key.toLowerCase() === 'm') {
+                    event.preventDefault();
+                    setReviewView('comments');
+                    return true;
+                }
+                if (mod && !event.altKey && event.key.toLowerCase() === 'f') {
+                    event.preventDefault();
+                    setReviewView('find');
                     return true;
                 }
                 return false;
@@ -1321,6 +1292,47 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             setPlaceholderCount(placeholders);
         },
     });
+
+    /** Toggle tracking from the keyboard shortcut meta (dispatched in handleKeyDown). */
+    useEffect(() => {
+        if (!editor) return;
+        const onTransaction = ({ transaction }: { transaction: any }) => {
+            if (transaction.getMeta('draftpro:toggleTracking')) {
+                editor.chain().focus().toggleTrackChanges().run();
+            }
+        };
+        editor.on('transaction', onTransaction);
+        return () => { editor.off('transaction', onTransaction); };
+    }, [editor]);
+    /** Footnote markers open the Notes view for editing (Footnote node view event). */
+    useEffect(() => {
+        const open = (e: Event) => {
+            const pos = (e as CustomEvent<{ pos: number }>).detail?.pos ?? 0;
+            setFocusFootnotePos(pos);
+            setReviewGateMode(false);
+            setReviewView('notes');
+        };
+        window.addEventListener('draftpro:edit-footnote', open);
+        return () => window.removeEventListener('draftpro:edit-footnote', open);
+    }, []);
+    /** Mirror the review model into React state (only when a count changes). */
+    useEffect(() => {
+        if (!editor) return;
+        const sync = () => {
+            if (baselineHtmlRef.current === null) baselineHtmlRef.current = editor.getHTML();
+            const storage = editor.storage.trackChanges as { enabled: boolean; changes: unknown[] } | undefined;
+            const enabled = !!storage?.enabled;
+            const changes = storage?.changes?.length ?? 0;
+            const comments = getThreads(editor.state.doc).filter((t) => !t.resolved).length;
+            setTracking((prev) => (prev === enabled ? prev : enabled));
+            setChangeCount((prev) => (prev === changes ? prev : changes));
+            setCommentCount((prev) => (prev === comments ? prev : comments));
+            setHasSelection(!editor.state.selection.empty);
+        };
+        sync();
+        editor.on('transaction', sync);
+        return () => { editor.off('transaction', sync); };
+    }, [editor]);
 
     // ─── Placeholder navigation (owner spec 2026-11-19, §7.3) ────────────────
     // Jump to the next/previous placeholder pill and open the targeted fill
@@ -2097,18 +2109,44 @@ ${allCites.map((c: any) => {
         // Returns true when the print pipeline actually ran, false when the
     // placeholder gate (or an error) blocked it — callers use this to avoid
     // falsely marking the document saved / leaving with unsaved content.
+    /** Pre-finalisation review (rebuild Phase 5 §12.4): print and DOCX export
+     *  are the moments a document leaves DraftPro, so they run the
+     *  deterministic review first. Ready → proceed. Anything pending → the
+     *  Finalise panel opens in gate mode with the blocked action attached;
+     *  "Continue anyway" runs it explicitly. The legacy "allow unfilled
+     *  placeholders" preference is honoured by the review itself. */
+    const runFinalisationGate = useCallback((action: () => void, label: string): boolean => {
+        if (!editor || editor.isDestroyed) return false;
+        if (gateBypassRef.current) {
+            gateBypassRef.current = false;
+            return true;
+        }
+        const html = bundleExportHtml() || editor.getHTML();
+        const changes = listTrackedChanges(editor.state.doc);
+        const linkedMatter = appState.matters?.find((m: any) => m.id === linkedMatterId);
+        const review = reviewDocument({
+            html,
+            resolveAutoFill: (label: string) => resolveAutoFill(label, linkedMatter, undefined, undefined, appState.firmDetails),
+            filledThisSession: Math.max(0, initialPlaceholderCount - placeholderCount),
+            threads: getThreads(editor.state.doc),
+            trackedChanges: {
+                insertions: changes.filter((c) => c.type === 'insert').length,
+                deletions: changes.filter((c) => c.type === 'delete').length,
+            },
+            allowUnfilledPlaceholders,
+        });
+        if (review.status === 'ready') return true;
+        pendingFinalActionRef.current = action;
+        setReviewGateMode(true);
+        setReviewView('finalise');
+        addToast(`${label} paused — ${review.blockers[0] || review.warnings[0]}`, { type: 'warning' });
+        return false;
+    }, [editor, appState.matters, appState.firmDetails, linkedMatterId, initialPlaceholderCount, placeholderCount, allowUnfilledPlaceholders]);
+
     const handlePrint = useCallback((): boolean => {
         if (!editor || editor.isDestroyed) return false;
-        let hasPlaceholders = false;
-        editor.state.doc.descendants((node) => {
-            if (node.type.name === 'legalPlaceholder') hasPlaceholders = true;
-        });
-
-        if (hasPlaceholders && !allowUnfilledPlaceholders) {
-            addToast('Cannot Print: Please fill all outstanding placeholders first.', { type: 'error' });
-            setActiveModal('fill_placeholders');
-            return false;
-        }
+        if (!runFinalisationGate(handlePrint, 'Print')) return false;
+        const hasPlaceholders = placeholderCount > 0;
         // Preference on: warn, but let the user save their work-in-progress.
         if (hasPlaceholders) {
             addToast('Printing with unfilled placeholders — remember to fill them before filing.', { type: 'info' });
@@ -2165,6 +2203,7 @@ ${PAGE_CSS_PRINT}
   ${watermark ? `<div class="watermark">${watermark}</div>` : ''}
   ${letterheadHtml}
   ${html}
+  ${footnotesBlockHtml(footnotesFromHtml(html))}
 </body>
 </html>`;
 
@@ -2207,7 +2246,7 @@ ${PAGE_CSS_PRINT}
             return false;
         }
         return true;
-    }, [editor, addToast, title, appState.firmDetails, watermark, allowUnfilledPlaceholders]);
+    }, [editor, addToast, title, appState.firmDetails, watermark, allowUnfilledPlaceholders, runFinalisationGate, placeholderCount]);
 
 const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> => {
         if (!editor) return false;
@@ -2236,6 +2275,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         }
 
         // ─── DOCX: Use the OOXML export pipeline ─────────────────────
+        if (!runFinalisationGate(() => { void saveAsFile('docx'); }, 'DOCX export')) return false;
         const startTime = Date.now();
         try {
             setIsSavingFile(true);
@@ -2271,6 +2311,9 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
             let blob: Blob;
             const generateTimeout = 30000; // DOCX: 30s
             const generatePromise = exportHtmlToDocxBlob(html, {
+                // Rebuild Phase 5: pending tracked changes travel to Word as REAL
+                // revisions (w:ins / w:del) so the reviewer can accept/reject there.
+                trackedChanges: 'keep',
                 title: title || 'Document',
                 author: currentUser?.name || 'PracticePro',
                 firmName: appState?.firmDetails?.name || '',
@@ -2359,7 +2402,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         } finally {
             setIsSavingFile(false);
         }
-    }, [editor, title, currentUser, appState, addToast, generateUploadUrl, handleAddDocumentAndAnalyze, handlePrint]);
+    }, [editor, title, currentUser, appState, addToast, generateUploadUrl, handleAddDocumentAndAnalyze, handlePrint, runFinalisationGate]);
 
     // Clears the editor and resets the title for a fresh start.
     const handleNewDocument = useCallback(async () => {
@@ -2883,13 +2926,78 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     />
                 </div>
             ) : null}
+            <AloaProposalPanel
+                proposal={aloaProposal}
+                busy={aloaBusyMode !== null}
+                busyLabel={aloaBusyMode ? `${ALOA_MODE_LABEL[aloaBusyMode]}ing` : 'Processing'}
+                tracking={tracking}
+                onReplace={applyAloaReplace}
+                onInsertBelow={applyAloaInsertBelow}
+                onCopy={() => { /* copy is handled inside the panel */ }}
+                onReject={rejectAloaProposal}
+                onRetry={retryAloaProposal}
+            />
 
             {/* ── Ribbon Toolbar (hidden in Focus Mode — press F11 to toggle) ──
                 Organized into clear functional groups with visual dividers:
                 File | Font | Paragraph | Insert | Tools | AI | Zoom
                 Each group is separated by a thin vertical divider for
                 better visual scannability. */}
-            {!focusMode && (
+            {!focusMode && workspaceMode === 'new' && (
+                <DraftProRibbon
+                    editor={editor}
+                    title={title || 'Untitled Document'}
+                    isSaved={isSaved}
+                    isDrafting={isDrafting}
+                    isSavingFile={isSavingFile}
+                    isProperty={isProperty}
+                    showAiPulse={showAiPulse}
+                    placeholderCount={placeholderCount}
+                    hasCitations={!!citations}
+                    hasBundle={!!bundle}
+                    watermark={watermark}
+                    setWatermark={setWatermark}
+                    pageNumberConfig={pageNumberConfig}
+                    setPageNumberConfig={setPageNumberConfig}
+                    zoom={zoom}
+                    setZoom={setZoom}
+                    setFocusMode={setFocusMode}
+                    outlineOpen={outlineOpen}
+                    setOutlineOpen={setOutlineOpen}
+                    onClassicMode={() => setWorkspaceModePersisted('classic')}
+                    tracking={tracking}
+                    changeCount={changeCount}
+                    commentCount={commentCount}
+                    hasSelection={hasSelection}
+                    actions={{
+                        toggleTracking: () => editor?.chain().focus().toggleTrackChanges().run(),
+                        acceptAllChanges: () => editor?.chain().focus().acceptChange().run(),
+                        rejectAllChanges: () => editor?.chain().focus().rejectChange().run(),
+                        openReview: (view) => { setReviewGateMode(false); setReviewView(view); },
+                        newComment: () => setReviewView('comments'),
+                        insertFootnote: () => { editor?.chain().focus().setFootnote('').run(); setFocusFootnotePos(0); setReviewView('notes'); },
+                        aloaOnSelection: (mode) => { void runAloaOnSelection(mode); },
+                        newDoc: handleNewDocument,
+                        save: handleManualSave,
+                        print: handlePrint,
+                        preview: () => setShowPrintPreview(true),
+                        exportFile: (format) => { void saveAsFile(format); },
+                        redraft: () => { setRedraftContext(''); setActiveModal('redraft'); },
+                        autoFormat: () => setActiveModal('auto_format_rules'),
+                        fillPlaceholders: () => setActiveModal('fill_placeholders'),
+                        navigatePlaceholder: (dir) => focusNextPlaceholder(dir),
+                        insertCitationsToFooter: handleInsertCitationsToFooter,
+                        voiceEdit: () => void startVoiceEdit(),
+                        openHeaderDesigner: () => setIsHeaderDesignerOpen(true),
+                        openDraftModal: (modal, prefillInput) => {
+                            if (prefillInput !== undefined) setModalInput(prefillInput);
+                            setActiveModal(modal);
+                            if (modal === 'link') setTimeout(() => modalRef.current?.focus(), 50);
+                        },
+                    }}
+                />
+            )}
+            {!focusMode && workspaceMode === 'classic' && (
             <div className="flex-shrink-0 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 shadow-sm z-50">
                 {/* Ribbon — ONE LINE, compact. Uses overflow-x-auto as a
                     fallback for very narrow screens, but the compact
@@ -3284,6 +3392,34 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 The page is detached from the ribbon via pt-32 (128px) — a
                 generous gap that makes it clear the page is NOT glued to
                 the toolbar but floats independently in center stage. */}
+            <div className="flex flex-1 min-h-0">
+            {!focusMode && workspaceMode === 'new' && outlineOpen && (
+                <DocumentOutline editor={editor} onClose={() => setOutlineOpen(false)} />
+            )}
+            {!focusMode && reviewView && (
+                <DocumentReviewPanel
+                    editor={editor}
+                    view={reviewView}
+                    onViewChange={(v) => { setReviewView(v); }}
+                    onClose={() => { setReviewView(null); setReviewGateMode(false); }}
+                    baselineHtml={baselineHtmlRef.current ?? ''}
+                    onRebaseline={() => { if (editor) baselineHtmlRef.current = editor.getHTML(); addToast('Comparison baseline reset to the current text.', { type: 'info' }); }}
+                    resolveAutoFill={(label) => resolveAutoFill(label, appState.matters?.find((m: any) => m.id === linkedMatterId), undefined, undefined, appState.firmDetails)}
+                    filledThisSession={Math.max(0, initialPlaceholderCount - placeholderCount)}
+                    allowUnfilledPlaceholders={allowUnfilledPlaceholders}
+                    onFillPlaceholders={() => setActiveModal('fill_placeholders')}
+                    onContinue={() => {
+                        // Explicit user decision: run the gated print/export once.
+                        gateBypassRef.current = true;
+                        setReviewGateMode(false);
+                        const action = pendingFinalActionRef.current;
+                        pendingFinalActionRef.current = null;
+                        action?.();
+                    }}
+                    gateMode={reviewGateMode}
+                    focusFootnotePos={focusFootnotePos}
+                />
+            )}
             <div
                 className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar"
                 style={{ background: '#e2e8f0' }}
@@ -3463,6 +3599,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         </div>
                     </div>
                 </div>
+            </div>
             </div>
 
             {/* ── Bottom Status Bar ──────────────────────────────────────────
@@ -3918,7 +4055,33 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 {activeModal === 'table' && <><TableIcon className="w-5 h-5 text-slate-500" /> Create Table</>}
                                 {activeModal === 'auto_format_rules' && <><Wand className="w-5 h-5 text-emerald-500" /> Auto-Format Rules</>}
                                 {activeModal === 'redraft' && <><Redo className="w-5 h-5 text-blue-500" /> Redraft with {getAssistantName(isProperty)}</>}
+                                {activeModal === 'shortcuts' && <><KeyboardIcon className="w-5 h-5 text-slate-500" /> Keyboard shortcuts</>}
                             </h3>
+
+                            {activeModal === 'shortcuts' && (
+                                <div className="text-sm">
+                                    <div className="flex flex-col">
+                                        {[
+                                            ['Ctrl / Cmd + S', 'Save'],
+                                            ['Ctrl / Cmd + F', 'Find in document'],
+                                            ['Ctrl / Cmd + Enter', 'Page break'],
+                                            ['Ctrl / Cmd + Alt + T', 'Track changes on / off'],
+                                            ['Ctrl / Cmd + Alt + M', 'Comment on the selection'],
+                                            ['Ctrl / Cmd + Alt + F', 'Insert footnote'],
+                                            ['F11', 'Focus mode'],
+                                            ['Enter / Shift + Enter in Find', 'Next / previous match'],
+                                        ].map(([keys, what]) => (
+                                            <div key={keys} className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 last:border-0">
+                                                <span className="text-slate-700 dark:text-zinc-200">{what}</span>
+                                                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-3xs font-mono">{keys}</kbd>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="flex justify-end mt-4">
+                                        <Button variant="secondary" onClick={() => setActiveModal(null)}>Close</Button>
+                                    </div>
+                                </div>
+                            )}
 
                             {activeModal === 'placeholder' && (
                                 <div className="space-y-4">
@@ -4336,6 +4499,17 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
            h3 underline removed — Nigerian court-process headings are bold,
            not underlined. Line spacing stays at a professional 1.5. */
         .draftpro-editor-content { padding-bottom: 120px; }
+        /* ── Review markup (rebuild Phase 5/6): tracked changes, comments, search ──
+           The marks carry the model (data attributes); these rules only paint it. */
+        .dp-track-insert { color: #1d4ed8; background: rgba(219, 234, 254, 0.55); text-decoration: underline; text-decoration-color: #93c5fd; }
+        .dp-track-delete { color: #b91c1c; background: rgba(254, 226, 226, 0.6); text-decoration: line-through; }
+        .dp-comment-mark { background: rgba(253, 230, 138, 0.55); border-bottom: 1px dotted #d97706; }
+        .dp-search-hit { background: rgba(250, 204, 21, 0.45); border-radius: 2px; }
+        .dp-search-hit-active { background: rgba(245, 158, 11, 0.8); border-radius: 2px; }
+        [data-comments-store] { display: none !important; }
+        .dp-compare-output p { margin: 0 0 0.5em; }
+        .dp-compare-output ins { background: rgba(187, 247, 208, 0.7); text-decoration: none; color: #065f46; }
+        .dp-compare-output del { background: rgba(254, 202, 202, 0.7); color: #991b1b; }
         .draftpro-editor-content h1 { font-size: 16pt; font-weight: bold; text-transform: uppercase; text-align: center; margin: 1.1em 0 0.5em; break-after: avoid; letter-spacing: 0.02em; }
         .draftpro-editor-content h2 { font-size: 14pt; font-weight: bold; margin: 1em 0 0.45em; break-after: avoid; }
         .draftpro-editor-content h3 { font-size: 12pt; font-weight: bold; margin: 0.9em 0 0.4em; break-after: avoid; }

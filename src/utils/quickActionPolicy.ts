@@ -17,8 +17,13 @@
  *  - delete_item on ANY target type is ALWAYS destructive → confirm.
  *  - update_status on properties touches the portfolio's visible state
  *    (and occupancy semantics feed the E1 tenancy ledger) → confirm.
- *  - update_status on matters/tasks, set_priority, assign_user are
- *    low-risk, reversible day-to-day tweaks → immediate (unchanged).
+ *  - update_status on MATTERS is a LEGAL FILE DECISION (Workflow
+ *    Intelligence, 2026-12-17): closing or archiving a matter changes the
+ *    status machine the firm's deadlines, portals and billing flow from.
+ *    The owner brief is explicit — legal decisions are never executed
+ *    merely because a model recommends them → confirm.
+ *  - update_status on tasks, set_priority, assign_user are low-risk,
+ *    reversible day-to-day tweaks → immediate (unchanged).
  */
 
 /** The quick-action verbs execute_quick_action supports. */
@@ -45,6 +50,11 @@ export function requiresQuickActionConfirmation(
   if (action === 'delete_item') return true; // destructive, always
   if (action === 'update_status' && targetType === 'properties') return true; // portfolio state
   if (action === 'archive' && targetType === 'properties') return true; // portfolio state
+  // Workflow Intelligence (2026-12-17): a matter's legal-file status is a
+  // legal decision — Active/Closed/Archived drives deadlines, portals and
+  // billing downstream. AI proposes; the human confirms.
+  if (action === 'update_status' && targetType === 'matters') return true; // legal file state
+  if (action === 'archive' && targetType === 'matters') return true; // legal file state
   return false;
 }
 
@@ -63,8 +73,14 @@ export function describeQuickAction(
     case 'delete_item':
       return `Permanently delete this ${target}${ref}. This cannot be undone from chat.`;
     case 'update_status':
+      if (targetType === 'matters') {
+        return `Change this matter's legal-file status to "${value ?? '?'}"${ref}. Closing or archiving a matter affects its deadlines, portals and billing.`;
+      }
       return `Change this ${target}'s status to "${value ?? '?'}"${ref}.`;
     case 'archive':
+      if (targetType === 'matters') {
+        return `Archive this matter${ref}. It stays linked to everything until an admin restores it.`;
+      }
       return `Archive this ${target}${ref}.`;
     case 'set_priority':
       return `Set this ${target}'s priority to "${value ?? '?'}"${ref}.`;

@@ -30,24 +30,35 @@ export interface HtmlPagePreviewProps {
     isFullScreen?: boolean;
     onRequestFullScreen?: () => void;
     onRequestClose?: () => void;
+    /** Bare = the page area only: no outer card/border and no title row —
+     *  the owning document header already shows the document name. The
+     *  tools strip (page nav, zoom, thumbnails, print, download) stays. */
+    bare?: boolean;
 }
+
+import { A4, PAGE_MARGIN, PAGE_TYPOGRAPHY } from '../../utils/pageFormat';
+import { paginateHtml } from './draftpro/pagination/measure';
 
 const MIN_ZOOM = 25;
 const MAX_ZOOM = 400;
 const ZOOM_STEP = 25;
 // Pixels-per-mm approximation for fit calculations (96 DPI = 25.4 mm/inch)
 const MM_PER_PX = 25.4 / 96;
-// Approximate character count that fits a single A4 page with 25mm margins
-const CHARS_PER_PAGE = 3000;
+// Rebuild audit B-2: page geometry and typography come from the shared A4
+// contract (utils/pageFormat.ts); pagination is MEASURED with the pure flow
+// engine (draftpro/pagination) instead of a private character count.
+const SHEET_WIDTH_MM = A4.widthMm;
+const SHEET_HEIGHT_MM = A4.heightMm;
+const SHEET_MARGIN_MM = PAGE_MARGIN.mm;
 
 const pageSheetCss = `
     .html-page-sheet, .html-page-sheet * { box-sizing: border-box; }
     .html-page-sheet {
-        font-family: 'Times New Roman', serif;
-        font-size: 12pt;
-        line-height: 1.5;
-        color: #1a1a1a;
-        padding: 25mm;
+        font-family: ${PAGE_TYPOGRAPHY.fontFamily};
+        font-size: ${PAGE_TYPOGRAPHY.fontSizePt}pt;
+        line-height: ${PAGE_TYPOGRAPHY.lineHeight};
+        color: ${PAGE_TYPOGRAPHY.color};
+        padding: ${SHEET_MARGIN_MM}mm;
         white-space: normal;
         word-wrap: break-word;
     }
@@ -74,69 +85,10 @@ const pageSheetCss = `
 `;
 
 // ─── Pagination ─────────────────────────────────────────────────────
-// Split on page-break markers; if no markers found, fall back to splitting
-// at paragraph boundaries (~3000 chars per page) so very long unbroken
-// documents still render page-by-page.
-const paginate = (rawHtml: string): string[] => {
-    const clean = sanitize(rawHtml);
-    if (!clean.trim()) return ['<p style="color:#94a3b8;text-align:center;padding:40px;">No content on this page.</p>'];
-
-    // Split on page-break divs of various shapes produced by DraftPro
-    const parts = clean.split(
-        /<div[^>]*data-type="page-break"[^>]*><\/div>|<div[^>]*class="[^"]*page-break[^"]*"[^>]*><\/div>|<div[^>]*style="[^"]*page-break[^"]*"[^>]*><\/div>|<hr[^>]*class="[^"]*page-break[^"]*"[^>]*\/?>(?:<\/hr>)?/i
-    );
-    const filtered = parts.filter(p => p.trim());
-    if (filtered.length > 1) return filtered;
-
-    // No explicit page breaks — try to split at paragraph boundaries near 3000 chars
-    const all = filtered[0] || clean;
-    // Tokenize into top-level block elements + raw text
-    const blockRegex = /<(p|div|h[1-6]|ul|ol|table|blockquote|pre|li)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
-    const blocks: string[] = [];
-    let lastIdx = 0;
-    let match: RegExpExecArray | null;
-    while ((match = blockRegex.exec(all)) !== null) {
-        if (match.index > lastIdx) {
-            const between = all.slice(lastIdx, match.index).trim();
-            if (between) blocks.push(between);
-        }
-        blocks.push(match[0]);
-        lastIdx = match.index + match[0].length;
-    }
-    if (lastIdx < all.length) {
-        const tail = all.slice(lastIdx).trim();
-        if (tail) blocks.push(tail);
-    }
-
-    if (blocks.length === 0) return [all];
-
-    const pages: string[] = [];
-    let current: string[] = [];
-    let currentLen = 0;
-    for (const block of blocks) {
-        // Strip HTML tags to estimate plain-text length
-        const textLen = block.replace(/<[^>]+>/g, '').length;
-        // If a single block is larger than a page, emit it as its own page anyway
-        if (textLen >= CHARS_PER_PAGE) {
-            if (current.length > 0) {
-                pages.push(current.join(''));
-                current = [];
-                currentLen = 0;
-            }
-            pages.push(block);
-            continue;
-        }
-        if (currentLen + textLen > CHARS_PER_PAGE && current.length > 0) {
-            pages.push(current.join(''));
-            current = [];
-            currentLen = 0;
-        }
-        current.push(block);
-        currentLen += textLen;
-    }
-    if (current.length > 0) pages.push(current.join(''));
-    return pages.length > 0 ? pages : [all];
-};
+// Explicit page breaks always start a page; everything else is assigned by
+// the measured flow engine (draftpro/pagination/measure.ts), so a stored
+// document previews with the same page breaks the editor and print show.
+const paginate = (rawHtml: string): string[] => paginateHtml(rawHtml, sanitize);
 
 // ─── PageSheet: outer div has scaled pixel dimensions, inner uses CSS transform.
 // This lets the parent flex container (align-items: center) properly center
@@ -150,9 +102,9 @@ const PageSheet: React.FC<{
     totalPages?: number;
 }> = ({ html, zoomPercent, selectable, pageLabel, totalPages }) => {
     const scale = zoomPercent / 100;
-    // A4 dimensions in mm
-    const widthMm = 210 * scale;
-    const heightMm = 297 * scale;
+    // A4 dimensions from the shared page contract
+    const widthMm = SHEET_WIDTH_MM * scale;
+    const heightMm = SHEET_HEIGHT_MM * scale;
     return (
         <div
             className="bg-white dark:bg-zinc-900 shadow-2xl border border-slate-300 dark:border-zinc-700 relative flex-shrink-0"
@@ -164,8 +116,8 @@ const PageSheet: React.FC<{
         >
             <div
                 style={{
-                    width: '210mm',
-                    height: '297mm',
+                    width: `${SHEET_WIDTH_MM}mm`,
+                    height: `${SHEET_HEIGHT_MM}mm`,
                     transform: `scale(${scale})`,
                     transformOrigin: 'top left',
                 }}
@@ -182,7 +134,7 @@ const PageSheet: React.FC<{
                     style={{
                         position: 'absolute',
                         bottom: `${10 * scale}mm`,
-                        right: `${25 * scale}mm`,
+                        right: `${SHEET_MARGIN_MM * scale}mm`,
                         fontSize: `${9 * scale}pt`,
                         color: '#94a3b8',
                         fontWeight: 600,
@@ -201,12 +153,15 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
     isFullScreen,
     onRequestFullScreen,
     onRequestClose,
+    bare = false,
 }) => {
     const pages = useMemo(() => paginate(html), [html]);
     const pageCount = pages.length;
     const [currentPage, setCurrentPage] = useState(0);
     const [viewMode, setViewMode] = useState<ViewMode>('fit');
-    const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-page' });
+    // fit-width is the workspace default: the A4 sheet uses the pane width
+    // instead of shrinking to the viewport height and leaving wide margins.
+    const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-width' });
     const [showThumbnails, setShowThumbnails] = useState(false);
     const [actualScale, setActualScale] = useState(1);
     // Collapsible viewer tools strip (design-token merge): controls hidden by
@@ -467,7 +422,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
 
     // ─── Print: open an iframe and trigger print ──────────────────────
     const handlePrint = useCallback(() => {
-        const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${title || 'Document'}</title><style>${pageSheetCss}@page { size: A4; margin: 25mm; } body { margin: 0; }</style></head><body>${pages
+        const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${title || 'Document'}</title><style>${pageSheetCss}@page { size: A4; margin: ${SHEET_MARGIN_MM}mm; } body { margin: 0; }</style></head><body>${pages
             .map((p, i) => `<div class="html-page-sheet" data-page="${i + 1}">${p}</div>`)
             .join('<div style="page-break-after: always;"></div>')}</body></html>`;
         const iframe = document.createElement('iframe');
@@ -512,7 +467,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
 
     // ─── Download as HTML ─────────────────────────────────────────────
     const handleDownloadHtml = useCallback(() => {
-        const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${title || 'Document'}</title><style>${pageSheetCss}@page { size: A4; margin: 25mm; } body { margin: 0; background: #f1f5f9; padding: 16px; }</style></head><body>${pages
+        const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${title || 'Document'}</title><style>${pageSheetCss}@page { size: A4; margin: ${SHEET_MARGIN_MM}mm; } body { margin: 0; background: #f1f5f9; padding: 16px; }</style></head><body>${pages
             .map((p, i) => `<div class="html-page-sheet" data-page="${i + 1}" style="background: white; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin: 0 auto 16px; max-width: 210mm;">${p}</div>`)
             .join('')}</body></html>`;
         const blob = new Blob([fullHtml], { type: 'text/html' });
@@ -536,11 +491,16 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
     return (
         <div
             ref={containerRef}
+            data-document-viewer-root
             tabIndex={0}
-            className={`flex flex-col h-full w-full overflow-hidden outline-none rounded-lg border ${
-                isDark
-                    ? 'bg-zinc-950 border-zinc-800'
-                    : 'bg-slate-200 dark:bg-zinc-900/50 border-slate-200 dark:border-zinc-800'
+            className={`flex flex-col h-full w-full overflow-hidden outline-none ${
+                bare
+                    ? (isDark ? 'bg-zinc-950' : 'bg-slate-100/80 dark:bg-black/30')
+                    : `rounded-lg border ${
+                        isDark
+                            ? 'bg-zinc-950 border-zinc-800'
+                            : 'bg-slate-200 dark:bg-zinc-900/50 border-slate-200 dark:border-zinc-800'
+                      }`
             }`}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
@@ -559,16 +519,23 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                 onto the row below — nothing overflows the right edge
                 (the zoom-out button used to be clipped off-screen). */}
             <div
-                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
-                    isDark
-                        ? 'bg-zinc-900 border-zinc-800'
-                        : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
+                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 flex-shrink-0 ${
+                    bare
+                        ? 'py-1.5 border-b border-slate-200/70 dark:border-zinc-800/80'
+                        : `py-2 border-b ${
+                            isDark
+                                ? 'bg-zinc-900 border-zinc-800'
+                                : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
+                          }`
                 }`}
             >
                 {/* Left: file info ONLY — no close button here anymore
                     (2026-12-01 immersive-bar cleanup): the × lives in the
                     tools strip beside Print. Full row on phones so the
-                    title can never be crushed to one character per line. */}
+                    title can never be crushed to one character per line.
+                    In bare mode the document header already names the file,
+                    so this whole block is dropped (no duplicate title). */}
+                {!bare && (
                 <div className="flex items-center gap-2 min-w-0 basis-full sm:basis-auto sm:flex-1">
                     <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center">
                         <svg className="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -584,6 +551,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         </p>
                     </div>
                 </div>
+                )}
 
                 {/* Right: right-aligned page indicator + Tools toggle pill
                     + a PROMINENT Close/Exit (owner polish round 2026-12-16 —
@@ -607,7 +575,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         Tools
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
                     </button>
-                    {onRequestClose && (
+                    {onRequestClose && !bare && (
                         <button
                             onClick={onRequestClose}
                             className="h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors flex-shrink-0"
@@ -775,8 +743,8 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         <button
                             onClick={onRequestFullScreen}
                             className="w-7 h-7 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition-colors flex items-center justify-center"
-                            title="Immersive Mode"
-                            aria-label="Open Immersive Mode"
+                            title="Expanded view"
+                            aria-label="Open expanded view"
                         >
                             <Maximize2 className="w-4 h-4" />
                         </button>
@@ -901,7 +869,10 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             {/* MOBILE AUDIT (2026-11-28): keyboard chords (Ctrl +/-, ESC…)
             are desktop vocabulary that overflowed and collided with the
             floating ALOA FAB on phones — touch devices get the two
-            gestures that actually exist there. */}
+            gestures that actually exist there. In bare mode the shortcut
+            reference lives in the document header's help menu, so the
+            permanent bar is dropped. */}
+            {!bare && (
             <div
                 className={`flex-shrink-0 px-4 py-1.5 border-t text-center ${
                     isDark
@@ -914,6 +885,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     <span className="hidden md:inline">← → navigate • Ctrl +/− zoom • {isFullScreen ? 'Ctrl/Cmd+F find • continuous for all pages • ' : ''}Ctrl 0 fit • F thumbnails • R reading • ESC exit</span>
                 </p>
             </div>
+            )}
         </div>
     );
 };

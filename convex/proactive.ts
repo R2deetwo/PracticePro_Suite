@@ -58,9 +58,32 @@ import { userInAppRemindersOn, userWhatsAppNumber } from "./reminderChannels";
 //   3. AI MORNING BRIEFING — Generates a concise daily briefing per firm
 //
 // All findings are written to the `proactive_insights` table and surfaced
-// as in-app notifications.  The morning briefing is additionally stored as a
-// special conversation in `aloaConversations` so it appears in ARIA chat.
+// as in-app notifications (the ALOA/ARIA chat surfaces read the insights
+// feed — the briefing's former direct chat copy was an orphaned write no
+// user could ever read and was removed 2026-12-17).
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ─── THE ONE STALLED-MATTER DEFINITION (Workflow Intelligence 2026-12-17) ───
+// Three parts of the product used to answer "is this matter stalled?" with
+// three different rules (detector: 30d on updatedAt+docs/notes; briefing:
+// 14d; two client widgets: 21d/30d richer probes). The server definition is
+// NOW one exported constant — the detector and the briefing both consume it,
+// so the morning briefing can never cite a "stalled" matter the anomaly
+// detector would not flag. (Client widgets render faster/narrower views and
+// are pinned to this constant by tests/unit/stalledMatterParity.test.ts.)
+export const STALLED_MATTER_DAYS = 30;
+export const STALLED_MATTER_THRESHOLD_MS = STALLED_MATTER_DAYS * 86400000;
+
+/**
+ * Shared dedup link for task-overdue in-app notifications. BOTH writers
+ * (scanDeadlines every 6h and scanTaskHalfwayReminders every 30min) attach
+ * this exact link object and check for it before inserting — one overdue
+ * task produces ONE bell entry per recipient per day instead of two from
+ * two independent scanners.
+ */
+export function taskOverdueNotificationLink(taskId: string, dayKey: string) {
+  return { view: "tasks", id: taskId, context: { dedup: `task-overdue|${taskId}|${dayKey}` } };
+}
 
 // ─── TYPES (inline for Convex portability) ──────────────────────────────────
 
@@ -101,6 +124,10 @@ export const getInsights = query({
     if (dismissed !== undefined) {
       results = results.filter((r) => (r.dismissed ?? false) === dismissed);
     }
+    // Workflow Intelligence (2026-12-17): a snoozed insight ("Remind me
+    // later") is hidden while its window runs and resurfaces on its own.
+    const nowMs = Date.now();
+    results = results.filter((r) => !(r as any).snoozedUntil || (r as any).snoozedUntil <= nowMs);
     return results;
   },
 });
@@ -119,10 +146,17 @@ export const getInsights = query({
 
 // ─── MUTATIONS ──────────────────────────────────────────────────────────────
 
-/** Dismiss an insight so it no longer appears in the feed. */
+/**
+ * Dismiss an insight so it no longer appears in the feed — or SNOOZE it.
+ * Workflow Intelligence (2026-12-17): "Remind me later" used to be a fake
+ * (dismiss + toast, never re-armed). With `snoozeMinutes` the insight is
+ * hidden until the window passes (proactive_insights.snoozedUntil) and then
+ * resurfaces automatically — a real re-arm, still firm-verified.
+ */
 export const dismissInsight = mutation({
   args: {
     insightId: v.id("proactive_insights"),
+    snoozeMinutes: v.optional(v.number()),
     sessionToken: v.optional(v.string()),
     userEmail: v.optional(v.string()),
   },
@@ -133,7 +167,13 @@ export const dismissInsight = mutation({
     const insight = await ctx.db.get(args.insightId);
     if (!insight) throw new Error("Insight not found");
     assertSameFirm(caller, insight.firmId as any);
-    await ctx.db.patch(args.insightId, { dismissed: true, dismissedAt: Date.now() });
+    const snoozeMinutes = Math.max(0, Math.min(60 * 24 * 14, Math.round(Number(args.snoozeMinutes ?? 0))));
+    if (snoozeMinutes > 0) {
+      const snoozedUntil = Date.now() + snoozeMinutes * 60000;
+      await ctx.db.patch(args.insightId, { dismissed: false, snoozedUntil, dismissedAt: Date.now() });
+    } else {
+      await ctx.db.patch(args.insightId, { dismissed: true, dismissedAt: Date.now(), snoozedUntil: undefined });
+    }
   },
 });
 // ─── CRON-TRIGGERED INTERNAL MUTATIONS ──────────────────────────────────────
@@ -156,7 +196,6 @@ export const scanDeadlines = internalMutation({
     const now = Date.now();
     const FORTY_EIGHT_H = 48 * 3600000;
     const SEVENTY_TWO_H = 72 * 3600000;
-    const FOURTEEN_DAYS = 14 * 86400000;
     const todayStr = new Date().toISOString().split("T")[0]; // for dedup
     let created = 0;
 
@@ -167,10 +206,12 @@ export const scanDeadlines = internalMutation({
       const firmId = firm._id as string;
 
       // ── TASKS ──────────────────────────────────────────────────────
+      // Workflow Intelligence (2026-12-17): raised 100 → 500 — the old cap
+      // silently stopped scanning a firm's deadlines once it had 100 tasks.
       const tasks = await ctx.db
         .query("tasks")
         .withIndex("by_firm", (q) => q.eq("firmId", firmId))
-        .take(100);
+        .take(500);
 
       const pendingTasks = tasks.filter(
         (t) => t.status !== "Done" && t.status !== "done" && t.dueDate
@@ -223,16 +264,40 @@ export const scanDeadlines = internalMutation({
               createdAt: now,
             });
 
-            // Also create an in-app notification
-            await ctx.db.insert("notifications", {
-              firmId,
-              userId: (task as any).assignedTo ?? firm.created_by ?? firm.createdBy ?? "",
-              title,
-              message: body,
-              type: "deadline_reminder",
-              isRead: false,
-              createdAt: Date.now(),
-            });
+            // Workflow Intelligence (2026-12-17): notify the task's REAL
+            // assignees. `assignedTo` (singular) was a ghost field with no
+            // writers — deadline notifications landed on an empty userId.
+            // Now: assignedUsers array → creator → firm owner, deduped, and
+            // carrying the SHARED task-overdue dedup link so the 30-minute
+            // halfway scan cannot double-bell the same overdue task today.
+            const deadlineRecipients = Array.from(new Set([
+              ...((Array.isArray((task as any).assignedUsers) ? (task as any).assignedUsers : []) as string[]),
+              ...(((task as any).assignedTo ? [(task as any).assignedTo] : []) as string[]),
+              ...(((task as any).creatorId ? [(task as any).creatorId] : []) as string[]),
+              ...(firm.created_by ? [String(firm.created_by)] : []),
+            ].filter(Boolean).map(String)));
+            if (deadlineRecipients.length === 0) deadlineRecipients.push("");
+            const overdueLink = taskOverdueNotificationLink(String(task._id), todayStr);
+            for (const recipientId of deadlineRecipients) {
+              if (severity === "critical") {
+                const alreadyNotified = await ctx.db
+                  .query("notifications")
+                  .withIndex("by_user", (q) => q.eq("userId", recipientId))
+                  .filter((q) => q.eq(q.field("link"), overdueLink as any))
+                  .first();
+                if (alreadyNotified) continue;
+              }
+              await ctx.db.insert("notifications", {
+                firmId,
+                userId: recipientId,
+                title,
+                message: body,
+                type: "deadline_reminder",
+                isRead: false,
+                ...(severity === "critical" ? { link: overdueLink } : {}),
+                createdAt: Date.now(),
+              } as any);
+            }
 
             created++;
           }
@@ -347,8 +412,8 @@ export const detectAnomalies = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
-    // Stale matter threshold: 30 days (was 14 — too aggressive)
-    const STALE_THRESHOLD = 30 * 86400000;
+    // The ONE stalled-matter definition (see STALLED_MATTER_DAYS above).
+    const STALE_THRESHOLD = STALLED_MATTER_THRESHOLD_MS;
     const FORTY_EIGHT_H = 48 * 3600000;
     const todayStr = new Date().toISOString().split("T")[0];
     let created = 0;
@@ -717,11 +782,14 @@ export const getBriefingData = internalQuery({
       .take(2000);
 
     const activeMatters = matters.filter((m) => m.status === "Active");
+    // Workflow Intelligence (2026-12-17): was 14d — the briefing cited
+    // "stalled" matters the 30d anomaly detector would never flag. Both now
+    // share STALLED_MATTER_DAYS.
     const stalledMatters = activeMatters.filter((m) => {
       const lastUpdate = m.updatedAt
         ? (typeof m.updatedAt === "string" ? new Date(m.updatedAt).getTime() : m.updatedAt as number)
         : m._creationTime;
-      return now - lastUpdate > 14 * 86400000;
+      return now - lastUpdate > STALLED_MATTER_THRESHOLD_MS;
     });
 
     // Atrium-specific: Service charges & defaults
@@ -812,28 +880,16 @@ export const storeBriefing = internalMutation({
       createdAt,
     });
 
-    // 2. Also store as an ARIA conversation so it appears in chat
-    //    We'll create a conversation titled "Morning Briefing" and add the
-    //    briefing as the first model message.
-    const conversationId = await ctx.db.insert("aloaConversations", {
-      firmId,
-      userId: "proactive_engine",
-      title: `☀️ Morning Briefing — ${new Date().toLocaleDateString("en-NG", { weekday: "short", day: "numeric", month: "short" })}`,
-      createdAt,
-      updatedAt: createdAt,
-    });
-
-    await ctx.db.insert("aloaMessages", {
-      conversationId: conversationId as string,
-      firmId,
-      id: `briefing_${Date.now()}`,
-      role: "model",
-      content: briefingText,
-      modelUsed: BACKGROUND_MODEL,
-      createdAt,
-    });
-
-    return { success: true, conversationId };
+    // 2. NO chat copy — Workflow Intelligence fix (2026-12-17). This used
+    //    to write an aloaConversations/aloaMessages pair owned by userId
+    //    "proactive_engine", but getAloaConversations filters by_user on the
+    //    CALLER's own userId and getAloaMessages fails the ownership gate
+    //    for that synthetic owner — no human could ever list or read it.
+    //    The orphaned write (and its storage cost every morning) is gone;
+    //    the insight leg above is the briefing surface (AloaChat badges +
+    //    getInsights), and the "Briefing Ready" button asks ARIA to walk
+    //    through it live.
+    return { success: true };
   },
 });
 
@@ -1695,9 +1751,21 @@ export const sendTestReminder = action({
 // same feed + morning briefing as every other insight. Read-only scan +
 // insert; it mutates no financial record (§6).
 
+/**
+ * THE ONE LEASE-EXPIRY LADDER (Workflow Intelligence 2026-12-17).
+ * Two scanners watched leases with DIFFERENT thresholds —
+ * scanPropertyPortfolio (insights: 60/30/expired) and myFunctions
+ * scanLeaseExpiries (admin notifications: 90/60/30 + expired-week) — so
+ * the two surfaces disagreed about when a lease mattered. The day
+ * boundaries now come from this one exported constant; the CHANNELS stay
+ * distinct by design (insight feed vs admin notification). Pinned by
+ * tests/unit/stalledMatterParity.test.ts.
+ */
+export const LEASE_EXPIRY_WINDOW_DAYS = { critical30: 30, warning60: 60, notice90: 90 } as const;
+
 /** Days before lease end at which we escalate. */
-const LEASE_WARN_DAYS = 60;
-const LEASE_CRITICAL_DAYS = 30;
+const LEASE_WARN_DAYS = LEASE_EXPIRY_WINDOW_DAYS.warning60;
+const LEASE_CRITICAL_DAYS = LEASE_EXPIRY_WINDOW_DAYS.critical30;
 
 /**
  * Classify a lease end date into its insight window.

@@ -8,7 +8,7 @@ import { withCronReporting } from "./observability";
 import { buildAutomatedEmailHtml, portalCtaForMessageType, workspaceLoginUrl, portalLoginUrl, RESIDENT_MESSAGE_TYPES, CLIENT_MESSAGE_TYPES } from "./emailBranding";
 // Task 48: Automation Studio rule engine — participant-sent portal
 // attachments fire the document_uploaded trigger (see sendPortalMessage).
-import { dispatchRulesForEvent } from "./automationRules";
+import { dispatchWorkflowEvent } from "./workflowEvents";
 // ROUND B (money truth): ledger booking for proof settlements (H1), amount
 // rounding (M5) and registry-validated charge types.
 import { makeTxHash } from "./sentry";
@@ -5405,15 +5405,22 @@ export const sendPortalMessage = mutation({
             createdAt: now as any,
             updatedAt: now as any,
           });
-          // ─── AUTOMATION RULE ENGINE (Task 48): document_uploaded ──────
+          // ─── WORKFLOW INTELLIGENCE EVENT BACKBONE: document_uploaded ──
           // A PARTICIPANT-sent attachment IS a client document upload —
           // that is exactly what the "New Document Review" recipe
-          // (triggerValue 'client_portal') means. Non-blocking by contract.
+          // (triggerValue 'client_portal') means. Now routed through the
+          // backbone so the upload is ALSO recorded in the workflow_events
+          // execution-history ledger (rules behaviour unchanged). Non-blocking.
           if (!isAdminMessage) {
             try {
-              await dispatchRulesForEvent(ctx, {
+              await dispatchWorkflowEvent(ctx, {
                 firmId: args.firmId,
-                event: {
+                type: "document_uploaded",
+                entityType: "document",
+                entityId: String(docId),
+                title: fileName,
+                detail: "Client portal upload",
+                ruleEvent: {
                   triggerType: "document_uploaded",
                   value: "client_portal",
                   entityId: String(docId),
@@ -5426,7 +5433,7 @@ export const sendPortalMessage = mutation({
                 },
               });
             } catch (ruleErr: any) {
-              console.warn("[sendPortalMessage] automation-rule dispatch failed (non-blocking):", ruleErr?.message);
+              console.warn("[sendPortalMessage] workflow event dispatch failed (non-blocking):", ruleErr?.message);
             }
           }
         }

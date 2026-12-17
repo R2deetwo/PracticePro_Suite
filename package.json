@@ -89,7 +89,6 @@
     "@tiptap/pm": "3.30.5",
     "@tiptap/react": "3.30.5",
     "@tiptap/starter-kit": "3.30.5",
-    "@types/quill": "^2.0.14",
     "convex": "^1.32.0",
     "date-fns": "^3.0.0",
     "dompurify": "3.5.0",
@@ -110,7 +109,6 @@
     "posthog-js": "^1.391.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router": "7.18.7",
     "react-router-dom": "7.18.7",
     "tailwindcss-animate": "^1.0.7",
     "three": "^0.184.0",
@@ -125,7 +123,6 @@
     "@types/react-beautiful-dnd": "^13.1.8",
     "@types/react-dom": "^18.3.0",
     "@types/three": "^0.184.0",
-    "@types/uuid": "^9.0.7",
     "@vitejs/plugin-react": "^4.2.0",
     "autoprefixer": "^10.4.16",
     "eslint": "9.39.4",
@@ -147,5 +144,14 @@
         "minimatch": "11.0.10"
       }
     }
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true,
+    "core-js@3.49.0": true,
+    "protobufjs@7.6.6": true,
+    "@firebase/util@1.15.2": true,
+    "@google/genai@2.8.0": true,
+    "esbuild@0.27.0": true,
+    "esbuild@0.28.2": true
   }
 }
