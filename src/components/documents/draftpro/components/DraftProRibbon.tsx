@@ -14,7 +14,7 @@ import {
     Save, Printer, Eye, FileDown, Shield, Hash, Link2, Image as ImageIcon, Table as TableIcon,
     Type, Scissors, Mic, Wand2, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
     AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, Indent, Outdent, Eraser, Undo2, Redo2, ChevronDown, FilePlus, PanelLeft, Maximize2,
-    ZoomIn, ZoomOut, Landmark, ScrollText, PenLine, Minus, Plus,
+    ZoomIn, ZoomOut, Landmark, ScrollText, PenLine, Minus, Plus, Keyboard,
     Check, CheckCheck, X, MessageSquarePlus, GitCompare, Search, ShieldCheck,
 } from 'lucide-react';
 import { Menu } from '../../../ui/Menu';
@@ -29,7 +29,7 @@ import {
 
 export type RibbonModal =
     | 'placeholder' | 'link' | 'image' | 'table'
-    | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft';
+    | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft' | 'shortcuts';
 
 export interface DraftProRibbonActions {
     newDoc: () => void;
@@ -53,6 +53,8 @@ export interface DraftProRibbonActions {
     newComment: () => void;
     /** Insert a footnote at the cursor and open the Notes editor. */
     insertFootnote: () => void;
+    /** Contextual ALOA editing on the selected passage (controlled application). */
+    aloaOnSelection: (mode: 'improve' | 'expand' | 'summarise' | 'explain') => void;
 }
 
 const TABS = ['File', 'Home', 'Insert', 'Layout', 'References', 'Review', 'View', 'AI Tools'] as const;
@@ -484,6 +486,7 @@ export const DraftProRibbon: React.FC<{
                         </ToolbarGroup>
                         <ToolbarGroup label="Workspace">
                             <ToolbarBtn icon={Undo2} label="Classic Toolbar" onClick={onClassicMode} size="lg" />
+                            <ToolbarBtn icon={Keyboard} label="Shortcuts" onClick={() => actions.openDraftModal('shortcuts')} size="lg" />
                         </ToolbarGroup>
                     </>
                 )}
@@ -512,6 +515,12 @@ export const DraftProRibbon: React.FC<{
                                     />
                                 </div>
                             )}
+                        </ToolbarGroup>
+                        <ToolbarGroup label={hasSelection ? 'Selected text' : 'Select text'} variant="ai">
+                            <ToolbarBtn icon={Wand2} label="Improve" onClick={() => actions.aloaOnSelection('improve')} size="lg" disabled={!editor || !hasSelection || isDrafting} className="text-sky-600 dark:text-sky-400" />
+                            <ToolbarBtn icon={Wand2} label="Expand" onClick={() => actions.aloaOnSelection('expand')} size="lg" disabled={!editor || !hasSelection || isDrafting} className="text-sky-600 dark:text-sky-400" />
+                            <ToolbarBtn icon={Wand2} label="Summarise" onClick={() => actions.aloaOnSelection('summarise')} size="lg" disabled={!editor || !hasSelection || isDrafting} className="text-sky-600 dark:text-sky-400" />
+                            <ToolbarBtn icon={Wand2} label="Explain" onClick={() => actions.aloaOnSelection('explain')} size="lg" disabled={!editor || !hasSelection || isDrafting} className="text-sky-600 dark:text-sky-400" />
                         </ToolbarGroup>
                         <ToolbarGroup label="Voice" variant="ai">
                             {hasBundle ? (

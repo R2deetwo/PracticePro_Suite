@@ -73,6 +73,8 @@ import { TrackChanges, TrackInsert, TrackDelete, listTrackedChanges } from '../d
 import { Comments, CommentMark, CommentsStore, getThreads } from '../draftpro/review/comments/Comments';
 import { SearchHighlight } from '../draftpro/review/search/SearchHighlight';
 import { Footnote } from '../draftpro/footnotes/Footnote';
+import { AloaProposalPanel, ALOA_MODE_LABEL, type AloaProposalMode } from '../draftpro/components/AloaProposalPanel';
+import { newChangeAttrs } from '../draftpro/review/tracking/engine';
 import { footnotesBlockHtml, footnotesFromHtml } from '../../../utils/docxFootnotes';
 import { DocumentReviewPanel, type ReviewView } from '../draftpro/components/DocumentReviewPanel';
 import { reviewDocument } from '../draftpro/review/prefinalisation';
@@ -149,6 +151,7 @@ const DocumentHeaderIcon: React.FC<{className?:string}> = ({className}) => <svg 
 
 // New Document icon — a clean blank page with a folded corner (standard
 // "new document" affordance, like Word/Google Docs)
+const KeyboardIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><rect x="3" y="6" width="18" height="12" rx="2" strokeWidth={1.2} /><path strokeLinecap="round" strokeLinejoin="round" d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" /></svg>;
 const NewDocumentIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M6 2h8l6 6v12a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z" /><path strokeLinecap="round" strokeLinejoin="round" d="M14 2v6h6" /><line x1="8" y1="13" x2="16" y2="13" strokeWidth={1} /><line x1="8" y1="17" x2="13" y2="17" strokeWidth={1} /></svg>;
 
 // Redraft / AI Sparkle icon — stands out as an AI feature
@@ -659,6 +662,134 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const rejectVoiceEdit = () => { setVoiceEditProposal(null); setVoiceEditState('idle'); voiceSelectionRef.current = null; };
     const retryVoiceEdit = async () => { setVoiceEditProposal(null); setVoiceEditState('idle'); await startVoiceEdit(); };
 
+    // ─── ALOA contextual editing — CONTROLLED application (rebuild Phase 6 §14) ──
+    // ALOA works on the SELECTED passage with surrounding context. Its output is
+    // a proposal the lawyer applies explicitly (Replace · Insert below · Copy ·
+    // Reject · Retry) — never a silent overwrite. With Track Changes on, a
+    // replacement is recorded as a real revision (new text inserted, old text
+    // struck). Refusal rules for protected passages reuse voiceEditGuards.
+    const [aloaProposal, setAloaProposal] = useState<{ mode: AloaProposalMode; before: string; after: string } | null>(null);
+    const [aloaBusyMode, setAloaBusyMode] = useState<AloaProposalMode | null>(null);
+    const aloaSelectionRef = useRef<{ from: number; to: number; text: string; mode: AloaProposalMode } | null>(null);
+    const aloaAbortRef = useRef<AbortController | null>(null);
+
+    const runAloaOnSelection = async (mode: AloaProposalMode) => {
+        if (!editor || aloaBusyMode) return;
+        const { from, to } = editor.state.selection;
+        if (from === to) { addToast('Select the passage first — ALOA edits only what you select.', { type: 'info' }); return; }
+        const selectedText = editor.state.doc.textBetween(from, to, ' ');
+        const refusal = voiceEditGuarded(from, to, selectedText);
+        if (refusal) { addToast(refusal, { type: 'error' }); return; }
+        const contextBefore = editor.state.doc.textBetween(Math.max(0, from - 600), from, ' ').slice(-600);
+        const contextAfter = editor.state.doc.textBetween(to, Math.min(editor.state.doc.content.size, to + 400), ' ');
+        const instructions: Record<AloaProposalMode, string> = {
+            improve: 'Improve the selected passage: clearer, more precise legal prose. Preserve every placeholder written in [BRACKETS], every number, date, name and citation exactly. Do not add facts, authorities or citations that are not in the selected text.',
+            expand: 'Expand the selected passage into fuller legal prose. Preserve every [BRACKETED] placeholder, number, date and name exactly. Do not invent facts, statutes, cases or citations.',
+            summarise: 'Summarise the selected passage concisely without losing any operative term, number, date or [BRACKETED] placeholder.',
+            explain: 'Explain in plain language what the selected passage means for a client. Do not rewrite it.',
+        };
+        const prompt = [
+            instructions[mode],
+            '',
+            `Return ONLY the ${mode === 'explain' ? 'explanation' : 'replacement text'} — no preamble, no headings, no quotation marks, no commentary.`,
+            '',
+            'Context before the passage (do not rewrite):',
+            contextBefore,
+            '',
+            'Selected passage:',
+            selectedText,
+            '',
+            'Context after the passage (do not rewrite):',
+            contextAfter,
+        ].join('\n');
+        aloaSelectionRef.current = { from, to, text: selectedText, mode };
+        setAloaProposal(null);
+        setAloaBusyMode(mode);
+        const controller = new AbortController();
+        aloaAbortRef.current = controller;
+        let buffer = '';
+        try {
+            await aiService.streamDraft(
+                [{ role: 'user', content: prompt }],
+                { appState, currentUser: currentUser!, signerContext },
+                (chunk) => { buffer += chunk; },
+                controller.signal,
+            );
+            const after = buffer.trim().replace(/^["“]|["”]$/g, '').trim();
+            if (!after) {
+                addToast('ALOA returned no suggestion — try Retry.', { type: 'info' });
+            } else if (mode !== 'explain' && after === selectedText.trim()) {
+                addToast('ALOA suggests no change to this passage.', { type: 'info' });
+            } else {
+                setAloaProposal({ mode, before: selectedText, after });
+            }
+        } catch (err: any) {
+            if (err?.name !== 'AbortError') addToast(err?.message || 'ALOA could not process the selection.', { type: 'error' });
+        } finally {
+            setAloaBusyMode(null);
+            aloaAbortRef.current = null;
+        }
+    };
+
+    /** Apply a replacement; with tracking on, record it as a revision. */
+    const applyAloaReplace = () => {
+        const p = aloaProposal;
+        const sel = aloaSelectionRef.current;
+        if (!p || !sel || !editor) return;
+        const trackingOn = !!(editor.storage.trackChanges as any)?.enabled;
+        try {
+            if (trackingOn) {
+                const now = Date.now();
+                const insAttrs = newChangeAttrs(currentUser?.name || 'DraftPro', now, 1);
+                const delAttrs = newChangeAttrs(currentUser?.name || 'DraftPro', now, 2);
+                const schema = editor.schema as any;
+                const tr = editor.state.tr;
+                // Old text stays, struck; new text precedes it — exactly as Word records a replacement.
+                tr.insertText(p.after, sel.from, sel.from);
+                tr.addMark(sel.from, sel.from + p.after.length, schema.marks.trackInsert.create(insAttrs));
+                tr.addMark(sel.from + p.after.length, sel.to + p.after.length, schema.marks.trackDelete.create(delAttrs));
+                tr.setMeta('draftpro:trackSkip', true);
+                editor.view.dispatch(tr);
+            } else {
+                editor.chain().focus().insertContentAt({ from: sel.from, to: sel.to }, p.after).run();
+            }
+            addToast(trackingOn ? 'Suggestion applied as a tracked change.' : 'Passage updated. Ctrl/Cmd+Z undoes it.', { type: 'success' });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not apply the suggestion.', { type: 'error' });
+        } finally {
+            setAloaProposal(null);
+            aloaSelectionRef.current = null;
+        }
+    };
+
+    const applyAloaInsertBelow = () => {
+        const p = aloaProposal;
+        const sel = aloaSelectionRef.current;
+        if (!p || !sel || !editor) return;
+        try {
+            editor.chain().focus().insertContentAt(sel.to, { type: 'paragraph', content: [{ type: 'text', text: p.after }] }).run();
+            addToast('Suggestion inserted below the passage.', { type: 'success' });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not insert the suggestion.', { type: 'error' });
+        } finally {
+            setAloaProposal(null);
+            aloaSelectionRef.current = null;
+        }
+    };
+
+    const rejectAloaProposal = () => {
+        aloaAbortRef.current?.abort();
+        setAloaProposal(null);
+        setAloaBusyMode(null);
+        aloaSelectionRef.current = null;
+    };
+    const retryAloaProposal = () => {
+        const mode = aloaSelectionRef.current?.mode;
+        setAloaProposal(null);
+        if (mode) void runAloaOnSelection(mode);
+    };
+
+
     // Cleanup the recorder on unmount.
     useEffect(() => () => { try { voiceRecorderRef.current?.destroy(); } catch { /* recorder already gone */ } }, []);
 
@@ -901,7 +1032,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     }, [isSaved]);
 
     // Modals
-    const [activeModal, setActiveModal] = useState<'placeholder' | 'link' | 'image' | 'table' | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft' | null>(null);
+    const [activeModal, setActiveModal] = useState<'placeholder' | 'link' | 'image' | 'table' | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft' | 'shortcuts' | null>(null);
 
     // ─── Placeholder save-gate preference (Round 10 user request) ────────
     // DraftPro hard-blocks printing / PDF / DOCX saving while [PLACEHOLDER]
@@ -2795,6 +2926,17 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     />
                 </div>
             ) : null}
+            <AloaProposalPanel
+                proposal={aloaProposal}
+                busy={aloaBusyMode !== null}
+                busyLabel={aloaBusyMode ? `${ALOA_MODE_LABEL[aloaBusyMode]}ing` : 'Processing'}
+                tracking={tracking}
+                onReplace={applyAloaReplace}
+                onInsertBelow={applyAloaInsertBelow}
+                onCopy={() => { /* copy is handled inside the panel */ }}
+                onReject={rejectAloaProposal}
+                onRetry={retryAloaProposal}
+            />
 
             {/* ── Ribbon Toolbar (hidden in Focus Mode — press F11 to toggle) ──
                 Organized into clear functional groups with visual dividers:
@@ -2834,6 +2976,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         openReview: (view) => { setReviewGateMode(false); setReviewView(view); },
                         newComment: () => setReviewView('comments'),
                         insertFootnote: () => { editor?.chain().focus().setFootnote('').run(); setFocusFootnotePos(0); setReviewView('notes'); },
+                        aloaOnSelection: (mode) => { void runAloaOnSelection(mode); },
                         newDoc: handleNewDocument,
                         save: handleManualSave,
                         print: handlePrint,
@@ -3912,7 +4055,35 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 {activeModal === 'table' && <><TableIcon className="w-5 h-5 text-slate-500" /> Create Table</>}
                                 {activeModal === 'auto_format_rules' && <><Wand className="w-5 h-5 text-emerald-500" /> Auto-Format Rules</>}
                                 {activeModal === 'redraft' && <><Redo className="w-5 h-5 text-blue-500" /> Redraft with {getAssistantName(isProperty)}</>}
+                                {activeModal === 'shortcuts' && <><KeyboardIcon className="w-5 h-5 text-slate-500" /> Keyboard shortcuts</>}
                             </h3>
+
+                            {activeModal === 'shortcuts' && (
+                                <div className="text-sm">
+                                    <table className="w-full text-left border-collapse">
+                                        <tbody>
+                                            {[
+                                                ['Ctrl / Cmd + S', 'Save'],
+                                                ['Ctrl / Cmd + F', 'Find in document'],
+                                                ['Ctrl / Cmd + Enter', 'Page break'],
+                                                ['Ctrl / Cmd + Alt + T', 'Track changes on / off'],
+                                                ['Ctrl / Cmd + Alt + M', 'Comment on the selection'],
+                                                ['Ctrl / Cmd + Alt + F', 'Insert footnote'],
+                                                ['F11', 'Focus mode'],
+                                                ['Enter / Shift + Enter in Find', 'Next / previous match'],
+                                            ].map(([keys, what]) => (
+                                                <tr key={keys} className="border-b border-slate-100 dark:border-zinc-800 last:border-0">
+                                                    <td className="py-1.5 pr-3 text-slate-700 dark:text-zinc-200">{what}</td>
+                                                    <td className="py-1.5 text-right"><kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-3xs font-mono">{keys}</kbd></td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                    <div className="flex justify-end mt-4">
+                                        <button onClick={() => setActiveModal(null)} className="px-4 py-2 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-200 font-medium rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Close</button>
+                                    </div>
+                                </div>
+                            )}
 
                             {activeModal === 'placeholder' && (
                                 <div className="space-y-4">
