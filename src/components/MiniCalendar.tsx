@@ -32,21 +32,33 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
         gridEndDate.setDate(gridEndDate.getDate() + 41);
 
         const expanded = expandRecurringEvents(events, gridStartDate, gridEndDate);
-        const map = new Map<string, { events: CalendarEvent[], types: CustomEventType[] }>();
+        const map = new Map<string, { events: CalendarEvent[], colors: string[] }>();
 
         expanded.forEach(event => {
             // ROUND 54 (unified dates): the event dots key to the LAGOS day of
             // the stored instant — the same day the main calendar and the
             // diaries show it on, on every device.
             const dateKey = lagosDayKeyOf(event.date);
-            const eventType = eventTypes.find(et => et.name === event.type);
             if (!map.has(dateKey)) {
-                map.set(dateKey, { events: [], types: [] });
+                map.set(dateKey, { events: [], colors: [] });
             }
             const dayData = map.get(dateKey)!;
             dayData.events.push(event);
-            if (eventType && !dayData.types.some(et => et.id === eventType.id)) {
-                dayData.types.push(eventType);
+            // DASHBOARD CAL FIX (2026-12-18): the dots now derive from the
+            // EVENTS with the same gray-fallback convention the full
+            // CalendarView day cell uses (getEventTypeColorClass(et?.color
+            // || 'gray')) — previously the dot layer only counted events
+            // whose `type` string exactly matched a row in the firm's
+            // eventTypes list, so an empty list, a renamed type, or a
+            // legacy writer's raw purpose ('Hearing' vs the seeded 'Court
+            // Hearing') silently stripped EVERY dot from days whose events
+            // still opened fine on click. Unmatched and seeded-hex colors
+            // resolve to the visible dim-500 token, identical to the main
+            // calendar — one dot vocabulary on both surfaces.
+            const matchedType = eventTypes.find(et => et.name === event.type);
+            const colorClass = getEventTypeColorClass(matchedType?.color || 'gray');
+            if (!dayData.colors.includes(colorClass)) {
+                dayData.colors.push(colorClass);
             }
         });
 
@@ -106,7 +118,7 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
 
                     const isCurrentMonth = date.getMonth() === currentDate.getMonth();
                     const isToday = date.toDateString() === today.toDateString();
-                    const dayEventTypes = eventsByDay.get(dateKey)?.types || [];
+                    const dayColors = eventsByDay.get(dateKey)?.colors || [];
 
                     return (
                         <div key={dateKey} className="py-0.5 flex justify-center items-center h-full">
@@ -117,12 +129,12 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
                                 ${isToday ? 'bg-primary-600 text-white font-bold hover:bg-primary-700' : ''}`}
                             >
                                 <span>{date.getDate()}</span>
-                                {isCurrentMonth && dayEventTypes.length > 0 && (
+                                {isCurrentMonth && dayColors.length > 0 && (
                                     <div className="flex -space-x-1 absolute bottom-1">
-                                        {dayEventTypes.slice(0, 4).map((et, i) => (
+                                        {dayColors.slice(0, 4).map((colorClass, i) => (
                                             <div
-                                                key={et.id}
-                                                className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-white dark:border-zinc-800 shadow-sm ${getEventTypeColorClass(et.color)}`}
+                                                key={`${dateKey}-${colorClass}-${i}`}
+                                                className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-white dark:border-zinc-800 shadow-sm ${colorClass}`}
                                                 style={{ zIndex: 4 - i }}
                                             ></div>
                                         ))}

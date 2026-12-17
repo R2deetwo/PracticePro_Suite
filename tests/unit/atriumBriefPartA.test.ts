@@ -68,6 +68,23 @@ describe('Brief §3 — the Calendar uses the dashboard card convention', () => 
         expect(mini).toContain("setView('month')");
         expect(mini).toContain('border-b border-slate-100 dark:border-zinc-700/50');
     });
+
+    it('event dots derive from EVENTS with the CalendarView gray-fallback — never gated on a matched eventTypes row', () => {
+        // DASHBOARD CAL FIX (2026-12-18): the dot layer previously required
+        // event.type to EXACTLY match a firm eventTypes row, so an empty
+        // list, a renamed type, or a legacy raw purpose ('Hearing' vs the
+        // seeded 'Court Hearing') silently stripped every dot while the day
+        // view still opened fine on click. The mini calendar now uses the
+        // SAME derivation as the full CalendarView day cell
+        // (getEventTypeColorClass(et?.color || 'gray')) — one dot vocabulary
+        // on both surfaces, dots visible whenever events exist.
+        expect(mini).toContain("getEventTypeColorClass(matchedType?.color || 'gray')");
+        expect(mini).toContain("?.colors || []");
+        expect(mini).not.toContain('dayEventTypes');
+        // the old gate pushed into `types` ONLY on a match — the absence of a
+        // types-shaped map is the fix's contract
+        expect(mini).not.toContain('types: CustomEventType[]');
+    });
 });
 
 describe('Brief §4 — the New Property form cannot trap scroll on mobile', () => {
