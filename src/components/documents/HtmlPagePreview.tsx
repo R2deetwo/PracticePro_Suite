@@ -30,6 +30,10 @@ export interface HtmlPagePreviewProps {
     isFullScreen?: boolean;
     onRequestFullScreen?: () => void;
     onRequestClose?: () => void;
+    /** Bare = the page area only: no outer card/border and no title row —
+     *  the owning document header already shows the document name. The
+     *  tools strip (page nav, zoom, thumbnails, print, download) stays. */
+    bare?: boolean;
 }
 
 import { A4, PAGE_MARGIN, PAGE_TYPOGRAPHY } from '../../utils/pageFormat';
@@ -149,12 +153,15 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
     isFullScreen,
     onRequestFullScreen,
     onRequestClose,
+    bare = false,
 }) => {
     const pages = useMemo(() => paginate(html), [html]);
     const pageCount = pages.length;
     const [currentPage, setCurrentPage] = useState(0);
     const [viewMode, setViewMode] = useState<ViewMode>('fit');
-    const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-page' });
+    // fit-width is the workspace default: the A4 sheet uses the pane width
+    // instead of shrinking to the viewport height and leaving wide margins.
+    const [zoom, setZoom] = useState<ZoomState>({ mode: 'fit-width' });
     const [showThumbnails, setShowThumbnails] = useState(false);
     const [actualScale, setActualScale] = useState(1);
     // Collapsible viewer tools strip (design-token merge): controls hidden by
@@ -484,11 +491,16 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
     return (
         <div
             ref={containerRef}
+            data-document-viewer-root
             tabIndex={0}
-            className={`flex flex-col h-full w-full overflow-hidden outline-none rounded-lg border ${
-                isDark
-                    ? 'bg-zinc-950 border-zinc-800'
-                    : 'bg-slate-200 dark:bg-zinc-900/50 border-slate-200 dark:border-zinc-800'
+            className={`flex flex-col h-full w-full overflow-hidden outline-none ${
+                bare
+                    ? (isDark ? 'bg-zinc-950' : 'bg-slate-100/80 dark:bg-black/30')
+                    : `rounded-lg border ${
+                        isDark
+                            ? 'bg-zinc-950 border-zinc-800'
+                            : 'bg-slate-200 dark:bg-zinc-900/50 border-slate-200 dark:border-zinc-800'
+                      }`
             }`}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
@@ -507,16 +519,23 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                 onto the row below — nothing overflows the right edge
                 (the zoom-out button used to be clipped off-screen). */}
             <div
-                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 border-b flex-shrink-0 ${
-                    isDark
-                        ? 'bg-zinc-900 border-zinc-800'
-                        : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
+                className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 flex-shrink-0 ${
+                    bare
+                        ? 'py-1.5 border-b border-slate-200/70 dark:border-zinc-800/80'
+                        : `py-2 border-b ${
+                            isDark
+                                ? 'bg-zinc-900 border-zinc-800'
+                                : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700'
+                          }`
                 }`}
             >
                 {/* Left: file info ONLY — no close button here anymore
                     (2026-12-01 immersive-bar cleanup): the × lives in the
                     tools strip beside Print. Full row on phones so the
-                    title can never be crushed to one character per line. */}
+                    title can never be crushed to one character per line.
+                    In bare mode the document header already names the file,
+                    so this whole block is dropped (no duplicate title). */}
+                {!bare && (
                 <div className="flex items-center gap-2 min-w-0 basis-full sm:basis-auto sm:flex-1">
                     <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center">
                         <svg className="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -532,6 +551,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         </p>
                     </div>
                 </div>
+                )}
 
                 {/* Right: right-aligned page indicator + Tools toggle pill
                     + a PROMINENT Close/Exit (owner polish round 2026-12-16 —
@@ -555,7 +575,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         Tools
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
                     </button>
-                    {onRequestClose && (
+                    {onRequestClose && !bare && (
                         <button
                             onClick={onRequestClose}
                             className="h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors flex-shrink-0"
@@ -723,8 +743,8 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                         <button
                             onClick={onRequestFullScreen}
                             className="w-7 h-7 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition-colors flex items-center justify-center"
-                            title="Immersive Mode"
-                            aria-label="Open Immersive Mode"
+                            title="Expanded view"
+                            aria-label="Open expanded view"
                         >
                             <Maximize2 className="w-4 h-4" />
                         </button>
@@ -849,7 +869,10 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             {/* MOBILE AUDIT (2026-11-28): keyboard chords (Ctrl +/-, ESC…)
             are desktop vocabulary that overflowed and collided with the
             floating ALOA FAB on phones — touch devices get the two
-            gestures that actually exist there. */}
+            gestures that actually exist there. In bare mode the shortcut
+            reference lives in the document header's help menu, so the
+            permanent bar is dropped. */}
+            {!bare && (
             <div
                 className={`flex-shrink-0 px-4 py-1.5 border-t text-center ${
                     isDark
@@ -862,6 +885,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     <span className="hidden md:inline">← → navigate • Ctrl +/− zoom • {isFullScreen ? 'Ctrl/Cmd+F find • continuous for all pages • ' : ''}Ctrl 0 fit • F thumbnails • R reading • ESC exit</span>
                 </p>
             </div>
+            )}
         </div>
     );
 };

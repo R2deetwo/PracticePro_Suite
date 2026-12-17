@@ -125,12 +125,13 @@ export const clampMasterWidth = (
     containerW = 0,
     min = 300,
     max = 720,
+    detailFloor = 360,
 ): number => {
     const floor = containerW > 0 ? Math.min(min, containerW) : min;
     let upper = max;
     if (containerW > 0) {
         const pct = Math.floor(containerW * 0.6);
-        const room = Math.max(floor, containerW - 360);
+        const room = Math.max(floor, containerW - detailFloor);
         upper = Math.min(max, pct, room, containerW);
     }
     if (upper < floor) upper = floor;
@@ -181,6 +182,10 @@ interface SplitMasterDetailProps {
     maxMaster?: number;
     /** Starting width and the Enter/double-click reset target. Default 400. */
     defaultMaster?: number;
+    /** Minimum width the detail pane keeps while resizing (px). Default 360;
+     *  document-heavy views pass a larger floor so the preview never starves
+     *  when the list pane is dragged wide. */
+    detailFloor?: number;
     /** Round 47: mount the collapse/focus-preview controls INSIDE the
      * sidebar header's own flex row (via <SplitCollapseControls />) instead
      * of the floating absolute top-right block that overlapped the view's
@@ -200,6 +205,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     minMaster = 300,
     maxMaster = 720,
     defaultMaster = 400,
+    detailFloor = 360,
     collapseControlsInline = false,
 }) => {
     const effectiveKey = resizable ? (storageKey || 'default') : undefined;
@@ -237,10 +243,10 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     useEffect(() => {
         if (!resizable || containerW <= 0) return;
         setMasterW((w) => {
-            const c = clampMasterWidth(w, containerW, minMaster, maxMaster);
+            const c = clampMasterWidth(w, containerW, minMaster, maxMaster, detailFloor);
             return Math.abs(c - w) < 1 ? w : c;
         });
-    }, [containerW, resizable, minMaster, maxMaster]);
+    }, [containerW, resizable, minMaster, maxMaster, detailFloor]);
 
     // Cancel any in-flight drag frame on unmount.
     useEffect(() => () => {
@@ -248,7 +254,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     }, []);
 
     const commitWidth = (next: number, persist: boolean) => {
-        const clamped = clampMasterWidth(next, containerW, minMaster, maxMaster);
+        const clamped = clampMasterWidth(next, containerW, minMaster, maxMaster, detailFloor);
         setMasterW(clamped);
         if (persist && effectiveKey) storeMasterWidth(effectiveKey, clamped);
     };
@@ -275,7 +281,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
         const drag = dragRef.current;
         if (!drag) return;
         const next = Math.round(clampMasterWidth(
-            drag.startW + (e.clientX - drag.startX), containerW, minMaster, maxMaster));
+            drag.startW + (e.clientX - drag.startX), containerW, minMaster, maxMaster, detailFloor));
         pendingWRef.current = next;
         if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
         rafRef.current = requestAnimationFrame(() => {
@@ -300,13 +306,13 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
         const step = e.shiftKey ? 64 : 16;
         let next: number | null = null;
         if (e.key === 'ArrowLeft') {
-            next = clampMasterWidth(masterW - step, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(masterW - step, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'ArrowRight') {
-            next = clampMasterWidth(masterW + step, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(masterW + step, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'Home') {
-            next = clampMasterWidth(minMaster, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(minMaster, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'End') {
-            next = clampMasterWidth(maxMaster, containerW, minMaster, maxMaster);
+            next = clampMasterWidth(maxMaster, containerW, minMaster, maxMaster, detailFloor);
         } else if (e.key === 'Enter') {
             e.preventDefault();
             resetToDefault();
