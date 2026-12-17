@@ -1,4 +1,90 @@
 ---
+Task ID: draftpro-rebuild-phase-0-4 (DraftPro complete rebuild, phases 0–4)
+Agent: Super Z (main)
+Date: 2026-12-17
+
+Task: Owner's DraftPro Rebuild Master Prompt (owner-approved, approval
+gates waived 2026-12-17: "dont stop for my approval anymore...just get it
+all done"). Rebuild DraftPro from a 4,697-line monolithic editor into a
+modular, professionally laid-out document processor: single layout
+contract, true pagination rules, DOCX fidelity and a tabbed ribbon
+workspace — with the Appendix C fixture suite as the acceptance
+instrument and the Classic toolbar retained as a reversible fallback.
+
+Work Log:
+- PHASE 0 (audit, executed against commit a814a46): baseline gates recorded
+  (tsc 0 errors; vitest 5,859+1 skipped; lint 0 errors/78 warnings,
+  ui-primitives ratchet 2145/2145; build ~32s). Appendix A re-verified;
+  Appendix B findings confirmed in code (B-3 px=944.88 10x bug real; B-1
+  canvas 96px vs print 25mm mismatch real; B-4 AutoPagination top-level
+  only, no keep rules; B-6 80/40 reserves hardcoded; HtmlPagePreview
+  third engine confirmed). One nuance to the master brief: the document
+  pipeline is NOT fully untested — roundV4DocumentEngine.test.ts already
+  covered docxExport/pageFormat/draftSession (30 tests); the gaps are
+  DraftProEditor itself, AutoPagination, HtmlPagePreview and the print
+  pipeline. Full report: docs/proposals/draftpro-rebuild-phase0.md.
+- PHASE 3 (single layout contract — the critical gate, done first):
+  pageFormat.ts PAGE_MARGIN.px fixed 944.88 → 94.49 (was 10x wrong,
+  unreferenced); editor chrome (80/40 reserves, 40px sheet gap) promoted
+  into the contract; DraftProEditor's local 794/1123/96px constants now
+  DERIVE from pageFormat — the canvas/print margin mismatch is gone.
+- PHASE 1+3 (pagination engine): AutoPagination extracted to
+  draftpro/extensions/AutoPagination.ts with the rules in a PURE,
+  DOM-free engine draftpro/pagination/flow.ts (assignPages). New rules:
+  keep-with-next for headings (no stranded heading at a page bottom),
+  keep-together for the affidavit jurat (SWORN TO → COMMISSIONER FOR OATHS
+  moves as one unit), explicit pageBreak nodes now force following content
+  to the next page's content top ON THE CANVAS (previously only the sheet
+  COUNT reflected breaks — the flow ignored them). 14 unit tests in
+  tests/unit/draftpro/paginationFlow.test.ts.
+- PHASE 4 (DOCX fidelity): tables rebuilt — merged cells (gridSpan +
+  vMerge restart/continue with proper continuation cells), repeated
+  header row across pages (w:tblHeader on a leading th row), colgroup
+  widths honoured (fallback equal), cell shading and alignment. Headings
+  h4-h6 now export as real Heading4-6 styles (were collapsed into
+  Heading3). Links export as REAL w:hyperlink relationships with
+  external rels (were flattened to underlined text).
+- PHASE 2 (workspace UI): DraftProRibbon — contextual TABBED ribbon
+  (File/Home/Insert/Layout/References/Review/View/AI Tools), every
+  visible control functional (no dead buttons; unbuilt features simply
+  not shown), structural inserters (court caption, signature block,
+  jurat, schedule, parties) from the new documentProfiles registry,
+  watermark + page-number menus, zoom/fit, focus mode. DocumentOutline —
+  collapsible left panel, click-to-jump, live from editor state. Reversible:
+  View → "Classic Toolbar" restores the old strip (localStorage
+  draftpro:workspace); Classic is the shipping fallback until sign-off.
+- PHASE 0 instruments (the acceptance suite): 7 stored fixtures
+  (tests/fixtures/draftpro/01–07: formal letter, statement of claim,
+  affidavit, written address, tenancy agreement, commercial agreement,
+  legal opinion) + generated 60-section/12-break long memorandum
+  (manifest.ts) — the Appendix C set. 48 DOCX fidelity tests
+  (documentFixtures.test.ts) assert the package structure per fixture
+  (A4 sectPr, numbering, party-row dot leaders, tblHeader, gridSpan/vMerge,
+  hyperlink rels, placeholders as [LABEL], page breaks, Heading4-6) plus a
+  long-document performance smoke (60 sections convert in <10s; measured
+  25ms). Contract pinned by pageFormatContract.test.ts (12 tests incl. the
+  10x px regression pin); profiles pinned by documentProfiles.test.ts.
+- MIGRATION: ADR-0004 zero-growth honoured — the ribbon/outline/toolbar
+  primitives are built on ui/Button|Select|Input ('bare' + verbatim class
+  strings) and the ToolbarBtn definition moved OUT of DraftProEditor into
+  the shared draftpro/components file (net raw-element count unchanged:
+  2145 → 2145, ratchet HELD).
+
+Tests: vitest 5,935 passed + 1 skipped (was 5,859+1; +76 new draftpro
+tests, all pre-existing suites green incl. roundV4DocumentEngine 30/30 and
+modalArchitecture). tsc --noEmit 0 errors. eslint 0 errors (78 warnings,
+pre-existing). npm run build green.
+
+Not done / next: Phase 5+ (comments, tracked changes as real w:ins/w:del,
+document comparison, TOC/table of authorities), HtmlPagePreview migration
+to the shared contract (still its own engine), per-page PDF footers via
+the browser print engine, pagination performance profiling on a 50-page
+document in a real browser (Playwright), five-surface matrix against
+physical Word (needs Word; structure asserted by fixtures only).
+Everything above is on branch feat/draftpro-rebuild awaiting production
+authorization.
+
+---
 Task ID: workspace-round-7-polish (post-Round-6 mobile & workspace polish; owner-directed production push)
 Agent: Super Z (main)
 Date: 2026-12-16

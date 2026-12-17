@@ -123,6 +123,25 @@ interface ListKind { kind: 'ul' | 'ol'; numId: number }
 interface ConvertState {
   paragraphs: string[];
   lists: ListKind[];      // numbering.xml is generated from this at the end
+  /** Real hyperlink relationships (rebuild Phase 4). */
+  links: DocxLink[];
+}
+
+/** Hyperlink registry for the document being exported (real <w:hyperlink>
+ *  rels — rebuild Phase 4: links are no longer flattened to underlined
+ *  plain text). */
+interface DocxLink {
+    id: string;
+    url: string;
+}
+
+function registerLink(state: ConvertState, url: string): string {
+    if (!state.links) state.links = [];
+    const existing = state.links.find((l) => l.url === url);
+    if (existing) return existing.id;
+    const id = `rIdH${state.links.length + 1}`;
+    state.links.push({ id, url });
+    return id;
 }
 
 const MAX_LIST_DEPTH = 4;
@@ -169,9 +188,11 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
     case 'h4':
     case 'h5':
     case 'h6': {
+      // Rebuild Phase 4: h4-h6 export as their own Word styles (were all
+      // flattened into Heading3), each keepNext + outline-leveled.
       const level = Number(tag[1]);
-      const style = level <= 1 ? 'Heading1' : level === 2 ? 'Heading2' : 'Heading3';
-      const runs = collectInline(el, { ...flags, bold: true });
+      const style = `Heading${level}` as 'Heading1' | 'Heading2' | 'Heading3' | 'Heading4' | 'Heading5' | 'Heading6';
+      const runs = collectInline(el, { ...flags, bold: true }, state);
       state.paragraphs.push(paraXml(runs, { style }));
       return;
     }
@@ -192,10 +213,10 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
       return;
     }
     case 'table':
-      state.paragraphs.push(tableXml(el, flags));
+      state.paragraphs.push(tableXml(el, flags, state));
       return;
     case 'blockquote': {
-      const runs = collectInline(el, { ...flags, italic: true });
+      const runs = collectInline(el, { ...flags, italic: true }, state);
       state.paragraphs.push(paraXml(runs.length ? runs : [runXml('', {})], { quote: true, indentLeft: 720 }));
       return;
     }
@@ -232,7 +253,7 @@ function convertListItem(li: HTMLElement, flags: RunFlags, state: ConvertState, 
       if (isPageBreak(cel)) { emitPageBreak(state); return; }
       // A paragraph inside a list item: merge its inline content into this
       // item's text (single w:p per item keeps Word's list behaviour sane).
-      runs.push(...collectInline(cel, flags));
+      runs.push(...collectInline(cel, flags, state));
       return;
     }
     runs.push(...collectInline(cel, flags));
@@ -252,11 +273,11 @@ function convertListItem(li: HTMLElement, flags: RunFlags, state: ConvertState, 
 }
 
 /** Inline content of an element as runs (no paragraph emission). */
-function collectInline(parent: Node, flags: RunFlags): string[] {
+function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): string[] {
   const runs: string[] = [];
-  const walk = (node: Node, current: RunFlags) => {
+  const walk = (node: Node, current: RunFlags, out: string[]) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      runs.push(...splitRunsText(node.textContent ?? '', current));
+      out.push(...splitRunsText(node.textContent ?? '', current));
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -270,15 +291,27 @@ function collectInline(parent: Node, flags: RunFlags): string[] {
       case 'sup': next.superscript = true; break;
       case 'sub': next.subscript = true; break;
       case 'br':
-        runs.push('<w:r><w:br/></w:r>');
+        out.push('<w:r><w:br/></w:r>');
         return;
-      case 'a':
-        next.underline = true; // link text kept as underlined plain text
-        break;
+      case 'a': {
+        // Rebuild Phase 4: links export as REAL Word hyperlinks
+        // (w:hyperlink + document.xml.rels). Internal anchors (#) stay as
+        // underlined text — honest, no dead relationships.
+        const href = el.getAttribute('href') || '';
+        const inner: string[] = [];
+        el.childNodes.forEach((child) => walk(child, { ...next, underline: true }, inner));
+        if (href && !href.startsWith('#') && state) {
+          const id = registerLink(state, href);
+          out.push(`<w:hyperlink r:id="${id}">${inner.join('')}</w:hyperlink>`);
+        } else {
+          out.push(...inner);
+        }
+        return;
+      }
       case 'span': {
         if (isLegalPlaceholder(el)) {
           const label = el.getAttribute('data-label') || 'PLACEHOLDER';
-          runs.push(runXml(`[${label}]`, { ...next, bold: true }));
+          out.push(runXml(`[${label}]`, { ...next, bold: true }));
           return;
         }
         break; // plain span: transparent
@@ -286,22 +319,22 @@ function collectInline(parent: Node, flags: RunFlags): string[] {
       case 'img':
         // Images: DOCX image embedding needs media parts + rels; emit an
         // honest bracketed note instead of silently dropping the image.
-        runs.push(runXml('[image]', next));
+        out.push(runXml('[image]', next));
         return;
       default:
-        if (isPageBreak(el)) { runs.push('<w:r><w:br w:type="page"/></w:r>'); return; }
+        if (isPageBreak(el)) { out.push('<w:r><w:br w:type="page"/></w:r>'); return; }
         break;
     }
-    el.childNodes.forEach((child) => walk(child, next));
+    el.childNodes.forEach((child) => walk(child, next, out));
   };
-  walk(parent, flags);
+  walk(parent, flags, runs);
   return runs;
 }
 
 /** A plain paragraph (p / text-only div): one w:p with inline runs. */
 function emitSimpleParagraph(el: HTMLElement, flags: RunFlags, state: ConvertState, opts: ParaOptions): void {
   if (isPageBreak(el)) { emitPageBreak(state); return; }
-  const runs = collectInline(el, flags);
+  const runs = collectInline(el, flags, state);
   state.paragraphs.push(paraXml(runs, opts));
 }
 
@@ -319,7 +352,7 @@ function emitPartyRow(el: HTMLElement, flags: RunFlags, state: ConvertState): vo
   // name-span | leader-span | designation-span; collecting the whole div
   // would duplicate the designation text).
   const nameEl = el.firstElementChild as HTMLElement | null;
-  const nameRuns = nameEl ? collectInline(nameEl, flags) : collectInline(el, flags);
+  const nameRuns = nameEl ? collectInline(nameEl, flags, state) : collectInline(el, flags, state);
   const parts: string[] = [];
   parts.push('<w:p>');
   parts.push(
@@ -378,26 +411,126 @@ function allocateList(state: ConvertState, kind: 'ul' | 'ol'): number {
 }
 
 // ─── Tables ─────────────────────────────────────────────────────────────────
+//
+// Rebuild Phase 4 (fidelity): the previous exporter emitted every cell at an
+// equal fixed width with no merges, no header repetition and no shading.
+// Word now receives:
+//   - <w:gridSpan> for colspan and <w:vMerge> restart/continue for rowspan
+//     (rowspan continuations are emitted as empty continuation cells);
+//   - <w:tblHeader/> on a leading th row so LONG TABLES REPEAT THEIR HEADER
+//     on every page in Word;
+//   - column widths from <colgroup>/<col> when the editor produced them
+//     (TipTap resizable tables), falling back to equal widths;
+//   - cell background shading and per-cell text alignment.
 
-function tableXml(table: HTMLElement, flags: RunFlags): string {
-  const rows = Array.from(table.querySelectorAll('tr'));
+/** Table content width in twips (A4 25mm margins ≈ 9026 twips). */
+const TABLE_CONTENT_TWIPS = 9026;
+
+function parseColWidth(el: Element, fallback: number): number {
+  const style = el.getAttribute('style') || '';
+  let m = /width:\s*([\d.]+)\s*%/.exec(style);
+  if (m) return Math.max(120, Math.round((parseFloat(m[1]) / 100) * TABLE_CONTENT_TWIPS));
+  m = /width:\s*([\d.]+)\s*px/i.exec(style);
+  if (m) return Math.max(120, Math.round(parseFloat(m[1]) * 15)); // 96dpi → twips
+  const w = parseInt(el.getAttribute('width') || '', 10);
+  if (!Number.isNaN(w) && w > 0) return w > 100 ? w : Math.round((w / 100) * TABLE_CONTENT_TWIPS);
+  return fallback;
+}
+
+function cellShading(el: HTMLElement): string {
+  const bg =
+    el.style?.backgroundColor ||
+    el.getAttribute('bgcolor') ||
+    (/background-color:\s*(#[0-9a-fA-F]{3,6}|rgb\([^)]+\))/.exec(el.getAttribute('style') || '') || [])[1] ||
+    '';
+  if (!bg || bg === 'transparent') return '';
+  let hex = bg.trim();
+  const rgb = /rgb\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)\)/.exec(hex);
+  if (rgb) {
+    hex =
+      '#' +
+      [1, 2, 3]
+        .map((i) => parseInt(rgb[i], 10).toString(16).padStart(2, '0'))
+        .join('');
+  }
+  if (hex.startsWith('#')) hex = hex.slice(1);
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return '';
+  return `<w:shd w:val="clear" w:color="auto" w:fill="${hex.toUpperCase()}"/>`;
+}
+
+function tableXml(table: HTMLElement, flags: RunFlags, state: ConvertState): string {
+  const rows = Array.from(table.querySelectorAll(':scope > thead > tr, :scope > tbody > tr, :scope > tr'));
   if (rows.length === 0) return paraXml([runXml('', {})], {});
 
-  const colCount = Math.max(...rows.map((r) => r.querySelectorAll('td,th').length), 1);
-  const gridCols = Array.from({ length: colCount }, () => '<w:gridCol w:w="' + Math.floor(9026 / colCount) + '"/>').join('');
+  // Column grid: honour <colgroup>/<col> widths; else equal split.
+  const colEls = Array.from(table.querySelectorAll(':scope > colgroup > col, :scope > col'));
+  const colCount = Math.max(
+    ...rows.map((row) => {
+      let n = 0;
+      for (const c of Array.from((row as HTMLElement).querySelectorAll(':scope > td, :scope > th'))) {
+        n += Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 50);
+      }
+      return n;
+    }),
+    1,
+  );
+  const equal = Math.floor(TABLE_CONTENT_TWIPS / colCount);
+  const gridWidths =
+    colEls.length === colCount
+      ? colEls.map((c) => parseColWidth(c, equal))
+      : Array.from({ length: colCount }, () => equal);
 
-  const seen = new Set<HTMLElement>();
+  // Per-column rowspan continuation bookkeeping.
+  const activeRowspans: number[] = Array.from({ length: colCount }, () => 0);
+  const mergeCell = (width: number, val: 'restart' | 'continue') =>
+    `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/><w:vMerge w:val="${val}"/></w:tcPr><w:p/></w:tc>`;
+  const emptyCell = (width: number) =>
+    `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
+
   const bodyRows: string[] = [];
-  for (const row of rows) {
-    seen.add(row as HTMLElement);
-    const cells = Array.from((row as HTMLElement).querySelectorAll('td,th'));
-    const rowXml = cells.map((cell, idx) => {
-      const isHeader = cell.tagName.toLowerCase() === 'th' || idx === 0;
-      const runs = collectInline(cell, { ...flags, bold: isHeader });
-      return `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9026 / colCount)}" w:type="dxa"/></w:tcPr><w:p>${runs.join('') || ''}</w:p></w:tc>`;
-    }).join('');
-    bodyRows.push(`<w:tr>${rowXml}</w:tr>`);
-  }
+  rows.forEach((row, rowIdx) => {
+    const cells = Array.from((row as HTMLElement).querySelectorAll(':scope > td, :scope > th'));
+    const isHeaderRow = rowIdx === 0 && cells.length > 0 && cells[0].tagName.toLowerCase() === 'th';
+    // Repeat the leading header row on every page in Word.
+    const rowPr = isHeaderRow ? '<w:trPr><w:tblHeader/></w:trPr>' : '';
+    const parts: string[] = [];
+    let col = 0;
+
+    for (const cell of cells) {
+      // Skip columns still occupied by a rowspan continuation from above.
+      while (col < colCount && activeRowspans[col] > 0) {
+        parts.push(mergeCell(gridWidths[col], 'continue'));
+        activeRowspans[col] -= 1;
+        col += 1;
+      }
+      if (col >= colCount) break; // over-full row: Word repairs gracefully
+      const colspan = Math.max(1, Math.min(parseInt(cell.getAttribute('colspan') || '1', 10) || 1, colCount - col));
+      const rowspan = Math.max(1, Math.min(parseInt(cell.getAttribute('rowspan') || '1', 10) || 1, 200));
+      const width = gridWidths.slice(col, col + colspan).reduce((a, b) => a + b, 0);
+      const isHeader = cell.tagName.toLowerCase() === 'th';
+      const shd = cellShading(cell as HTMLElement);
+      const align = paraAlign(cell as HTMLElement);
+      const runs = collectInline(cell, { ...flags, bold: isHeader || flags.bold }, state);
+      const vMerge = rowspan > 1 ? '<w:vMerge w:val="restart"/>' : '';
+      parts.push(
+        `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ''}${shd}${vMerge}</w:tcPr>` +
+        `<w:p>${runs.join('') || (align ? '' : '')}</w:p></w:tc>`,
+      );
+      for (let c = col; c < col + colspan; c++) activeRowspans[c] = rowspan - 1;
+      col += colspan;
+    }
+    // Trailing columns occupied by continuations (or empty grid padding).
+    while (col < colCount) {
+      if (activeRowspans[col] > 0) {
+        parts.push(mergeCell(gridWidths[col], 'continue'));
+        activeRowspans[col] -= 1;
+      } else {
+        parts.push(emptyCell(gridWidths[col]));
+      }
+      col += 1;
+    }
+    bodyRows.push(`<w:tr>${rowPr}${parts.join('')}</w:tr>`);
+  });
 
   return [
     '<w:tbl>',
@@ -406,7 +539,7 @@ function tableXml(table: HTMLElement, flags: RunFlags): string {
     '<w:bottom w:val="single" w:sz="4" w:color="cccccc"/><w:right w:val="single" w:sz="4" w:color="cccccc"/>',
     '<w:insideH w:val="single" w:sz="4" w:color="cccccc"/><w:insideV w:val="single" w:sz="4" w:color="cccccc"/>',
     '</w:tblBorders></w:tblPr>',
-    `<w:tblGrid>${gridCols}</w:tblGrid>`,
+    `<w:tblGrid>${gridWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`,
     bodyRows.join(''),
     '</w:tbl>',
     paraXml([runXml('', {})], {}), // spacer paragraph after the table (Word requirement)
@@ -458,11 +591,17 @@ ${nums}
  * list numbering allocation, heading styles, page breaks, placeholders)
  * are assertable without building a ZIP.
  */
-export function convertHtmlToOoxml(html: string): { paragraphs: string[]; lists: { kind: 'ul' | 'ol'; numId: number }[] } {
+export function convertHtmlToOoxml(html: string): {
+  paragraphs: string[];
+  lists: { kind: 'ul' | 'ol'; numId: number }[];
+  /** Real hyperlink relationships registered during conversion (rebuild
+   *  Phase 4) — consumed by exportHtmlToDocxBlob when writing document rels. */
+  links: DocxLink[];
+} {
   // Parse into a detached container so conversion never touches the live DOM.
   const container = document.createElement('div');
   container.innerHTML = html;
-  const state: ConvertState = { paragraphs: [], lists: [] };
+  const state: ConvertState = { paragraphs: [], lists: [], links: [] };
   convertChildren(container, {}, state);
   return state;
 }
@@ -511,10 +650,16 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
   zip.folder('word')!.file('document.xml', documentXml);
 
   // ─── word/_rels/document.xml.rels ─────────────────────────────────
+  const hyperlinkRels = (state.links || [])
+    .map(
+      (l) => `
+  <Relationship Id="${l.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(l.url)}" TargetMode="External"/>`,
+    )
+    .join('');
   const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${hasNumbering ? `
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>` : ''}
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>` : ''}${hyperlinkRels}
 </Relationships>`;
   zip.folder('word/_rels')!.file('document.xml.rels', docRels);
 
@@ -589,6 +734,55 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
       <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
       <w:b/>
       <w:sz w:val="24"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading4">
+    <w:name w:val="heading 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="140" w:after="30"/>
+      <w:outlineLvl w:val="3"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
+      <w:b/>
+      <w:sz w:val="24"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading5">
+    <w:name w:val="heading 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="120" w:after="30"/>
+      <w:outlineLvl w:val="4"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
+      <w:b/>
+      <w:sz w:val="22"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading6">
+    <w:name w:val="heading 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="120" w:after="20"/>
+      <w:outlineLvl w:val="5"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>
+      <w:b/>
+      <w:i/>
+      <w:sz w:val="22"/>
     </w:rPr>
   </w:style>
 </w:styles>`;

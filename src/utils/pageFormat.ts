@@ -35,14 +35,28 @@ export const PAGE_MARGIN = {
     mm: 25,
     /** 25mm in twips (25 / 25.4 * 1440, rounded) */
     twips: 1417,
-    /** 25mm in CSS px at 96dpi (25 / 25.4 * 96) */
-    px: 944.88,
+    /** 25mm in CSS px at 96dpi (25 / 25.4 * 96 ≈ 94.49).
+     * Rebuild fix (was 944.88 — wrong by 10×; unreferenced latent trap,
+     * pinned by tests/unit/draftpro/pageFormatContract.test.ts). */
+    px: 94.49,
 } as const;
+
+// ─── Editor chrome contract (DraftPro canvas) ───────────────────────────────
+// The on-screen page-sheet chrome the EDITOR paints around the content.
+// Every surface that lays out a DraftPro page derives these from here —
+// previously they were hardcoded inside DraftProEditor.tsx.
+
+/** Space reserved below the top margin for the letterhead band. */
+export const PAGE_HEADER_RESERVE_PX = 80;
+/** Space reserved above the bottom margin for the page-number footer. */
+export const PAGE_FOOTER_RESERVE_PX = 40;
+/** Vertical gap between painted page sheets on the canvas. */
+export const PAGE_SHEET_GAP_PX = 40;
 
 /** A4 content box at 96 dpi with 25mm margins — the DraftPro canvas math. */
 export const A4_CONTENT_PX = {
     width: Math.round((A4.widthMm - 2 * PAGE_MARGIN.mm) / 25.4 * 96),   // ≈ 607
-    height: Math.round((A4.heightMm - 2 * PAGE_MARGIN.mm) / 25.4 * 96), // ≈ 933
+    height: Math.round((A4.heightMm - 2 * PAGE_MARGIN.mm) / 25.4 * 96), // ≈ 934 (247mm at 96dpi)
 } as const;
 
 /** Full A4 sheet in CSS px at 96 dpi (the editor page-sheet dimensions). */

@@ -63,7 +63,12 @@ import { FontSize } from './extensions/FontSize';
 import { LineHeight } from './extensions/LineHeight';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
-import { PAGE_CSS_PRINT } from '../../../utils/pageFormat';
+import { PAGE_CSS_PRINT, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
+import { AutoPagination } from '../draftpro/extensions/AutoPagination';
+import { FONTS, FONT_SIZES } from '../draftpro/constants';
+import { DraftProRibbon } from '../draftpro/components/DraftProRibbon';
+import { ToolbarGroup, ToolbarBtn } from '../draftpro/components/ToolbarPrimitives';
+import { DocumentOutline } from '../draftpro/components/DocumentOutline';
 import { letterheadToStaticHtml } from '../../../utils/letterhead';
 import { uploadBlobToConvex } from '../../../utils/convexUpload';
 import { useProduct, useSignerContext } from '../../../contexts/ProductContext';
@@ -144,13 +149,17 @@ const RedraftIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="
 
 
 
-// ─── A4 Page Dimensions at 96 dpi ────────────────────────────────────────────
-const PAGE_WIDTH_PX  = 794;   // 210 mm
-const PAGE_HEIGHT_PX = 1123;  // 297 mm
-const PAGE_MARGIN_PX = 96;    // ~25.4 mm (1 inch)
-const PAGE_GAP_PX    = 40;    // Gap between page sheets in the canvas
-const HEADER_HEIGHT_PX = 80;  // Space reserved for letterhead below top margin
-const FOOTER_HEIGHT_PX = 40;  // Space reserved for page number above bottom margin
+// ─── A4 Page Dimensions at 96 dpi — DERIVED from the shared layout contract
+// (utils/pageFormat.ts, V-DOC-11 + rebuild Phase 3). Never redefine page
+// geometry locally: canvas, print preview, PDF and DOCX all derive from the
+// same contract. The canvas margin is now the true 25 mm (≈94 px) instead
+// of the old 96 px (1 inch) — the canvas/print mismatch is gone. ───────────
+const PAGE_WIDTH_PX = A4_SHEET_PX.width;                    // 794  (210 mm)
+const PAGE_HEIGHT_PX = A4_SHEET_PX.height;                  // 1123 (297 mm)
+const PAGE_MARGIN_PX = Math.round(PAGE_MARGIN_CONTRACT.px); // 94   (25 mm @ 96 dpi)
+const PAGE_GAP_PX = PAGE_SHEET_GAP_PX;                      // 40   gap between sheets
+const HEADER_HEIGHT_PX = PAGE_HEADER_RESERVE_PX;             // 80   letterhead reserve
+const FOOTER_HEIGHT_PX = PAGE_FOOTER_RESERVE_PX;             // 40   page-number reserve
 // Usable body height per page (content area between header and footer)
 const USABLE_CONTENT_HEIGHT = PAGE_HEIGHT_PX - (PAGE_MARGIN_PX * 2) - HEADER_HEIGHT_PX - FOOTER_HEIGHT_PX;
 
@@ -166,15 +175,6 @@ const hasLetterheadContent = (config?: import('../../../types').HeaderConfigurat
         !!(config.firmName && typeof config.firmName.text === 'string' && config.firmName.text.trim() !== '') ||
         !!(config.address && typeof config.address.text === 'string' && config.address.text.trim() !== '')
     );
-
-const FONTS = [
-    { label: 'Times New Roman', value: "'Times New Roman', serif" },
-    { label: 'Arial', value: 'Arial, sans-serif' },
-    { label: 'Calibri', value: 'Calibri, sans-serif' },
-    { label: 'Georgia', value: 'Georgia, serif' },
-    { label: 'Courier New', value: "'Courier New', monospace" },
-    { label: 'Verdana', value: 'Verdana, sans-serif' },
-];
 
 // ─── Clipboard HTML Cleaner ──────────────────────────────────────────────────
 // Strips background colours, dark-mode artifacts, and DraftPro-specific
@@ -254,8 +254,6 @@ function cleanForClipboard(html: string): string {
     return doc.body.innerHTML;
 }
 
-const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36, 48, 72];
-
 const COLORS = [
     '#000000', '#374151', '#6B7280', '#D1D5DB', '#EF4444', '#F97316',
     '#F59E0B', '#10B981', '#3B82F6', '#6366F1', '#8B5CF6', '#EC4899'
@@ -265,248 +263,16 @@ const HIGHLIGHTS = [
     '#FEF08A', '#BBF7D0', '#BAE6FD', '#FBCFE8', '#FED7AA', '#E9D5FF', '#F1F5F9'
 ];
 
-// ─── Shared Components ────────────────────────────────────────────────────────
+// ─── Shared toolbar primitives ───────────────────────────────────────────────
+// ToolbarGroup/ToolbarBtn now live in draftpro/components/ToolbarPrimitives
+// (shared with the rebuilt tabbed ribbon) — imported below.
 
-// Ultra-slim toolbar with STRICT label baseline alignment.
-// Structure: [buttons area (flex-1, items-end)] + [fixed-height label row]
-// This ensures every group's label sits on the exact same horizontal line
-// regardless of how many buttons or rows the group has.
-const ToolbarGroup: React.FC<{ label?: string; children: React.ReactNode; className?: string; variant?: 'default' | 'ai' }> = ({ label, children, className = '', variant = 'default' }) => {
-    const variantClass = variant === 'ai'
-        ? 'bg-gradient-to-b from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/40 border-l border-blue-200/50 dark:border-blue-800/30'
-        : '';
-    const labelClass = variant === 'ai'
-        ? 'text-3xs uppercase font-bold text-blue-600 dark:text-blue-400 tracking-tight leading-none h-[11px] flex items-center justify-center pb-0.5'
-        : 'text-3xs uppercase font-bold text-slate-400 dark:text-zinc-500 tracking-tight leading-none h-[11px] flex items-center justify-center pb-0.5';
-    return (
-    <div className={`flex flex-col border-r border-slate-200 dark:border-zinc-800 px-1 last:border-r-0 ${variantClass} ${className}`}>
-        {/* Buttons area — items-end so all groups align at the bottom */}
-        <div className="flex items-end gap-0 py-0.5 flex-1 min-h-[24px]">
-            {children}
-        </div>
-        {/* Strict baseline label — fixed height, perfectly level across all groups */}
-        {label && (
-            <span className={labelClass}>
-                {label}
-            </span>
-        )}
-        {/* Spacer for groups without a label — keeps the baseline consistent */}
-        {!label && <span className="h-[11px] block" />}
-    </div>
-    );
-};
-
-const ToolbarBtn: React.FC<{
-    icon: any;
-    label?: string;
-    onClick: () => void;
-    active?: boolean;
-    disabled?: boolean;
-    size?: 'sm' | 'md' | 'lg';
-    className?: string;
-}> = ({ icon: Icon, label, onClick, active, disabled, size = 'md', className = '' }) => {
-    // Compact sizing — tight enough to fit all groups on one line.
-    // Still tappable (28px+ on desktop, 32px on mobile via p-2).
-    const sizeClasses = {
-        sm: 'p-1.5 sm:p-1',
-        md: 'p-1.5 sm:p-1',
-        lg: 'p-1.5 sm:p-1 flex-col gap-0 min-w-[30px] sm:min-w-[34px]'
-    };
-
-    return (
-        <button
-            type="button"
-            onMouseDown={e => { e.preventDefault(); onClick(); }}
-            disabled={disabled}
-            title={label}
-            className={`
-        flex items-center justify-center rounded transition-all
-        ${sizeClasses[size]}
-        ${active
-                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
-                    : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'}
-        ${disabled ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'}
-        ${className}
-      `}
-        >
-            <Icon className="w-3.5 h-3.5" />
-            {size === 'lg' && label && <span className="text-3xs font-medium leading-none">{label}</span>}
-        </button>
-    );
-};
-
-// ─── Auto Pagination Extension ───────────────────────────────────────────────
-// 2026-09-24 REWRITE (user report: "the text is overlapping — we should never
-// have a situation where text is overlapping like this; I have never seen it
-// happen in any other word processor").
-//
-// WHY THE OLD VERSION OVERLAPPED: it kept a hand-rolled running total of
-// block heights (`offsetHeight + marginBottom`) and ignored margin-TOP,
-// CSS margin collapse, and blocks taller than a page. Every drift error
-// accumulated silently until content bled across a sheet boundary straight
-// on top of the next page's text. A block taller than one usable page was
-// "jumped" to the next page top — where its own tail already was —
-// guaranteeing text-on-text overlap.
-//
-// THE NEW VERSION IS POSITION-BASED:
-//   1. Measure every top-level node's REAL layout box (offsetTop /
-//      offsetHeight — margins and collapse are already baked in by the
-//      browser, so there is nothing to hand-count).
-//   2. Recover each node's natural position by subtracting the jump margin
-//      it currently carries (known from the previous decoration set).
-//   3. Simulate pages sequentially in flow space: a node that would cross
-//      its page's usable bottom is pushed to the next page's content top —
-//      UNLESS (a) it is already the first node on its page, or (b) it is
-//      taller than a full usable page, in which case it can never fit on
-//      any page: it flows naturally across the boundary (a real word
-//      processor would split it) and the following node continues right
-//      after it — never stacked on top of it.
-//   4. Re-measure triggers: every document change, plus forced passes on
-//      zoom change, webfont load and window resize (see the
-//      forcePagination effects in the component) — stale decorations at
-//      stale metrics were a second overlap source.
-const AutoPagination = Extension.create({
-    name: 'autoPagination',
-
-    addProseMirrorPlugins() {
-        const pluginKey = new PluginKey('autoPagination');
-        const PAGE_STRIDE = PAGE_HEIGHT_PX + PAGE_GAP_PX;
-        const FIRST_CONTENT_TOP = PAGE_MARGIN_PX + HEADER_HEIGHT_PX;
-        const pageContentTop = (page: number) => page * PAGE_STRIDE + FIRST_CONTENT_TOP;
-        const pageUsableBottom = (page: number) => page * PAGE_STRIDE + PAGE_HEIGHT_PX - PAGE_MARGIN_PX - FOOTER_HEIGHT_PX;
-
-        const runPass = (view: any) => {
-            // 1. Current jump decorations → pos → applied margin, so each
-            // node's NATURAL (un-jumped) position can be recovered.
-            const currentSet = pluginKey.getState(view.state) as DecorationSet;
-            const appliedJump = new Map<number, number>();
-            for (const d of currentSet.find()) {
-                const style = (d as any).type?.attrs?.style || '';
-                const m = /margin-top:\s*([\d.]+)px/.exec(style);
-                if (m) appliedJump.set(d.from, parseFloat(m[1]));
-            }
-
-            // 2. Measure the real boxes of all top-level blocks.
-            const nodes: { pos: number; nodeSize: number; naturalTop: number; height: number }[] = [];
-            view.state.doc.forEach((node: any, offset: number) => {
-                const dom = view.nodeDOM(offset) as HTMLElement | null;
-                if (!dom) return;
-                const jump = appliedJump.get(offset) || 0;
-                nodes.push({
-                    pos: offset,
-                    nodeSize: node.nodeSize,
-                    naturalTop: dom.offsetTop - jump,
-                    height: dom.offsetHeight,
-                });
-            });
-
-            // 3. Simulate page assignment in flow space.
-            const decos: Decoration[] = [];
-            let prevSimBottom: number | null = null;
-            let prevNaturalBottom: number | null = null;
-            let lastPage = 0;
-
-            for (const n of nodes) {
-                // Natural gap to the previous node — margin collapse is
-                // already embedded in the measured positions.
-                const gap: number = prevNaturalBottom === null
-                    ? 0
-                    : Math.max(0, n.naturalTop - prevNaturalBottom);
-
-                let simTop: number = prevSimBottom === null
-                    ? Math.max(n.naturalTop, FIRST_CONTENT_TOP)
-                    : (prevSimBottom as number) + gap;
-
-                // Which page sheet does simTop land on? (Clamped forward —
-                // content never moves to an earlier page than its peers.)
-                let page = Math.max(lastPage, Math.floor((simTop - FIRST_CONTENT_TOP) / PAGE_STRIDE));
-                if (page < 0) page = 0;
-
-                const isAtPageContentTop = simTop <= pageContentTop(page) + 2; // first node on its page
-                const fitsInOnePage = n.height <= USABLE_CONTENT_HEIGHT + 1;
-                let jump = 0;
-                if (fitsInOnePage && !isAtPageContentTop && simTop + n.height > pageUsableBottom(page)) {
-                    page += 1;
-                    jump = Math.max(0, Math.round(pageContentTop(page) - simTop));
-                    simTop = pageContentTop(page);
-                }
-
-                if (jump > 0) {
-                    decos.push(
-                        Decoration.node(n.pos, n.pos + n.nodeSize, {
-                            style: `margin-top: ${jump}px !important;`,
-                            class: 'auto-paginated-node',
-                        })
-                    );
-                }
-
-                lastPage = Math.max(lastPage, page);
-                prevSimBottom = simTop + n.height;
-                prevNaturalBottom = n.naturalTop + n.height;
-            }
-
-            // 4. Only dispatch when something actually changed — otherwise
-            // this pass (fired on every doc update) would loop.
-            const currentArray = currentSet.find();
-            let isDifferent = decos.length !== currentArray.length;
-            if (!isDifferent) {
-                for (let i = 0; i < decos.length; i++) {
-                    const d1 = decos[i] as any;
-                    const d2 = currentArray[i] as any;
-                    if (d1.from !== d2.from || d1.to !== d2.to || d1.type.attrs.style !== d2.type.attrs.style) {
-                        isDifferent = true;
-                        break;
-                    }
-                }
-            }
-            if (isDifferent) {
-                view.dispatch(view.state.tr.setMeta(pluginKey, DecorationSet.create(view.state.doc, decos)));
-            }
-        };
-
-        return [
-            new Plugin({
-                key: pluginKey,
-                state: {
-                    init() {
-                        return DecorationSet.empty;
-                    },
-                    apply(tr, set) {
-                        const meta = tr.getMeta(pluginKey);
-                        if (meta) {
-                            return meta;
-                        }
-                        // TS-only shim: prosemirror-transform vendors a nested
-                        // prosemirror-model, so tr.doc's Node type is nominally
-                        // different from the top-level one DecorationSet.map
-                        // expects (runtime-identical shape).
-                        return set.map(tr.mapping, tr.doc as never);
-                    },
-                },
-                props: {
-                    decorations(state) {
-                        return pluginKey.getState(state);
-                    },
-                },
-                view() {
-                    return {
-                        update(view, prevState) {
-                            if (prevState.doc.eq(view.state.doc) && !view.state.tr.getMeta('forcePagination')) return;
-                            // rAF: measure after the DOM has actually laid
-                            // the new content out.
-                            requestAnimationFrame(() => {
-                                if (view.isDestroyed) return;
-                                try { runPass(view); } catch (e) {
-                                    console.warn('[AutoPagination] pass failed:', e);
-                                }
-                            });
-                        },
-                    };
-                },
-            }),
-        ];
-    },
-});
+// ─── Auto Pagination ────────────────────────────────────────────────────────
+// The pagination extension now lives in draftpro/extensions/AutoPagination.ts
+// (rebuild Phase 1 extraction) with its rules in the pure, testable
+// draftpro/pagination/flow.ts (Phase 3: keep-with-next for headings,
+// keep-together for the jurat, explicit page breaks respected on canvas).
+// All page geometry derives from utils/pageFormat.ts — no local constants.
 
 // ─── Main Editor Component ───────────────────────────────────────────────────
 
@@ -894,6 +660,21 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const [pageBreakCount, setPageBreakCount] = useState(0);
     const [zoom, setZoom] = useState(1);
     const [focusMode, setFocusMode] = useState(false);
+    // ─── Rebuilt workspace UI (rebuild Phase 2) ──────────────────────────
+    // The tabbed ribbon + outline are the NEW DraftPro workspace; the old
+    // single-strip toolbar stays one toggle away as "Classic Toolbar" for
+    // the whole rebuild (same reversibility rule as the Classic Workspace
+    // during the navigation redesign). Preference is persisted per user.
+    const [workspaceMode, setWorkspaceMode] = useState<'new' | 'classic'>(() => {
+        try {
+            return localStorage.getItem('draftpro:workspace') === 'classic' ? 'classic' : 'new';
+        } catch { return 'new'; }
+    });
+    const [outlineOpen, setOutlineOpen] = useState(false);
+    const setWorkspaceModePersisted = (mode: 'new' | 'classic') => {
+        setWorkspaceMode(mode);
+        try { localStorage.setItem('draftpro:workspace', mode); } catch { /* private mode */ }
+    };
     const [watermark, setWatermark] = useState<string | null>(null);
     const [showPrintPreview, setShowPrintPreview] = useState(false);
     // Page numbering configuration — gives the user control over whether
@@ -2889,7 +2670,50 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 File | Font | Paragraph | Insert | Tools | AI | Zoom
                 Each group is separated by a thin vertical divider for
                 better visual scannability. */}
-            {!focusMode && (
+            {!focusMode && workspaceMode === 'new' && (
+                <DraftProRibbon
+                    editor={editor}
+                    title={title || 'Untitled Document'}
+                    isSaved={isSaved}
+                    isDrafting={isDrafting}
+                    isSavingFile={isSavingFile}
+                    isProperty={isProperty}
+                    showAiPulse={showAiPulse}
+                    placeholderCount={placeholderCount}
+                    hasCitations={!!citations}
+                    hasBundle={!!bundle}
+                    watermark={watermark}
+                    setWatermark={setWatermark}
+                    pageNumberConfig={pageNumberConfig}
+                    setPageNumberConfig={setPageNumberConfig}
+                    zoom={zoom}
+                    setZoom={setZoom}
+                    setFocusMode={setFocusMode}
+                    outlineOpen={outlineOpen}
+                    setOutlineOpen={setOutlineOpen}
+                    onClassicMode={() => setWorkspaceModePersisted('classic')}
+                    actions={{
+                        newDoc: handleNewDocument,
+                        save: handleManualSave,
+                        print: handlePrint,
+                        preview: () => setShowPrintPreview(true),
+                        exportFile: (format) => { void saveAsFile(format); },
+                        redraft: () => { setRedraftContext(''); setActiveModal('redraft'); },
+                        autoFormat: () => setActiveModal('auto_format_rules'),
+                        fillPlaceholders: () => setActiveModal('fill_placeholders'),
+                        navigatePlaceholder: (dir) => focusNextPlaceholder(dir),
+                        insertCitationsToFooter: handleInsertCitationsToFooter,
+                        voiceEdit: () => void startVoiceEdit(),
+                        openHeaderDesigner: () => setIsHeaderDesignerOpen(true),
+                        openDraftModal: (modal, prefillInput) => {
+                            if (prefillInput !== undefined) setModalInput(prefillInput);
+                            setActiveModal(modal);
+                            if (modal === 'link') setTimeout(() => modalRef.current?.focus(), 50);
+                        },
+                    }}
+                />
+            )}
+            {!focusMode && workspaceMode === 'classic' && (
             <div className="flex-shrink-0 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 shadow-sm z-50">
                 {/* Ribbon — ONE LINE, compact. Uses overflow-x-auto as a
                     fallback for very narrow screens, but the compact
@@ -3284,6 +3108,10 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 The page is detached from the ribbon via pt-32 (128px) — a
                 generous gap that makes it clear the page is NOT glued to
                 the toolbar but floats independently in center stage. */}
+            <div className="flex flex-1 min-h-0">
+            {!focusMode && workspaceMode === 'new' && outlineOpen && (
+                <DocumentOutline editor={editor} onClose={() => setOutlineOpen(false)} />
+            )}
             <div
                 className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar"
                 style={{ background: '#e2e8f0' }}
@@ -3463,6 +3291,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         </div>
                     </div>
                 </div>
+            </div>
             </div>
 
             {/* ── Bottom Status Bar ──────────────────────────────────────────
