@@ -77,7 +77,10 @@ const ANIMATE_PULSE_RE = /\banimate-pulse\b/g;
 // +1 2026-12-16 for the Practice Notes dictation "Listening…" live dot —
 // a recording attention state (voice capture in flight), same class as
 // the Vox session-capture recording mic, not a loading placeholder.
-const ANIMATE_PULSE_BASELINE = 87;
+// 2026-12-17 (ALOA Phase R): +1 for the Phase R "generating / loading
+// conversation" attention bars (AloaChat) — semantic in-flight-turn states,
+// same class as the recording mic; the promised dated comment.
+const ANIMATE_PULSE_BASELINE = 88;
 const ANIMATE_PULSE_EXEMPT = /src[\\/]components[\\/]ui[\\/]Skeleton\.tsx$/;
 
 /** Recursively collect .tsx/.ts files under a directory. */

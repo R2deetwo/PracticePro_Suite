@@ -8736,7 +8736,17 @@ export const getAloaConversations = query({
 });
 
 export const getAloaMessages = query({
-  args: { conversationId: v.string(), sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: {
+    conversationId: v.string(),
+    // PHASE A residual (audit §12 render-loop mitigation): the reactive
+    // history read is now paginated — the newest `limit` rows (default 80,
+    // clamped 20–500) instead of always-500. The UI raises the limit via
+    // "Load earlier messages"; the merge is id-keyed, so a capped window
+    // never corrupts in-flight optimistic rows.
+    limit: v.optional(v.number()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     // V1-A (SEC-4): conversation ownership AND firm membership, both
     // verified against the session caller. Previously ANY caller could
@@ -8760,11 +8770,13 @@ export const getAloaMessages = query({
       console.error(`[SECURITY] getAloaMessages: conversation ${args.conversationId} is not the caller's — rejected`);
       return [];
     }
-    return await ctx.db
+    const limit = Math.max(20, Math.min(500, Math.round(args.limit ?? 80)));
+    const newestFirst = await ctx.db
       .query("aloaMessages")
       .withIndex("by_conversation", (q) => q.eq("conversationId", args.conversationId))
-      .order("asc")
-      .take(500);
+      .order("desc")
+      .take(limit);
+    return newestFirst.reverse();
   },
 });
 

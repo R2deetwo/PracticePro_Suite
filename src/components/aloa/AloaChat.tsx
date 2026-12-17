@@ -651,10 +651,19 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     // mergeAloaHistory): server completions arrive live, conversation
     // switches swap rows automatically, and the stale-overwrite race is
     // structurally impossible.
+    // PHASE A residual (audit §12): paginated reactive history — the newest
+    // window loads first; "Load earlier messages" (rendered above the
+    // thread) raises the window. The merge is id-keyed so a capped window
+    // never corrupts optimistic rows; the limit resets on conversation
+    // switch.
+    const [historyLimit, setHistoryLimit] = useState(80);
+    useEffect(() => { setHistoryLimit(80); }, [activeConversationId]);
     const serverHistory = useQuery(api.myFunctions.getAloaMessages,
         activeConversationId
-            ? { conversationId: activeConversationId, sessionToken: (bearerToken ?? undefined) }
+            ? { conversationId: activeConversationId, limit: historyLimit, sessionToken: (bearerToken ?? undefined) }
             : 'skip');
+    // A full window means older rows may exist (the query clamps at 500).
+    const mayHaveOlderMessages = (serverHistory?.length ?? 0) >= historyLimit;
 
     // Re-render ticker so orphaned live rows (status streaming/queued, their
     // generating process died with a page refresh) resolve into honest
@@ -4333,6 +4342,22 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                     {/* PHASE R: while the reactive history query is fetching,
                         show a quiet loading line instead of flashing the
                         greeting, then swapping it out for content. */}
+                    {/* PHASE A residual (audit §12): the paginated window's
+                        "Load earlier messages" affordance — visible only when
+                        the newest window came back full (older rows may
+                        exist). */}
+                    {mayHaveOlderMessages && (
+                        <div className="flex justify-center pb-2">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setHistoryLimit(l => Math.min(500, l + 120))}
+                                aria-label="Load earlier messages"
+                            >
+                                Load earlier messages
+                            </Button>
+                        </div>
+                    )}
                     {displayMessages.length === 0 && activeConversationId && serverHistory === undefined && (
                         <div className="flex items-center justify-center gap-2 py-6 text-slate-400 dark:text-zinc-500 text-xs font-semibold" role="status" aria-live="polite">
                             <span className="w-1.5 h-3.5 bg-primary-500 animate-pulse rounded-sm" />

@@ -3,6 +3,8 @@ import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { User } from '../../types';
 import { DOCUMENT_CATEGORIES, CATEGORY_LABELS } from '../../agent-system/qcProfiles';
+import { SOURCE_AUTHORITY_LEVELS } from '../../agent-system/authority';
+import { FOLDER_CLASSES } from '../../agent-system/folders';
 import type { PipelineResult } from '../../agent-system/draftingPipeline';
 import { Button, Input, Select, Textarea } from '../ui';
 import { useAuth } from '../../contexts/AuthContext';
@@ -64,10 +66,17 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
   const agents = useQuery(api.agentDirectory.listAgents, sessionArgs);
   const knowledge = useQuery(api.knowledgeSystem.getKnowledgeDashboard, sessionArgs);
   const proposals = useQuery(api.agentImprovement.listProposals, sessionArgs);
+  // PHASE A (ALOA audit §10 — population path): the firm's folders, so an
+  // admin can file new knowledge where the agents actually read it.
+  const folders = useQuery(api.knowledgeSystem.listFolders, sessionArgs);
 
   const seedDirectory = useMutation(api.agentDirectory.seedAgentDirectory);
   const setAgentStatus = useMutation(api.agentDirectory.setAgentStatusForFirm);
   const approveItem = useMutation(api.knowledgeSystem.approveKnowledgeItem);
+  // PHASE A population path: create mutations (admin-only panel; the server
+  // still validates authority/jurisdiction/product against the folder).
+  const createItem = useMutation(api.knowledgeSystem.createKnowledgeItem);
+  const createFolder = useMutation(api.knowledgeSystem.createFolder);
   const createProposal = useMutation(api.agentImprovement.createProposal);
   const startReview = useMutation(api.agentImprovement.startReview);
   const approveProposal = useMutation(api.agentImprovement.approveProposal);
@@ -83,6 +92,27 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
   const [proposalTitle, setProposalTitle] = useState('');
   const [proposalProblem, setProposalProblem] = useState('');
   const [proposalText, setProposalText] = useState('');
+
+  // PHASE A: the add-knowledge form (population path).
+  const isAdmin = currentUser?.role === 'Admin';
+  const [itemFolderId, setItemFolderId] = useState('');
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemSummary, setItemSummary] = useState('');
+  const [itemContent, setItemContent] = useState('');
+  const [itemAuthority, setItemAuthority] = useState<string>('case_law');
+  const [itemCitation, setItemCitation] = useState('');
+  const [itemSourceUrl, setItemSourceUrl] = useState('');
+  const [itemJurisdiction, setItemJurisdiction] = useState('NG');
+  const [itemTags, setItemTags] = useState('');
+  const [itemApproveNow, setItemApproveNow] = useState(true);
+
+  // PHASE A: the create-folder form.
+  const [folderKey, setFolderKey] = useState('');
+  const [folderName, setFolderName] = useState('');
+  const [folderClass, setFolderClass] = useState<string>('B_knowledge_reference');
+  const [folderParentId, setFolderParentId] = useState('');
+  const [folderJurisdiction, setFolderJurisdiction] = useState('NG');
+  const [folderDescription, setFolderDescription] = useState('');
 
   const guard = async (key: string, fn: () => Promise<unknown>, success?: string) => {
     setBusy(key);
@@ -167,8 +197,149 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             <p className="text-sm text-muted-foreground">
               {knowledge.systemFolders} system folders · {knowledge.folders - knowledge.systemFolders} firm folders · {knowledge.openConflicts} unresolved source conflicts
             </p>
+
+            {/* PHASE A (ALOA audit §10 — population path): the firm's
+                folders, visible so an admin can see WHERE agents read from
+                and how many items each folder holds. */}
+            {folders !== undefined && folders.length > 0 && (
+              <ul className="grid gap-1 sm:grid-cols-2">
+                {folders.map((f) => (
+                  <li key={f._id} className="flex items-baseline justify-between gap-2 rounded-lg bg-background px-3 py-1.5 text-xs">
+                    <span className="truncate text-foreground">{f.isSystem ? '📦 ' : '🏢 '}{f.name}</span>
+                    <span className="shrink-0 text-muted-foreground">{f.itemCount} item{f.itemCount === 1 ? '' : 's'} · floor {f.effective?.authorityFloor ?? '—'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* PHASE A: ADD KNOWLEDGE — until now no surface could create an
+                item (zero createKnowledgeItem callers repo-wide), so the
+                wired knowledge injection had nothing firm-specific to read.
+                Drafts queue for approval; admins may approve immediately
+                (the server re-checks the role). */}
+            <div className="grid gap-2 border-t border-border pt-3">
+              <p className="text-sm font-medium text-foreground">Add knowledge</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Select
+                  label="Folder"
+                  value={itemFolderId}
+                  onChange={(e) => setItemFolderId(e.target.value)}
+                  options={[
+                    { value: '', label: 'Pick a folder…' },
+                    ...(folders ?? []).map((f) => ({ value: String(f._id), label: `${f.isSystem ? '📦 ' : '🏢 '}${f.name}` })),
+                  ]}
+                />
+                <Select
+                  label="Authority"
+                  value={itemAuthority}
+                  onChange={(e) => setItemAuthority(e.target.value)}
+                  options={SOURCE_AUTHORITY_LEVELS.map((l) => ({ value: l.key, label: `${l.rank} — ${l.label}` }))}
+                />
+                <Input label="Title" value={itemTitle} onChange={(e) => setItemTitle(e.target.value)} />
+                <Input label="Citation (optional)" value={itemCitation} onChange={(e) => setItemCitation(e.target.value)} />
+                <Input label="Jurisdiction (NG, NG-LA, all)" value={itemJurisdiction} onChange={(e) => setItemJurisdiction(e.target.value)} />
+                <Input label="Tags (comma-separated, optional)" value={itemTags} onChange={(e) => setItemTags(e.target.value)} />
+                <Input label="Source URL (optional)" value={itemSourceUrl} onChange={(e) => setItemSourceUrl(e.target.value)} />
+                <Input label="Summary (one sentence, optional)" value={itemSummary} onChange={(e) => setItemSummary(e.target.value)} />
+              </div>
+              <Textarea
+                label="Content — what the assistant should know"
+                value={itemContent}
+                onChange={(e) => setItemContent(e.target.value)}
+                className="min-h-24"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isAdmin ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setItemApproveNow((v) => !v)}
+                    aria-pressed={itemApproveNow}
+                  >
+                    {itemApproveNow ? '☑' : '☐'} Approve immediately
+                  </Button>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Non-admin saves create a draft for admin approval.</p>
+                )}
+                <Button
+                  type="button"
+                  variant="primary"
+                  loading={busy === 'create-item'}
+                  disabled={!itemFolderId || !itemTitle.trim() || !itemContent.trim()}
+                  onClick={() => guard('create-item', async () => {
+                    await createItem({
+                      folderId: itemFolderId as any,
+                      title: itemTitle,
+                      summary: itemSummary || undefined,
+                      content: itemContent,
+                      authority: itemAuthority,
+                      citation: itemCitation || undefined,
+                      sourceUrl: itemSourceUrl || undefined,
+                      jurisdiction: itemJurisdiction || undefined,
+                      tags: itemTags ? itemTags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
+                      sourceType: 'manual',
+                      approveImmediately: isAdmin ? itemApproveNow : undefined,
+                      ...sessionArgs,
+                    });
+                    setItemTitle(''); setItemSummary(''); setItemContent(''); setItemCitation(''); setItemSourceUrl(''); setItemTags('');
+                  }, 'Knowledge item saved.')}
+                >
+                  Save knowledge item
+                </Button>
+              </div>
+            </div>
+
+            {/* PHASE A: CREATE FOLDER — firm folders for estate-specific or
+                practice-specific groupings; system folders stay read-only. */}
+            <div className="grid gap-2 border-t border-border pt-3">
+              <p className="text-sm font-medium text-foreground">Create folder</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input label="Key (lowercase-with-dashes)" value={folderKey} onChange={(e) => setFolderKey(e.target.value)} />
+                <Input label="Name" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+                <Select
+                  label="Class"
+                  value={folderClass}
+                  onChange={(e) => setFolderClass(e.target.value)}
+                  options={FOLDER_CLASSES.map((c) => ({ value: c.key, label: c.label }))}
+                />
+                <Select
+                  label="Parent (optional)"
+                  value={folderParentId}
+                  onChange={(e) => setFolderParentId(e.target.value)}
+                  options={[
+                    { value: '', label: 'No parent' },
+                    ...(folders ?? []).filter((f) => !f.isSystem).map((f) => ({ value: String(f._id), label: f.name })),
+                  ]}
+                />
+                <Input label="Jurisdiction (NG default)" value={folderJurisdiction} onChange={(e) => setFolderJurisdiction(e.target.value)} />
+                <Input label="Description (optional)" value={folderDescription} onChange={(e) => setFolderDescription(e.target.value)} />
+              </div>
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={busy === 'create-folder'}
+                  disabled={!folderKey.trim() || !folderName.trim()}
+                  onClick={() => guard('create-folder', async () => {
+                    await createFolder({
+                      key: folderKey,
+                      name: folderName,
+                      folderClass,
+                      parentId: folderParentId ? (folderParentId as any) : undefined,
+                      jurisdiction: folderJurisdiction || undefined,
+                      description: folderDescription || undefined,
+                      ...sessionArgs,
+                    });
+                    setFolderKey(''); setFolderName(''); setFolderDescription('');
+                  }, 'Folder created.')}
+                >
+                  Create folder
+                </Button>
+              </div>
+            </div>
+
             {knowledge.recentItems.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No knowledge items yet. Items added through the knowledge API appear here with their authority rank and jurisdiction.</p>
+              <p className="text-sm text-muted-foreground">No knowledge items yet — add the first one above; approved items are what ALOA/ARIA actually read.</p>
             ) : (
               <ul className="divide-y divide-border">
                 {knowledge.recentItems.map((item) => (

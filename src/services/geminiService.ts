@@ -662,7 +662,7 @@ IMPORTANT:
             try {
                 const directResponse = await providerGenerateContent(providerCfg, modelName, {
                         contents,
-                        systemInstruction: { parts: [{ text: stripPII(systemInstruction + researchSuffix) }] },
+                        systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
                         tools: [{ functionDeclarations: tools }],
                         generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
                         safetySettings: [
@@ -730,7 +730,7 @@ IMPORTANT:
             const response = await convex.action(api.ai.generateContent, {
                 modelName,
                 contents,
-                systemInstruction: { parts: [{ text: stripPII(systemInstruction + researchSuffix) }] },
+                systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
                 tools: [{ functionDeclarations: tools }],
                 generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
                 // 2026-11-20: safety parity with the direct path — the action
@@ -994,7 +994,7 @@ You are operating in RESEARCH MODE. Apply these rules:
         : preferredModelName;
     const response = await providerStreamGenerateContent(providerCfg, streamModel, {
         contents,
-        systemInstruction: { parts: [{ text: stripPII(systemInstruction + researchSuffix) }] },
+        systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
         // Same tool declarations as sendMessage — the stream is now the
         // primary path for ALL messages, tool-capable or not.
         tools: [{ functionDeclarations: tools }],
