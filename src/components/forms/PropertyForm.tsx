@@ -54,13 +54,17 @@ interface AccordionSectionProps {
     icon: React.ReactNode;
     iconBg: string;
     children: React.ReactNode;
+    /** Phase 4a — which scope this section edits. Renders the scope chip in
+     *  the header so the manager can see at a glance whether a field is a
+     *  property-wide setting or a per-unit value. */
+    level?: 'property' | 'unit';
     isOpen: boolean;
     onToggle: (id: string) => void;
     /** Optional: called when any input inside this section receives focus
      *  (via Tab key). Enables keyboard focus-driven accordion switching. */
     onFocusSection?: (id: string) => void;
 }
-const AccordionSectionInner: React.FC<AccordionSectionProps> = ({ id, title, subtitle, icon, iconBg, children, isOpen, onToggle, onFocusSection }) => {
+const AccordionSectionInner: React.FC<AccordionSectionProps> = ({ id, title, subtitle, icon, iconBg, children, level, isOpen, onToggle, onFocusSection }) => {
     return (
         <div
             className={`rounded-lg border shadow-sm overflow-hidden ${isOpen ? 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700' : 'bg-slate-50/50 dark:bg-zinc-800/30 border-slate-100 dark:border-zinc-700/50'}`}
@@ -102,6 +106,16 @@ const AccordionSectionInner: React.FC<AccordionSectionProps> = ({ id, title, sub
                     <p className="text-2xs font-bold text-slate-600/70 dark:text-zinc-400 uppercase tracking-widest leading-none mb-0.5">{subtitle}</p>
                     <h3 className="text-sm font-black text-slate-800 dark:text-white tracking-tight">{title}</h3>
                 </div>
+                {/* Phase 4a — scope chip: property-wide setting vs per-unit value. */}
+                {level && (
+                    <span className={`flex-shrink-0 hidden sm:inline-flex px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-widest ${
+                        level === 'unit'
+                            ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-300'
+                            : 'bg-slate-100 dark:bg-zinc-700/60 text-slate-500 dark:text-zinc-300'
+                    }`}>
+                        {level === 'unit' ? 'Per unit' : 'Property-level'}
+                    </span>
+                )}
                 <svg className={`w-4 h-4 text-slate-400 transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
@@ -1346,7 +1360,19 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
             className="flex flex-col gap-4 relative"
         >
             <div className="space-y-2 sm:space-y-3 pb-6">
-                <AccordionSection id="primary" isOpen={openSections.primary} onToggle={toggleSection} title="Address & Category" subtitle="Primary Details" icon={<OfficeBuildingIcon className="w-3.5 h-3.5" />} iconBg="bg-primary-600">
+                {/* ─── SIX-JOB SEQUENCE (Phase 4a) ─────────────────────────
+                    The form reads top-to-bottom as six jobs, in the order a
+                    manager actually fills it:
+                      1 IDENTIFY  — Address & Category        (property-level)
+                      2 CHARGE    — Service Charges & Fees    (property-level)
+                      3 LEASE     — Lease & Rent Config       (per unit)
+                      4 AUTOMATE  — Alerts & VMS              (property-level)
+                      5 DOCUMENT  — Photos & Documents        (property-level)
+                      6 CONTEXT   — Dispute / Sale details    (conditional)
+                    Every section carries a scope chip (Property-level vs
+                    Per unit) — the plan's "property-level vs unit-level
+                    labels". IDs and error-routing keys are unchanged. */}
+                <AccordionSection id="primary" isOpen={openSections.primary} onToggle={toggleSection} title="Address & Category" subtitle="Primary Details" icon={<OfficeBuildingIcon className="w-3.5 h-3.5" />} iconBg="bg-primary-600" level="property">
                     <div className="space-y-2 sm:space-y-3">
                         <div className={`grid grid-cols-1 sm:grid-cols-[1fr_120px] gap-3 sm:gap-4`}>
                             <div className="space-y-2 group">
@@ -1531,41 +1557,11 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                     per-unit field that this form never populated). Existing data
                     round-trips untouched via propertyToEdit. */}
 
-                {/* --- Automation Settings --- */}
-                <AccordionSection id="automation" isOpen={openSections.automation} onToggle={toggleSection} title="Automation" subtitle="Alerts & VMS" icon={<ZapIcon className="w-3.5 h-3.5" />} iconBg="bg-amber-500">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                        <label className="flex items-start gap-3 p-3 sm:p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-100 dark:border-zinc-800 shadow-xs cursor-pointer group hover:ring-2 hover:ring-amber-500/20 transition-all">
-                            <input autoComplete="off" data-lpignore="true"  type="checkbox" checked={remindLeaseExpiry} onChange={e => setRemindLeaseExpiry(e.target.checked)} className="mt-1 rounded border-slate-200 text-amber-500 dark:text-amber-400 focus:ring-amber-500" />
-                            <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-tight">Lease Expiry Alerts</span>
-                        </label>
-                        {/* SIMPLIFY FIX: "Rent Due Alerts" checkbox removed —
-                            automationSettings.remindRentDue was written here but
-                            never read anywhere. Lease expiry + maintenance
-                            automations (which ARE read) remain. */}
-                        <label className="flex items-start gap-3 p-3 sm:p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-100 dark:border-zinc-800 shadow-xs cursor-pointer group hover:ring-2 hover:ring-amber-500/20 transition-all">
-                            <input autoComplete="off" data-lpignore="true"  type="checkbox" checked={autoCreateMaintenanceTask} onChange={e => setAutoCreateMaintenanceTask(e.target.checked)} className="mt-1 rounded border-slate-200 text-amber-500 dark:text-amber-400 focus:ring-amber-500" />
-                            <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-tight">Maintenance Tasks</span>
-                        </label>
-                    </div>
-                    {/* Per-property VMS toggle — AND-gated with firm-level portal_settings.vmsEnabled */}
-                    <div className="mt-4 p-4 bg-emerald-50/30 dark:bg-emerald-900/5 rounded-2xl border border-emerald-100 dark:border-emerald-900/20">
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3 flex-1 min-w-0">
-                                <input autoComplete="off" data-lpignore="true" type="checkbox" checked={vmsEnabled} onChange={e => setVmsEnabled(e.target.checked)} className="mt-1 rounded border-emerald-200 text-emerald-500 focus:ring-emerald-500" />
-                                <div>
-                                    <span className="text-xs font-bold text-slate-700 dark:text-zinc-200 uppercase tracking-tight block">Enable Visitor Management System (VMS) & Access Codes</span>
-                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
-                                        When enabled, residents of this property can generate 6-digit access codes
-                                        for their visitors. Also requires firm-level VMS to be enabled in Portal Access Settings.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </AccordionSection>
 
-                {/* --- Minimum Vend / Estate Fees --- */}
-                <AccordionSection id="fees" isOpen={openSections.fees} onToggle={toggleSection} title="Minimum Vend / Estate Fees" subtitle="Fees" icon={<CalculatorIcon className="w-3.5 h-3.5" />} iconBg="bg-teal-500">
+                {/* 2 · CHARGE — Service Charges & Fees (property-level).
+                    Named for the job it does (the property's charge config),
+                    not for one toggle inside it. Minimum Vend lives here. */}
+                <AccordionSection id="fees" isOpen={openSections.fees} onToggle={toggleSection} title="Service Charges & Fees" subtitle="Fees & Charges" icon={<CalculatorIcon className="w-3.5 h-3.5" />} iconBg="bg-teal-500" level="property">
                     <label className="flex items-start gap-3 p-3 sm:p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-100 dark:border-zinc-800 shadow-xs cursor-pointer group hover:ring-2 hover:ring-teal-500/20 transition-all">
                         <input autoComplete="off" data-lpignore="true" type="checkbox" checked={minimumVendEnabled} onChange={e => setMinimumVendEnabled(e.target.checked)} className="mt-1 rounded border-slate-200 text-teal-500 focus:ring-teal-500" />
                         <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-tight">Enable Minimum Vend Tracking</span>
@@ -1604,124 +1600,13 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                     )}
                 </AccordionSection>
 
-                {/* --- Conditional Sections --- */}
-
-                {/* 1. Dispute Details */}
-                {isDisputed && (
-                    <div className="p-3 sm:p-4 bg-rose-50/50 dark:bg-rose-900/10 rounded-lg border border-rose-100 dark:border-rose-900 shadow-sm space-y-2 sm:space-y-3 animate-fade-in">
-                        <div className="flex items-center gap-4 px-1">
-                            <div className="p-1.5 bg-rose-600 text-white rounded-lg shadow-sm ring-2 ring-rose-500/10">
-                                <GavelIconLarge className="w-3.5 h-3.5" />
-                            </div>
-                            <div>
-                                <p className="text-2xs font-bold text-rose-600/70 uppercase tracking-widest leading-none mb-0.5">Legal</p>
-                                <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Dispute Details</h3>
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-                            <div className="space-y-2 group">
-                                <label className={labelClass}>Court</label>
-                                <input autoComplete="off" data-lpignore="true"  type="text" value={court} onChange={e => setCourt(e.target.value)} className={commonInputClass} placeholder="e.g. Lagos High Court" />
-                            </div>
-                            <div className="space-y-2 group">
-                                <label className={labelClass}>Suit Number</label>
-                                <input autoComplete="off" data-lpignore="true"  type="text" value={caseNumber} onChange={e => setCaseNumber(e.target.value)} className={commonInputClass} placeholder="LD/..." />
-                            </div>
-                        </div>
-                        <div className="space-y-2 group">
-                            <label className={labelClass}>Adverse Party</label>
-                            <input autoComplete="off" data-lpignore="true"  type="text" value={opposingParty} onChange={e => setOpposingParty(e.target.value)} className={commonInputClass} placeholder="Full Name / Legal Entity" />
-                        </div>
-
-                        {/* Matter Link Section */}
-                        <div className="pt-4 border-t border-rose-200 dark:border-rose-800 mt-2 space-y-2 sm:space-y-3">
-                            <label className={labelClass}>Linked Matter (Dispute)</label>
-                            {linkedMatterId ? (
-                                <div className="flex items-center justify-between p-3 bg-white dark:bg-zinc-800 rounded-lg border border-rose-200 dark:border-zinc-700 shadow-sm">
-                                    <div className="flex items-center gap-3">
-                                        <div className="p-2 bg-rose-100 text-rose-600 rounded-lg">
-                                            <BriefcaseIcon className="w-4 h-4" />
-                                        </div>
-                                        <div>
-                                            <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
-                                                {(appState.matters || []).find(m => m.id === linkedMatterId)?.title || 'Matter Not Found'}
-                                            </p>
-                                            <p className="text-2xs text-slate-500 uppercase tracking-tight">Connected for Legal Management</p>
-                                        </div>
-                                    </div>
-                                    <button 
-                                        type="button"
-                                        onClick={() => navigateTo('matterDetail', linkedMatterId)}
-                                        className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                    >
-                                        <ExternalLinkIcon className="w-4 h-4" />
-                                    </button>
-                                </div>
-                            ) : (
-                                <div className="flex flex-col sm:flex-row gap-3">
-                                    <select 
-                                        value={linkedMatterId} 
-                                        onChange={e => setLinkedMatterId(e.target.value)}
-                                        className={`${commonInputClass} flex-1`}
-                                    >
-                                        <option value="">-- Link to Existing Matter --</option>
-                                        {(appState.matters || []).filter((m: any) => m.clientId === contact.id).map((m: any) => (
-                                            <option key={m.id} value={m.id}>{m.title}</option>
-                                        ))}
-                                    </select>
-                                    <button 
-                                        type="button"
-                                        onClick={handleConvertToMatter}
-                                        className="flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 text-white text-xs font-semibold rounded-lg hover:bg-rose-700 transition-all whitespace-nowrap shadow-sm shadow-rose-500/20"
-                                    >
-                                        <BriefcaseIcon className="w-3.5 h-3.5" />
-                                        Convert to Matter
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* 2. Sale Details */}
-                {isSale && (
-                    <div className="p-3 sm:p-4 bg-blue-50 dark:bg-blue-950/40/50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-900 shadow-sm space-y-2 sm:space-y-3 animate-fade-in">
-                        <div className="flex items-center gap-4 px-1">
-                            <div className="p-1.5 bg-blue-600 text-white rounded-lg shadow-sm ring-2 ring-blue-500/10">
-                                <CalculatorIcon className="w-3.5 h-3.5" />
-                            </div>
-                            <div>
-                                <p className="text-2xs font-bold text-blue-600 dark:text-blue-400/70 uppercase tracking-widest leading-none mb-0.5">Sale Details</p>
-                                <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Listing Info</h3>
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-                            <div className="space-y-2 group">
-                                <label className={labelClass}>Target Price (<NairaSymbol />)</label>
-                                <input autoComplete="off" data-lpignore="true" 
-                                    type="text"
-                                    value={formatNumberWithCommas(targetPrice)}
-                                    onChange={e => setTargetPrice(parseFormattedNumber(e.target.value))}
-                                    className={commonInputClass}
-                                    placeholder="0.00"
-                                />
-                            </div>
-                            <div className="space-y-2 group">
-                                <label className={labelClass}>Listing Date</label>
-                                <input autoComplete="off" data-lpignore="true"  type="date" value={listingDate} onChange={e => setListingDate(e.target.value)} className={commonInputClass} />
-                            </div>
-                        </div>
-                        {/* SIMPLIFY FIX: Listing Agent removed — saleDetails.listingAgent
-                            was written but never read anywhere. Target price + listing
-                            date (both read downstream) remain. */}
-                    </div>
-                )}
-
-                {/* 3. Rental Details — wrapped in a ref div for auto-scroll
-                    when the modal opens from a unit card Edit button. */}
+                {/* 3 · LEASE — Lease & Rent Configuration (per unit).
+                    Everything inside is a UNIT value — rent, fees, tenants,
+                    service charge. Wrapped in a ref div for auto-scroll when
+                    the modal opens from a unit card Edit button. */}
                 {(isRental || category === 'Personal Residence' || category === 'Other') && (
                     <div ref={rentalSectionRef}>
-                    <AccordionSection id="rental" isOpen={openSections.rental} onToggle={toggleSection} title="Lease & Rent Configuration" subtitle="Rental Details" icon={<CalendarIcon className="w-3.5 h-3.5" />} iconBg="bg-primary-600">
+                    <AccordionSection id="rental" isOpen={openSections.rental} onToggle={toggleSection} title="Lease & Rent Configuration" subtitle="Rental Details" icon={<CalendarIcon className="w-3.5 h-3.5" />} iconBg="bg-primary-600" level="unit">
 
                         {/* UNIT TABS — always show (even for single unit) + inline Add Unit button */}
                         <div className="flex flex-wrap gap-2 px-1 mb-2 items-center">
@@ -2532,8 +2417,41 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                     </div>
                 )}
 
-                {/* Image Upload Section */}
-                <AccordionSection id="media" isOpen={openSections.media} onToggle={toggleSection} title="Photos & Documents" subtitle="Media" icon={<UploadIcon className="w-3.5 h-3.5" />} iconBg="bg-slate-600">
+                {/* 4 · AUTOMATE — Alerts, maintenance tasks & VMS (property-level). */}
+                <AccordionSection id="automation" isOpen={openSections.automation} onToggle={toggleSection} title="Automation" subtitle="Alerts & VMS" icon={<ZapIcon className="w-3.5 h-3.5" />} iconBg="bg-amber-500" level="property">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                        <label className="flex items-start gap-3 p-3 sm:p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-100 dark:border-zinc-800 shadow-xs cursor-pointer group hover:ring-2 hover:ring-amber-500/20 transition-all">
+                            <input autoComplete="off" data-lpignore="true"  type="checkbox" checked={remindLeaseExpiry} onChange={e => setRemindLeaseExpiry(e.target.checked)} className="mt-1 rounded border-slate-200 text-amber-500 dark:text-amber-400 focus:ring-amber-500" />
+                            <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-tight">Lease Expiry Alerts</span>
+                        </label>
+                        {/* SIMPLIFY FIX: "Rent Due Alerts" checkbox removed —
+                            automationSettings.remindRentDue was written here but
+                            never read anywhere. Lease expiry + maintenance
+                            automations (which ARE read) remain. */}
+                        <label className="flex items-start gap-3 p-3 sm:p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-100 dark:border-zinc-800 shadow-xs cursor-pointer group hover:ring-2 hover:ring-amber-500/20 transition-all">
+                            <input autoComplete="off" data-lpignore="true"  type="checkbox" checked={autoCreateMaintenanceTask} onChange={e => setAutoCreateMaintenanceTask(e.target.checked)} className="mt-1 rounded border-slate-200 text-amber-500 dark:text-amber-400 focus:ring-amber-500" />
+                            <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-tight">Maintenance Tasks</span>
+                        </label>
+                    </div>
+                    {/* Per-property VMS toggle — AND-gated with firm-level portal_settings.vmsEnabled */}
+                    <div className="mt-4 p-4 bg-emerald-50/30 dark:bg-emerald-900/5 rounded-2xl border border-emerald-100 dark:border-emerald-900/20">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 flex-1 min-w-0">
+                                <input autoComplete="off" data-lpignore="true" type="checkbox" checked={vmsEnabled} onChange={e => setVmsEnabled(e.target.checked)} className="mt-1 rounded border-emerald-200 text-emerald-500 focus:ring-emerald-500" />
+                                <div>
+                                    <span className="text-xs font-bold text-slate-700 dark:text-zinc-200 uppercase tracking-tight block">Enable Visitor Management System (VMS) & Access Codes</span>
+                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                                        When enabled, residents of this property can generate 6-digit access codes
+                                        for their visitors. Also requires firm-level VMS to be enabled in Portal Access Settings.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </AccordionSection>
+
+                {/* 5 · DOCUMENT — Photos & Documents (property-level). */}
+                <AccordionSection id="media" isOpen={openSections.media} onToggle={toggleSection} title="Photos & Documents" subtitle="Media" icon={<UploadIcon className="w-3.5 h-3.5" />} iconBg="bg-slate-600" level="property">
                         <button
                             type="button"
                             onClick={() => fileInputRef.current?.click()}
@@ -2576,6 +2494,124 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                         )}
                     </div>
                 </AccordionSection>
+
+                {/* 6 · CONTEXT — conditional property status (disputed / for sale).
+                    Rendered last: these describe the property's legal posture,
+                    not its daily operation. */}
+
+                {/* Dispute Details */}
+                {isDisputed && (
+                    <div className="p-3 sm:p-4 bg-rose-50/50 dark:bg-rose-900/10 rounded-lg border border-rose-100 dark:border-rose-900 shadow-sm space-y-2 sm:space-y-3 animate-fade-in">
+                        <div className="flex items-center gap-4 px-1">
+                            <div className="p-1.5 bg-rose-600 text-white rounded-lg shadow-sm ring-2 ring-rose-500/10">
+                                <GavelIconLarge className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-2xs font-bold text-rose-600/70 uppercase tracking-widest leading-none mb-0.5">Legal</p>
+                                <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Dispute Details</h3>
+                            </div>
+                            <span className="flex-shrink-0 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-700/60 text-slate-500 dark:text-zinc-300 text-3xs font-black uppercase tracking-widest">Property-level</span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+                            <div className="space-y-2 group">
+                                <label className={labelClass}>Court</label>
+                                <input autoComplete="off" data-lpignore="true"  type="text" value={court} onChange={e => setCourt(e.target.value)} className={commonInputClass} placeholder="e.g. Lagos High Court" />
+                            </div>
+                            <div className="space-y-2 group">
+                                <label className={labelClass}>Suit Number</label>
+                                <input autoComplete="off" data-lpignore="true"  type="text" value={caseNumber} onChange={e => setCaseNumber(e.target.value)} className={commonInputClass} placeholder="LD/..." />
+                            </div>
+                        </div>
+                        <div className="space-y-2 group">
+                            <label className={labelClass}>Adverse Party</label>
+                            <input autoComplete="off" data-lpignore="true"  type="text" value={opposingParty} onChange={e => setOpposingParty(e.target.value)} className={commonInputClass} placeholder="Full Name / Legal Entity" />
+                        </div>
+
+                        {/* Matter Link Section */}
+                        <div className="pt-4 border-t border-rose-200 dark:border-rose-800 mt-2 space-y-2 sm:space-y-3">
+                            <label className={labelClass}>Linked Matter (Dispute)</label>
+                            {linkedMatterId ? (
+                                <div className="flex items-center justify-between p-3 bg-white dark:bg-zinc-800 rounded-lg border border-rose-200 dark:border-zinc-700 shadow-sm">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2 bg-rose-100 text-rose-600 rounded-lg">
+                                            <BriefcaseIcon className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                                                {(appState.matters || []).find(m => m.id === linkedMatterId)?.title || 'Matter Not Found'}
+                                            </p>
+                                            <p className="text-2xs text-slate-500 uppercase tracking-tight">Connected for Legal Management</p>
+                                        </div>
+                                    </div>
+                                    <button 
+                                        type="button"
+                                        onClick={() => navigateTo('matterDetail', linkedMatterId)}
+                                        className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                    >
+                                        <ExternalLinkIcon className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="flex flex-col sm:flex-row gap-3">
+                                    <select 
+                                        value={linkedMatterId} 
+                                        onChange={e => setLinkedMatterId(e.target.value)}
+                                        className={`${commonInputClass} flex-1`}
+                                    >
+                                        <option value="">-- Link to Existing Matter --</option>
+                                        {(appState.matters || []).filter((m: any) => m.clientId === contact.id).map((m: any) => (
+                                            <option key={m.id} value={m.id}>{m.title}</option>
+                                        ))}
+                                    </select>
+                                    <button 
+                                        type="button"
+                                        onClick={handleConvertToMatter}
+                                        className="flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 text-white text-xs font-semibold rounded-lg hover:bg-rose-700 transition-all whitespace-nowrap shadow-sm shadow-rose-500/20"
+                                    >
+                                        <BriefcaseIcon className="w-3.5 h-3.5" />
+                                        Convert to Matter
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Sale Details */}
+                {isSale && (
+                    <div className="p-3 sm:p-4 bg-blue-50 dark:bg-blue-950/40/50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-900 shadow-sm space-y-2 sm:space-y-3 animate-fade-in">
+                        <div className="flex items-center gap-4 px-1">
+                            <div className="p-1.5 bg-blue-600 text-white rounded-lg shadow-sm ring-2 ring-blue-500/10">
+                                <CalculatorIcon className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-2xs font-bold text-blue-600 dark:text-blue-400/70 uppercase tracking-widest leading-none mb-0.5">Sale Details</p>
+                                <h3 className="text-base font-black text-slate-800 dark:text-white tracking-tight">Listing Info</h3>
+                            </div>
+                            <span className="flex-shrink-0 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-700/60 text-slate-500 dark:text-zinc-300 text-3xs font-black uppercase tracking-widest">Property-level</span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+                            <div className="space-y-2 group">
+                                <label className={labelClass}>Target Price (<NairaSymbol />)</label>
+                                <input autoComplete="off" data-lpignore="true" 
+                                    type="text"
+                                    value={formatNumberWithCommas(targetPrice)}
+                                    onChange={e => setTargetPrice(parseFormattedNumber(e.target.value))}
+                                    className={commonInputClass}
+                                    placeholder="0.00"
+                                />
+                            </div>
+                            <div className="space-y-2 group">
+                                <label className={labelClass}>Listing Date</label>
+                                <input autoComplete="off" data-lpignore="true"  type="date" value={listingDate} onChange={e => setListingDate(e.target.value)} className={commonInputClass} />
+                            </div>
+                        </div>
+                        {/* SIMPLIFY FIX: Listing Agent removed — saleDetails.listingAgent
+                            was written but never read anywhere. Target price + listing
+                            date (both read downstream) remain. */}
+                    </div>
+                )}
+
             </div>
 
             {/* MOBILE SCROLL FIX (atrium brief §4): -mx-3/px-3 now match the
