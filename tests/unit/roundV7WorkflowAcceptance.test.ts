@@ -425,18 +425,23 @@ describe('V7 §E/F — accessible modals and wayfinding', () => {
     it('Sidebar nav items announce the current location (aria-current) and group operations logically', () => {
         const side = read('src/components/Sidebar.tsx');
         expect(side).toMatch(/aria-current=\{isActive \? 'page' : undefined\}/);
-        // The legal cluster (Matters…Research) must precede Properties and the
-        // shared utilities — grouping by business operation.
+        // 2026-12-18 (SIMPLIFY S3, D1+D2): the grouping contract is now
+        // MAIN MENU (Matters · Documents · Properties · Residents ·
+        // Conversations · Contacts) → MY WORK (Tasks · Calendar) →
+        // OPERATIONS (…Knowledge & Research…). Research is DEMOTED out of
+        // the primary cluster: its item sits after the MY WORK surfaces.
         const matters = side.indexOf("view: 'matters'");
         const documents = side.indexOf("view: 'documents'");
-        const research = side.indexOf("view: 'research'");
         const properties = side.indexOf("view: 'properties'");
+        const residents = side.indexOf("view: 'residents'");
         const tasks = side.indexOf("view: 'tasks'");
+        const research = side.indexOf("view: 'research'");
         expect(matters).toBeGreaterThan(-1);
         expect(documents).toBeGreaterThan(matters);
-        expect(research).toBeGreaterThan(documents);
-        expect(properties).toBeGreaterThan(research);
-        expect(tasks).toBeGreaterThan(properties);
+        expect(properties).toBeGreaterThan(documents);
+        expect(residents).toBeGreaterThan(properties);
+        expect(tasks).toBeGreaterThan(residents);
+        expect(research).toBeGreaterThan(tasks);
     });
 
     it('the inline review-reminder control is labelled and stateful (aria-expanded)', () => {

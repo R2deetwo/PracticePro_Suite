@@ -28,8 +28,11 @@ describe('S3 §4.3: Financials five-tab default presentation', () => {
         expect(billing).toContain(
             "const PRIMARY_TAB_ORDER: FinancialsTab[] = ['overview', 'invoices', 'payments', 'revenue', 'reports'];"
         );
-        // The bar renders the primary list, not the raw scope list.
-        expect(billing).toContain('{primaryTabs.map((tab) => (');
+        // The bar renders the primary list, not the raw scope list — and the
+        // tab chrome is ONE shared renderer for both rows.
+        expect(billing).toContain('{primaryTabs.map((tab) => renderTabButton(tab))}');
+        expect(billing).toContain('{specialistTabs.map((tab) => renderTabButton(tab, true))}');
+        expect(billing).toContain('const renderTabButton');
         expect(billing).not.toContain('{tabs.map((tab) => (');
     });
 

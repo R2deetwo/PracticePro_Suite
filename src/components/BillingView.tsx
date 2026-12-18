@@ -489,6 +489,37 @@ export const BillingView: React.FC = () => {
     const specialistActive = specialistTabs.some(t => t.id === activeTab);
     const showSpecialistRow = moreTabsOpen || specialistActive;
 
+    // One tab-button renderer for BOTH rows (primary + specialist) — the
+    // identical chrome, single source (also keeps the ui-primitives ratchet
+    // at one raw tab element per row layout).
+    const renderTabButton = (tab: { id: FinancialsTab; label: string; badge?: string; productTag?: 'Legal' | 'Property' }, compact = false) => (
+        <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex-shrink-0 whitespace-nowrap ${compact ? 'py-2' : 'py-3'} px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors ${
+                activeTab === tab.id
+                    ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
+            }`}
+        >
+            {tab.label}
+            {tab.productTag && productScope === 'combined' && (
+                <span className={`px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider ${
+                    tab.productTag === 'Legal'
+                        ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
+                        : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+                }`}>
+                    {tab.productTag}
+                </span>
+            )}
+            {tab.id === 'monitor' && (
+                <span className="px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
+                    Premium
+                </span>
+            )}
+        </button>
+    );
+
     useEffect(() => {
         if (tabs.length > 0 && !tabs.some(t => t.id === activeTab)) {
             // UX-38: preserve the user's tab intent across a scope switch —
@@ -754,33 +785,7 @@ export const BillingView: React.FC = () => {
                     "More" disclosure (auto-opens when one is deep-linked). */}
                 <div className="mb-6 border-b border-slate-200 dark:border-zinc-700">
                     <nav className="-mb-px flex space-x-6 overflow-x-auto">
-                        {primaryTabs.map((tab) => (
-                            <button
-                                key={tab.id}
-                                onClick={() => setActiveTab(tab.id)}
-                                className={`flex-shrink-0 whitespace-nowrap py-3 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors ${
-                                    activeTab === tab.id
-                                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                                        : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
-                                }`}
-                            >
-                                {tab.label}
-                                {tab.productTag && productScope === 'combined' && (
-                                    <span className={`px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider ${
-                                        tab.productTag === 'Legal'
-                                            ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
-                                            : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
-                                    }`}>
-                                        {tab.productTag}
-                                    </span>
-                                )}
-                                {tab.id === 'monitor' && (
-                                    <span className="px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
-                                        Premium
-                                    </span>
-                                )}
-                            </button>
-                        ))}
+                        {primaryTabs.map((tab) => renderTabButton(tab))}
                         {specialistTabs.length > 0 && (
                             <button
                                 onClick={() => setMoreTabsOpen(o => !o)}
@@ -800,33 +805,7 @@ export const BillingView: React.FC = () => {
                     </nav>
                     {showSpecialistRow && specialistTabs.length > 0 && (
                         <nav aria-label="Specialist financial tabs" className="-mb-px flex space-x-6 overflow-x-auto pt-1 pb-2 mt-1 border-t border-dashed border-slate-100 dark:border-zinc-800">
-                            {specialistTabs.map((tab) => (
-                                <button
-                                    key={tab.id}
-                                    onClick={() => setActiveTab(tab.id)}
-                                    className={`flex-shrink-0 whitespace-nowrap py-2 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors ${
-                                        activeTab === tab.id
-                                            ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                                            : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
-                                    }`}
-                                >
-                                    {tab.label}
-                                    {tab.productTag && productScope === 'combined' && (
-                                        <span className={`px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider ${
-                                            tab.productTag === 'Legal'
-                                                ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
-                                                : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
-                                        }`}>
-                                            {tab.productTag}
-                                        </span>
-                                    )}
-                                    {tab.id === 'monitor' && (
-                                        <span className="px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
-                                            Premium
-                                        </span>
-                                    )}
-                                </button>
-                            ))}
+                            {specialistTabs.map((tab) => renderTabButton(tab, true))}
                         </nav>
                     )}
                 </div>

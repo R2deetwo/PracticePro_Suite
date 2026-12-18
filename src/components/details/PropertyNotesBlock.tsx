@@ -105,12 +105,13 @@ export const PropertyNotesBlock: React.FC<PropertyNotesBlockProps> = ({ property
                         );
                     })}
                     {total > PREVIEW_COUNT && (
-                        <button
+                        <Button
+                            variant="bare"
                             onClick={onOpenNotes}
                             className="text-2xs font-bold text-primary-600 hover:text-primary-700 dark:text-primary-400"
                         >
                             +{total - PREVIEW_COUNT} more in Practice Notes
-                        </button>
+                        </Button>
                     )}
                 </div>
             )}
