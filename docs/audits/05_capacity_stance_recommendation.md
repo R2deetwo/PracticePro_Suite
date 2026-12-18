@@ -1,7 +1,7 @@
 # PracticePro Suite — Capacity Stance Recommendation
 
 > **Document:** `05` (the owner-mandated capacity deep-dive; answers doc 04 §9 [D9] with a recommendation, NOT an implementation)
-> **Status: RECOMMENDATION — awaiting owner approval. Nothing in this document has been implemented.** No hard limit, gate, or restriction has been added to the product in this round.
+> **Status (2026-12-18): C-A IMPLEMENTED · C-B DEFERRED (builder's decision) · C-C BLOCKED on [D14] Paystack.** The owner delegated the outstanding decisions ("please decide for me to achieve my objective for the outstanding things"). **No hard limit, gate, or restriction has been added to the product** — C-A loosened one lock and removed fabricated prices; see §6 for the decision record.
 > **Evidence:** every claim below was verified against the codebase on 2026-12-18 (file:line references included). The usage-behaviour column of doc 04 stays "inference" until the D15 telemetry accumulates; this document deliberately makes NO claim about how heavily any cap is or isn't hit in practice.
 
 ---
@@ -108,4 +108,25 @@ Across practice-management (Clio, MyCase), property platforms (Buildium, AppFoli
 
 ---
 
-*End of doc 05. Nothing herein is implemented; the proposal's evidence framework (doc 04 §6) gains its real usage numbers from the D15 telemetry before any cap ships.*
+## 6. Decision record — 2026-12-18 (owner delegation: "please decide for me")
+
+The owner delegated the outstanding go/no-go calls. Decisions taken, in order of blast radius:
+
+**C-A — truth fixes: SHIPPED** (commit `63d3679a`, copy-level, nothing newly blocked):
+
+| Item | What changed |
+|---|---|
+| Vega Free card | No longer advertises "Legal billing & ledger record-keeping" (Financials is locked on Free). The card, the pricing FAQ, the assistant's plan walkthrough and the pricing-band intro all name what Free has and that billing starts with the first paid plan. |
+| Growth gets Financials | New entitlement `canUseFinancials` (Vega Growth+, trial-aware; always on for property-capable firms). A firm paying ₦45,000/mo was locked out of its own money hub by the Pro-only lock. Sidebar, BottomNav, CommandPalette and the launcher read the one entitlement. `canUseAdvancedBilling` keeps meaning Pro+. |
+| Enterprise "Custom" | The Projected Billing breakdown no longer totals a hardcoded ₦120K/₦150K base + ₦20K–₦50K per module; the never-rendered configurator, its per-module prices, the dead activation handler that opened the payment modal on a fabricated ₦5,000,000 fallback, and the unbilled "+ Buy Extra Seat (₦4,000)" button are all removed. |
+| Komplete storage | "500 GB shared storage" (contradicting the tier's own unlimited field) → "Shared storage across legal and property — effectively unlimited"; tier card + upgrade modal. |
+| Retainer gate parity (§2 supporting finding) | The server rule disagreed with the client three ways. `convex/tierLimits.canUseRetainerAutoBilling` is now the one trial-aware rule both mirrors read; every product × plan cell is pinned equal. |
+| Tier allowances (seats / matters / GB) | **Deliberately kept on the cards.** They are the plan's contractual allowances, not blocked features; stripping them would make the plans indistinguishable while enforcement is not yet built. |
+
+**C-B — SoftGate revival (creation-time enforcement): DEFERRED, deliberately.** Rationale: (1) the D15 telemetry only started accumulating on 2026-12-18 — §4 of this document promised to measure before Stage 1 ships, and no firm's real hit-rate is known yet; (2) a creation-time block on matters/seats/units is the first restriction the product would ever impose on existing behaviour and deserves its own release with a support and rollback plan, not a side-effect of a pricing clean-up; (3) the tenants piece still has an unresolved design choice (own the unit allowance or keep 15/40) and the trial-grace window changes entitlement timing. **Trigger to revisit:** ~4 weeks of `module_open` data plus a founder-dashboard count of firms above each published allowance — or an explicit owner "go". When it ships, the §4 rules bind unchanged: creation-time only, soft prompt at 80%, existing records never touched.
+
+**C-C — metered overage: BLOCKED.** Needs [D14] Paystack activation (owner-side commercial decision, env + checklist). An uncollectible charge is worse than none.
+
+**Trials and lapses (7-day read-only grace): DEFERRED with C-B** — it changes entitlement timing and belongs in the same reviewed release.
+
+*End of doc 05. C-A is live; C-B and C-C remain unimplemented by decision, not by omission.*

@@ -2,7 +2,7 @@
 
 > **Document:** `04` (Phase 2 — Product Simplification Proposal, per brief Part 10 Phase 2; delivers assessment-02's deliverables 2–5)
 > **Evidence base:** `03_product_simplification_phase1_full_product_discovery.md` (§ references below point there)
-> **Status: APPROVED IN PART (owner decisions 2026-12-18).** The owner approved D2 (Residents as a lens), D3 (KOMPLETE marketing-only, in-app identity unchanged), D4 items 1/3/4 (item 2 — the quick-notes drawer — stays DEFERRED; voice notes belong to Vox), and D7 (deferred to the Phase-5-style schema round). D1 was DELEGATED to the builder with the direction that Tasks and Calendar stay top-level inside "My Work" — confirmed and implemented in the S3 navigation round. D15 (usage telemetry) was requested by the owner and is implemented (minimal event set, §10). D5/D6/D8–D14 remain open. Implementation status: S1 (truth-in-marketing) and S3 (IA round) + the D4 notes items shipped 2026-12-18; S2 (confirmed-defect round) and S4/S5 await their own go-ahead per §12.
+> **Status: APPROVED IN PART (owner decisions 2026-12-18).** The owner approved D2 (Residents as a lens), D3 (KOMPLETE marketing-only, in-app identity unchanged), D4 items 1/3/4 (item 2 — the quick-notes drawer — stays DEFERRED; voice notes belong to Vox), and D7 (deferred to the Phase-5-style schema round). D1 was DELEGATED to the builder with the direction that Tasks and Calendar stay top-level inside "My Work" — confirmed and implemented in the S3 navigation round. D15 (usage telemetry) was requested by the owner and is implemented (minimal event set, §10). D5/D6/D8/D11/D13/D14 remain open; D9 is answered by doc 05 (C-A truth fixes SHIPPED, C-B enforcement DEFERRED by the builder's decision, C-C blocked on Paystack); D10 and D12 are DONE. Implementation status: S1 (truth-in-marketing), S3 (IA round), the D4 notes items and **S2 (confirmed-defect round)** all shipped 2026-12-18 — the last under the owner's delegation ("please decide for me to achieve my objective for the outstanding things"); S4/S5 await their own go-ahead per §12.
 > **Standing rule honoured:** no deletions — every retirement is a UI/route-level change with the data, APIs and deep links intact.
 
 ---
@@ -261,7 +261,7 @@ Sequenced so every phase is independently verifiable and none blocks the running
 | Round | Contents | Size |
 |---|---|---|
 | **S1 — truth-in-marketing** | KOMPLETE public removal (§3, six actions) + tiers.ts copy fixes + Atrium resources fix | small |
-| **S2 — confirmed-defect round** | event-type delete bug; settings scope-split for personal prefs; per-user mode contract decision; tabMapping whitelist; dead-code removal (6 components); ALOA-X route guard; "16 guides" string | small–medium |
+| **S2 — confirmed-defect round** — ✅ SHIPPED 2026-12-18 | event-type delete bug; settings scope-split for personal prefs; per-user mode contract decision; tabMapping whitelist; dead-code removal (6 components); ALOA-X route guard; "16 guides" string | small–medium |
 | **S3 — IA round** | Research/ALOA-X nav demotion + secondary entry; Residents lens [D2]; Financials five-tab presentation; legacy NotesView redirect | medium |
 | **S4 — consolidation round** | ticket↔task handshake; property-notes reader; contacts matcher fix + relationship filters; help troubleshooting category + contextual links | medium |
 | **S5 — structural rounds (each with own sign-off)** | maintenance ledger unification [D5]; deadline single-record [D6]; capacity enforcement [D9]; multi-category contacts [D7]; telemetry [D15] | larger, gated |
@@ -282,10 +282,10 @@ S1/S2 carry no product-judgement risk and could proceed immediately on approval;
 | D6 | Deadline single-record | unify task/event | yes, phased after D5 |
 | D7 | Multi-category contacts | schema change vs filters-only | filters-only now; schema later |
 | D8 | Timeline view | contextualise into Matter detail / retire / keep | keep, de-emphasise pending telemetry |
-| D9 | Capacity caps | enforce as published / reprice | enforce ATRIUM unit ladder; reword VEGA copy if deferred |
-| D10 | "Mentioned In" backlinks | build the panel / remove the claim | remove the claim now; build later if wanted |
+| D9 | Capacity caps | enforce as published / reprice | enforce ATRIUM unit ladder; reword VEGA copy if deferred — **decided 2026-12-18: C-A truth fixes shipped, C-B enforcement deferred (telemetry first), C-C blocked on Paystack — doc 05 §6** |
+| D10 | "Mentioned In" backlinks | build the panel / remove the claim | remove the claim now; build later if wanted — **DONE 2026-12-18 (Help article rewritten to what runs)** |
 | D11 | Communications settings | rename to WhatsApp / add email+SMS | rename now; add surfaces when Brevo/SMS work lands |
-| D12 | Settings-mode persistence | per-user vs device-global | per-user (activate the written contract) |
+| D12 | Settings-mode persistence | per-user vs device-global | per-user (activate the written contract) — **DONE 2026-12-18 (S2): the live context stores per user; dead hook removed** |
 | D13 | Per-role server authz | opt in / keep role-agnostic | keep out of scope (Atrium brief flag stands) |
 | D14 | Paystack activation | flip env + checklist | owner-side commercial decision |
 | D15 | Usage telemetry consent | minimal events / none | approve the minimal event set |
