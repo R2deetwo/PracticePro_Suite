@@ -1826,6 +1826,9 @@ export const approveSubscriptionRequestAsFounder = mutation({
       trialStartsAt: null,
       trialEndsAt: null,
       trialPlan: null,
+      // C-B: a confirmed payment ends the grace window — the banner and the
+      // grace-flavoured gate messages must not outlive the upgrade.
+      trialExpiredAt: null,
       billingInterval: request.billingInterval,
       nextBillingDate: computeNextBillingDate(request.billingInterval, now),
       updatedAt: now,

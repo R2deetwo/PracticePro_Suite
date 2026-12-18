@@ -22,6 +22,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import ProTip from '../ProTip';
 import { useFeatures } from '../../hooks/useFeatures';
 import { useProduct } from '../../contexts/ProductContext';
+// C-B SoftGate revival: the seats dimension gets the 80% soft prompt (inline,
+// non-blocking) and the SoftGateModal at the wall — with real tier prices.
+import SoftGateModal from '../modals/SoftGateModal';
+import { seatCapacity, shouldShowSoftPrompt, type CapacityView } from '../../utils/capacityGate';
 import EstateCommunitySettings from './EstateCommunitySettings';
 import { copyToClipboard } from '../../utils/clipboard';
 
@@ -228,6 +232,17 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
     // Filter out client users for counting limit
     const staffUsers = users.filter(u => u.role !== UserRole.Client && u.role !== UserRole.Tenant && u.role !== UserRole.ExternalCounsel && u.role !== UserRole.Pending);
     const canAddMoreUsers = maxUsers === null || staffUsers.length < (maxUsers as number);
+
+    // C-B — the seats dimension: 80% soft prompt inline, SoftGateModal at the wall.
+    const [seatSoftGate, setSeatSoftGate] = useState<CapacityView | null>(null);
+    const seatGate = seatCapacity(firmDetails as any, staffUsers.length);
+    const handleAddUserClick = () => {
+        if (seatGate.status === 'soft' && shouldShowSoftPrompt('SEATS')) {
+            setSeatSoftGate(seatGate);
+            return;
+        }
+        openModal('newUser');
+    };
 
     const handleTitleClick = () => {
         const newCount = clickCount + 1;
@@ -639,12 +654,19 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                             />
                         </div>
                         {canAddMoreUsers ? (
-                            <button onClick={() => openModal('newUser')} className="w-full sm:w-auto px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 transition-colors shadow-sm flex items-center justify-center gap-2 text-sm">
-                                <PlusIcon className="w-4 h-4" />
-                                Add User
-                            </button>
+                            <div className="w-full sm:w-auto flex flex-col items-stretch sm:items-end gap-1">
+                                <button onClick={handleAddUserClick} className="w-full sm:w-auto px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700 transition-colors shadow-sm flex items-center justify-center gap-2 text-sm">
+                                    <PlusIcon className="w-4 h-4" />
+                                    Add User
+                                </button>
+                                {seatGate.status === 'soft' && (
+                                    <p className="text-3xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wide" role="status">
+                                        {seatGate.count} of {seatGate.cap} seats in use — upgrade for more
+                                    </p>
+                                )}
+                            </div>
                         ) : (
-                            <button onClick={() => navigateTo('settings', null, { settingsTargetId: 'subscription-management' })} className="w-full sm:w-auto px-4 py-2 bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-slate-300 rounded-lg font-semibold hover:bg-slate-300 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center gap-2 text-sm">
+                            <button onClick={() => setSeatSoftGate(seatGate)} className="w-full sm:w-auto px-4 py-2 bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-slate-300 rounded-lg font-semibold hover:bg-slate-300 dark:hover:bg-zinc-600 transition-colors flex items-center justify-center gap-2 text-sm">
                                 <LockClosedIcon className="w-4 h-4" />
                                 Limit Reached (Upgrade)
                             </button>
@@ -805,6 +827,19 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                         </table>
                     </div>
                 </SettingsCard>
+            )}
+
+            {/* C-B — SoftGateModal: the seats wall. Fires from the "Limit Reached"
+                button and the once-per-session 80% soft prompt. */}
+            {seatSoftGate && seatSoftGate.target && (
+                <SoftGateModal
+                    trigger={seatSoftGate.trigger}
+                    targetPlan={seatSoftGate.target.plan}
+                    monthlyPrice={seatSoftGate.target.monthlyPrice}
+                    annualPrice={seatSoftGate.target.annualPrice}
+                    featureUnlocked={seatSoftGate.target.featureUnlocked}
+                    onClose={() => setSeatSoftGate(null)}
+                />
             )}
         </div>
     );

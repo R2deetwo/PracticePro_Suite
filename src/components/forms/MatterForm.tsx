@@ -4,7 +4,7 @@ import { Matter, User, Contact, WorkflowDefinition, MatterType, CourtType, AppMo
 import { useUI } from '../../contexts/UIContext';
 import { useExecutionState } from '../../contexts/ExecutionContext';
 import { useCoreState } from '../../contexts/CoreContext';
-import { useDataActions } from '../../contexts/DataContext';
+import { useDataActions, useDataState } from '../../contexts/DataContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { useFeatures } from '../../hooks/useFeatures';
@@ -21,6 +21,10 @@ import { api } from '../../../convex/_generated/api';
 // import { MatterIntakeWizard } from './MatterIntakeWizard';
 import { ENTERPRISE_WORKFLOWS } from '../../utils/enterpriseWorkflows';
 import { translateError } from '../../utils/errorTranslator';
+// C-B SoftGate revival: the active-matters dimension. 80% soft prompt inline;
+// SoftGateModal when the server (or the client pre-check) hits the wall.
+import SoftGateModal from '../modals/SoftGateModal';
+import { matterCapacity, parseCapacityCode, shouldShowSoftPrompt, type CapacityView } from '../../utils/capacityGate';
 import { useAuth } from "../../contexts/AuthContext";
 import { useConflictScreen } from '../../hooks/useConflictScreen';
 import ConflictReviewDialog from '../modals/ConflictReviewDialog';
@@ -312,6 +316,12 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     const { isProperty, terminology } = useProduct();
     const features = useFeatures();
     const dataHandlers = useDataActions();
+    // C-B — the active-matters dimension: the Core plan's published 10-matter
+    // cap is the Growth conversion moment (doc 05 §4).
+    const { appState: capacityAppState } = useDataState();
+    const activeMatterCount = (matters || []).filter((m: any) => m?.status === 'Active').length;
+    const matterGate = matterCapacity(capacityAppState.firmDetails as any, activeMatterCount);
+    const [matterSoftGate, setMatterSoftGate] = useState<CapacityView | null>(null);
     const { handleAddContact } = dataHandlers;
     const markAloaActionCompleted = useMutation(api.myFunctions.markAloaActionCompleted);
     const upsertRetainerSchedule = useMutation(api.retainerBilling.upsertMatterRetainerSchedule);
@@ -1202,7 +1212,12 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
             onClose();
         } catch (err: any) {
             console.error("Submission Error:", err);
-            addToast(translateError(err, "save matter"), { type: 'error' });
+            if (parseCapacityCode(err?.message) === 'MATTERS') {
+                // C-B: the wall — show the upgrade moment instead of a bare toast.
+                setMatterSoftGate(matterGate);
+            } else {
+                addToast(translateError(err, "save matter"), { type: 'error' });
+            }
             setIsSubmitting(false);
         }
     };
@@ -2558,6 +2573,18 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                 cancel the Modal body's padding so the footer spans the full
                 width edge-to-edge. bg-white + border-t + shadow ensures
                 content doesn't bleed under the buttons when scrolling. */}
+            {/* C-B — the 80% soft prompt: visible BEFORE the wall, never blocks. */}
+            {matterGate.status === 'soft' && (
+                <div className="mx-3 mb-2 sm:mx-6 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/40 text-2xs leading-relaxed" role="status">
+                    <p className="font-bold text-amber-700 dark:text-amber-400">
+                        {matterGate.count} of {matterGate.cap} active matters in use — approaching your plan's limit
+                    </p>
+                    <p className="text-amber-700/80 dark:text-amber-400/80 mt-0.5">
+                        Upgrading unlocks unlimited active matters. Existing matters are never affected.
+                    </p>
+                </div>
+            )}
+
             <div className="flex-shrink-0 z-20 -mx-3 -mb-3 sm:-mx-6 sm:-mb-5 px-3 py-3 sm:px-6 sm:py-4 pb-safe-extra bg-white dark:bg-zinc-900 border-t border-slate-200 dark:border-zinc-800 shadow-[0_-4px_12px_-4px_rgba(0,0,0,0.1)] flex flex-wrap-reverse sm:justify-end gap-2 sm:gap-3">
                 <button type="button" onClick={onClose} className="flex-1 sm:flex-none px-4 sm:px-6 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 text-xs font-semibold rounded-lg sm:rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all flex items-center justify-center gap-2">
                     <XIcon className="w-3.5 h-3.5" /> Cancel
@@ -2586,6 +2613,18 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                     counsel={conflictScreen.pending.counsel}
                     onDecision={(d) => conflictScreen.resolve(d)}
                     onBack={() => conflictScreen.resolve({ proceed: false })}
+                />
+            )}
+
+            {/* C-B — SoftGateModal: the active-matters wall. */}
+            {matterSoftGate && matterSoftGate.target && (
+                <SoftGateModal
+                    trigger={matterSoftGate.trigger}
+                    targetPlan={matterSoftGate.target.plan}
+                    monthlyPrice={matterSoftGate.target.monthlyPrice}
+                    annualPrice={matterSoftGate.target.annualPrice}
+                    featureUnlocked={matterSoftGate.target.featureUnlocked}
+                    onClose={() => setMatterSoftGate(null)}
                 />
             )}
         </form>

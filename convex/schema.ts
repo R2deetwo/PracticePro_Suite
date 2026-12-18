@@ -93,6 +93,14 @@ export default defineSchema({
     trialStartsAt: nullableNumber,       // epoch ms when trial began
     trialEndsAt: nullableNumber,         // epoch ms when trial expires
     trialPlan: nullableString,           // the plan being trialed (e.g. 'Pro', 'Growth')
+    // C-B (owner go 2026-12-18): the trial-expiry moment, written by the
+    // expireTrials cron and read by the 7-day grace banner + gate messages.
+    // Was previously written through `as any` without existing in the schema.
+    trialExpiredAt: nullableNumber,      // epoch ms when the trial actually expired
+    // C-B Stage 1 overage counter: units beyond the plan's included ladder,
+    // TRACKED but unbilled (doc 05 §4 — billing waits for [D14] Paystack).
+    // Recomputed (never incremented) by convex/capacity.ts on unit creation.
+    overageUnits: nullableNumber,
     // ─── BILLING METADATA (CRO Audit P3 — previously read by founder dashboard but missing) ──
     billingInterval: nullableString,     // 'monthly' | 'annual'
     nextBillingDate: nullableString,     // ISO date string

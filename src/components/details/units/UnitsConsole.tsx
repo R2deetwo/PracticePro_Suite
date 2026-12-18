@@ -31,7 +31,7 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { Button, Card, EmptyState, Input, Select } from '../../ui';
 import { useUI } from '../../../contexts/UIContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { useDataActions } from '../../../contexts/DataContext';
+import { useDataActions, useDataState } from '../../../contexts/DataContext';
 import { Home, Plus, ChevronDown, Keyboard as KeyboardIcon } from 'lucide-react';
 import { Property, Contact } from '../../../types';
 import { getUnitDisplay } from '../../../utils/propertyPayload';
@@ -43,6 +43,10 @@ import UnitsAttentionBar from './UnitsAttentionBar';
 import UnitsCardsView from './UnitsCardsView';
 import type { TenancyStatusEntry, TenancyPanelUnit } from '../TenancyLifecyclePanel';
 import type { UnitEntry, UnitsActions, UnitDisplay } from './types';
+// C-B SoftGate revival: the ATRIUM unit ladder — block at the plan's
+// forcedUpgradeCap, 80% soft prompt before the wall, overage tracked.
+import SoftGateModal from '../../modals/SoftGateModal';
+import { unitCapacity, parseCapacityCode, countFirmUnitsClient, shouldShowSoftPrompt, type CapacityView } from '../../../utils/capacityGate';
 
 const INTRO_STORAGE_KEY = 'units_console_intro_v1';
 
@@ -89,6 +93,14 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     const { openModal, addToast, navigateTo } = useUI();
     const { currentUser, updateCurrentUser } = useAuth();
     const { updateItem, addUnit, handleUpdateUser } = useDataActions() as any;
+    // C-B — the unit ladder: firm-wide units (standalone rows + embedded),
+    // projected +1 for the unit about to be added.
+    const { appState: unitsAppState } = useDataState();
+    const [unitSoftGate, setUnitSoftGate] = useState<CapacityView | null>(null);
+    const unitGate = useMemo(
+        () => unitCapacity(unitsAppState.firmDetails as any, countFirmUnitsClient(unitsAppState.properties)),
+        [unitsAppState.firmDetails, unitsAppState.properties]
+    );
 
     const rentCollecting = property.rentCollectionMode !== 'Management Only (No Rent)';
 
@@ -365,6 +377,18 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     // ── Add Unit (moved verbatim from the IIFE) ──
     const handleAddUnitSubmit = async () => {
         if (!newUnitName.trim()) { addToast('Unit name is required', { type: 'error' }); return; }
+        // C-B — the wall, pre-checked client-side with the same rule the
+        // server enforces (addUnitToProperty also gates). 'overage' is ALLOWED
+        // (tracked, unbilled) but prompts once per session so the manager
+        // knows the next units are beyond the plan's included ladder.
+        if (unitGate.status === 'blocked') {
+            setUnitSoftGate(unitGate);
+            return;
+        }
+        if (unitGate.status === 'overage' && shouldShowSoftPrompt('UNITS')) {
+            setUnitSoftGate(unitGate);
+            // fall through — the add proceeds after the manager closes the prompt
+        }
         const newUnit = {
             id: `unit-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
             unitName: newUnitName.trim(),
@@ -384,7 +408,13 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             setNewUnitName('');
             setNewUnitType('Residential');
             setShowAddUnitForm(false);
-        } catch { addToast('Failed to add unit.', { type: 'error' }); }
+        } catch (e: any) {
+            if (parseCapacityCode(e?.message) === 'UNITS') {
+                setUnitSoftGate(unitGate);
+            } else {
+                addToast('Failed to add unit.', { type: 'error' });
+            }
+        }
     };
 
     // ── View switching (with per-user persistence) ──
@@ -776,6 +806,19 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                         })}
                     </div>
                 </details>
+            )}
+
+            {/* C-B — SoftGateModal: the unit ladder wall + the once-per-session
+                overage heads-up. Real tier prices; upgrade CTA included. */}
+            {unitSoftGate && unitSoftGate.target && (
+                <SoftGateModal
+                    trigger={unitSoftGate.trigger}
+                    targetPlan={unitSoftGate.target.plan}
+                    monthlyPrice={unitSoftGate.target.monthlyPrice}
+                    annualPrice={unitSoftGate.target.annualPrice}
+                    featureUnlocked={unitSoftGate.target.featureUnlocked}
+                    onClose={() => setUnitSoftGate(null)}
+                />
             )}
         </div>
     );

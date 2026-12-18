@@ -85,6 +85,9 @@ import {
 
 // --- SUBSCRIPTION CONFIGURATION (mirror: convex/tierLimits.ts) ---
 import { ATRIUM_LIMITS, resolveTierLimitsForFirm } from "./tierLimits";
+// C-B (owner go 2026-12-18): creation-time capacity enforcement — the SoftGate
+// revival. The gate + its structured CAPACITY_LIMIT errors live in capacity.ts.
+import { assertCreationAllowed } from "./capacity";
 import { withCronReporting } from "./observability";
 
 // ─── FINANCIAL TABLES (accounting-integrity round, 2026-09-14) ───────────────
@@ -4959,6 +4962,15 @@ export const createItem = mutation({
       }
     }
 
+    // ─── C-B CAPACITY GATE (owner go 2026-12-18) ─────────────────────
+    // Creation-time enforcement of the published tier allowances — the
+    // SoftGate revival (doc 05 §4: creation-time ONLY, prompt before the
+    // wall, existing records never touched). Seats (users), active matters,
+    // the ATRIUM unit ladder (properties rows = units, embedded units), and
+    // tenant contacts. Runs AFTER the idempotency check so a replayed create
+    // never re-enters the gate, and BEFORE any insert.
+    await assertCreationAllowed(ctx, effectiveFirmId, table, sanitizedData);
+
     // ─── V2 INVOICE MONEY FENCE (V-FIN-2/6/15) ─────────────────────────
     // Every invoice created through the generic path gets its number
     // issued server-side (atomic financial_counters sequence — concurrent
@@ -9396,6 +9408,10 @@ export const addUnitToProperty = mutation({
     }
     if (!property) throw new Error("Property not found");
     if (property.firmId !== firmId) throw new Error("Unauthorized");
+    // C-B: the unit ladder applies to embedded units too — same gate the
+    // generic properties path uses (block at the plan's forcedUpgradeCap,
+    // track overage beyond the included ladder, never touch existing units).
+    await assertCreationAllowed(ctx, firmId, "properties", {});
     const existingUnits: any[] = property.units || [];
     const newUnit = { ...unitData };
     await ctx.db.patch(property._id, {
@@ -10813,9 +10829,9 @@ export const expireTrials = internalMutation({
         trialPlan: null,
         adminStatus: 'active',
         setupFeePaid: true,
-        trialExpiredAt: now, // NEW: track when the trial expired so the frontend can show the soft-lock banner
+        trialExpiredAt: now, // C-B: real schema field now — the 7-day grace window + banner key off this
         updatedAt: new Date().toISOString(),
-      } as any);
+      });
 
       // Notify the firm admin
       const admin = await ctx.db

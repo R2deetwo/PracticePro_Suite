@@ -30,6 +30,10 @@ import {
 } from '../../utils/propertyPayload';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { Select, Input, Textarea, Button } from '../ui';
+// C-B SoftGate revival: the mass-creation path is pre-checked against the
+// unit ladder BEFORE any row is written, with SoftGateModal at the wall.
+import SoftGateModal from '../modals/SoftGateModal';
+import { unitCapacity, countFirmUnitsClient, type CapacityView } from '../../utils/capacityGate';
 // ROUND E (WAVE E3) — intelligent forms: the validation + duplicate-
 // detection brain, extracted pure so every rule is unit-testable.
 import { validatePropertyForm, scanForDuplicateUnits, type FormErrors, type UnitErrors } from '../../utils/propertyFormValidation';
@@ -147,6 +151,10 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
     const { coreState, isDataLoaded } = useCoreState();
     const { appState } = useDataState();
     const { addItem, updateItem, deleteItem, onAddMatter } = useDataActions();
+
+    // C-B — the unit-ladder gate for this save (mass-creation pre-check).
+    const [unitLadderGate, setUnitLadderGate] = useState<CapacityView | null>(null);
+    const [capacityNotice, setCapacityNotice] = useState<string | null>(null);
     const { addToast, openModal, navigateTo } = useUI();
     const { currentUser, bearerToken } = useAuth();
     const addLedgerEntry = useMutation(api.sentry.addLedgerEntry);
@@ -826,6 +834,41 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
         if (!firmId) {
             addToast('Error: Firm identity not established. Please ensure you have completed onboarding.', { type: 'error' });
             return;
+        }
+
+        // ─── C-B CAPACITY PRE-CHECK (owner go 2026-12-18) ────────────
+        // Each new unit becomes its own property row, and the server gates
+        // every row — but a 12-unit building at the 25-unit cap would
+        // otherwise die mid-loop with a string of toasts and a half-saved
+        // estate. This pre-check stops the save BEFORE any row is written
+        // and surfaces the upgrade moment instead. Existing rows are never
+        // touched; pure creation-time enforcement.
+        const propertiesNow = coreState.properties || [];
+        const firmUnitsNow = countFirmUnitsClient(propertiesNow);
+        const unitsToCreate = unitsData.slice(0, numberOfUnits).filter(u =>
+            !(isEditing && propertyExistsInDb(propertiesNow, u.id, u._id))
+        ).length;
+        if (unitsToCreate > 0) {
+            const ladderView = unitCapacity(coreState.firmDetails as any, firmUnitsNow);
+            const projectedTotal = firmUnitsNow + unitsToCreate;
+            if (ladderView.cap !== null && projectedTotal > ladderView.cap) {
+                setUnitLadderGate({ ...ladderView, count: projectedTotal });
+                setCapacityNotice(null);
+                return; // isSubmitting was never set — the form stays usable
+            }
+            if (ladderView.status === 'overage') {
+                setCapacityNotice(
+                    `Units beyond this plan's ${ladderView.included}-unit included ladder are allowed and tracked — this save takes the portfolio to ${projectedTotal} units (hard stop at ${ladderView.cap}).`
+                );
+            } else if (ladderView.status === 'soft') {
+                setCapacityNotice(
+                    `This save approaches the plan's ${ladderView.included}-unit included ladder (${projectedTotal} projected).`
+                );
+            } else {
+                setCapacityNotice(null);
+            }
+        } else {
+            setCapacityNotice(null);
         }
 
         if (!contact?.id) {
@@ -2674,6 +2717,14 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                 ModalShell body's mobile padding (px-3 py-3) — the old -mx-4
                 created an 8px horizontal overflow inside the scroll
                 container, giving iOS odd elastic scroll bounds. */}
+            {/* C-B — the 80%/overage notice for this save (non-blocking). */}
+            {capacityNotice && (
+                <div className="mx-1 mb-1 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/40 text-2xs leading-relaxed" role="status">
+                    <p className="font-bold text-amber-700 dark:text-amber-400">Capacity note</p>
+                    <p className="text-amber-700/80 dark:text-amber-400/80 mt-0.5">{capacityNotice}</p>
+                </div>
+            )}
+
             <div className="sticky -bottom-4 sm:-bottom-5 -mx-3 sm:-mx-6 px-3 sm:px-6 pt-4 pb-4 sm:pb-5 bg-white dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap-reverse sm:justify-end gap-2 sm:gap-3 z-50 mt-4 rounded-b-2xl">
                 <button type="button" onClick={async () => {
                     if (formTouched.current) {
@@ -2733,6 +2784,18 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                             updateUnit(activeUnitIndex, 'serviceChargeStatus', aggregate);
                         }
                     }}
+                />
+            )}
+
+            {/* C-B — SoftGateModal: the unit-ladder wall for this save. */}
+            {unitLadderGate && unitLadderGate.target && (
+                <SoftGateModal
+                    trigger={unitLadderGate.trigger}
+                    targetPlan={unitLadderGate.target.plan}
+                    monthlyPrice={unitLadderGate.target.monthlyPrice}
+                    annualPrice={unitLadderGate.target.annualPrice}
+                    featureUnlocked={unitLadderGate.target.featureUnlocked}
+                    onClose={() => setUnitLadderGate(null)}
                 />
             )}
         </form>

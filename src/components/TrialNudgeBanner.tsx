@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useDataState } from '../contexts/DataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
+import { trialGraceState } from '../utils/capacityGate';
 
 /**
  * TrialNudgeBanner — CRO Audit Track B (B8)
@@ -24,7 +25,24 @@ import { useUI } from '../contexts/UIContext';
  * The banner is dismissible per-day (stored in localStorage with key
  * `practicepro_trial_nudge_dismissed_${day}`) so it doesn't re-fire on
  * every render but will reappear the next day if the trial is still active.
+ *
+ * C-B (owner go 2026-12-18): the EXPIRED state is no longer silent. The old
+ * code rendered nothing once trialEndsAt passed ("expired — handled by
+ * cron") while the cron silently reverted the plan — the worst first
+ * impression a lapsing firm can get (doc 05 §4). During the 7-day grace
+ * window after `trialExpiredAt`, this banner becomes the grace conversation:
+ * your data is safe and readable; choose a plan to keep creating; N days
+ * left. Same slot, same dismiss-per-day mechanics, reusing the dunning
+ * banner pattern the doc asked for.
  */
+
+interface BannerMilestone {
+  title: string;
+  body: string;
+  cta: string;
+  ctaAction: () => void;
+  urgency: 'info' | 'warning' | 'critical';
+}
 
 const TrialNudgeBanner: React.FC = () => {
   const { appState } = useDataState();
@@ -32,20 +50,69 @@ const TrialNudgeBanner: React.FC = () => {
   const { navigateTo, openModal } = useUI();
   const [dismissed, setDismissed] = useState(false);
 
-  const trialEndsAt = (appState.firmDetails as any)?.trialEndsAt;
-  const trialPlan = (appState.firmDetails as any)?.trialPlan;
-  const trialStartsAt = (appState.firmDetails as any)?.trialStartsAt;
+  const firm = (appState.firmDetails as any) || {};
+  const trialEndsAt = firm?.trialEndsAt;
+  const trialPlan = firm?.trialPlan;
+  const trialStartsAt = firm?.trialStartsAt;
 
+  const now = Date.now();
+  const grace = trialGraceState(firm, now);
+
+  // The dismiss key differs per state: grace days-left, or trial day number.
+  const graceDaysLeft = grace.active ? grace.daysLeft : 0;
+  const daysElapsed = trialStartsAt ? Math.floor((now - trialStartsAt) / (24 * 60 * 60 * 1000)) : 0;
+  const dismissKey = grace.active
+    ? `practicepro_trial_grace_dismissed_${graceDaysLeft}`
+    : `practicepro_trial_nudge_dismissed_${daysElapsed}`;
+
+  useEffect(() => {
+    setDismissed(localStorage.getItem(dismissKey) === '1');
+  }, [dismissKey]);
+
+  const handleDismiss = () => {
+    localStorage.setItem(dismissKey, '1');
+    setDismissed(true);
+  };
+
+  // ─── C-B GRACE BANNER — the expired-trial conversation ──────────────
+  if (grace.active) {
+    if (dismissed) return null;
+    return (
+      <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 border rounded-lg p-3 sm:p-4 flex items-start gap-3 animate-fade-in" role="status">
+        <div className="flex-1 min-w-0">
+          <h4 className="font-bold text-sm">Your trial ended — your data is safe</h4>
+          <p className="text-xs mt-1 opacity-90">
+            Nothing was deleted and everything stays readable. Creating new records now waits on a plan choice — {graceDaysLeft} day{graceDaysLeft === 1 ? '' : 's'} left in the grace window.
+          </p>
+          <button
+            onClick={() => navigateTo('settings', null, { settingsTargetId: 'subscription-management' })}
+            className="mt-2 px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-all hover:-translate-y-0.5 active:scale-95"
+          >
+            Choose a Plan
+          </button>
+        </div>
+        <button
+          onClick={handleDismiss}
+          className="text-current opacity-50 hover:opacity-100 transition-opacity flex-shrink-0"
+          aria-label="Dismiss"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    );
+  }
+
+  // ─── ACTIVE-TRIAL MILESTONES (unchanged behaviour) ──────────────────
   // If no active trial, render nothing.
   if (!trialEndsAt || !trialPlan || !trialStartsAt) return null;
-  const now = Date.now();
-  if (trialEndsAt <= now) return null;  // expired — handled by cron
+  if (trialEndsAt <= now) return null;  // expired — the grace banner above owns this state
 
-  const daysElapsed = Math.floor((now - trialStartsAt) / (24 * 60 * 60 * 1000));
   const daysRemaining = Math.ceil((trialEndsAt - now) / (24 * 60 * 60 * 1000));
 
   // Determine the milestone message for the current day.
-  const milestone = (() => {
+  const milestone: BannerMilestone | null = (() => {
     if (daysElapsed === 0) {
       return {
         title: `Welcome to your ${trialPlan} trial`,
@@ -112,24 +179,7 @@ const TrialNudgeBanner: React.FC = () => {
     return null;
   })();
 
-  // Check if this day's nudge was already dismissed.
-  useEffect(() => {
-    if (!milestone) return;
-    const dismissedKey = `practicepro_trial_nudge_dismissed_${daysElapsed}`;
-    if (localStorage.getItem(dismissedKey) === '1') {
-      setDismissed(true);
-    } else {
-      setDismissed(false);
-    }
-  }, [daysElapsed, milestone]);
-
   if (!milestone || dismissed) return null;
-
-  const handleDismiss = () => {
-    const dismissedKey = `practicepro_trial_nudge_dismissed_${daysElapsed}`;
-    localStorage.setItem(dismissedKey, '1');
-    setDismissed(true);
-  };
 
   const urgencyClasses = {
     info: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200',
