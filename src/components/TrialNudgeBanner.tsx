@@ -4,6 +4,7 @@ import { useDataState } from '../contexts/DataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import { trialGraceState } from '../utils/capacityGate';
+import { Button } from './ui';
 
 /**
  * TrialNudgeBanner — CRO Audit Track B (B8)
@@ -84,22 +85,17 @@ const TrialNudgeBanner: React.FC = () => {
           <p className="text-xs mt-1 opacity-90">
             Nothing was deleted and everything stays readable. Creating new records now waits on a plan choice — {graceDaysLeft} day{graceDaysLeft === 1 ? '' : 's'} left in the grace window.
           </p>
-          <button
-            onClick={() => navigateTo('settings', null, { settingsTargetId: 'subscription-management' })}
-            className="mt-2 px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-all hover:-translate-y-0.5 active:scale-95"
-          >
+          <Button variant="bare" onClick={() => navigateTo('settings', null, { settingsTargetId: 'subscription-management' })}
+            className="mt-2 px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-all hover:-translate-y-0.5 active:scale-95 w-auto">
             Choose a Plan
-          </button>
+          </Button>
         </div>
-        <button
-          onClick={handleDismiss}
-          className="text-current opacity-50 hover:opacity-100 transition-opacity flex-shrink-0"
-          aria-label="Dismiss"
-        >
+        <Button variant="bare" onClick={handleDismiss} aria-label="Dismiss"
+          className="text-current opacity-50 hover:opacity-100 transition-opacity flex-shrink-0 w-auto p-1">
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
-        </button>
+        </Button>
       </div>
     );
   }

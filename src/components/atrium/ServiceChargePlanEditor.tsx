@@ -5,7 +5,7 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Property } from '../../types';
 import { formatNumberWithCommas, parseFormattedNumber } from '../../utils/formatting';
-import { Input, Button } from '../ui';
+import { Input, Select, Button, ToggleSwitch } from '../ui';
 import { PlusIcon, TrashIcon, CheckCircleIcon } from '../../constants';
 
 /**
@@ -24,6 +24,9 @@ import { PlusIcon, TrashIcon, CheckCircleIcon } from '../../constants';
  *   - every selection write is append-only with consent metadata — the
  *     audit trail; back-dated effective dates need a note;
  *   - empty plan data falls back to today's per-unit behaviour.
+ *
+ * Built entirely on ui/ primitives (ADR-0004 — new code adds no raw
+ * form elements): Input, Select, Button, ToggleSwitch.
  */
 
 interface PlanComponentDraft {
@@ -33,6 +36,8 @@ interface PlanComponentDraft {
 
 const FREQUENCIES = ['Monthly', 'Quarterly', 'Bi-Annually', 'Annually'] as const;
 const SELECTION_STATUSES = ['pending', 'active', 'opted_out', 'cancelled'] as const;
+
+const bareInput = 'w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold';
 
 const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> = ({ property, firmId }) => {
   const { currentUser } = useAuth();
@@ -183,10 +188,10 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
             <p className="text-2xs font-black text-teal-800 dark:text-teal-500 uppercase tracking-widest leading-none">Standard Bundle</p>
             <p className="text-3xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">The property's recurring service-charge bundle. Components may stay descriptive, or be itemised and reconcile to the total. Unit overrides keep their own amounts.</p>
           </div>
-          <label className="flex items-center gap-1.5 flex-shrink-0 cursor-pointer">
-            <input type="checkbox" checked={planActive} onChange={e => setPlanActive(e.target.checked)} className="rounded border-slate-200 text-teal-600 focus:ring-teal-500 w-3 h-3" />
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <ToggleSwitch checked={planActive} onChange={setPlanActive} label="Bundle active" />
             <span className="text-2xs font-bold text-slate-500 uppercase tracking-tight">Active</span>
-          </label>
+          </div>
         </div>
         {(plans || []).length > 0 && (
           <div className="space-y-1">
@@ -203,55 +208,52 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Bundle name</label>
-            <Input type="text" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={planName} onChange={e => setPlanName(e.target.value)} placeholder="e.g. Estate Service Bundle 2026" />
+            <Input type="text" styleVariant="bare" inputClassName={bareInput} value={planName} onChange={e => setPlanName(e.target.value)} placeholder="e.g. Estate Service Bundle 2026" />
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Total per cycle (₦)</label>
-            <Input type="text" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={planAmount} onChange={e => setPlanAmount(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="blank = per-unit amounts rule" />
+            <Input type="text" styleVariant="bare" inputClassName={bareInput} value={planAmount} onChange={e => setPlanAmount(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="blank = per-unit amounts rule" />
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Billed how often</label>
-            <select value={planFrequency} onChange={e => setPlanFrequency(e.target.value as any)} className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold">
-              {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
-            </select>
+            <Select styleVariant="bare" selectClassName={bareInput} value={planFrequency} onChange={(e: any) => setPlanFrequency(e.target.value)}
+              options={FREQUENCIES.map(f => ({ value: f, label: f }))} />
           </div>
         </div>
         <div className="space-y-1">
           <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Allocation</label>
-          <div className="flex gap-2">
-            {(['flat', 'unit_override'] as const).map(m => (
-              <button key={m} type="button" onClick={() => setPlanAllocation(m)}
-                className={`px-3 py-1.5 rounded-lg text-2xs font-black uppercase tracking-widest border transition-all ${planAllocation === m ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-zinc-900 text-slate-500 border-slate-200 dark:border-zinc-700'}`}>
-                {m === 'flat' ? 'Flat — one total for every unit' : 'Unit override — units keep their own amounts'}
-              </button>
-            ))}
-          </div>
+          <Select styleVariant="bare" selectClassName={`${bareInput} md:max-w-xs`} value={planAllocation} onChange={(e: any) => setPlanAllocation(e.target.value)}
+            options={[
+              { value: 'flat', label: 'Flat — one total for every unit' },
+              { value: 'unit_override', label: 'Unit override — units keep their own amounts' },
+            ]} />
         </div>
         <div className="space-y-1.5">
           <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Components (blank amount = descriptive line)</label>
           {components.map((c, i) => (
             <div key={i} className="flex gap-2 items-center">
-              <input type="text" value={c.label} onChange={e => setComponents(prev => prev.map((x, j) => j === i ? { ...x, label: e.target.value } : x))}
-                className="flex-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" placeholder={`Component ${i + 1} — e.g. Diesel, Security, Cleaning`} />
-              <input type="text" value={c.amount} onChange={e => setComponents(prev => prev.map((x, j) => j === i ? { ...x, amount: formatNumberWithCommas(parseFormattedNumber(e.target.value)) } : x))}
-                className="w-28 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" placeholder="₦ (optional)" />
-              <button type="button" onClick={() => setComponents(prev => prev.filter((_, j) => j !== i))}
-                className="p-1.5 text-slate-400 hover:text-red-600 rounded-md transition-colors" title="Remove component">
-                <TrashIcon className="w-3 h-3" />
-              </button>
+              <Input type="text" styleVariant="bare" inputClassName={bareInput} value={c.label}
+                onChange={e => setComponents(prev => prev.map((x, j) => j === i ? { ...x, label: e.target.value } : x))}
+                placeholder={`Component ${i + 1} — e.g. Diesel, Security, Cleaning`} />
+              <Input type="text" styleVariant="bare" inputClassName={`${bareInput} w-28 flex-shrink-0`} value={c.amount}
+                onChange={e => setComponents(prev => prev.map((x, j) => j === i ? { ...x, amount: formatNumberWithCommas(parseFormattedNumber(e.target.value)) } : x))}
+                placeholder="₦ (optional)" />
+              <Button variant="bare" iconOnly icon={TrashIcon} aria-label={`Remove component ${i + 1}`}
+                className="text-slate-400 hover:text-red-600 flex-shrink-0"
+                onClick={() => setComponents(prev => prev.filter((_, j) => j !== i))} />
             </div>
           ))}
-          <button type="button" onClick={() => setComponents(prev => [...prev, { label: '', amount: '' }])}
-            className="text-2xs font-black text-teal-700 dark:text-teal-400 uppercase tracking-widest hover:underline flex items-center gap-1">
-            <PlusIcon className="w-3 h-3" /> Add component
-          </button>
+          <Button variant="bare" icon={PlusIcon} className="text-2xs font-black text-teal-700 dark:text-teal-400 uppercase tracking-widest hover:underline w-auto px-0"
+            onClick={() => setComponents(prev => [...prev, { label: '', amount: '' }])}>
+            Add component
+          </Button>
           {reconciliationError && (
             <p className="text-2xs font-bold text-red-600 dark:text-red-400" role="alert">{reconciliationError}</p>
           )}
         </div>
         {planError && <p className="text-2xs font-bold text-red-600 dark:text-red-400" role="alert">{planError}</p>}
         {planSaved && <p className="text-2xs font-bold text-emerald-600 dark:text-emerald-400" role="status">{planSaved}</p>}
-        <Button onClick={handleSavePlan} disabled={planBusy || !!reconciliationError} className="w-full sm:w-auto px-4 py-2 text-2xs font-black uppercase tracking-widest">
+        <Button onClick={handleSavePlan} disabled={planBusy || !!reconciliationError} loading={planBusy} className="w-full sm:w-auto text-2xs font-black uppercase tracking-widest">
           {planBusy ? 'Saving…' : 'Save Bundle'}
         </Button>
       </div>
@@ -267,31 +269,30 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
             <span className="font-bold text-slate-700 dark:text-zinc-200 truncate">{a.name}{a.available ? '' : ' (unavailable)'}</span>
             <span className="flex items-center gap-2 text-slate-400 whitespace-nowrap">
               ₦{formatNumberWithCommas(a.amount)} · {a.frequency}
-              <button type="button" onClick={async () => { try { await setAvailability({ firmId, addonId: String(a._id), available: !a.available }); } catch { /* toast surfaces via the query re-fetch */ } }}
-                className={`px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-widest ${a.available ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-zinc-800 text-slate-400'}`}>
+              <Button variant="bare" className={`px-2 py-0.5 rounded-full text-3xs font-black uppercase tracking-widest ${a.available ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-zinc-800 text-slate-400'} w-auto`}
+                onClick={async () => { try { await setAvailability({ firmId, addonId: String(a._id), available: !a.available }); } catch { /* re-fetch surfaces the failure */ } }}>
                 {a.available ? 'Available' : 'Hidden'}
-              </button>
+              </Button>
             </span>
           </div>
         ))}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
           <div className="space-y-1 md:col-span-2">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">New add-on</label>
-            <Input type="text" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={addonName} onChange={e => setAddonName(e.target.value)} placeholder="e.g. Backup Generator, Fiber Internet" />
+            <Input type="text" styleVariant="bare" inputClassName={bareInput} value={addonName} onChange={e => setAddonName(e.target.value)} placeholder="e.g. Backup Generator, Fiber Internet" />
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">₦ per cycle</label>
-            <Input type="text" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={addonAmount} onChange={e => setAddonAmount(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="0.00" />
+            <Input type="text" styleVariant="bare" inputClassName={bareInput} value={addonAmount} onChange={e => setAddonAmount(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="0.00" />
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Frequency</label>
-            <select value={addonFrequency} onChange={e => setAddonFrequency(e.target.value as any)} className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold">
-              {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
-            </select>
+            <Select styleVariant="bare" selectClassName={bareInput} value={addonFrequency} onChange={(e: any) => setAddonFrequency(e.target.value)}
+              options={FREQUENCIES.map(f => ({ value: f, label: f }))} />
           </div>
         </div>
         {addonError && <p className="text-2xs font-bold text-red-600 dark:text-red-400" role="alert">{addonError}</p>}
-        <Button onClick={handleAddAddon} disabled={addonBusy} className="w-full sm:w-auto px-4 py-2 text-2xs font-black uppercase tracking-widest">
+        <Button onClick={handleAddAddon} disabled={addonBusy} loading={addonBusy} className="w-full sm:w-auto text-2xs font-black uppercase tracking-widest">
           {addonBusy ? 'Saving…' : 'Add to Catalogue'}
         </Button>
       </div>
@@ -306,40 +307,42 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Add-on</label>
-              <select value={selAddonId} onChange={e => setSelAddonId(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold">
-                <option value="">— pick —</option>
-                {(addons || []).map((a: any) => <option key={String(a._id)} value={String(a._id)}>{a.name}</option>)}
-              </select>
+              <Select styleVariant="bare" selectClassName={bareInput} value={selAddonId} onChange={(e: any) => setSelAddonId(e.target.value)}
+                placeholder="— pick —"
+                options={(addons || []).map((a: any) => ({ value: String(a._id), label: a.name }))} />
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Unit</label>
-              <select value={selUnitKey} onChange={e => setSelUnitKey(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold">
-                <option value="">— pick —</option>
-                {units.map(u => <option key={u.unitKey} value={u.unitKey}>{u.label}</option>)}
-              </select>
+              <Select styleVariant="bare" selectClassName={bareInput} value={selUnitKey} onChange={(e: any) => setSelUnitKey(e.target.value)}
+                placeholder="— pick —"
+                options={units.map(u => ({ value: u.unitKey, label: u.label }))} />
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Decision</label>
-              <select value={selStatus} onChange={e => setSelStatus(e.target.value as any)} className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold">
-                {SELECTION_STATUSES.map(s => <option key={s} value={s}>{s === 'active' ? 'Opt in (active)' : s === 'opted_out' ? 'Opt out' : s}</option>)}
-              </select>
+              <Select styleVariant="bare" selectClassName={bareInput} value={selStatus} onChange={(e: any) => setSelStatus(e.target.value)}
+                options={[
+                  { value: 'active', label: 'Opt in (active)' },
+                  { value: 'opted_out', label: 'Opt out' },
+                  { value: 'pending', label: 'pending' },
+                  { value: 'cancelled', label: 'cancelled' },
+                ]} />
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Effective from</label>
-              <Input type="date" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={selEffectiveFrom} onChange={e => setSelEffectiveFrom(e.target.value)} />
+              <Input type="date" styleVariant="bare" inputClassName={bareInput} value={selEffectiveFrom} onChange={e => setSelEffectiveFrom(e.target.value)} />
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Agreed ₦ (blank = catalogue)</label>
-              <Input type="text" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={selAgreed} onChange={e => setSelAgreed(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="0 = exempt" />
+              <Input type="text" styleVariant="bare" inputClassName={bareInput} value={selAgreed} onChange={e => setSelAgreed(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="0 = exempt" />
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Note (needed for back-dates)</label>
-              <Input type="text" styleVariant="bare" inputClassName="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs font-bold" value={selNote} onChange={e => setSelNote(e.target.value)} placeholder="e.g. signed at inspection" />
+              <Input type="text" styleVariant="bare" inputClassName={bareInput} value={selNote} onChange={e => setSelNote(e.target.value)} placeholder="e.g. signed at inspection" />
             </div>
           </div>
           {selError && <p className="text-2xs font-bold text-red-600 dark:text-red-400" role="alert">{selError}</p>}
           {selSaved && <p className="text-2xs text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1" role="status"><CheckCircleIcon className="w-3 h-3" /> {selSaved}</p>}
-          <Button onClick={handleSetSelection} disabled={selBusy} className="w-full sm:w-auto px-4 py-2 text-2xs font-black uppercase tracking-widest">
+          <Button onClick={handleSetSelection} disabled={selBusy} loading={selBusy} className="w-full sm:w-auto text-2xs font-black uppercase tracking-widest">
             {selBusy ? 'Recording…' : `Record ${selStatus === 'opted_out' ? 'opt-out' : 'decision'} for ${selUnitKey ? addonNameOf(selAddonId) : 'add-on'}`}
           </Button>
         </div>

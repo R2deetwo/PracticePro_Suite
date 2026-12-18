@@ -230,20 +230,20 @@ describe('PHASE 5 brain — add-on demands', () => {
   } as any);
 
   it('bills only when the add-on is available AND the selection is active', () => {
-    const sel = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active', effectiveFrom: NOW - DAY };
+    const sel = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active' as const, effectiveFrom: NOW - DAY };
     expect(resolveAddonDemands({ property: property(), addons: [addon()], selections: [sel], nowMs: NOW })).toHaveLength(1);
     expect(resolveAddonDemands({
       property: property(), addons: [addon({ available: false })], selections: [sel], nowMs: NOW,
     })).toHaveLength(0);
     expect(resolveAddonDemands({
-      property: property(), addons: [addon()], selections: [{ ...sel, status: 'pending' }], nowMs: NOW,
+      property: property(), addons: [addon()], selections: [{ ...sel, status: 'pending' as const }], nowMs: NOW,
     })).toHaveLength(0);
   });
 
   it('opt-out effective dating: a past opt-out suppresses; a future one does not', () => {
-    const optIn = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active', effectiveFrom: NOW - 10 * DAY };
-    const pastOptOut = { addonId: 'addon-1', unitKey: 'EST-1', status: 'opted_out', effectiveFrom: NOW - DAY };
-    const futureOptOut = { addonId: 'addon-1', unitKey: 'EST-1', status: 'opted_out', effectiveFrom: NOW + DAY };
+    const optIn = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active' as const, effectiveFrom: NOW - 10 * DAY };
+    const pastOptOut = { addonId: 'addon-1', unitKey: 'EST-1', status: 'opted_out' as const, effectiveFrom: NOW - DAY };
+    const futureOptOut = { addonId: 'addon-1', unitKey: 'EST-1', status: 'opted_out' as const, effectiveFrom: NOW + DAY };
     expect(selectionStateAsOf([optIn, pastOptOut], 'addon-1', 'EST-1', NOW)?.status).toBe('opted_out');
     expect(selectionStateAsOf([optIn, futureOptOut], 'addon-1', 'EST-1', NOW)?.status).toBe('active');
     expect(resolveAddonDemands({ property: property(), addons: [addon()], selections: [optIn, pastOptOut], nowMs: NOW })).toHaveLength(0);
@@ -251,7 +251,7 @@ describe('PHASE 5 brain — add-on demands', () => {
   });
 
   it('agreedAmount is the unit override — 0 is a real (exempt) value', () => {
-    const sel = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active', effectiveFrom: NOW - DAY, agreedAmount: 0 };
+    const sel = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active' as const, effectiveFrom: NOW - DAY, agreedAmount: 0 };
     const specs = resolveAddonDemands({ property: property(), addons: [addon()], selections: [sel], nowMs: NOW });
     expect(specs[0].amount).toBe(0);
     const agreed = resolveAddonDemands({
@@ -261,7 +261,7 @@ describe('PHASE 5 brain — add-on demands', () => {
   });
 
   it('a demand never predates the selection (no backdating)', () => {
-    const sel = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active', effectiveFrom: NOW - 2 * DAY };
+    const sel = { addonId: 'addon-1', unitKey: 'EST-1', status: 'active' as const, effectiveFrom: NOW - 2 * DAY };
     const spec = resolveAddonDemands({
       property: property(), addons: [addon({ effectiveFrom: NOW - 30 * DAY })], selections: [sel], nowMs: NOW,
     })[0];
@@ -283,8 +283,8 @@ describe('PHASE 5 brain — add-on demands', () => {
       property: property([{ id: 'u1' }, { id: 'u2' }]),
       addons: [addon()],
       selections: [
-        { addonId: 'addon-1', unitKey: 'EST-1_u1', status: 'active', effectiveFrom: NOW - DAY },
-        { addonId: 'addon-1', unitKey: 'EST-1_u2', status: 'active', effectiveFrom: NOW - DAY },
+        { addonId: 'addon-1', unitKey: 'EST-1_u1', status: 'active' as const, effectiveFrom: NOW - DAY },
+        { addonId: 'addon-1', unitKey: 'EST-1_u2', status: 'active' as const, effectiveFrom: NOW - DAY },
       ],
       nowMs: NOW,
     });
@@ -375,7 +375,7 @@ describe('PHASE 5 CRUD — savePlan', () => {
     });
     await expect((setUnitAddonSelection as any)._handler(ctx, {
       firmId: 'firm-2', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1',
-      status: 'active', effectiveFrom: NOW, sessionToken: OTHER_SESSION.token,
+      status: 'active' as const, effectiveFrom: NOW, sessionToken: OTHER_SESSION.token,
     })).rejects.toThrow(/belongs to another firm/);
   });
 
@@ -487,7 +487,7 @@ describe('PHASE 5 cron — add-on demands are separately-identifiable rows', () 
         { _id: 'addon-1', firmId: 'firm-1', propertyId: 'prop-1', name: 'Backup Generator', amount: 15000, frequency: 'Monthly', available: true },
       ],
       unit_addon_selections: [
-        { _id: 'sel-1', firmId: 'firm-1', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1', status: 'active', effectiveFrom: NOW - DAY },
+        { _id: 'sel-1', firmId: 'firm-1', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1', status: 'active' as const, effectiveFrom: NOW - DAY },
       ],
     },
   });
@@ -525,7 +525,7 @@ describe('PHASE 5 cron — add-on demands are separately-identifiable rows', () 
           { _id: 'addon-1', firmId: 'firm-1', propertyId: 'prop-1', name: 'Gen', amount: 15000, frequency: 'Monthly', available: true },
         ],
         unit_addon_selections: [
-          { _id: 'sel-1', firmId: 'firm-1', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1', status: 'opted_out', effectiveFrom: NOW - DAY },
+          { _id: 'sel-1', firmId: 'firm-1', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1', status: 'opted_out' as const, effectiveFrom: NOW - DAY },
         ],
       },
     });
@@ -544,7 +544,7 @@ describe('PHASE 5 cron — add-on demands are separately-identifiable rows', () 
           { _id: 'addon-1', firmId: 'firm-1', propertyId: 'prop-1', name: 'Gen', amount: 9000, frequency: 'Monthly', available: true },
         ],
         unit_addon_selections: [
-          { _id: 'sel-1', firmId: 'firm-1', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1_u1', status: 'active', effectiveFrom: NOW - DAY },
+          { _id: 'sel-1', firmId: 'firm-1', propertyId: 'prop-1', addonId: 'addon-1', unitKey: 'EST-1_u1', status: 'active' as const, effectiveFrom: NOW - DAY },
         ],
       },
     });
