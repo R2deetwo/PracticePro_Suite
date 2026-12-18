@@ -2007,12 +2007,23 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                 Professional fees charged once at lease commencement.
                                 Deliberately separated from recurring charges and from
                                 the refundable caution deposit — three different kinds
-                                of money, three different cards. */}
+                                of money, three different cards. Phase 4c: legal + agency + caution now
+                                share ONE group card, so one-off money can never sit beside the
+                                recurring charge at the same visual level. */}
+                            {/* Phase 4c — the one-off & refundable group. */}
+                            <div className="rounded-2xl border border-slate-200/80 dark:border-zinc-700/60 bg-white/40 dark:bg-zinc-900/40 p-3 sm:p-4 space-y-3">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="text-2xs font-black text-slate-700 dark:text-zinc-200 uppercase tracking-widest leading-none">Move-in &amp; One-off Fees</p>
+                                        <p className="text-3xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md leading-relaxed">Everything charged once when a new resident signs — plus the refundable deposit. Not part of the unit's running costs.</p>
+                                    </div>
+                                    <span className="flex-shrink-0 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-300 text-3xs font-black uppercase tracking-widest">One-off &amp; refundable</span>
+                                </div>
                             <div className="rounded-xl border border-sky-200/80 dark:border-sky-900/40 bg-sky-50/40 dark:bg-sky-950/10 p-3 sm:p-4 space-y-3">
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="min-w-0">
-                                        <p className="text-2xs font-black text-sky-800 dark:text-sky-500 uppercase tracking-widest leading-none">Move-in Fees</p>
-                                        <p className="text-3xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md leading-relaxed">One-time professional fees charged when a new resident signs. Not part of the unit's running costs.</p>
+                                        <p className="text-2xs font-black text-sky-800 dark:text-sky-500 uppercase tracking-widest leading-none">Professional Fees</p>
+                                        <p className="text-3xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md leading-relaxed">One-time fees charged at lease commencement. Non-refundable.</p>
                                     </div>
                                     <span className="flex-shrink-0 px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-400 text-3xs font-black uppercase tracking-widest">One-time</span>
                                 </div>
@@ -2102,6 +2113,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                         className={`${commonInputClass} ${unitsData[activeUnitIndex].isCautionNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''}`}
                                         placeholder="0.00"
                                     />
+                                </div>
                                 </div>
                             </div>
 
