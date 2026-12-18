@@ -38,6 +38,9 @@ import { unitCapacity, countFirmUnitsClient, type CapacityView } from '../../uti
 // detection brain, extracted pure so every rule is unit-testable.
 import { validatePropertyForm, scanForDuplicateUnits, type FormErrors, type UnitErrors } from '../../utils/propertyFormValidation';
 import { OnboardUnitLedgerModal } from '../modals/OnboardUnitLedgerModal';
+// PHASE 5b — the standard bundle / add-on catalogue / unit opt-in editor.
+// Mounts in the fees section once the property has a stable identity.
+import ServiceChargePlanEditor from '../atrium/ServiceChargePlanEditor';
 import { ServiceChargePeriod } from '../../types';
 import { matchResidentContact, planContactSync } from '../../utils/residentContactSync';
 // UX-36: the tenancy-ledger status feed — the SAME one the lifecycle panel
@@ -1655,6 +1658,17 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                 />
                             </div>
                         </div>
+                    )}
+
+                    {/* PHASE 5b — Service Charge Plans & Optional Add-Ons.
+                        Only for a SAVED property: plans attach to one stable
+                        row (estate identity is address-dedup), so a brand-new
+                        form cannot configure them until the first save. */}
+                    {isEditing && (propertyToEdit as any)?._id && (coreState?.firmDetails?.id || currentUser?.firmId) && (
+                        <ServiceChargePlanEditor
+                            property={propertyToEdit}
+                            firmId={String((coreState?.firmDetails?.id || currentUser?.firmId))}
+                        />
                     )}
                 </AccordionSection>
 

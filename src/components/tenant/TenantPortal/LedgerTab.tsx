@@ -60,11 +60,22 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
   const tenantServiceCharges = useMemo(() => serviceCharges || [], [serviceCharges]);
 
   // Summary calculations
+  // PHASE 5d: add-on rows (addonId present) are NOT the core Service Charge —
+  // they are labelled and listed separately below, never merged into the
+  // core total (and deposits/one-off fees were never in this table anyway).
   const currentMonthSC = useMemo(() => {
     return tenantServiceCharges
-      .filter((sc: any) => !sc.isMinimumVend)
+      .filter((sc: any) => !sc.isMinimumVend && !sc.addonId)
       .reduce((sum: number, sc: any) => sum + (sc.outstandingBalance ?? sc.amount), 0);
   }, [tenantServiceCharges]);
+
+  const addonCharges = useMemo(
+    () => tenantServiceCharges.filter((sc: any) => sc.addonId),
+    [tenantServiceCharges]
+  );
+  const currentMonthAddons = useMemo(() => {
+    return addonCharges.reduce((sum: number, sc: any) => sum + (sc.outstandingBalance ?? sc.amount), 0);
+  }, [addonCharges]);
 
   const currentMonthMV = useMemo(() => {
     return tenantServiceCharges
@@ -217,7 +228,7 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
         const filteredCharges = ledgerSubTab === 'all'
           ? tenantServiceCharges
           : ledgerSubTab === 'service_charge'
-          ? tenantServiceCharges.filter((sc: any) => !sc.isMinimumVend)
+          ? tenantServiceCharges.filter((sc: any) => !sc.isMinimumVend && !sc.addonId)
           : ledgerSubTab === 'electricity'
           ? tenantServiceCharges.filter((sc: any) => sc.isMinimumVend)
           : ledgerSubTab === 'rent'
@@ -225,6 +236,12 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
           : []; // internet, waste — filtered from ledger entries below
 
         if (filteredCharges.length === 0 && ledgerSubTab !== 'all' && ledgerSubTab !== 'rent') return null;
+
+        // PHASE 5d — the bundle breakdown: when the core demand was stamped
+        // with the plan's components snapshot, show it (one core line + its
+        // breakdown; add-ons stay separate rows; nothing is merged).
+        const coreRowWithComponents = filteredCharges.find((sc: any) => !sc.isMinimumVend && !sc.addonId && Array.isArray(sc.componentsSnapshot) && sc.componentsSnapshot.length > 0);
+        const addonsInFilter = filteredCharges.filter((sc: any) => sc.addonId);
 
         return (
         <div className="mb-6">
@@ -246,13 +263,17 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
                 <TableBody>
                   {filteredCharges.map((sc: any) => {
                     const isMV = sc.isMinimumVend;
+                    const isAddon = !!sc.addonId; // PHASE 5d: separately-identifiable add-on demand
                     const statusLabel = sc.serviceChargeStatus === 'PAID_FULLY'
                       ? 'Paid' : sc.serviceChargeStatus === 'PARTIALLY_PAID'
                       ? 'Partial' : 'Unpaid';
                     return (
                       <tr key={sc._id}>
                         <TableCell className="font-medium text-slate-800 dark:text-zinc-200">
-                          {isMV ? (sc.category === 'Other' ? 'Minimum Vend' : sc.category) : sc.category}
+                          {isAddon
+                            ? (sc.addonName || 'Add-on')
+                            : isMV ? (sc.category === 'Other' ? 'Minimum Vend' : sc.category) : sc.category}
+                          {isAddon && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-900/20 text-sky-600 dark:text-sky-400 text-3xs font-bold uppercase tracking-wide">Add-on</span>}
                           {isMV && <span className="ml-1 text-3xs text-emerald-500 font-bold">(MV)</span>}
                         </TableCell>
                         <TableCell align="right" className="text-slate-600 dark:text-zinc-300">{formatNaira(sc.amount)}</TableCell>
@@ -280,6 +301,29 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
                 </TableBody>
               </Table>
             </div>
+            {/* PHASE 5d — bundle breakdown + separately-stated add-on total.
+                The core Service Charge stays ONE line; its itemised components
+                (when the demand was stamped with the plan snapshot) render as
+                an informational breakdown; add-ons are stated separately and
+                never merged into the recurring total. Deposits and one-off
+                fees are not part of this table at all. */}
+            {coreRowWithComponents && (
+              <div className="px-3 py-2 border-t border-slate-100 dark:border-zinc-700 text-3xs text-slate-500 dark:text-zinc-400" role="note">
+                <span className="font-bold uppercase tracking-widest">Bundle breakdown: </span>
+                {(coreRowWithComponents.componentsSnapshot ?? []).map((c: any, i: number) => (
+                  <span key={i}>
+                    {i > 0 ? ' · ' : ''}
+                    {c.label}{typeof c.amount === 'number' ? ` ₦${formatNaira(c.amount)}` : ''}
+                  </span>
+                ))}
+              </div>
+            )}
+            {addonsInFilter.length > 0 && (
+              <div className="px-3 py-2 border-t border-slate-100 dark:border-zinc-700 text-3xs text-slate-500 dark:text-zinc-400" role="note">
+                <span className="font-bold uppercase tracking-widest">Optional add-ons: </span>
+                {addonsInFilter.length} selected — ₦{formatNaira(currentMonthAddons)} outstanding, billed separately from the core service charge.
+              </div>
+            )}
           </div>
         </div>
         );

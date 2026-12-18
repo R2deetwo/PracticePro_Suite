@@ -126,6 +126,7 @@ import type * as sentryPortal from "../sentryPortal.js";
 import type * as sentryPortalCore from "../sentryPortalCore.js";
 import type * as sentryRequests from "../sentryRequests.js";
 import type * as sentryWebhook from "../sentryWebhook.js";
+import type * as serviceChargePlans from "../serviceChargePlans.js";
 import type * as sessions from "../sessions.js";
 import type * as sha256 from "../sha256.js";
 import type * as taxCompliance from "../taxCompliance.js";
@@ -274,6 +275,7 @@ declare const fullApi: ApiFromModules<{
   sentryExternalSync: typeof sentryExternalSync;
   sentryOnboarding: typeof sentryOnboarding;
   sentryPortal: typeof sentryPortal;
+  serviceChargePlans: typeof serviceChargePlans;
   sentryPortalCore: typeof sentryPortalCore;
   sentryRequests: typeof sentryRequests;
   sentryWebhook: typeof sentryWebhook;

@@ -2177,7 +2177,7 @@ export default defineSchema({
     // remain valid system categories; firms may define their own.
     category: v.string(),
     amount: v.number(),
-    cycle: v.union(v.literal("Monthly"), v.literal("Quarterly"), v.literal("Annually")),
+    cycle: v.union(v.literal("Monthly"), v.literal("Quarterly"), v.literal("Bi-Annually"), v.literal("Annually")),
     nextDueDate: v.number(), 
     lastPaidDate: v.optional(v.number()),
     isDefaulter: v.boolean(),
@@ -2190,6 +2190,19 @@ export default defineSchema({
       v.literal("PARTIALLY_PAID"),
       v.literal("UNPAID"),
     )),
+    // ─── PHASE 5 additive stamps (owner-approved design, 2026-12-18) ──
+    // Which plan/version produced this demand, and (for add-ons) which
+    // add-on the row IS. Rows created before Phase 5 never carry these —
+    // every reader treats absence as "legacy per-unit fields rule".
+    planId: v.optional(v.string()),
+    snapshotVersion: v.optional(v.number()),
+    addonId: v.optional(v.string()),
+    addonName: v.optional(v.string()),
+    demandEffectiveFrom: v.optional(v.number()),
+    componentsSnapshot: v.optional(v.array(v.object({
+      label: v.string(),
+      amount: v.optional(v.number()),
+    }))),
     // Outstanding balance when PARTIALLY_PAID
     outstandingBalance: v.optional(v.number()),
     // Amount paid so far in current cycle
@@ -2222,6 +2235,88 @@ export default defineSchema({
     .index("by_status", ["serviceChargeStatus"])
     .index("by_firm_status", ["firmId", "serviceChargeStatus"])
     .index("by_reminders_paused", ["remindersPaused"]),
+
+  // ─── PHASE 5: SERVICE CHARGE PLANS & OPTIONAL ADD-ONS ────────────────
+  // Owner-approved design (2026-12-18): NEW firm-scoped additive tables —
+  // extending coreServices (booleans only) cannot carry amounts, breakdowns
+  // or effective dating. All additive; no existing table rewritten; the
+  // tenancy ledger untouched. Empty plan data falls back to today's
+  // behaviour (plan absent ⇒ the per-unit serviceCharge fields rule).
+  // The STANDARD bundle for one property. Components may be a descriptive
+  // list (no amounts) OR itemised (every component carries an amount) —
+  // itemised components must reconcile to the total, never fabricated.
+  service_charge_plans: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    name: v.string(),
+    components: v.optional(v.array(v.object({
+      label: v.string(),
+      amount: v.optional(v.number()),
+    }))),
+    billingFrequency: v.union(
+      v.literal("Monthly"), v.literal("Quarterly"),
+      v.literal("Bi-Annually"), v.literal("Annually"),
+    ),
+    amount: v.optional(v.number()),
+    // 'flat' — the plan's amount feeds every unit's standard demand;
+    // 'unit_override' — units keep their own resolved amounts (the existing
+    // resolveServiceCharge semantics; "0 is a real value").
+    allocationMethod: v.union(v.literal("flat"), v.literal("unit_override")),
+    effectiveFrom: v.optional(v.number()),
+    effectiveTo: v.optional(v.number()),
+    active: v.boolean(),
+    // Bumped on every edit; demands snapshot the version they were billed
+    // under — a tariff change NEVER rewrites historical demands.
+    version: v.number(),
+    createdAt: v.optional(v.number()),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_property", ["firmId", "propertyId"]),
+
+  // The optional add-on catalogue for one property.
+  service_charge_addons: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    name: v.string(),
+    description: v.optional(v.string()),
+    amount: v.number(),
+    frequency: v.union(
+      v.literal("Monthly"), v.literal("Quarterly"),
+      v.literal("Bi-Annually"), v.literal("Annually"),
+    ),
+    available: v.boolean(),
+    effectiveFrom: v.optional(v.number()),
+    effectiveTo: v.optional(v.number()),
+    eligibility: v.optional(v.string()),
+    createdAt: v.optional(v.number()),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_property", ["firmId", "propertyId"]),
+
+  // A unit's opt-in/opt-out state for one add-on, with consent metadata and
+  // effective dating — no backdating without an audit trail.
+  unit_addon_selections: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    addonId: v.string(),
+    unitKey: v.string(),        // canonical unit identity (the tenancy-ledger key shape)
+    unitLabel: v.optional(v.string()),
+    status: v.union(
+      v.literal("pending"), v.literal("active"),
+      v.literal("opted_out"), v.literal("cancelled"),
+    ),
+    effectiveFrom: v.number(),
+    agreedAmount: v.optional(v.number()),   // unit-level override (0 is a real value)
+    consentedAt: v.optional(v.string()),    // ISO — the audit trail
+    consentedBy: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    createdAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_addon", ["firmId", "addonId"])
+    .index("by_firm_unit_key", ["firmId", "unitKey"]),
 
   // ─────────────────────────────────────────────────────────────────────────────
   // CHARGE TYPE REGISTRY (Task 51) — firm-scoped, extensible charge types so

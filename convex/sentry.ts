@@ -5,6 +5,9 @@ import { createUnitResolver, canonicalTenantId } from "./unitLookup";
 import { withCronReporting } from "./observability";
 import { assertValidChargeType } from "./chargeTypes";
 import { assertPositiveAmount, assertNonNegativeAmount, roundMoney } from "./moneyUtils";
+// PHASE 5 (owner-approved design, 2026-12-18): the plan/add-on resolution
+// brain — PURE, with its own test file; the reset cron is its only writer.
+import { resolvePlanStandardAmount, resolveAddonDemands, addonDemandExists } from "./planResolution";
 
 // ─── QUERY BOUNDING POLICY (Item 4, perf — 2026-09-12) ────────────────────────
 // Every read in this module is BOUNDED. Firm-scoped reads (by_firm index)
@@ -1658,6 +1661,35 @@ export const resetMonthlyServiceCharges = internalMutation({
     // Get all service charges — bounded platform-wide cron scan (Item 4).
     const allCharges = await ctx.db.query("service_charges").take(5000);
 
+    // ─── PHASE 5: property scan + flat-plan map ────────────────────
+    // One bounded scan serves the flat-plan amount map, the minimum-vend
+    // auto-create loop and the add-on demand loop below. The cron is the
+    // SOLE new writer the plan architecture adds: an active FLAT plan
+    // (Monthly) supplies the standard demand amount (stamped with the plan
+    // snapshot); add-on demands are created as separately-identifiable rows.
+    // Resolution lives in the PURE planResolution module (its own tests).
+    const allProperties = await ctx.db.query("properties").take(5000);
+    const allPlans = await ctx.db.query("service_charge_plans").take(5000);
+    const planByUnitId = new Map<string, any>();
+    for (const plan of allPlans) {
+      if (!plan.active) continue;
+      // The plan amount only drives Monthly standard demands — a Quarterly
+      // plan rides its own cadence through the per-unit fields instead.
+      if (plan.billingFrequency !== "Monthly") continue;
+      if (resolvePlanStandardAmount(plan, now) === null) continue; // not flat / not in window
+      const prop = allProperties.find((p: any) => String(p._id) === String(plan.propertyId));
+      if (!prop) continue;
+      const units: any[] = (prop as any).units || [];
+      const ids = units.length > 0
+        ? units.map((u: any) => u.id || u._id)
+        : [prop.id];
+      for (const id of ids) {
+        if (id) planByUnitId.set(String(id), plan);
+      }
+      if (prop.id) planByUnitId.set(String(prop.id), plan);
+      planByUnitId.set(String(prop._id), plan);
+    }
+
     for (const charge of allCharges) {
       // Only reset Monthly cycle charges (Quarterly/Annual have their own cycle)
       // Also reset minimum vend charges regardless of cycle since they're monthly
@@ -1676,6 +1708,16 @@ export const resetMonthlyServiceCharges = internalMutation({
         }
       }
 
+      // PHASE 5: an active FLAT Monthly plan supplies the standard demand
+      // amount — but never for minimum-vend rows or add-on rows (the plan
+      // is the STANDARD bundle only).
+      const flatPlan = (!charge.isMinimumVend && !charge.addonId)
+        ? planByUnitId.get(String(charge.unitId))
+        : undefined;
+      const effectiveAmount = flatPlan
+        ? (flatPlan.amount ?? charge.amount)
+        : charge.amount;
+
       // Reset to UNPAID, clear cycle payment tracking.
       // ROUND B (M5): overpayment credit carried from the previous cycle is
       // CONSUMED here — it reduces (or covers) this cycle's obligation and is
@@ -1683,10 +1725,10 @@ export const resetMonthlyServiceCharges = internalMutation({
       // booked to the ledger in the cycle it was overpaid, so no new ledger
       // row is written for the credited part.
       const credit = Math.max(0, charge.creditCarriedForward ?? 0);
-      const creditUsed = Math.min(credit, charge.amount);
+      const creditUsed = Math.min(credit, effectiveAmount);
       await ctx.db.patch(charge._id, {
         serviceChargeStatus: "UNPAID",
-        outstandingBalance: roundMoney(Math.max(0, charge.amount - creditUsed)),
+        outstandingBalance: roundMoney(Math.max(0, effectiveAmount - creditUsed)),
         amountPaidThisCycle: 0,
         creditCarriedForward: roundMoney(credit - creditUsed),
         lastResetAt: now,
@@ -1696,13 +1738,19 @@ export const resetMonthlyServiceCharges = internalMutation({
         isDefaulter: false,
         daysOverdue: 0,
         penaltyApplied: false,
+        // PHASE 5: the demand is stamped with the plan snapshot it was
+        // billed under — a later tariff change never rewrites this history.
+        ...(flatPlan ? {
+          planId: String(flatPlan._id),
+          snapshotVersion: flatPlan.version,
+          componentsSnapshot: flatPlan.components ?? undefined,
+        } : {}),
       });
       resetCount++;
     }
 
     // Also check for properties with minimumVendEnabled that might not have a service_charges record yet
     // Bounded platform-wide cron scan (Item 4) — properties with vend flags.
-    const allProperties = await ctx.db.query("properties").take(5000);
     const propertiesWithVend = allProperties.filter(p => p.minimumVendEnabled);
 
     for (const prop of propertiesWithVend) {
@@ -1740,6 +1788,48 @@ export const resetMonthlyServiceCharges = internalMutation({
             });
             resetCount++;
           }
+        }
+      }
+    }
+
+    // ─── PHASE 5: add-on demands (the sole new demand writer) ────────
+    // Separately-identifiable rows (addonId/addonName) — one per unit+addon,
+    // created only while the add-on is available AND the unit's selection is
+    // active (opt-out effective dating honoured by the pure resolver). After
+    // creation the reset loop owns their cycle like any other charge.
+    const allAddons = await ctx.db.query("service_charge_addons").take(5000);
+    if (allAddons.length > 0) {
+      const allSelections = await ctx.db.query("unit_addon_selections").take(5000);
+      for (const prop of allProperties) {
+        const propAddons = allAddons.filter((a: any) => String(a.propertyId) === String(prop._id));
+        if (propAddons.length === 0) continue;
+        const propSelections = allSelections.filter((s: any) => String(s.propertyId) === String(prop._id));
+        const specs = resolveAddonDemands({
+          property: prop,
+          addons: propAddons,
+          selections: propSelections,
+          nowMs: now,
+        });
+        for (const spec of specs) {
+          if (addonDemandExists(allCharges, spec.unitId, spec.addonId)) continue;
+          await ctx.db.insert("service_charges", {
+            firmId: prop.firmId!,
+            unitId: spec.unitId,
+            tenantId: spec.tenantId || undefined,
+            category: "Other",
+            amount: spec.amount,
+            cycle: spec.frequency,
+            nextDueDate: now + 30 * 86400000,
+            isDefaulter: false,
+            serviceChargeStatus: "UNPAID",
+            outstandingBalance: spec.amount,
+            amountPaidThisCycle: 0,
+            lastResetAt: now,
+            addonId: spec.addonId,
+            addonName: spec.addonName,
+            demandEffectiveFrom: spec.effectiveFrom,
+          });
+          resetCount++;
         }
       }
     }
