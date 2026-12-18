@@ -24,7 +24,7 @@
  *
  * Auth: staff-only (requireStaffCaller) and firm-scoped throughout.
  */
-import { query, mutation } from "./_generated/server";
+import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireStaffCaller } from "./callerAuth";
 
@@ -67,6 +67,38 @@ interface DuplicateRow {
     reason: string;
 }
 
+
+// ── Shared core (used by the staff-gated public functions AND the internal
+//    variants the owner runs from the Convex CLI, e.g. one-off repairs —
+//    the same pattern as convex/backfillDocumentFilesInternal.ts) ──────────
+
+async function loadUnitGroups(ctx: any, firmId: string): Promise<Map<string, any[]>> {
+    const rows = await ctx.db
+        .query("tenancies")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+        .take(2000);
+    const byUnit = new Map<string, any[]>();
+    for (const t of rows || []) {
+        const key = String(t.unitKey ?? "").trim();
+        if (!key) continue;
+        if (!byUnit.has(key)) byUnit.set(key, []);
+        byUnit.get(key)!.push(t);
+    }
+    return byUnit;
+}
+
+function pickCanonical(activeRows: any[]): any {
+    return [...activeRows].sort((a, b) => {
+        const ca = String(a.createdAt ?? "");
+        const cb = String(b.createdAt ?? "");
+        if (ca !== cb) return ca.localeCompare(cb);
+        const sa = a.source === "allocation" ? 0 : 1;
+        const sb = b.source === "allocation" ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return String(a._id).localeCompare(String(b._id));
+    })[0];
+}
+
 export const findDuplicateActiveTenancies = query({
     args: {
         sessionToken: v.optional(v.string()),
@@ -81,20 +113,9 @@ export const findDuplicateActiveTenancies = query({
         });
         const firmId = args.firmId;
 
-        const rows = await ctx.db
-            .query("tenancies")
-            .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
-            .take(2000);
-
         // Group by normalized unit key (the same identity the duplicate guard
         // writes); rows with no unitKey are legacy noise and are skipped.
-        const byUnit = new Map<string, any[]>();
-        for (const t of rows || []) {
-            const key = String(t.unitKey ?? "").trim();
-            if (!key) continue;
-            if (!byUnit.has(key)) byUnit.set(key, []);
-            byUnit.get(key)!.push(t);
-        }
+        const byUnit = await loadUnitGroups(ctx, firmId);
 
         const nowDay = new Date().toISOString().slice(0, 10);
         const groups: Array<{ unitKey: string; unitName: string | null; verdict: string; rows: DuplicateRow[] }> = [];
@@ -171,15 +192,7 @@ export const findDuplicateActiveTenancies = query({
             // Canonical choice: earliest createdAt wins; an 'allocation'
             // (guided, validated) row beats a backfill row created the same
             // instant. Ties fall back to the smallest id for determinism.
-            const canonical = [...overlaid].sort((a, b) => {
-                const ca = String(a.createdAt ?? "");
-                const cb = String(b.createdAt ?? "");
-                if (ca !== cb) return ca.localeCompare(cb);
-                const sa = a.source === "allocation" ? 0 : 1;
-                const sb = b.source === "allocation" ? 0 : 1;
-                if (sa !== sb) return sa - sb;
-                return a._id.localeCompare(b._id);
-            })[0];
+            const canonical = pickCanonical(overlaid as any[]);
             canonical.role = "canonical";
             canonical.reason = "Kept: earliest recorded row for this unit and period.";
             for (const r of overlaid) {
@@ -226,17 +239,7 @@ export const reconcileDuplicateTenancies = mutation({
         // Detection runs INSIDE this mutation's serializable transaction
         // (never trust a client-passed list of ids) — the same pairwise rule
         // the read-only query uses.
-        const rows = await ctx.db
-            .query("tenancies")
-            .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
-            .take(2000);
-        const byUnit = new Map<string, any[]>();
-        for (const t of rows || []) {
-            const key = String(t.unitKey ?? "").trim();
-            if (!key) continue;
-            if (!byUnit.has(key)) byUnit.set(key, []);
-            byUnit.get(key)!.push(t);
-        }
+        const byUnit = await loadUnitGroups(ctx, firmId);
 
         const nowDay = new Date().toISOString().slice(0, 10);
         const nowIso = new Date().toISOString();
@@ -288,15 +291,7 @@ export const reconcileDuplicateTenancies = mutation({
                 continue;
             }
 
-            const canonical = [...activeRows].sort((a, b) => {
-                const ca = String(a.createdAt ?? "");
-                const cb = String(b.createdAt ?? "");
-                if (ca !== cb) return ca.localeCompare(cb);
-                const sa = a.source === "allocation" ? 0 : 1;
-                const sb = b.source === "allocation" ? 0 : 1;
-                if (sa !== sb) return sa - sb;
-                return String(a._id).localeCompare(String(b._id));
-            })[0];
+            const canonical = pickCanonical(activeRows);
 
             for (const dup of activeRows) {
                 if (String(dup._id) === String(canonical._id)) continue;
@@ -353,6 +348,169 @@ export const reconcileDuplicateTenancies = mutation({
                 conflicts: conflicts.length,
                 applied: dryRun ? 0 : reconciled.length,
             },
+        };
+    },
+});
+
+// ── Internal variants (owner-run one-off repairs, Convex CLI / dashboard) ────
+// Internal functions are NOT callable from the client SDK and bypass the
+// staff-caller gate BY DESIGN (same pattern as
+// convex/backfillDocumentFilesInternal.ts) — they are the mechanism for a
+// one-off production repair executed by the owner:
+//   npx convex run tenancyReconciliation:internalFindDuplicates '{"firmId":"…"}'
+//   npx convex run tenancyReconciliation:internalReconcileDuplicates '{"firmId":"…","dryRun":true}'
+// then re-run with dryRun:false after reviewing the report.
+export const internalFindDuplicates = internalMutation({
+    args: { firmId: v.string() },
+    handler: async (ctx, args) => {
+        const byUnit = await loadUnitGroups(ctx, args.firmId);
+        const nowDay = new Date().toISOString().slice(0, 10);
+        const groups: Array<Record<string, any>> = [];
+        for (const [unitKey, unitRows] of byUnit) {
+            const activeRows = unitRows.filter(
+                (t: any) =>
+                    String(t.status ?? "") === "active" &&
+                    !(t.endDate && String(t.endDate).slice(0, 10) < nowDay)
+            );
+            if (activeRows.length < 2) continue;
+            const sameResident = (a: any, b: any): boolean =>
+                (!!a.tenantName && !!b.tenantName &&
+                    String(a.tenantName).trim().toLowerCase() === String(b.tenantName).trim().toLowerCase()) ||
+                (!!a.tenantContactId && String(a.tenantContactId) === String(b.tenantContactId)) ||
+                (!!a.tenantUserId && String(a.tenantUserId) === String(b.tenantUserId));
+            let hasConflict = false;
+            outer: for (const a of activeRows) {
+                for (const b of activeRows) {
+                    if (String(a._id) === String(b._id)) continue;
+                    const as = dayMs(a.startDate);
+                    const bs = dayMs(b.startDate);
+                    if (as === null || bs === null) continue;
+                    const ae = dayMs(a.endedAt || a.endDate);
+                    const be = dayMs(b.endedAt || b.endDate);
+                    if (!overlap(as, ae, bs, be)) continue;
+                    if (!sameResident(a, b)) { hasConflict = true; break outer; }
+                }
+            }
+            groups.push({
+                unitKey,
+                verdict: hasConflict ? "conflict" : "duplicate",
+                rows: activeRows.map((t: any) => ({
+                    id: String(t._id),
+                    tenantName: t.tenantName ?? null,
+                    startDate: t.startDate ?? null,
+                    endDate: t.endDate ?? null,
+                    source: t.source ?? null,
+                    createdAt: t.createdAt ?? null,
+                })),
+            });
+        }
+        return {
+            groups,
+            counts: {
+                groups: groups.length,
+                duplicateGroups: groups.filter((g) => g.verdict === "duplicate").length,
+                conflictGroups: groups.filter((g) => g.verdict === "conflict").length,
+            },
+        };
+    },
+});
+
+export const internalReconcileDuplicates = internalMutation({
+    args: {
+        firmId: v.string(),
+        dryRun: v.optional(v.boolean()),
+        note: v.optional(v.string()),
+    },
+    handler: async (ctx, args) => {
+        const dryRun = args.dryRun !== false;
+        const byUnit = await loadUnitGroups(ctx, args.firmId);
+        const nowDay = new Date().toISOString().slice(0, 10);
+        const nowIso = new Date().toISOString();
+        const reconciled: Array<Record<string, any>> = [];
+        const conflicts: Array<Record<string, any>> = [];
+
+        for (const [unitKey, unitRows] of byUnit) {
+            const activeRows = unitRows.filter(
+                (t: any) =>
+                    String(t.status ?? "") === "active" &&
+                    !(t.endDate && String(t.endDate).slice(0, 10) < nowDay)
+            );
+            if (activeRows.length < 2) continue;
+
+            const sameResident = (a: any, b: any): boolean =>
+                (!!a.tenantName && !!b.tenantName &&
+                    String(a.tenantName).trim().toLowerCase() === String(b.tenantName).trim().toLowerCase()) ||
+                (!!a.tenantContactId && String(a.tenantContactId) === String(b.tenantContactId)) ||
+                (!!a.tenantUserId && String(a.tenantUserId) === String(b.tenantUserId));
+
+            let hasConflict = false;
+            outer: for (const a of activeRows) {
+                for (const b of activeRows) {
+                    if (String(a._id) === String(b._id)) continue;
+                    const as = dayMs(a.startDate);
+                    const bs = dayMs(b.startDate);
+                    if (as === null || bs === null) continue;
+                    const ae = dayMs(a.endedAt || a.endDate);
+                    const be = dayMs(b.endedAt || b.endDate);
+                    if (!overlap(as, ae, bs, be)) continue;
+                    if (!sameResident(a, b)) { hasConflict = true; break outer; }
+                }
+            }
+            if (hasConflict) {
+                conflicts.push({
+                    unitKey,
+                    rows: activeRows.map((t: any) => ({
+                        id: String(t._id),
+                        tenantName: t.tenantName ?? null,
+                        startDate: t.startDate ?? null,
+                        endDate: t.endDate ?? null,
+                    })),
+                    verdict: "conflict",
+                });
+                continue;
+            }
+
+            const canonical = pickCanonical(activeRows);
+            for (const dup of activeRows) {
+                if (String(dup._id) === String(canonical._id)) continue;
+                reconciled.push({
+                    kept: String(canonical._id),
+                    ended: String(dup._id),
+                    unitKey,
+                    tenantName: dup.tenantName ?? null,
+                    period: `${String(dup.startDate ?? "").slice(0, 10)} → ${String(dup.endDate ?? "").slice(0, 10) || "open-ended"}`,
+                });
+                if (!dryRun) {
+                    await ctx.db.patch(dup._id, {
+                        status: "ended",
+                        endReason: "duplicate_reconciled",
+                        endedAt: nowIso,
+                        endDate: nowDay,
+                        endNotes:
+                            `Reconciled as a duplicate of tenancy ${canonical._id} (same unit, same lease period, same resident) by the owner via the internal repair tool on ${nowDay}. ${String(args.note ?? "").trim()}`.trim(),
+                        updatedAt: nowIso,
+                    });
+                    if (dup.propertyId) {
+                        const p: any = await ctx.db.get(dup.propertyId);
+                        if (p) {
+                            const timeline: any[] = Array.isArray(p.trackingTimeline) ? [...p.trackingTimeline] : [];
+                            timeline.push({
+                                id: `tenancy-recon-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                                type: "tenant_change",
+                                date: nowIso,
+                                description: `Duplicate tenancy reconciled: ${dup.tenantName || "resident"} on ${dup.unitName || unitKey} was ended as duplicate_reconciled; canonical tenancy ${canonical._id} kept. No financial records were altered.`,
+                            });
+                            await ctx.db.patch(dup.propertyId, { trackingTimeline: timeline.slice(-200) } as any);
+                        }
+                    }
+                }
+            }
+        }
+        return {
+            dryRun,
+            reconciled,
+            conflicts,
+            counts: { ended: reconciled.length, conflicts: conflicts.length, applied: dryRun ? 0 : reconciled.length },
         };
     },
 });
