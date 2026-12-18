@@ -20,7 +20,14 @@ const ATRIUM_STATS = [
     // continuously; an uptime percentage returns when a public status page
     // is linked). The NDPA line uses the aligned-safeguards phrasing —
     // no certification is claimed.
-    { value: 'From 20', label: 'Managed Units' },
+    // AUDIT REMEDIATION P0.5 (2026-12-18): the old unit-floor targeting stat
+    // had no basis in the product (the Starter tier manages UP TO 10 units,
+    // so the number quietly excluded the small landlord the page elsewhere
+    // welcomes). Replaced with the enforced plan ladder from
+    // src/constants/tiers.ts: Starter caps at 10 units, Growth at 25, Pro at
+    // 100 with per-unit overage to the 400 forced-upgrade cap, Enterprise
+    // custom beyond. The audit's own proposed replacement, grounded in code.
+    { value: '10-400', label: 'Units per Portfolio' },
     { value: 'End-to-End', label: 'Rent Collection' },
     { value: 'Monitored', label: 'Around the Clock' },
     { value: 'NDPA 2023', label: 'Aligned Safeguards' },

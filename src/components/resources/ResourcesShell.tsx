@@ -358,7 +358,13 @@ const WhatsNewEntryCard: React.FC<{ entry: WhatsNewRelease }> = ({ entry }) => {
                     <span className="text-xs text-slate-400">{entry.date}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                    {entry.audience.map(a => (
+                    {/* AUDIT REMEDIATION P0.4 (2026-12-18): 'komplete' audience
+                        tags are historical release data, but rendering them as
+                        public badges exposed Komplete as a current public
+                        product — it is internal-only (owner decision D3).
+                        Historical entries keep their data; the Komplete chip
+                        is simply not rendered on the public page. */}
+                    {entry.audience.filter(a => a !== 'komplete').map(a => (
                         <span key={a} className={`text-2xs font-bold uppercase px-1.5 py-0.5 rounded ${
                             a === 'vega' ? 'bg-amber-100 text-amber-600' :
                             a === 'atrium' ? 'bg-atrium-emerald/10 text-emerald-700' :

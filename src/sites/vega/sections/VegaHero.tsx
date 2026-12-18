@@ -78,7 +78,7 @@ export const VegaHero: React.FC<{
                             data-vg-reveal
                             style={{ '--vg-d': '270ms' } as React.CSSProperties}
                         >
-                            NO CREDIT CARD · 30-DAY TRIAL · DRAFTPRO INCLUDED
+                            START FREE · GROWTH INCLUDES A 30-DAY TRIAL · DRAFTPRO INCLUDED
                         </p>
                     </div>
                 </div>

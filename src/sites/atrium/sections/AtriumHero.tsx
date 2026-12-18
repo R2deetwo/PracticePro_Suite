@@ -77,7 +77,7 @@ export const AtriumHero: React.FC<{
                         <div className="hidden md:block">
                             <div className="flex items-center gap-4">{cta}</div>
                             <p className="text-sm text-white/70 mt-4">
-                                30-day free trial. No credit card required.
+                                Start free. Starter and Growth plans include a 30-day trial.
                             </p>
                         </div>
                     </div>

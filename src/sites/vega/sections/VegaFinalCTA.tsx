@@ -58,7 +58,7 @@ export const VegaFinalCTA: React.FC<{
                         </Button>
                     </div>
                     <p className="font-mono text-2xs tracking-widest text-blue-200/80 mt-8">
-                        NO CREDIT CARD · 30-DAY TRIAL · CANCEL ANYTIME
+                        START FREE · 30-DAY TRIAL ON GROWTH PLANS · MONEY-BACK ON ANNUAL
                     </p>
                 </div>
             </div>

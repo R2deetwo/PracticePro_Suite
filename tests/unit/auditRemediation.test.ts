@@ -1,0 +1,275 @@
+/**
+ * auditRemediation.test.ts — Public Website Audit Remediation pins (2026-12-18).
+ *
+ * SOURCE-SCAN pattern (the house style from vmsEntitlement.test.ts): the
+ * public marketing surfaces are static copy, so the contract is pinned on
+ * the source files that render them. If any of these regress — a Komplete
+ * price reappearing in a release note, a universal-trial promise, Research
+ * Studio advertised to Atrium buyers, invalid JSON-LD in a product shell —
+ * this file fails CI before the defect ships.
+ *
+ * Owner decisions pinned here:
+ *   D3 (2026-12-18): KOMPLETE is internal-only — never marketed publicly.
+ *   D-S5: neutral unified-workspace wording in legal prose; trademark
+ *         listing retained.
+ *   D-S7: SentryPass approval gate + 50-unit cap disclosed publicly.
+ *   Approved trial register: "Start free. Growth and Starter plans include
+ *   a 30-day trial. Annual plans carry a 30-day money-back guarantee."
+ *   (Ground truth: trials ride Vega Growth / Atrium Starter+Growth; Core is
+ *   free forever; Pro/Enterprise/Komplete are payment-only.)
+ *   P0.5: Atrium monthly billing exists in the pricing source of truth —
+ *   public copy may no longer claim annual-only.
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = existsSync(resolve(here, '../../convex/myFunctions.ts'))
+    ? resolve(here, '../..')
+    : process.cwd();
+const read = (p: string) => readFileSync(resolve(repoRoot, p), 'utf8');
+
+// ── Public marketing surfaces ────────────────────────────────────────────────
+const indexHtml = read('index.html');
+const vegaHtml = read('vega.html');
+const atriumHtml = read('atrium.html');
+const manifest = read('public/manifest.webmanifest');
+const atriumResources = read('src/components/resources/AtriumResourcesPage.tsx');
+const legalResources = read('src/components/resources/LegalResourcesPage.tsx');
+const resourcesShell = read('src/components/resources/ResourcesShell.tsx');
+const usagePolicy = read('src/components/UsagePolicy.tsx');
+const termsOfService = read('src/components/TermsOfService.tsx');
+const seo = read('src/utils/seo.ts');
+const atriumFeatures = read('src/sites/atrium/sections/AtriumFeatures.tsx');
+const atriumSentryPass = read('src/sites/atrium/sections/AtriumSentryPass.tsx');
+const atriumFaq = read('src/sites/atrium/sections/AtriumFAQ.tsx');
+const atriumStats = read('src/sites/atrium/sections/AtriumStats.tsx');
+const atriumHero = read('src/sites/atrium/sections/AtriumHero.tsx');
+const atriumFinalCta = read('src/sites/atrium/sections/AtriumFinalCTA.tsx');
+const atriumShell = read('src/sites/atrium/AtriumShell.tsx');
+const vegaHero = read('src/sites/vega/sections/VegaHero.tsx');
+const vegaFinalCta = read('src/sites/vega/sections/VegaFinalCTA.tsx');
+const vegaShell = read('src/sites/vega/VegaShell.tsx');
+const onboardingWizard = read('src/components/modals/OnboardingWizard.tsx');
+
+describe('Audit remediation P0.4 — no visitor-visible KOMPLETE marketing', () => {
+    it('the public release notes never advertise a Komplete subscription or price', () => {
+        // Historical release data keeps its 'komplete' audience tags (the
+        // chip renderer filters them), but the NOTE TEXT must not sell the
+        // product: no ₦2.5M price line, no "Komplete Fixed" advertisement.
+        for (const src of [atriumResources, legalResources]) {
+            expect(src).not.toContain('Komplete Fixed');
+            expect(src).not.toContain('₦2.5M');
+            expect(src).not.toContain('N2.5M');
+            expect(src).not.toContain('unlimited seats, storage and a dedicated account manager');
+            // The neutral rewrite replaced the Komplete-named architecture line.
+            expect(src).not.toContain('Full Komplete (unified) product support');
+            expect(src).toContain('the workspace adapts to the product you run');
+        }
+    });
+
+    it('historical audience chips never render the Komplete badge', () => {
+        expect(resourcesShell).toContain("entry.audience.filter(a => a !== 'komplete')");
+    });
+
+    it('the root PWA manifest does not name Komplete', () => {
+        expect(manifest).not.toContain('Komplete');
+        expect(manifest).toContain('Vega for law firms and Atrium for property managers');
+    });
+
+    it('the Usage Policy names the two public products; billing line has no Komplete clause', () => {
+        expect(usagePolicy).toContain('the Vega (Legal Practice Management) and Atrium (Property Management) products');
+        expect(usagePolicy).not.toContain('Komplete (unified) products');
+        expect(usagePolicy).not.toContain('Komplete is billed annually only');
+        // D-S5: the trademark listing is legitimate and stays.
+        expect(usagePolicy).toContain('"Komplete,"');
+    });
+
+    it('Terms of Service §26.1 names the two public products with neutral unified wording', () => {
+        expect(termsOfService).toContain('PracticePro ships as Vega (legal practice management) and Atrium (property/estate management)');
+        expect(termsOfService).toContain('unified workspaces that combine both product scopes exist by internal arrangement and are not offered as a public subscription tier');
+        expect(termsOfService).not.toContain('Komplete (the combined bundle)');
+        expect(termsOfService).not.toContain('balanced property bridge');
+    });
+
+    it('the de-indexed /komplet route serves neutral hub metadata — no Komplete branding', () => {
+        const entry = seo.slice(seo.indexOf("path: '/komplet'"), seo.indexOf("path: '/privacy-policy'"));
+        expect(entry).toContain("title: 'PracticePro Systems — Build Systems That Help Scale Your Business'");
+        expect(entry).not.toContain('Komplete — Custom Business Systems');
+        expect(entry).not.toContain('Komplete is the bespoke track');
+        expect(entry).toContain('indexable: false');
+    });
+
+    it('the internal brand-architecture standard records the internal-only rule', () => {
+        const doc = read('docs/brand-architecture.md');
+        expect(doc).toContain('INTERNAL-ONLY (owner decision D3');
+        expect(doc).toContain('Komplete never appears in structured data');
+        // The superseded offer-of-Vega rule must be recorded AS superseded,
+        // so future work does not re-introduce it.
+        expect(doc).toContain('This supersedes the earlier "Komplete appears as an offer of Vega" rule');
+        expect(doc).not.toContain('| **Komplete** — the Vega + Atrium bundle |');
+    });
+});
+
+describe('Audit remediation P0.2 — Research Studio never marketed on Atrium', () => {
+    it('the Atrium features rail has no Research Studio card', () => {
+        expect(atriumFeatures).not.toContain("title: 'Research Studio'");
+        expect(atriumFeatures).not.toContain('Research workspace with document analysis');
+        // ARIA remains the AI band's capability.
+        expect(atriumFeatures).toContain('ARIA AI Copilot');
+    });
+});
+
+describe('Audit remediation P0.3 — the approved trial register everywhere', () => {
+    // The universal-trial promise was false: trials ride Vega Growth and
+    // Atrium Starter/Growth only; Pro/Enterprise are payment-only; Core is
+    // free forever (OnboardingWizard hides the trial button on the highest
+    // tier and on free tiers).
+    it('no surface promises a universal 30-day trial', () => {
+        const publicSources = [indexHtml, vegaHero, vegaFinalCta, vegaShell, atriumHero, atriumFinalCta, atriumShell, atriumFaq, atriumResources, legalResources];
+        for (const src of publicSources) {
+            expect(src).not.toContain('Every subscription starts with a 30-day free trial');
+            expect(src).not.toContain('Every Atrium subscription starts with a 30-day free trial');
+            expect(src).not.toContain('NO CREDIT CARD · 30-DAY TRIAL');
+            expect(src).not.toContain('30-DAY TRIAL · CANCEL ANYTIME');
+            expect(src).not.toContain('Cancel anytime');
+        }
+        expect(indexHtml).not.toContain('Every subscription starts with a 30-day free trial');
+    });
+
+    it('the wizard upsell no longer promises a trial of a payment-only tier', () => {
+        expect(onboardingWizard).not.toContain('Try Pro free for 30 days');
+        expect(onboardingWizard).toContain('Explore Pro');
+    });
+
+    it('the JSON-LD FAQ states the tiered trial register', () => {
+        expect(indexHtml).toContain('Growth and Starter plans include a 30-day trial');
+        expect(indexHtml).toContain('annual plans carry a 30-day money-back guarantee');
+    });
+
+    it('the product surfaces carry the product-scoped register', () => {
+        expect(vegaHero).toContain('START FREE · GROWTH INCLUDES A 30-DAY TRIAL · DRAFTPRO INCLUDED');
+        expect(vegaFinalCta).toContain('START FREE · 30-DAY TRIAL ON GROWTH PLANS · MONEY-BACK ON ANNUAL');
+        expect(vegaShell).toContain('Start free · Growth plans include a 30-day trial');
+        expect(atriumHero).toContain('Start free. Starter and Growth plans include a 30-day trial.');
+        expect(atriumFinalCta).toContain('Start free — no credit card. Starter and Growth plans include a 30-day trial.');
+        expect(atriumShell).toContain('Start free · Starter and Growth plans include a 30-day trial');
+        expect(atriumFaq).toContain('Starter and Growth plans include a 30-day trial');
+        expect(atriumResources).toContain('Starter and Growth plans include a 30-day trial');
+        expect(legalResources).toContain('Growth plans include a 30-day trial');
+    });
+
+    it('the index.html FAQ uses the NDPA-aligned register (no certification claim)', () => {
+        expect(indexHtml).toContain('NDPA 2023-aligned safeguards');
+        expect(indexHtml).not.toContain("We're NDPA 2023 compliant");
+        expect(indexHtml).not.toContain('NDPA 2023 compliant');
+    });
+});
+
+describe('Audit remediation P0.5 — commercial claims match the pricing source of truth', () => {
+    it('the Atrium FAQ states monthly or annual billing with the real Starter price', () => {
+        // Ground truth: ATRIUM_TIERS.Core (label Starter) — ₦49,000/mo or
+        // ₦490,000/yr, up to 10 units (src/constants/tiers.ts).
+        expect(atriumFaq).toContain('with monthly or annual billing');
+        expect(atriumFaq).toContain('₦49,000/month or ₦490,000/year for up to 10 units');
+        expect(atriumFaq).not.toContain('billed annually');
+        expect(atriumFaq).not.toContain('not a monthly billing option');
+    });
+
+    it('the unit stat band reflects the enforced plan ladder, not an invented floor', () => {
+        expect(atriumStats).toContain("{ value: '10-400', label: 'Units per Portfolio' }");
+        expect(atriumStats).not.toContain('From 20');
+    });
+
+    it('the hub states bank transfer as live and Paystack as activating', () => {
+        const ledger = read('src/sites/hub/sections/OperationalLedgerSection.tsx');
+        const whatWeDo = read('src/sites/hub/sections/WhatWeDoSection.tsx');
+        expect(ledger).not.toContain('Paystack and WhatsApp, in production');
+        expect(ledger).toContain('Card and USSD payments via Paystack are activating');
+        expect(whatWeDo).toContain('bank transfer is live today, with card payments via Paystack activating');
+        expect(whatWeDo).not.toContain('flows already in production');
+    });
+
+    it('historical release-note prices carry the at-the-time caveat', () => {
+        // P2.4 rule: history is not rewritten — stale figures stay but are
+        // framed as release-date pricing, with the current SentryPass price
+        // stated next to the old one.
+        expect(atriumResources).toContain('at the time of release');
+        expect(atriumResources).toContain('the current add-on price is ₦7,500/month');
+    });
+});
+
+describe('Audit remediation P0.6 — SentryPass restrictions disclosed (D-S7)', () => {
+    it('the Atrium marketing surfaces disclose the activation gate and the 50-unit cap', () => {
+        for (const src of [atriumSentryPass, atriumFaq]) {
+            expect(src).toContain('brief setup review');
+            expect(src).toContain('up to 50 units');
+        }
+        // The economics are unchanged (owner rule 2026-11-22; test-pinned in
+        // vmsEntitlement.test.ts). The band renders the naira sign as an
+        // HTML entity, so pin on the amount.
+        expect(atriumFaq).toContain('₦7,500/month as an add-on');
+        expect(atriumSentryPass).toContain('7,500/mo');
+    });
+});
+
+describe('Audit remediation P0.1 — valid strict JSON-LD on every public shell', () => {
+    const extractLd = (html: string) =>
+        (html.match(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g) || []).map(
+            (block) => block.replace(/^<script type="application\/ld\+json">/, '').replace(/<\/script>$/, ''),
+        );
+
+    it('every application/ld+json block parses with JSON.parse (strict)', () => {
+        for (const [name, html] of [['index.html', indexHtml], ['vega.html', vegaHtml], ['atrium.html', atriumHtml]] as const) {
+            const blocks = extractLd(html);
+            expect(blocks.length, `${name} should ship structured data`).toBeGreaterThan(0);
+            blocks.forEach((body, i) => {
+                let parsed: unknown;
+                expect(() => {
+                    parsed = JSON.parse(body);
+                }, `${name} block ${i + 1} is invalid strict JSON`).not.toThrow();
+                expect(parsed, `${name} block ${i + 1} should be an object`).toBeTypeOf('object');
+            });
+        }
+    });
+
+    it('no @graph block ends with a trailing comma before the closing bracket', () => {
+        for (const html of [indexHtml, vegaHtml, atriumHtml]) {
+            for (const body of extractLd(html)) {
+                expect(body).not.toMatch(/,\s*\]/);
+                expect(body).not.toMatch(/,\s*\}/);
+            }
+        }
+    });
+
+    it('each product shell keeps its own SoftwareApplication node and the shared Organization', () => {
+        const vegaGraph = extractLd(vegaHtml)[0];
+        const atriumGraph = extractLd(atriumHtml)[0];
+        expect(vegaGraph).toContain('"name": "Vega"');
+        expect(vegaGraph).not.toContain('"name": "Atrium"');
+        expect(vegaGraph).toContain('"@type": "Organization"');
+        expect(atriumGraph).toContain('"name": "Atrium"');
+        expect(atriumGraph).not.toContain('"name": "Vega"');
+        expect(atriumGraph).toContain('"@type": "Organization"');
+        // The generator, not a manual patch, is the source of the fix.
+        const generator = read('scripts/generate-product-pages.cjs');
+        expect(generator).toContain('AUDIT REMEDIATION P0.1');
+        expect(generator).toContain('Validating JSON-LD (strict JSON.parse)');
+    });
+});
+
+describe('Audit remediation P2.2 (pulled forward) — zoom is not disabled on the root shell', () => {
+    const viewportMeta = (html: string) =>
+        html.match(/<meta\s+name="viewport"\s+content="([^"]+)"\s*\/>/i)?.[1] ?? '';
+
+    it('the viewport keeps WCAG 1.4.4-compliant zoom', () => {
+        expect(viewportMeta(indexHtml)).toMatch(/maximum-scale=5\.0/);
+        expect(viewportMeta(indexHtml)).toContain('user-scalable=yes');
+        expect(viewportMeta(indexHtml)).not.toContain('user-scalable=no');
+        // The product shells are generated FROM index.html — they inherit it.
+        expect(viewportMeta(vegaHtml)).toMatch(/maximum-scale=5\.0/);
+        expect(viewportMeta(atriumHtml)).toMatch(/maximum-scale=5\.0/);
+    });
+});

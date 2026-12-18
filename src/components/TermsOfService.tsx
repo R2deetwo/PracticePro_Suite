@@ -811,7 +811,18 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                             <div className="space-y-8">
                                 <div id="26-1" className="space-y-8">
                                     <h3 className="text-xl font-bold">26.1 Product boundaries</h3>
-                                    <p>PracticePro ships as Vega (legal practice management), Atrium (property/estate management) and Komplete (the combined bundle). Features are scoped to their product: legal-only capabilities (for example voice capture in court mode, legal research panes) do not appear in a standalone Atrium account, and deep estate operations belong to Atrium (Komplete carries a balanced property bridge for real-estate lawyers without the full day-to-day estate-operations surface).</p>
+                                    {/* AUDIT REMEDIATION P0.4 (2026-12-18, owner
+                                        decision D-S5): Komplete is internal-only —
+                                        the public product-boundary language now
+                                        names the two public products and describes
+                                        unified workspaces neutrally, without
+                                        marketing Komplete as a public bundle. The
+                                        trademark listing elsewhere in this document
+                                        is unaffected. Material legal wording was
+                                        prepared per the approved implementation
+                                        direction and flagged for the owner's legal
+                                        review in the round report. */}
+                                    <p>PracticePro ships as Vega (legal practice management) and Atrium (property/estate management). Features are scoped to their product: legal-only capabilities (for example voice capture in court mode, legal research panes) do not appear in a standalone Atrium account, and deep estate operations belong to Atrium. A limited number of unified workspaces that combine both product scopes exist by internal arrangement and are not offered as a public subscription tier.</p>
                                 </div>
                                 <div id="26-2" className="space-y-8">
                                     <h3 className="text-xl font-bold">26.2 Co-equal operational roles</h3>

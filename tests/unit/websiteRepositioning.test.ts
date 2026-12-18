@@ -491,7 +491,10 @@ describe("W8 — structured fluidity: the lattice system", () => {
     expect(hub).toContain("Nothing slips, the right person is alerted on time");
     expect(hub).toContain("Your system stays up and your data stays yours");
     // Honest facts stay checkable against the repo.
-    expect(hub).toContain("Paystack and bank transfer flows already in production");
+    // AUDIT REMEDIATION P0.5 (2026-12-18): the Paystack rail is env-gated and
+    // dormant by default — the honest register is bank transfer live, card
+    // payments activating (matching the product FAQ).
+    expect(hub).toContain("bank transfer is live today, with card payments via Paystack activating");
     expect(hub).toContain("NDPA 2023-aligned data handling");
   });
 
@@ -1013,7 +1016,11 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     // The headline sells the courtroom register (2026-12-12 brief).
     expect(vegaHero).toContain("Run the chambers");
     expect(vegaHero).toContain("without dropped dates or scattered files.");
-    expect(vegaHero).toContain("NO CREDIT CARD · 30-DAY TRIAL · DRAFTPRO INCLUDED");
+    // AUDIT REMEDIATION P0.3 (2026-12-18): the trial pill now states the
+    // real eligibility (trials ride the Growth tier; Pro/Enterprise are
+    // payment-only — OnboardingWizard hides the trial button on the highest
+    // tier). The old universal "30-DAY TRIAL" pill over-promised.
+    expect(vegaHero).toContain("START FREE · GROWTH INCLUDES A 30-DAY TRIAL · DRAFTPRO INCLUDED");
     // 2026-11-25 (product-scoped signup round): ONE honest primary CTA —
     // "Get Started" opens the Vega-scoped signup modal directly (Vega —
     // Legal OS pre-selected). The "View Live Demo" secondary CTA is
@@ -1899,7 +1906,11 @@ describe("W3 — honest social proof (P8)", () => {
     expect(atriumStats).not.toContain("99.9");
     expect(atriumStats).not.toContain("Uptime");
     expect(atriumStats).not.toContain("∞");
-    expect(atriumStats).toContain("{ value: 'From 20', label: 'Managed Units' }");
+    // AUDIT REMEDIATION P0.5 (2026-12-18): "From 20 Managed Units" had no
+    // basis (the Starter tier manages up to 10 units). The replacement is the
+    // enforced plan ladder from tiers.ts — Starter caps at 10, Pro carries
+    // overage to the 400 forced-upgrade cap, Enterprise is custom beyond.
+    expect(atriumStats).toContain("{ value: '10-400', label: 'Units per Portfolio' }");
     expect(atriumStats).toContain("{ value: 'Monitored', label: 'Around the Clock' }");
     expect(vegaFinalCTA).not.toContain("already switched");
     expect(atriumFinalCTA).not.toContain("already switched");
@@ -1942,14 +1953,15 @@ describe("W3 — honest social proof (P8)", () => {
     expect(vegaFAQ).not.toContain("every paid plan includes a 30-day money-back");
     expect(atriumFinalCTA).toContain("Portfolios start at ₦490,000/year (up to 10 units)");
     expect(atriumFinalCTA).toContain("30-day money-back guarantee on annual plans");
-    // The Atrium anchor mirrors ATRIUM_TIERS.Core (annual ₦490,000, 10
-    // units; SCE ₦4,083/mo is a framing of the annual price) and the
-    // page copy never offers monthly billing or discounts for Atrium.
-    expect(atriumFAQ).toContain("billed annually");
-    expect(atriumFAQ).toContain("₦490,000/year for up to 10 units");
-    expect(atriumFAQ).toContain("not a monthly billing option");
-    expect(atriumFAQ).not.toContain("₦49,000/mo");
-    expect(atriumFinalCTA).not.toContain("₦49,000/mo");
+    // AUDIT REMEDIATION P0.5 (2026-12-18): monthly billing EXISTS for every
+    // Atrium tier in the pricing source of truth (tiers.ts — Starter ₦49,000/mo
+    // …) and the v2.4.0 release note announced it publicly, so the FAQ may no
+    // longer claim "billed annually" / "not a monthly billing option". The
+    // annual ₦490,000 Starter anchor stays (it is the real annual price).
+    expect(atriumFAQ).toContain("with monthly or annual billing");
+    expect(atriumFAQ).toContain("₦49,000/month or ₦490,000/year for up to 10 units");
+    expect(atriumFAQ).not.toContain("billed annually");
+    expect(atriumFAQ).not.toContain("not a monthly billing option");
   });
 
   it("2026-11-23: the diaspora owner callout is its own band before the FAQ", () => {

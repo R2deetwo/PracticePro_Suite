@@ -27,8 +27,14 @@ const LEDGER: Array<{ term: string; entry: string }> = [
         entry: 'Android apps install on the phones your team already carries. Where connectivity is unreliable the systems tolerate it: gatehouse access codes verify offline, and when the connection drops the app says so plainly and picks up when it returns — it never fails silently.',
     },
     {
-        term: 'Paystack and WhatsApp, in production',
-        entry: 'Payments run on Paystack and bank-transfer flows already in production — invoices, receipts and reconciliation, not a payment integration on a roadmap. Reminders and alerts reach your team and your customers on WhatsApp and SMS — the channels people actually read.',
+        // AUDIT REMEDIATION P0.5 (2026-12-18): the Paystack rail is env-gated
+        // (PAYSTACK_ENABLED) and dormant by default — the code path is
+        // activating, not in production. Bank transfer with proof upload IS
+        // the live payment flow (matching the honest register the product
+        // FAQ already uses). The old "in production" wording claimed a
+        // production status the implementation does not have.
+        term: 'Payments live on bank transfer; cards activating',
+        entry: 'Invoicing, receipts and reconciliation run on bank transfer with proof upload today — not a payment integration on a roadmap. Card and USSD payments via Paystack are activating. Reminders and alerts reach your team and your customers on WhatsApp and SMS — the channels people actually read.',
     },
     {
         term: 'Your data, isolated and yours',

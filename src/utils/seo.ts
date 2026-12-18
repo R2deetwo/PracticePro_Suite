@@ -61,10 +61,16 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     // landing page to index. The route keeps working with the honest hub
     // redirect (App.tsx), it just no longer appears in search engines or
     // the generated sitemap.
+    // AUDIT REMEDIATION P0.4 (2026-12-18, residual #6): the route previously
+    // served a Komplete-branded tab title and bespoke-track description to
+    // any visitor while rendering the neutral hub — the body and the
+    // metadata disagreed. The title/description are now the hub's own
+    // neutral wording (still noindex), so a visitor who lands on /komplet
+    // sees Komplete nowhere.
     path: '/komplet',
-    title: 'Komplete — Custom Business Systems | PracticePro',
+    title: 'PracticePro Systems — Build Systems That Help Scale Your Business',
     description:
-      'Komplete is the bespoke track: we design, build and run the system your business actually needs — portals, payments, integrations and AI automation.',
+      'PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Two products: Vega for law firms and Atrium for property managers. From Lagos, for businesses anywhere.',
     indexable: false,
   },
   {

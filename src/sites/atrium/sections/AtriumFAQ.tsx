@@ -22,7 +22,7 @@ const SHARED_FAQS = [
     },
     {
         q: "Is there a free trial?",
-        a: "Yes. Every Atrium subscription starts with a 30-day free trial — no credit card required to start. Sentry Pass also includes a 30-day free trial as an add-on.",
+        a: "Yes. Start free — no credit card required. Starter and Growth plans include a 30-day trial, and annual plans carry a 30-day money-back guarantee. Sentry Pass also includes a 30-day free trial as an add-on.",
     },
     {
         q: "Do you offer support?",
@@ -30,7 +30,7 @@ const SHARED_FAQS = [
     },
     {
         q: "How much does Atrium cost?",
-        a: "Atrium is priced per portfolio, based on the number of units you manage, and is billed annually. Portfolios start at ₦490,000/year for up to 10 units (₦4,083 per unit per month — a framing of the annual price, not a monthly billing option). Start with the 30-day free trial, or talk to sales for a quote that fits your portfolio. Annual plans include a 30-day money-back guarantee.",
+        a: "Atrium is priced per portfolio, based on the number of units you manage, with monthly or annual billing. Starter starts at ₦49,000/month or ₦490,000/year for up to 10 units; Growth and Pro cover larger portfolios, and Enterprise is custom-quoted. Start free — Starter and Growth plans include a 30-day trial — or talk to sales for a quote that fits your portfolio. Annual plans carry a 30-day money-back guarantee.",
     },
 ];
 
@@ -45,7 +45,7 @@ const ATRIUM_FAQS = [
     },
     {
         q: "How does Sentry Pass (visitor management) work?",
-        a: "Residents generate 6-digit access codes and QR passes for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The system works offline with a 100-visitor cache. Includes a 30-day free trial, then ₦7,500/month as an add-on — available to every plan.",
+        a: "Residents generate 6-digit access codes and QR passes for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The system works offline with a 100-visitor cache. Includes a 30-day free trial, then ₦7,500/month as an add-on — available to every plan. Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote).",
     },
     {
         q: "What happens if a resident doesn't pay?",

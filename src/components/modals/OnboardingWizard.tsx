@@ -1147,19 +1147,25 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                       >
                         Start 30-Day Free Trial
                       </Button>
-                      {/* Subtle upsell for Core tier — suggest trying the highest tier */}
+                      {/* Subtle upsell for Core tier — point at the highest
+                          tier WITHOUT promising a trial of it: Pro/Enterprise
+                          are payment-only (the flow hides the trial button on
+                          the highest tier), so the old "Try Pro free for 30
+                          days" label promised what the flow then contradicted.
+                          Audit remediation P0.3 (2026-12-18). */}
                       {selectedTierId === 'Core' && !isKompleteTier && (
                         <p className="text-center text-2xs text-slate-400 mt-1">
-                          Want full features? <Button variant="bare" onClick={() => { setSelectedTierId('Pro'); setShowAllPlans(false); }} className="text-primary-600 font-bold hover:underline">Try Pro free for 30 days</Button> instead.
+                          Want full features? <Button variant="bare" onClick={() => { setSelectedTierId('Pro'); setShowAllPlans(false); }} className="text-primary-600 font-bold hover:underline">Explore Pro</Button> instead.
                         </p>
                       )}
                     </>
                   )}
 
-                  {/* Free tier: keep the upgrade path visible (trial of Pro). */}
+                  {/* Free tier: keep the upgrade path visible — Explore Pro
+                      (no trial promise: Pro is payment-only). */}
                   {isFreeTier && !isKompleteTier && (
                     <p className="text-center text-2xs text-slate-400 mt-1">
-                      Need more? <Button variant="bare" onClick={() => { setSelectedTierId('Pro'); setShowAllPlans(false); }} className="text-primary-600 font-bold hover:underline">Try Pro free for 30 days</Button> — or compare all plans above.
+                      Need more? <Button variant="bare" onClick={() => { setSelectedTierId('Pro'); setShowAllPlans(false); }} className="text-primary-600 font-bold hover:underline">Explore Pro</Button> — or compare all plans above.
                     </p>
                   )}
 

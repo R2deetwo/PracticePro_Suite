@@ -73,7 +73,13 @@ const ATRIUM_FEATURE_CATEGORIES: FeatureCategory[] = [
         Icon: SparklesIcon,
         items: [
             { title: 'ARIA AI Copilot', desc: 'Your portfolio\'s always-on property intelligence — ask questions about your properties, get instant revenue insights, analyze defaulter patterns, research Nigerian property law, and surface insights from your portfolio data. Built for Nigerian property management.' },
-            { title: 'Research Studio', desc: 'Research workspace with document analysis, intelligent search, and AI-assisted document review. Build research notebooks with source citations for property law and compliance matters.' },
+            // AUDIT REMEDIATION P0.2 (2026-12-18): the Research Studio card was
+            // REMOVED from this public page. Research Studio is gated to
+            // legal-product workspaces in the application (FeatureGuard /
+            // productAccess.ts) — no purchasable Atrium plan exposes it, so
+            // advertising it here promised a capability Atrium buyers cannot
+            // use. The underlying functionality is untouched (in-app legal
+            // surfaces keep Research Studio; see src/components/research/).
         ],
     },
 ];

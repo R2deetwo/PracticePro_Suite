@@ -49,7 +49,7 @@ export const AtriumFinalCTA: React.FC<{ onSignup: () => void; onContactSales: ()
                             </button>
                         </div>
                         <p className="text-sm mt-7 text-slate-500">
-                            No credit card required. 30-day trial. Cancel anytime.
+                            Start free — no credit card. Starter and Growth plans include a 30-day trial.
                         </p>
                         {/* 2026-11-23 (owner direction): the starting-price anchor
                             (annual-only — no monthly framing, no discounts) and the

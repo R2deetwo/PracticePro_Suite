@@ -26,9 +26,18 @@
        user zoomed, (b) fought the ALOA long-press (a zoom gesture right
        where the user holds the button) and (c) broke the 100dvh flex
        shells on notch devices. viewport-fit=cover + safe-area insets are
-       handled by the app's own pt-safe/pb-safe layer. -->
+       handled by the app's own pt-safe/pb-safe layer.
+       AUDIT REMEDIATION P2.2 (2026-12-18, pulled forward into Round 1
+       because the shell generator propagates this head to /vega and
+       /atrium): the scale lock violated WCAG 1.4.4 in browser contexts
+       (zoom must reach 200%). maximum-scale=5.0 restores WCAG-compliant
+       zoom while keeping every 2026-11-28 layout protection that actually
+       matters on the device (viewport-fit=cover, interactive-widget).
+       The ALOA long-press conflict is a touch-action concern, not a
+       viewport one; the APK shells can re-pin the lock if the WebView
+       regression is ever confirmed on-device. -->
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="mobile-web-app-capable" content="yes">
   <!-- PWA install (2026-12-13): the base PracticePro manifest. Chromium
        fires beforeinstallprompt off this + the icons; the app swaps the
@@ -141,7 +150,7 @@
         "name": "Is my data secure?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Your data is fully isolated and never shared with other firms. We're NDPA 2023 compliant, offer 2FA, and never train AI on your data. All data is encrypted at rest and in transit."
+          "text": "Yes. Your data is fully isolated and never shared with other firms. We maintain NDPA 2023-aligned safeguards, offer 2FA, and never train AI on your data. All data is encrypted at rest and in transit."
         }
       },
       {
@@ -157,7 +166,7 @@
         "name": "Is there a free trial?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Every subscription starts with a 30-day free trial — no credit card required to start. Sentry Pass (Atrium's visitor management add-on) also includes a 30-day free trial."
+          "text": "Yes. Start free — no credit card required. Growth and Starter plans include a 30-day trial, and annual plans carry a 30-day money-back guarantee. Sentry Pass (Atrium's visitor management add-on) also includes a 30-day free trial."
         }
       },
       {
@@ -173,7 +182,7 @@
         "name": "How much does Vega or Atrium cost?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Pricing depends on your firm or portfolio — talk to sales for a quote that fits. Every subscription starts with a 30-day free trial, and annual plans include a 30-day money-back guarantee."
+          "text": "Pricing depends on your firm or portfolio — talk to sales for a quote that fits. Start free; Growth and Starter plans include a 30-day trial, and annual plans include a 30-day money-back guarantee."
         }
       },
       {

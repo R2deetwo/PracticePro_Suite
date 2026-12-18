@@ -271,7 +271,7 @@ export const VegaNavBar: React.FC<{
                     <PrimaryButton onClick={() => handleNavClick(onSignup)} className="!w-full !py-3 !rounded-full !text-sm mt-2">
                         Get Started
                     </PrimaryButton>
-                    <p className="text-2xs text-slate-400 text-center mt-4">No credit card required · 30-day free trial</p>
+                    <p className="text-2xs text-slate-400 text-center mt-4">Start free · Growth plans include a 30-day trial</p>
                 </nav>
             </div>
         )}

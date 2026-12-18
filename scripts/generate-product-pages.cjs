@@ -170,6 +170,19 @@ for (const [key, p] of Object.entries(PRODUCTS)) {
   );
   html = html.replace(dropRe, '');
 
+  // 7b) AUDIT REMEDIATION P0.1 (2026-12-18): when the dropped node was the
+  //     LAST member of the @graph array (e.g. dropping Atrium for vega.html),
+  //     the preceding node's trailing comma is left facing the closing
+  //     bracket — invalid STRICT JSON, which strict parsers reject outright
+  //     (the live /vega defect: the whole Organization + SoftwareApplication
+  //     graph was at risk of being discarded). Normalize a trailing comma
+  //     before the @graph's closing bracket. Anchored on "@graph": [ so the
+  //     hub-level FAQPage block (second ld+json script) is never touched.
+  html = html.replace(
+    /(<script type="application\/ld\+json">[\s\S]*?"@graph": \[[\s\S]*?),(\s*\n\s*\][\s\S]*?<\/script>)/,
+    '$1$2',
+  );
+
   // 8) JSON-LD: drop the hub-level FAQPage block (structured data for THIS
   //    page is Organization + this product's SoftwareApplication).
   const faq = html.match(/[ \t]*<script type="application\/ld\+json">\s*\{\s*"@context": "https:\/\/schema\.org",\s*"@type": "FAQPage"[\s\S]*?<\/script>\n/);
@@ -204,4 +217,29 @@ for (const [key, p] of Object.entries(PRODUCTS)) {
   fs.writeFileSync(path.join(ROOT, p.file), html);
   console.log(`  ✓ ${p.file} (${(html.length / 1024).toFixed(1)} KB)`);
 }
-console.log('Done.');
+
+// 11) AUDIT REMEDIATION P0.1 (2026-12-18): strict JSON-LD validation.
+//     Every application/ld+json block in the hub shell AND every generated
+//     product shell must parse with JSON.parse (strict). A structured-data
+//     block a strict parser rejects is silently discarded by search engines
+//     and link-preview crawlers — the failure mode behind the live /vega
+//     trailing-comma defect. The generator now refuses to emit invalid shells.
+console.log('Validating JSON-LD (strict JSON.parse):');
+let ldValidated = 0;
+for (const file of ['index.html', ...Object.values(PRODUCTS).map((p) => p.file)]) {
+  const content = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const blocks = content.match(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g) || [];
+  blocks.forEach((block, i) => {
+    const body = block
+      .replace(/^<script type="application\/ld\+json">/, '')
+      .replace(/<\/script>$/, '');
+    try {
+      JSON.parse(body);
+      ldValidated += 1;
+    } catch (err) {
+      throw new Error(`Invalid JSON-LD in ${file} (block ${i + 1}): ${err.message}`);
+    }
+  });
+  console.log(`  ✓ ${file}: ${blocks.length} block(s) valid strict JSON`);
+}
+console.log(`Done — ${ldValidated} JSON-LD block(s) validated.`);

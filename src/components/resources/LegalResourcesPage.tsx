@@ -526,7 +526,7 @@ const WHATS_NEW: WhatsNewRelease[] = [
         category: 'feature',
         items: [
             { label: 'Parent Company', body: 'Renamed to PracticePro Systems Limited.' },
-            { label: 'Product-Aware Architecture', body: 'Full Komplete (unified) product support across documents, contacts, compose, messages, calendar, and portal settings.' },
+            { label: 'Product-Aware Architecture', body: 'Product-aware surfaces across documents, contacts, compose, messages, calendar, and portal settings — the workspace adapts to the product you run.' },
             { label: 'DraftPro Editor', body: 'A4 pagination, Nigerian legal fonts, placeholder guardrails, print-to-PDF.' },
             { label: 'ALOA AI Copilot', body: 'Legal intelligence for matter research, case summaries, and precedent analysis.' },
             { label: 'NDPA 2023 Compliance', body: 'Privacy Policy, Data Processing Agreement, Cookie Policy, and DPO appointment.' },
@@ -560,7 +560,7 @@ const LegalResourcesPage: React.FC<LegalResourcesPageProps> = ({
         papersBlurb="Original research on legal technology, compliance, and practice management"
         guidesBlurb="Step-by-step guides for getting the most from Vega"
         securityBlurb="Our formal compliance posture and security documentation"
-        trialLine="Start your 30-day free trial of Vega today. No credit card required."
+        trialLine="Start Vega free — no credit card required. Growth plans include a 30-day trial."
     />
 );
 

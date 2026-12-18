@@ -3,6 +3,11 @@
 > Status: **Active standard** (W0 of the website-repositioning program, 2026-10-07)
 > Applies to: practicepro.ng public website, product surfaces, legal documents, email footers, structured data.
 > Enforced by: `tests/unit/corporateIdentity.test.ts` (legal docs + email footers) and `tests/unit/websiteRepositioning.test.ts` (website + schema).
+> 2026-12-18 audit remediation: the Komplete rows in §2 and §5 now record the
+> internal-only rule (owner decision D3). The public residual sweep is pinned by
+> `tests/unit/auditRemediation.test.ts` — no visitor-visible Komplete marketing
+> references on any public surface (release notes, resources chips, manifest,
+> Usage Policy, Terms §26.1, /komplet metadata).
 
 ## 1. The problem this solves
 
@@ -20,7 +25,7 @@ of defect: the company treated as an alias of one of its products.
 | **Company** | **PracticePro Systems Limited** ("PracticePro" short form) | Lagos, Nigeria. The builder. |
 | **Products** | **PracticePro Vega** — legal practice OS | Short form "Vega". Amber `#D97706`. |
 | | **PracticePro Atrium** — property management OS | Short form "Atrium". Emerald `#059669`. |
-| | **Komplete** — the Vega + Atrium bundle | For real-estate attorneys. |
+| | **Komplete** — the internal unified-workspace identity | INTERNAL-ONLY (owner decision D3, 2026-12-18, doc 04 §3): existing unified tenants, data, routes and the `?shell=komplete` PWA path remain supported, but Komplete is never marketed, priced or listed publicly. It is not a public product — do not present it as one. |
 | **AI assistants** | **ALOA™** (Vega only) · **ARIA™** (Atrium only) | Never cross-assign. |
 | **Bespoke work** | PracticePro Bespoke Systems | Custom automation engagements. |
 
@@ -56,7 +61,9 @@ of defect: the company treated as an alias of one of its products.
 - One **Organization** node: PracticePro Systems Limited, Lagos NG, `practicepro.ng`.
 - One **SoftwareApplication** node per product — "PracticePro Vega", "PracticePro
   Atrium" — each with its own NGN offers and `publisher` → the Organization.
-- Komplete appears as an offer of Vega ("Komplete — Vega + Atrium bundle").
+- **Komplete never appears in structured data** (owner decision D3, 2026-12-18:
+  internal-only — no SoftwareApplication node, no offer, no public naming).
+  This supersedes the earlier "Komplete appears as an offer of Vega" rule.
 - FAQPage schema mirrors only factually-true FAQ answers.
 
 ## 6. Website change inventory (W1–W5, landed 2026-10-07)

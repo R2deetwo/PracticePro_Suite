@@ -2,7 +2,7 @@
   "id": "/",
   "name": "PracticePro",
   "short_name": "PracticePro",
-  "description": "PracticePro Systems — Vega for law firms, Atrium for property managers, Komplete for both.",
+  "description": "PracticePro Systems — Vega for law firms and Atrium for property managers.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

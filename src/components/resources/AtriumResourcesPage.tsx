@@ -529,8 +529,14 @@ const WHATS_NEW: WhatsNewRelease[] = [
         category: 'feature',
         items: [
             { label: 'Product-Specific AI Section', body: 'AI Capabilities now shows ARIA (revenue intelligence, tenant data protection, portfolio security) for Atrium — no more generic copy.', badge: 'Both' },
-            { label: 'Atrium Monthly Billing', body: 'Atrium now supports monthly billing (was annual-only). Starter N49K/mo, Growth N96.5K/mo, Pro N200K/mo. 20% premium over annual.' },
-            { label: 'Komplete Fixed', body: 'Price set at ₦2.5M/yr with unlimited seats, storage and a dedicated account manager. Add-ons are sold separately — Sentry Pass is always a separate add-on. Positioned at 19% premium over Atrium Pro alone.' },
+            { label: 'Atrium Monthly Billing', body: 'Atrium now supports monthly billing (was annual-only). Starter N49K/mo, Growth N96.5K/mo, Pro N200K/mo at the time of release — release-date pricing; current rates live in the app’s billing page and may differ. 20% premium over annual.' },
+            // AUDIT REMEDIATION P0.4 (2026-12-18): this historical release
+            // note advertised a Komplete subscription price on a public page.
+            // Komplete is internal-only (owner decision D3) — historical
+            // release notes must not advertise a current Komplete price. The
+            // add-ons-sold-separately message (still true) is kept; the
+            // internal product name and price are gone.
+            { label: 'Add-ons Sold Separately', body: 'Add-ons are sold separately from every plan — Sentry Pass (visitor management) is always a separate add-on with its own trial and pricing.' },
             { label: 'Core Naming Collision Fixed', body: 'Atrium "Core" renamed to "Starter". No more confusion between free and paid tiers.' },
             { label: 'WhatsApp Unlimited', body: 'Atrium WhatsApp rent and demand notices are unlimited on every plan (fair use). The earlier 100–250/month caps no longer apply.' },
             { label: '30-Day Money-Back Guarantee', body: 'All annual plans now include a 30-day money-back guarantee. Displayed on pricing section.' },
@@ -596,7 +602,7 @@ const WHATS_NEW: WhatsNewRelease[] = [
         audience: ['atrium'],
         category: 'feature',
         items: [
-            { label: 'Sentry Pass VMS', body: 'Visitor management with 6-digit codes, QR passes, gatekeeper terminal, offline fallback. 30-day free trial, then N15K/mo add-on.' },
+            { label: 'Sentry Pass VMS', body: 'Visitor management with 6-digit codes, QR passes, gatekeeper terminal, offline fallback. 30-day free trial, then N15K/mo add-on at the time of release (the current add-on price is ₦7,500/month).' },
             { label: 'Role-Based ToS', body: 'Per-role terms version tracking. Only affected roles see re-acceptance prompts when their version bumps.' },
             { label: 'Deactivated Member State', body: 'Soft-deactivation with audit trail. Deactivated users cannot log in but their historical contributions remain attributed.' },
         ],
@@ -609,7 +615,7 @@ const WHATS_NEW: WhatsNewRelease[] = [
         category: 'feature',
         items: [
             { label: 'Parent Company', body: 'Renamed to PracticePro Systems Limited.' },
-            { label: 'Product-Aware Architecture', body: 'Full Komplete (unified) product support across documents, contacts, compose, messages, calendar, and portal settings.' },
+            { label: 'Product-Aware Architecture', body: 'Product-aware surfaces across documents, contacts, compose, messages, calendar, and portal settings — the workspace adapts to the product you run.' },
             { label: 'NDPA 2023 Compliance', body: 'Privacy Policy, Data Processing Agreement, Cookie Policy, and DPO appointment.' },
         ],
     },
@@ -641,7 +647,7 @@ const AtriumResourcesPage: React.FC<AtriumResourcesPageProps> = ({
         papersBlurb="Original research on property technology, compliance, and agency management"
         guidesBlurb="Step-by-step guides for getting the most from Atrium"
         securityBlurb="Our formal compliance posture and security documentation"
-        trialLine="Start your 30-day free trial of Atrium today. No credit card required."
+        trialLine="Start Atrium free — no credit card required. Starter and Growth plans include a 30-day trial."
     />
 );
 

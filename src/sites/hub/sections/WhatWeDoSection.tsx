@@ -39,7 +39,7 @@ const WHAT_WE_DO: Array<{
     },
     {
         title: 'Money recorded the moment it lands',
-        body: 'Invoicing, collections, defaulter tracking, automatic receipts and reconciliation — with dashboards that answer revenue questions in seconds. Built naira-first, with Paystack and bank transfer flows already in production.',
+        body: 'Invoicing, collections, defaulter tracking, automatic receipts and reconciliation — with dashboards that answer revenue questions in seconds. Built naira-first: bank transfer is live today, with card payments via Paystack activating.',
         Icon: NairaCircleIcon,
     },
     {

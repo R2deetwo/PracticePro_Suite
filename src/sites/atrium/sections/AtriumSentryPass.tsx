@@ -78,6 +78,15 @@ export const AtriumSentryPass: React.FC = () => {
                             code scan. Full audit trail with check-in/check-out timestamps. Includes
                             offline fallback for unreliable gatehouse connectivity.
                         </p>
+                        {/* AUDIT REMEDIATION P0.6 (2026-12-18, owner decision D-S7):
+                            the activation gate and the 50-unit cap are real
+                            entitlement behaviour (firms.vmsEnabled granted by
+                            founder review — tests/unit/vmsEntitlement.test.ts;
+                            up to 50 units per the in-app add-on panel) and must be
+                            disclosed on the public surface that sells the add-on. */}
+                        <p className="text-sm leading-relaxed text-slate-500 mb-8">
+                            Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote).
+                        </p>
                         <div className="flex flex-wrap gap-6">
                             <div>
                                 <p className="font-mono nums-tabular text-2xl font-semibold text-atrium-emerald">
