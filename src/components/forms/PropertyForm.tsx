@@ -23,6 +23,9 @@ import {
     loadServiceChargeCycle,
     monthlyServiceChargeRate,
     scCycleMonths,
+    computeRipplePreview,
+    wouldRippleToSibling,
+    RIPPLE_GENERAL_FIELDS,
     type UnitRentalInput,
 } from '../../utils/propertyPayload';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -611,21 +614,16 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                 }
             }
 
-            // Smart ripple: If editing Unit 1, copy general fields to other untouched units
+            // Smart ripple: If editing Unit 1, copy general fields to other untouched units.
+            // Phase 4d: the field list + predicate now live in propertyPayload
+            // (RIPPLE_GENERAL_FIELDS / wouldRippleToSibling) so the scope-and-effect
+            // preview consults the SAME rule the editor applies. Semantics unchanged.
             if (index === 0 && autoSyncUnits) {
-                const generalFields = [
-                    'rentAmount', 'rentFrequency', 'leaseStart', 'leaseEnd', 'nextRentReview', 'isPeriodicReviewEnabled',
-                    'legalFeePercentage', 'agencyFeePercentage', 'legalFee', 'agencyFee', 'serviceCharge', 'serviceChargeAmount', 'serviceChargeStatus', 'outstandingServiceChargeBalance', 'cautionDeposit',
-                    'serviceChargeFrequency', 'serviceChargeMonthsInAdvance',
-                    'isLegalNA', 'isAgencyNA', 'isCautionNA',
-                    'unitDescription'
-                ];
-                if (generalFields.includes(field)) {
+                if ((RIPPLE_GENERAL_FIELDS as readonly string[]).includes(field)) {
                     for (let i = 1; i < newUnits.length; i++) {
                         const targetValue = prev[i][field];
                         // If the other unit had the exact same old value as Unit 1, or was empty/default, it inherits the new value
-                        // (E3: 'Monthly' joins 'Annually' as a recognised default — the two seed paths are harmonized now.)
-                        if (targetValue === oldValue || !targetValue || targetValue === 'Annually' || targetValue === 'Monthly' || targetValue === (false as any) || targetValue === 0) {
+                        if (wouldRippleToSibling(targetValue, oldValue)) {
                             newUnits[i] = { 
                                 ...newUnits[i], 
                                 [field]: newUnits[index][field],
@@ -656,6 +654,14 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
     };
 
     const activeUnit = unitsData[activeUnitIndex];
+
+    // Phase 4d — scope-and-effect preview: which units would follow the NEXT
+    // edit to Unit 1, computed with the SAME predicate updateUnit applies.
+    // Empty unless auto-copy is on AND Unit 1 is the tab being edited.
+    const ripplePreview = React.useMemo(
+        () => (autoSyncUnits && activeUnitIndex === 0 ? computeRipplePreview(unitsData) : []),
+        [unitsData, autoSyncUnits, activeUnitIndex]
+    );
 
     // ─── UX-36: TENANCY WRITE-PATH ──────────────────────────────────
     // Design decision (ratified from the phase-0 audit register): the
@@ -1756,6 +1762,23 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                         Copy Unit 1 fields to other units automatically
                                     </span>
                                 </label>
+                            </div>
+                        )}
+
+                        {/* Phase 4d — scope-and-effect safeguard: the blast radius of
+                            the NEXT Unit 1 edit, computed with the same predicate the
+                            editor applies, shown BEFORE it applies. */}
+                        {unitsData.length > 1 && ripplePreview.length > 0 && (
+                            <div className="mx-1 mb-4 p-2.5 rounded-lg bg-primary-50/60 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/30 text-2xs leading-relaxed animate-fade-in" role="status">
+                                <p className="font-bold text-primary-700 dark:text-primary-300">
+                                    Auto-copy preview — editing Unit 1 now also updates {ripplePreview.length} other unit{ripplePreview.length === 1 ? '' : 's'}:
+                                </p>
+                                <p className="text-slate-500 dark:text-zinc-400 mt-0.5">
+                                    {ripplePreview.map(r => `${r.unitName}: ${r.families.join(', ')}`).join(' · ')}
+                                </p>
+                                <p className="text-slate-400 dark:text-zinc-500 mt-0.5">
+                                    Units holding their own value keep it — only fields still matching Unit 1 (or still on their defaults) follow. Turn auto-copy off to stop the ripple.
+                                </p>
                             </div>
                         )}
 

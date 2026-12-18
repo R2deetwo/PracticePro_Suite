@@ -79,6 +79,105 @@ export function normalizeUnitRental(unit: UnitRentalInput): UnitRentalInput {
   };
 }
 
+// ─── SMART RIPPLE BRAIN (Phase 4d) ─────────────────────────────────────
+// The rule that decides whether a sibling unit inherits an edit made to
+// Unit 1 — EXTRACTED VERBATIM from PropertyForm.updateUnit so the
+// scope-and-effect preview and its tests consult the SAME rule the editor
+// applies. No behaviour change; the extraction is the safeguard.
+
+/** Fields Unit 1 edits may propagate to sibling units (the editor's list, verbatim). */
+export const RIPPLE_GENERAL_FIELDS = [
+  'rentAmount', 'rentFrequency', 'leaseStart', 'leaseEnd', 'nextRentReview', 'isPeriodicReviewEnabled',
+  'legalFeePercentage', 'agencyFeePercentage', 'legalFee', 'agencyFee', 'serviceCharge', 'serviceChargeAmount', 'serviceChargeStatus', 'outstandingServiceChargeBalance', 'cautionDeposit',
+  'serviceChargeFrequency', 'serviceChargeMonthsInAdvance',
+  'isLegalNA', 'isAgencyNA', 'isCautionNA',
+  'unitDescription',
+] as const;
+
+export type RippleField = typeof RIPPLE_GENERAL_FIELDS[number];
+
+/**
+ * Exact ripple predicate: the sibling inherits when it still holds the value
+ * Unit 1 just replaced (oldValue), or a seed default (empty, 'Annually' /
+ * 'Monthly', false, 0). Explicit sibling overrides stick.
+ * (E3: 'Monthly' joins 'Annually' as a recognised default — the two seed
+ * paths are harmonized.)
+ */
+export function wouldRippleToSibling(siblingValue: unknown, oldValue: unknown): boolean {
+  return (
+    siblingValue === oldValue ||
+    !siblingValue ||
+    siblingValue === 'Annually' ||
+    siblingValue === 'Monthly' ||
+    siblingValue === false ||
+    siblingValue === 0
+  );
+}
+
+/** Human-readable families for the scope-and-effect preview. */
+export const RIPPLE_FIELD_FAMILIES: Record<RippleField, string> = {
+  rentAmount: 'rent',
+  rentFrequency: 'rent',
+  leaseStart: 'lease dates',
+  leaseEnd: 'lease dates',
+  nextRentReview: 'rent review',
+  isPeriodicReviewEnabled: 'rent review',
+  legalFeePercentage: 'legal & agency fees',
+  legalFee: 'legal & agency fees',
+  isLegalNA: 'legal & agency fees',
+  agencyFeePercentage: 'legal & agency fees',
+  agencyFee: 'legal & agency fees',
+  isAgencyNA: 'legal & agency fees',
+  serviceCharge: 'service charge',
+  serviceChargeAmount: 'service charge',
+  serviceChargeStatus: 'service charge',
+  outstandingServiceChargeBalance: 'service charge',
+  serviceChargeFrequency: 'service charge',
+  serviceChargeMonthsInAdvance: 'service charge',
+  cautionDeposit: 'caution deposit',
+  isCautionNA: 'caution deposit',
+  unitDescription: 'unit description',
+};
+
+export interface RipplePreviewRow {
+  unitIndex: number;
+  unitName: string;
+  /** Human-readable families that would follow the next Unit 1 edit. */
+  families: string[];
+  /** Raw field names (tests / tooltips). */
+  fields: RippleField[];
+}
+
+/**
+ * Static scope-and-effect preview: for each sibling, the fields that would
+ * FOLLOW the next edit to Unit 1 if auto-copy is on. A sibling field follows
+ * when it currently equals Unit 1's value or a seed default — exactly the
+ * predicate updateUnit applies at edit time, evaluated against the current
+ * state so the manager sees the blast radius BEFORE it applies.
+ */
+export function computeRipplePreview(units: UnitRentalInput[]): RipplePreviewRow[] {
+  if (!units || units.length <= 1) return [];
+  const u0 = units[0] as unknown as Record<string, unknown>;
+  const rows: RipplePreviewRow[] = [];
+  for (let i = 1; i < units.length; i++) {
+    const sib = units[i] as unknown as Record<string, unknown>;
+    const fields = RIPPLE_GENERAL_FIELDS.filter(f => wouldRippleToSibling(sib[f], u0[f]));
+    if (fields.length === 0) continue;
+    const families: string[] = [];
+    for (const f of fields) {
+      const fam = RIPPLE_FIELD_FAMILIES[f];
+      if (!families.includes(fam)) families.push(fam);
+    }
+    rows.push({
+      unitIndex: i,
+      unitName: String(units[i].unitName || `Unit ${i + 1}`),
+      families,
+      fields,
+    });
+  }
+  return rows;
+}
+
 export function buildPropertyRecord(
   unit: UnitRentalInput,
   propertyData: Partial<Property>,
