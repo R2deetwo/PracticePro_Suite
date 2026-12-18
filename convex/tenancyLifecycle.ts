@@ -679,6 +679,172 @@ export const recordExistingTenancy = mutation({
 });
 
 /**
+ * backfillTenanciesFromUnits — the ONE-CLICK firm-level bridge (owner
+ * request 2026-12-18: the Residents roster was empty because the ledger
+ * only had rows for units allocated or manually recorded AFTER Round E;
+ * every pre-ledger sitting resident lived solely in the unit's
+ * denormalized fields).
+ *
+ * Walks every unit the firm owns — standalone property rows AND embedded
+ * units — through the SAME shape-proof snapshot the manual bridge uses,
+ * and registers every sitting resident (tenantName resolvable on the unit
+ * record) that has no active ledger row.
+ *
+ * Idempotent by construction:
+ *   - a unit with an active tenancy row is counted, never duplicated
+ *     (the same by_firm_unit_key guard as allocateTenant),
+ *   - a vacant unit (no resolvable tenantName) is skipped,
+ *   - embedded units fall back to property-level identity fields ONLY
+ *     when the property has exactly one embedded unit (the same
+ *     unambiguity rule snapshotUnit applies — a multi-unit property's
+ *     shared rentalDetails never bleeds one tenant into every sibling).
+ *
+ * `source` stays inside the documented tenancies vocabulary
+ * ('record_existing') so downstream readers keep one meaning.
+ *
+ * This is what the Residents directory empty state calls — the roster
+ * lights up without re-entering a single resident by hand.
+ */
+export const backfillTenanciesFromUnits = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    firmId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userEmail: args.userEmail,
+      firmId: args.firmId,
+    });
+    const firmId = String(caller.firmId || args.firmId);
+    const resolver = createUnitResolver(ctx, firmId);
+
+    const props = await ctx.db
+      .query("properties")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .collect();
+
+    const now = new Date().toISOString();
+    let scanned = 0;
+    let recorded = 0;
+    let alreadyRecorded = 0;
+    let vacant = 0;
+    const sample: Array<{ unitLabel: string; tenantName: string; unitId: string; action: string }> = [];
+
+    // One unit's registration — the recordExistingTenancy body, shape-proof
+    // and idempotent, without the throw (a vacant unit is a skip, not an error).
+    const registerUnit = async (ref: ResolvedUnitRef, unitId: string): Promise<string> => {
+      const unitKey = unitKeyFor(ref);
+      const snap = snapshotUnit(ref);
+
+      const active = await findActiveTenancy(ctx, firmId, unitKey);
+      if (active) return "already_recorded";
+
+      if (!snap.tenantName) return "vacant";
+
+      let tenantUserId: string | null = null;
+      if (snap.tenantEmail) {
+        const u = await resolver.userByEmail(snap.tenantEmail.toLowerCase());
+        if (u) tenantUserId = String(u._id);
+      }
+
+      await ctx.db.insert("tenancies", {
+        firmId,
+        propertyId: ref.propertyId,
+        propertyCustomId: ref.customId ?? null,
+        unitId,
+        unitKey,
+        unitName: snap.unitLabel,
+        tenantId: tenantUserId || snap.currentTenantId || null,
+        tenantUserId,
+        tenantContactId: null,
+        tenantName: snap.tenantName,
+        tenantPhone: snap.tenantPhone || null,
+        tenantEmail: snap.tenantEmail ? snap.tenantEmail.toLowerCase() : null,
+        emergencyContactName: null,
+        emergencyContactPhone: null,
+        emergencyContactRelationship: null,
+        status: "active",
+        startDate: snap.leaseStart || null,
+        endDate: snap.leaseEnd || null,
+        rentAmount: snap.rentAmount || null,
+        paymentFrequency: snap.rentFrequency || null,
+        cautionDeposit: snap.cautionDeposit || null,
+        legalFee: snap.legalFee || null,
+        agencyFee: snap.agencyFee || null,
+        notes: null,
+        source: "record_existing",
+        idempotencyKey: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      // Same message shape as the manual bridge — the property timeline
+      // stays truthful about how the ledger row came to exist.
+      await appendTimelineEvent(
+        ctx,
+        ref,
+        `Existing tenancy recorded: ${snap.tenantName} on ${snap.unitLabel} (backfilled from the unit record).`
+      );
+
+      return "recorded";
+    };
+
+    for (const p of props || []) {
+      const address = String(p?.address || "");
+      const units: any[] = Array.isArray(p?.units) ? p.units : [];
+      const customId = p?.id != null ? String(p.id) : null;
+
+      if (units.length === 0) {
+        // Standalone property row: the row IS the unit.
+        scanned += 1;
+        const ref: ResolvedUnitRef = {
+          property: p,
+          unit: null,
+          propertyId: String(p._id),
+          customId,
+          label: address.split(",")[0] || "Property",
+          match: "convex_id",
+        };
+        const unitId = customId ?? String(p._id);
+        const outcome = await registerUnit(ref, unitId);
+        if (outcome === "recorded") {
+          recorded += 1;
+          if (sample.length < 25) sample.push({ unitLabel: ref.label, tenantName: snapshotUnit(ref).tenantName, unitId, action: "recorded" });
+        } else if (outcome === "already_recorded") alreadyRecorded += 1;
+        else vacant += 1;
+        continue;
+      }
+
+      for (const u of units) {
+        scanned += 1;
+        const unitName = String(u?.unitName || u?.name || u?.id || "");
+        const ref: ResolvedUnitRef = {
+          property: p,
+          unit: u,
+          propertyId: String(p._id),
+          customId,
+          label: unitName ? `${unitName} · ${address.split(",")[0] || "Property"}` : (address.split(",")[0] || "Property"),
+          match: "composite",
+        };
+        // The composite id the resolver's shape 3 matches: custom-id prefix
+        // when the property has one, Convex _id otherwise.
+        const unitId = `${customId ?? String(p._id)}_${String(u?.id ?? u?.unitName ?? unitName)}`;
+        const outcome = await registerUnit(ref, unitId);
+        if (outcome === "recorded") {
+          recorded += 1;
+          if (sample.length < 25) sample.push({ unitLabel: ref.label, tenantName: snapshotUnit(ref).tenantName, unitId, action: "recorded" });
+        } else if (outcome === "already_recorded") alreadyRecorded += 1;
+        else vacant += 1;
+      }
+    }
+
+    return { scanned, recorded, alreadyRecorded, vacant, sample };
+  },
+});
+
+/**
  * renewTenancy — end the current ledger row (endReason 'renewed') and create
  * the successor row with the new lease terms, chained via
  * previousTenancyId/renewedToTenancyId. Payment history is untouched — the
@@ -1421,11 +1587,26 @@ export const getResidentDirectory = query({
       }
 
       const name = String(latest.tenantName ?? "").trim();
-      const maintenanceCount = (tickets || []).filter(
+      // The resident's tickets (same keyed predicate as before — user id OR
+      // exact name) — split into ALL vs OPEN so the directory can say
+      // "open maintenance" truthfully instead of counting closed tickets.
+      const matchedTickets = (tickets || []).filter(
         (m: any) =>
           (userId && String(m.tenantId ?? "") === String(userId)) ||
           (name && String(m.tenantName ?? "").trim().toLowerCase() === name.toLowerCase())
-      ).length;
+      );
+      const maintenanceCount = matchedTickets.length;
+      const openTickets = matchedTickets.filter(
+        (m: any) => String(m.status ?? "open") === "open" || String(m.status) === "in_progress"
+      );
+      const nowMs = Date.now();
+      let oldestOpenDays: number | null = null;
+      for (const m of openTickets) {
+        const t = Date.parse(String(m.createdAt ?? ""));
+        if (Number.isNaN(t)) continue;
+        const days = Math.max(0, Math.floor((nowMs - t) / 86_400_000));
+        if (oldestOpenDays === null || days > oldestOpenDays) oldestOpenDays = days;
+      }
 
       residents.push({
         key: rowIdentityKeys(latest)[0] ?? (name ? `n:${name.toLowerCase()}` : null),
@@ -1438,6 +1619,7 @@ export const getResidentDirectory = query({
         active: !!activeRow,
         currentTenancy,
         totals: { tenancies: rows.length, maintenanceCount },
+        openMaintenance: { count: openTickets.length, oldestDays: oldestOpenDays },
         outstanding,
       });
     }

@@ -103,24 +103,6 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     keywords: ['residents', 'tenants', 'tenancies', 'roster', 'leases'],
   },
   {
-    id: 'operations',
-    label: 'Operations',
-    description: 'Estate operations cadence',
-    view: 'operations',
-    group: 'main',
-    product: 'property',
-    keywords: ['operations', 'cadence', 'estate', 'maintenance'],
-  },
-  {
-    id: 'tasks',
-    label: 'Tasks',
-    description: 'Assignments and follow-ups',
-    view: 'tasks',
-    group: 'main',
-    product: 'shared',
-    keywords: ['tasks', 'todos', 'assignments'],
-  },
-  {
     id: 'messaging',
     // Owner polish round (2026-12-16): the user-facing label is now
     // "Conversations". The app id, the view and the route stay 'messaging'
@@ -134,6 +116,24 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     keywords: ['messages', 'conversations', 'chat', 'inbox', 'whatsapp'],
   },
   {
+    id: 'contacts',
+    label: 'Clients',
+    description: 'Clients and relationships',
+    view: 'contacts',
+    group: 'main',
+    product: 'shared',
+    keywords: ['contacts', 'clients', 'people', 'relationships'],
+  },
+  {
+    id: 'tasks',
+    label: 'Tasks',
+    description: 'Assignments and follow-ups',
+    view: 'tasks',
+    group: 'main',
+    product: 'shared',
+    keywords: ['tasks', 'todos', 'assignments'],
+  },
+  {
     id: 'calendar',
     label: 'Calendar',
     description: 'Hearings, deadlines and events',
@@ -143,13 +143,18 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     keywords: ['calendar', 'events', 'hearings', 'deadlines'],
   },
   {
-    id: 'contacts',
-    label: 'Clients',
-    description: 'Clients and relationships',
-    view: 'contacts',
+    // TRAY-ORDER CONSISTENCY (owner request 2026-12-18: "can we just have
+    // some consistency?"): the launcher's flat list follows the sidebar's
+    // MAIN MENU → MY WORK → OPERATIONS order, so the tray and the rail
+    // always agree. No groups are drawn inside the tray (owner: "no need
+    // to separate them inside the app tray") — the order IS the grouping.
+    id: 'operations',
+    label: 'Operations',
+    description: 'Estate operations cadence',
+    view: 'operations',
     group: 'main',
-    product: 'shared',
-    keywords: ['contacts', 'clients', 'people', 'relationships'],
+    product: 'property',
+    keywords: ['operations', 'cadence', 'estate', 'maintenance'],
   },
   {
     id: 'billing',
