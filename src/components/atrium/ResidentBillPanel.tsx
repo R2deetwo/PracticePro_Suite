@@ -89,17 +89,27 @@ export const ResidentBillPanel: React.FC<ResidentBillPanelProps> = ({
     if (bill === undefined) return null;
     if (!bill || bill === null) return null;
 
+    // Property-management scope (2026-12-18): when this firm does NOT collect
+    // rent for the unit, the rent statement is not part of the operational
+    // record at all — no prominent Rent Bill section, no zero balances posing
+    // as financial information. Service-charge lines and payments still
+    // render (as a statement, not a "rent bill") whenever they exist.
+    const rentNotManaged = bill.rentManaged === false;
+    const hasContent = (Array.isArray(bill.lines) && bill.lines.length > 0) ||
+        Number(bill.openingBalance ?? 0) !== 0;
+    if (rentNotManaged && !hasContent) return null;
+
     const ending = Number(bill.endingBalance ?? 0);
     const positiveDue = ending > 0;
 
     return (
-        <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-4 space-y-4">
+        <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-3 space-y-3">
             {/* ── Statement header ── */}
             <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                         <Receipt className="w-4 h-4" />
-                        Rent bill — {bill.unitLabel || 'Unit'}
+                        {rentNotManaged ? 'Resident statement' : 'Rent bill'} — {bill.unitLabel || 'Unit'}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                         {bill.residentName ? `${bill.residentName} · ` : ''}
@@ -116,7 +126,7 @@ export const ResidentBillPanel: React.FC<ResidentBillPanelProps> = ({
                 </div>
             </div>
 
-            {(!bill.lines || bill.lines.length === 0) && Number(bill.openingBalance ?? 0) === 0 ? (
+            {(!bill.lines || bill.lines.length === 0) && Number(bill.openingBalance ?? 0) === 0 && !rentNotManaged ? (
                 <EmptyState
                     title="Nothing on the books for this window"
                     description="No obligations due and no payments recorded for this resident's unit in the statement window."
@@ -125,7 +135,7 @@ export const ResidentBillPanel: React.FC<ResidentBillPanelProps> = ({
             ) : (
                 <>
                     {/* ── Opening balance ── */}
-                    <div className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-3 py-2">
+                    <div className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-2.5 py-1.5">
                         <div className="min-w-0">
                             <p className="text-sm font-semibold text-slate-800 dark:text-white flex items-center gap-1.5">
                                 <CalendarClock className="w-3.5 h-3.5" />
@@ -138,14 +148,14 @@ export const ResidentBillPanel: React.FC<ResidentBillPanelProps> = ({
                         </span>
                     </div>
 
-                    {/* ── Statement lines ── */}
-                    <div className="space-y-1.5">
+                    {/* ── Statement lines (denser: one slim row per line) ── */}
+                    <div className="space-y-1">
                         {bill.lines.map((l: any, i: number) => {
                             const isAdjustment = l.kind === 'adjustment';
                             return (
                                 <div
                                     key={`${l.kind}-${l.date}-${i}`}
-                                    className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2 ${
+                                    className={`flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 ${
                                         isAdjustment
                                             ? 'bg-slate-50/60 dark:bg-zinc-900/30 border border-dashed border-slate-300 dark:border-zinc-700'
                                             : 'bg-slate-50 dark:bg-zinc-900/50'
@@ -187,17 +197,17 @@ export const ResidentBillPanel: React.FC<ResidentBillPanelProps> = ({
                         })}
                     </div>
 
-                    {/* ── Totals strip ── */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-3">
+                    {/* ── Totals strip (compact four-box grid) ── */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-2.5">
                             <p className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500">Charges + rent</p>
                             <p className="text-sm font-black text-slate-800 dark:text-white mt-0.5">{formatNaira(Number(bill.totals?.charges ?? 0))}</p>
                         </div>
-                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-3">
+                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-2.5">
                             <p className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500">Payments</p>
                             <p className="text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5">{formatNaira(Number(bill.totals?.payments ?? 0))}</p>
                         </div>
-                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-3">
+                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-2.5">
                             <p className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500">
                                 Adjustments (excluded)
                             </p>
@@ -205,7 +215,7 @@ export const ResidentBillPanel: React.FC<ResidentBillPanelProps> = ({
                                 {bill.totals?.adjustmentsExcluded ?? 0} shown
                             </p>
                         </div>
-                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-3">
+                        <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/50 p-2.5">
                             <p className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500">Credit applied</p>
                             <p className="text-sm font-black text-slate-800 dark:text-white mt-0.5">
                                 {formatNaira(Number(bill.totals?.creditApplied ?? 0))}

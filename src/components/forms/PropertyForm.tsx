@@ -744,6 +744,12 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
     const scAdvanceAmount = Math.round(scMonthly * scAdvanceMonths);
     const rentAmount = Number(activeUnit?.rentAmount) || 0;
     const rentCollecting = rentCollectionMode !== 'Management Only (No Rent)';
+    // Mixed mode (property-management scope, 2026-12-18): rent responsibility
+    // is decided PER UNIT via rentalDetails.rentManagement (the per-unit
+    // select renders inside the unit rental section below). Default in a
+    // mixed property is NOT managed — rent is never billed unless somebody
+    // explicitly said this firm collects it for that unit.
+    const isMixedRent = rentCollectionMode === 'Mixed (Varies by Unit)';
     const legalFeeAmt = activeUnit?.isLegalNA ? 0 : (Number(activeUnit?.legalFee) || 0);
     const agencyFeeAmt = activeUnit?.isAgencyNA ? 0 : (Number(activeUnit?.agencyFee) || 0);
     const cautionAmt = activeUnit?.isCautionNA ? 0 : (Number(activeUnit?.cautionDeposit) || 0);
@@ -809,6 +815,10 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
             address,
             units: unitsData.slice(0, numberOfUnits),
             rentCollecting: rentCollectingNow,
+            // Mixed mode: rent is required only where THIS unit is rent-managed.
+            rentManagedByUnit: rentCollectionMode === 'Mixed (Varies by Unit)'
+                ? unitsData.slice(0, numberOfUnits).map((u: any) => (u as any).rentManagement === 'managed')
+                : null,
             isTenanted: category === 'Tenanted Property',
             managementFee,
             minimumVendAmount,
@@ -1519,10 +1529,22 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                             </div>
                             <div className="space-y-2 group">
                                 <label className={labelClass}>Collection Mode</label>
-                                <select value={rentCollectionMode} onChange={e => setRentCollectionMode(e.target.value as any)} className={commonInputClass}>
-                                    <option value="Full (Collect Rent)">Full (Collect Rent)</option>
-                                    <option value="Management Only (No Rent)">Management Only (No Rent)</option>
-                                </select>
+                                <Select
+                                    value={rentCollectionMode}
+                                    onChange={e => setRentCollectionMode(e.target.value as any)}
+                                    styleVariant="bare"
+                                    selectClassName={commonInputClass}
+                                    options={[
+                                        { value: 'Full (Collect Rent)', label: 'Full (Collect Rent)' },
+                                        { value: 'Management Only (No Rent)', label: 'Management Only (No Rent)' },
+                                        { value: 'Mixed (Varies by Unit)', label: 'Mixed (Varies by Unit)' },
+                                    ]}
+                                />
+                                {rentCollectionMode === 'Mixed (Varies by Unit)' && (
+                                    <p className="text-3xs text-slate-400 dark:text-zinc-500">
+                                        Mixed: rent is collected only for the units you mark as rent-managed (per unit, below). Other units carry service charges and estate duties only.
+                                    </p>
+                                )}
                             </div>
                             {/* ─── Core Services Toggles ──────────────────────────
                                 Per-property Active/Inactive toggles for standard
@@ -1905,6 +1927,61 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                             </div>
                                         </div>
                                     </div>
+                                ) : isMixedRent ? (
+                                    <>
+                                        {/* Mixed mode: the PER-UNIT rent decision.
+                                            Default is NOT managed — a rent figure is
+                                            only asked for where this firm actually
+                                            collects rent for this unit. */}
+                                        <div className="space-y-2 group">
+                                            <label className={labelClass}>Rent Management (This Unit)</label>
+                                            <Select
+                                                value={(unitsData[activeUnitIndex] as any).rentManagement === 'managed' ? 'managed' : 'not_managed'}
+                                                onChange={e => updateUnit(activeUnitIndex, 'rentManagement' as any, e.target.value)}
+                                                styleVariant="bare"
+                                                selectClassName={commonInputClass}
+                                                options={[
+                                                    { value: 'not_managed', label: 'Estate management only (rent not collected)' },
+                                                    { value: 'managed', label: 'This firm collects rent for this unit' },
+                                                ]}
+                                            />
+                                        </div>
+                                        {(unitsData[activeUnitIndex] as any).rentManagement === 'managed' ? (
+                                            <>
+                                                <div className="space-y-2 group">
+                                                    <label className={labelClass}>Rent Amount (<NairaSymbol />)</label>
+                                                    <Input autoComplete="off" data-lpignore="true"
+                                                        type="text"
+                                                        styleVariant="bare"
+                                                        inputClassName={commonInputClass}
+                                                        value={formatNumberWithCommas(unitsData[activeUnitIndex].rentAmount)}
+                                                        onChange={e => {
+                                                            updateUnit(activeUnitIndex, 'rentAmount', parseFormattedNumber(e.target.value));
+                                                            clearUnitError(activeUnitIndex, 'rentAmount');
+                                                        }}
+                                                        placeholder="0.00"
+                                                        error={unitErrors[activeUnitIndex]?.rentAmount}
+                                                    />
+                                                </div>
+                                                <div className="space-y-2 group">
+                                                    <label className={labelClass}>Rent Frequency</label>
+                                                    <select value={unitsData[activeUnitIndex].rentFrequency} onChange={e => updateUnit(activeUnitIndex, 'rentFrequency', e.target.value)} className={commonInputClass}>
+                                                        <option value="Monthly">Monthly</option>
+                                                        <option value="Annually">Per Annum</option>
+                                                        <option value="Bi-Annually">Bi-Annually</option>
+                                                        <option value="Quarterly">Quarterly</option>
+                                                    </select>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900/40 p-3">
+                                                <p className="text-sm font-bold text-slate-700 dark:text-zinc-300">Estate management only — no rent collected</p>
+                                                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                                                    Rent is handled by the landlord or another agent. Tenancy, occupancy, service charges and maintenance all stay fully available; no rent amount is required and no rent balance is shown for this unit.
+                                                </p>
+                                            </div>
+                                        )}
+                                    </>
                                 ) : (
                                     <>
                                         <div className="space-y-2 group">

@@ -103,6 +103,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     );
 
     const rentCollecting = property.rentCollectionMode !== 'Management Only (No Rent)';
+    const rentCollectionMode = property.rentCollectionMode || 'Full (Collect Rent)';
 
     // ── Merge units (allUnits + embedded legacy rows) — same construction ──
     const units: Property[] = useMemo(() => {
@@ -123,10 +124,16 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     );
 
     // ── Per-unit derivation — once, centrally (the old card did this 15×) ──
+    // Mixed-mode properties (property-management scope, 2026-12-18): the RENT
+    // stream exists per unit via rentalDetails.rentManagement; the blanket
+    // property flag governs the other two modes exactly as before.
     const entries: UnitEntry[] = useMemo(() => units.map(unit => {
         const display = getUnitDisplay(unit);
+        const mixedManaged = rentCollectionMode === 'Mixed (Varies by Unit)'
+            ? String((unit.rentalDetails as any)?.rentManagement ?? '') === 'managed'
+            : null;
         const health = deriveUnitHealth({
-            unit, property, includeRent: rentCollecting,
+            unit, property, includeRent: mixedManaged !== null ? mixedManaged : rentCollecting,
             tenancyStatus: tenancyStatus?.[String(unit.id)],
             tickets: ticketsByUnit[String(unit.id)] || [],
         });

@@ -443,6 +443,11 @@ const AllocateForm: React.FC<{
     const [leaseEnd, setLeaseEnd] = useState(defaultLeaseEnd(todayIso(), unit.rentFrequency || 'Annually'));
     const [rentAmount, setRentAmount] = useState(String(unit.rentAmount ?? 0));
     const [rentFrequency, setRentFrequency] = useState(unit.rentFrequency || 'Annually');
+    // Property-management scope (2026-12-18): the manager declares whether
+    // THIS unit's rent is part of their appointment. The SERVER still enforces
+    // the real property/unit configuration — this select only avoids forcing
+    // an estate-only manager to invent a rent figure.
+    const [rentManaged, setRentManaged] = useState(true);
     const [cautionDeposit, setCautionDeposit] = useState('');
     const [emName, setEmName] = useState('');
     const [emPhone, setEmPhone] = useState('');
@@ -463,7 +468,7 @@ const AllocateForm: React.FC<{
         if (!leaseStart) next.leaseStart = 'Lease start is required.';
         if (leaseEnd && leaseStart && leaseEnd <= leaseStart) next.leaseEnd = 'Lease end must be after the start.';
         const rent = Number(rentAmount);
-        if (!Number.isFinite(rent) || rent < 0) next.rentAmount = 'Enter a valid rent amount (0 or more).';
+        if (rentManaged && (!Number.isFinite(rent) || rent < 0)) next.rentAmount = 'Enter a valid rent amount (0 or more).';
         if ((emName.trim() && !emPhone.trim()) || (emPhone.trim() && !emName.trim())) {
             next.emName = 'Emergency contact needs both a name and a phone.';
         }
@@ -482,8 +487,10 @@ const AllocateForm: React.FC<{
                 tenantContactId: matchedContact?.id,
                 leaseStart,
                 leaseEnd: leaseEnd || undefined,
-                rentAmount: rent,
-                rentFrequency,
+                // Estate-only tenancies carry NO rent figure — a zero would read
+                // as a real financial fact. The server re-checks the property
+                // configuration and rejects a wrong declaration.
+                ...(rentManaged ? { rentAmount: rent, rentFrequency } : {}),
                 cautionDeposit: cautionDeposit.trim() ? Number(cautionDeposit) : undefined,
                 emergencyContactName: emName.trim() || undefined,
                 emergencyContactPhone: emPhone.trim() || undefined,
@@ -508,19 +515,32 @@ const AllocateForm: React.FC<{
                 <Input label="Resident name" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
                 <Input label="Phone (WhatsApp)" value={phone} onChange={(e) => setPhone(e.target.value)} hint="Digits compared — +234 vs 0803 match" />
                 <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <Input
-                    label="Rent amount (₦)"
-                    value={rentAmount}
-                    onChange={(e) => setRentAmount(e.target.value)}
-                    error={errors.rentAmount}
-                    inputMode="numeric"
-                />
                 <Select
-                    label="Rent frequency"
-                    options={RENT_FREQUENCIES.map((f) => ({ value: f, label: f }))}
-                    value={rentFrequency}
-                    onChange={(e) => setRentFrequency(e.target.value)}
+                    label="Rent responsibility"
+                    options={[
+                        { value: 'managed', label: 'This firm collects rent' },
+                        { value: 'not_managed', label: 'Estate management only (no rent)' },
+                    ]}
+                    value={rentManaged ? 'managed' : 'not_managed'}
+                    onChange={(e) => setRentManaged(e.target.value === 'managed')}
                 />
+                {rentManaged && (
+                    <Input
+                        label="Rent amount (₦)"
+                        value={rentAmount}
+                        onChange={(e) => setRentAmount(e.target.value)}
+                        error={errors.rentAmount}
+                        inputMode="numeric"
+                    />
+                )}
+                {rentManaged && (
+                    <Select
+                        label="Rent frequency"
+                        options={RENT_FREQUENCIES.map((f) => ({ value: f, label: f }))}
+                        value={rentFrequency}
+                        onChange={(e) => setRentFrequency(e.target.value)}
+                    />
+                )}
                 <Input label="Caution deposit (₦, optional)" value={cautionDeposit} onChange={(e) => setCautionDeposit(e.target.value)} inputMode="numeric" />
                 <Input label="Lease start" required type="date" value={leaseStart} onChange={(e) => setLeaseStart(e.target.value)} error={errors.leaseStart} />
                 <Input label="Lease end" type="date" value={leaseEnd} onChange={(e) => setLeaseEnd(e.target.value)} error={errors.leaseEnd} />

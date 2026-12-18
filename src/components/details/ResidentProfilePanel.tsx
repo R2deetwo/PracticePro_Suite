@@ -119,29 +119,25 @@ export const ResidentProfilePanel: React.FC<ResidentProfilePanelProps> = ({
     const outstandingTotal: number = totals?.outstanding ?? 0;
 
     return (
-        <div className={`bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-4 space-y-5 ${embedded ? 'border-l-4 border-l-primary-200 dark:border-l-primary-900' : ''}`}>
-            {/* ── Identity header ── */}
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="min-w-0">
-                    <p className="text-base font-bold text-slate-900 dark:text-white truncate">
-                        {resident?.name || contactName || 'Resident'}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                        {resident?.phone || contactPhone || '—'}
-                        {resident?.email || contactEmail ? ` · ${resident?.email || contactEmail}` : ''}
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
-                    {activeTenancy
-                        ? <Badge tone="success">Active lease</Badge>
-                        : <Badge tone="neutral">Past resident</Badge>}
-                    {resident?.hasPortalAccount && <Badge tone="info">Portal account</Badge>}
-                    {contactId && <Badge tone="neutral">Linked contact</Badge>}
-                </div>
+        <div className={`bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-3 space-y-3 ${embedded ? 'border-l-4 border-l-primary-200 dark:border-l-primary-900' : ''}`}>
+            {/* ── Compact status strip (PHASE 3, identity dedupe): the collapsed
+                row ALREADY shows the resident's name, phone and email — the
+                expanded panel no longer repeats them as a second banner and
+                leads straight into the operational record. Only the state
+                badges remain, right-aligned on a single slim line. ── */}
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {activeTenancy
+                    ? (activeTenancy.leaseExpired ||
+                       (activeTenancy.endDate && String(activeTenancy.endDate).slice(0, 10) < new Date().toISOString().slice(0, 10))
+                        ? <Badge tone="warning">Lease expired</Badge>
+                        : <Badge tone="success">Active lease</Badge>)
+                    : <Badge tone="neutral">Past resident</Badge>}
+                {resident?.hasPortalAccount && <Badge tone="info">Portal account</Badge>}
+                {contactId && <Badge tone="neutral">Linked contact</Badge>}
             </div>
 
-            {/* ── Identity + emergency contact ── */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* ── Contact + emergency (the ONE structured identity block) ── */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <KV label="Phone" value={resident?.phone || contactPhone || '—'} />
                 <KV label="Email" value={resident?.email || contactEmail || '—'} />
                 <KV
@@ -156,10 +152,17 @@ export const ResidentProfilePanel: React.FC<ResidentProfilePanelProps> = ({
             {activeTenancy && (
                 <div>
                     <SectionTitle icon={<Home className="w-3.5 h-3.5" />} title="Current lease" />
-                    <div className="bg-slate-50 dark:bg-zinc-900/50 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-slate-50 dark:bg-zinc-900/50 rounded-lg p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         <KV label="Unit" value={activeTenancy.unitLabel || '—'} />
                         <KV label="Lease window" value={`${day(activeTenancy.startDate)} → ${day(activeTenancy.endDate || activeTenancy.endedAt)}`} />
-                        <KV label="Rent" value={activeTenancy.rentAmount ? `${formatNaira(Number(activeTenancy.rentAmount))}${activeTenancy.paymentFrequency ? ` / ${String(activeTenancy.paymentFrequency).toLowerCase()}` : ''}` : '—'} />
+                        <KV
+                            label="Rent"
+                            value={activeTenancy.rentManaged === false
+                                ? 'Not managed by this firm'
+                                : activeTenancy.rentAmount
+                                    ? `${formatNaira(Number(activeTenancy.rentAmount))}${activeTenancy.paymentFrequency ? ` / ${String(activeTenancy.paymentFrequency).toLowerCase()}` : ''}`
+                                    : '—'}
+                        />
                         <KV label="Deposits" value={activeTenancy.cautionDeposit ? formatNaira(Number(activeTenancy.cautionDeposit)) : '—'} />
                     </div>
                 </div>
@@ -179,7 +182,7 @@ export const ResidentProfilePanel: React.FC<ResidentProfilePanelProps> = ({
                     />
                     <div className="space-y-1.5">
                         {balances.charges.map((c: any) => (
-                            <div key={String(c._id)} className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-3 py-2">
+                            <div key={String(c._id)} className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-2.5 py-1.5">
                                 <div className="min-w-0">
                                     <p className="text-sm font-semibold text-slate-800 dark:text-white truncate">
                                         {c.category || 'Service charge'} · {c.cycle ? String(c.cycle).toLowerCase() : '—'}
@@ -238,7 +241,7 @@ export const ResidentProfilePanel: React.FC<ResidentProfilePanelProps> = ({
                         {tenancies.map((t: any) => {
                             const badge = tenancyBadge(t);
                             return (
-                                <div key={String(t._id)} className="bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-3 py-2">
+                                <div key={String(t._id)} className="bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-2.5 py-1.5">
                                     <div className="flex items-center justify-between gap-3">
                                         <p className="text-sm font-semibold text-slate-800 dark:text-white truncate">
                                             {t.unitLabel || 'Unit'} · {day(t.startDate)} → {day(t.endDate || t.endedAt)}
@@ -246,7 +249,11 @@ export const ResidentProfilePanel: React.FC<ResidentProfilePanelProps> = ({
                                         <Badge tone={badge.tone}>{badge.label}</Badge>
                                     </div>
                                     <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                                        {t.rentAmount ? `${formatNaira(Number(t.rentAmount))}${t.paymentFrequency ? ` / ${String(t.paymentFrequency).toLowerCase()}` : ''}` : 'Rent not recorded'}
+                                        {t.rentManaged === false
+                                            ? 'Rent not managed by this firm'
+                                            : t.rentAmount
+                                                ? `${formatNaira(Number(t.rentAmount))}${t.paymentFrequency ? ` / ${String(t.paymentFrequency).toLowerCase()}` : ''}`
+                                                : 'Rent not recorded'}
                                         {` · ${Array.isArray(t.payments) ? t.payments.length : 0} receipt(s)`}
                                         {typeof t.totalPaid === 'number' ? ` · ${formatNaira(Number(t.totalPaid))} attributed` : ''}
                                     </p>
@@ -268,7 +275,7 @@ export const ResidentProfilePanel: React.FC<ResidentProfilePanelProps> = ({
                 ) : (
                     <div className="space-y-1.5">
                         {maintenance.slice(0, 8).map((m: any) => (
-                            <div key={String(m._id)} className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-3 py-2">
+                            <div key={String(m._id)} className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-zinc-900/50 rounded-lg px-2.5 py-1.5">
                                 <div className="min-w-0">
                                     <p className="text-sm font-semibold text-slate-800 dark:text-white truncate">{m.subject || 'Request'}</p>
                                     <p className="text-xs text-slate-500 dark:text-zinc-400">{day(m.createdAt)}</p>

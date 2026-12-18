@@ -7,6 +7,11 @@ export interface UnitRentalInput {
   unitDescription?: string;
   rentAmount: number;
   rentFrequency: 'Annually' | 'Bi-Annually' | 'Quarterly' | 'Monthly';
+  /** Property-management scope (2026-12-18): per-unit rent responsibility in
+   *  a Mixed-mode property. 'managed' = this firm collects rent for the unit;
+   *  'not_managed' = service charges only (the unit override is ignored in
+   *  Full / Management-Only modes). */
+  rentManagement?: 'managed' | 'not_managed';
   leaseStart: string;
   leaseEnd: string;
   tenantName: string;

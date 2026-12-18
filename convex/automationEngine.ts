@@ -344,6 +344,20 @@ async function resolveRentTargets(ctx: any, firmId: string): Promise<EngineTarge
       : [{ unit: null, unitId: String(p._id) }];
 
     for (const { unit, unitId } of entries) {
+      // Property-management scope (2026-12-18): the rent ladder exists ONLY
+      // for units this firm actually collects rent for. Estate-only
+      // properties and mixed-not-managed units never receive rent reminders
+      // or arrears escalations — same three rules as
+      // convex/tenancyLifecycle.ts (tests pin both copies).
+      {
+        const mode = String(p.rentCollectionMode ?? "").trim();
+        const estateOnly = mode === "Management Only (No Rent)";
+        const mixed = mode === "Mixed (Varies by Unit)";
+        const mixedManaged =
+          mixed &&
+          String(unit?.rentalDetails?.rentManagement ?? "").trim() === "managed";
+        if (estateOnly || (mixed && !mixedManaged)) continue;
+      }
       const rd: any = (unit?.rentalDetails || propRd) || {};
       const email = String(unit?.tenantEmail || rd.tenantEmail || propRd.tenantEmail || p.tenantEmail || "").trim() || null;
       const phone = String(unit?.tenantPhone || rd.tenantPhone || propRd.tenantPhone || p.tenantPhone || "").trim() || null;

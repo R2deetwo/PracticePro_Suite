@@ -59,6 +59,10 @@ export interface ValidateArgs {
     units: UnitLike[];
     /** 'Tenanted Property' + Full collection → rent required per unit. */
     rentCollecting: boolean;
+    /** Mixed-mode per-unit rent responsibility (2026-12-18): when supplied it
+     *  REPLACES the blanket flag — a unit is rent-required only where the
+     *  manager actually collects rent. Index-aligned with `units`. */
+    rentManagedByUnit?: (boolean | null)[] | null;
     isTenanted: boolean;
     managementFee?: number;
     minimumVendAmount?: number | string;
@@ -90,14 +94,19 @@ export function validatePropertyForm(args: ValidateArgs): { errors: FormErrors; 
         errors.address = 'Property address is required.';
     }
 
-    const rentRequired = args.rentCollecting && args.isTenanted;
+    const rentRequiredEverywhere = args.rentCollecting && args.isTenanted;
     for (let i = 0; i < (args.units?.length ?? 0); i++) {
         const u = args.units[i];
         const e: Record<string, string> = {};
 
         // Rent required for EVERY rent-collecting unit — the E3 fix for the
         // Unit-1-only guard (a 6-unit save used to validate just Unit 1).
-        if (rentRequired && !(Number(u.rentAmount) > 0)) {
+        // Mixed-mode override: the per-unit responsibility decides, so an
+        // estate-only unit in a mixed building saves without a rent figure.
+        const rentRequiredHere = args.rentManagedByUnit
+            ? args.rentManagedByUnit[i] === true
+            : rentRequiredEverywhere;
+        if (rentRequiredHere && !(Number(u.rentAmount) > 0)) {
             e.rentAmount = `Rent amount is required for ${u.unitName || `Unit ${i + 1}`}.`;
         }
 

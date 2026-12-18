@@ -53,6 +53,178 @@ import { dispatchWorkflowEvent } from "./workflowEvents";
 const RENT_FREQUENCIES = ["Annually", "Bi-Annually", "Quarterly", "Monthly"];
 const END_REASONS = ["move_out", "terminated", "other"];
 
+// ── Rent-management scope (property-management scope, 2026-12-18) ────────────
+// The SAME three arrangements the client resolves in
+// src/utils/rentManagement.ts. Kept as a local copy because Convex functions
+// bundle separately; tests pin both copies to the same truth.
+//   full        → this firm collects rent for the unit
+//   estate_only → service charges only; rent is the landlord's/another agent's
+//   mixed       → the unit's own rentalDetails.rentManagement decides, and a
+//                 unit with NO override is NOT managed (rent is never billed
+//                 unless somebody said so).
+const RENT_MODE_ESTATE_ONLY = "Management Only (No Rent)";
+const RENT_MODE_MIXED = "Mixed (Varies by Unit)";
+
+type RentScope = "full" | "estate_only" | "mixed";
+interface RentDecision {
+    managed: boolean;
+    scope: RentScope;
+    unitOverride: "managed" | "not_managed" | null;
+    mode: string;
+}
+
+function rentDecision(property: any, unit: any): RentDecision {
+    const mode = String((property as any)?.rentCollectionMode ?? "").trim();
+    if (mode === RENT_MODE_ESTATE_ONLY) {
+        return { managed: false, scope: "estate_only", unitOverride: null, mode };
+    }
+    if (mode === RENT_MODE_MIXED) {
+        const raw = String((unit as any)?.rentalDetails?.rentManagement ?? "").trim();
+        const override = raw === "managed" || raw === "not_managed" ? raw : null;
+        return { managed: override === "managed", scope: "mixed", unitOverride: override, mode };
+    }
+    return { managed: true, scope: "full", unitOverride: null, mode };
+}
+
+/** Frequency → calendar months per billing period (mirrors leaseTimeline). */
+function monthsForFrequency(freq: unknown): number {
+    const f = String(freq ?? "").toLowerCase();
+    if (!f) return 12;
+    if (f.includes("bi") || f.includes("6-month") || f.includes("semi")) return 6;
+    if (f.includes("year") || f.includes("annual")) return 12;
+    if (f.includes("quarter")) return 3;
+    if (f.includes("month")) return 1;
+    return 12;
+}
+
+function addMonthsMs(dayMs: number, months: number): number {
+    const d = new Date(dayMs);
+    const day = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() + months);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+    return d.getTime();
+}
+
+/**
+ * The billing-period windows for one lease — the fix for the ₦2,800,000
+ * annual-rent defect. The statement used to raise ONE rent line per calendar
+ * month using the ANNUAL amount, so an annual lease showed two full annual
+ * charges inside a two-month window. Rent is billed once per billing period
+ * (monthly / quarterly / half-yearly / annually), clamped to the lease term.
+ */
+function rentPeriodWindowsFor(args: {
+    leaseStart: string | null;
+    leaseEnd: string | null;
+    rentAmount: number;
+    rentFrequency: string | null;
+    fromMs: number;
+    toMs: number;
+}): Array<{ startMs: number; endMs: number; label: string; amount: number }> {
+    const amount = Number(args.rentAmount) || 0;
+    const startRaw = String(args.leaseStart ?? "").slice(0, 10);
+    const startMs = /^\d{4}-\d{2}-\d{2}$/.test(startRaw) ? Date.parse(`${startRaw}T00:00:00Z`) : NaN;
+    if (!Number.isFinite(startMs) || amount <= 0) return [];
+    const endRaw = String(args.leaseEnd ?? "").slice(0, 10);
+    const leaseEndMs = /^\d{4}-\d{2}-\d{2}$/.test(endRaw) ? Date.parse(`${endRaw}T00:00:00Z`) : null;
+    const months = monthsForFrequency(args.rentFrequency);
+    const out: Array<{ startMs: number; endMs: number; label: string; amount: number }> = [];
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const shortDay = (ms: number) => {
+        const d = new Date(ms);
+        return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+    };
+
+    for (let k = 0; k < 600; k++) {
+        const periodStart = addMonthsMs(startMs, k * months);
+        if (leaseEndMs !== null && periodStart > leaseEndMs) break;
+        const rawEnd = addMonthsMs(periodStart, months) - 86_400_000;
+        const periodEnd = leaseEndMs !== null ? Math.min(rawEnd, leaseEndMs) : rawEnd;
+        if (periodStart > args.toMs) break;
+        if (periodEnd < args.fromMs) continue;
+        const label = months === 1
+            ? `${MONTHS[new Date(periodStart).getUTCMonth()]} ${new Date(periodStart).getUTCFullYear()}`
+            : `${shortDay(periodStart)} → ${shortDay(periodEnd)}`;
+        out.push({ startMs: periodStart, endMs: periodEnd, label, amount });
+        if (leaseEndMs !== null && periodEnd >= leaseEndMs) break;
+        if (leaseEndMs === null && periodStart > args.toMs) break;
+    }
+    return out;
+}
+
+/** Inclusive date-range overlap — the tenancy integrity rule. */
+function periodsOverlap(
+    aStart: number,
+    aEnd: number | null,
+    bStart: number,
+    bEnd: number | null
+): boolean {
+    const aLast = aEnd ?? Number.MAX_SAFE_INTEGER;
+    const bLast = bEnd ?? Number.MAX_SAFE_INTEGER;
+    return aStart <= bLast && bStart <= aLast;
+}
+
+/**
+ * Reject a tenancy whose lease period overlaps another tenancy on the same
+ * unit. Enforced at the MUTATION level (never only in the UI) and evaluated
+ * inside the mutation's serializable transaction, so two concurrent creates
+ * cannot both pass the check.
+ *
+ * `excludeTenancyId` is the renewal case: renewTenancy ends the old row at
+ * the new lease's start date, so the old and new periods touch on that day
+ * by design and must not trip the guard.
+ */
+async function assertNoOverlappingTenancy(
+    ctx: any,
+    firmId: string,
+    unitKey: string,
+    start: string,
+    end: string | null,
+    excludeTenancyId?: string | null
+): Promise<void> {
+    const startMs = Date.parse(`${start}T00:00:00Z`);
+    if (!Number.isFinite(startMs)) return;
+    const endMs = end ? Date.parse(`${end}T00:00:00Z`) : null;
+    const rows = await ctx.db
+        .query("tenancies")
+        .withIndex("by_firm_unit_key", (q: any) => q.eq("firmId", firmId).eq("unitKey", unitKey))
+        .collect();
+    for (const t of rows || []) {
+        if (excludeTenancyId && String(t._id) === String(excludeTenancyId)) continue;
+        // A superseded row (renewed/transferred) is history, not a live claim
+        // on the unit — its period is closed by the successor's start date.
+        if (String(t.status ?? "") === "ended" && t.renewedToTenancyId) continue;
+        const tStartRaw = String(t.startDate ?? "").slice(0, 10);
+        const tStart = /^\d{4}-\d{2}-\d{2}$/.test(tStartRaw) ? Date.parse(`${tStartRaw}T00:00:00Z`) : NaN;
+        if (!Number.isFinite(tStart)) continue;
+        const tEndRaw = String(t.endedAt ?? t.endDate ?? "").slice(0, 10);
+        const tEnd = /^\d{4}-\d{2}-\d{2}$/.test(tEndRaw) ? Date.parse(`${tEndRaw}T00:00:00Z`) : null;
+        if (!periodsOverlap(startMs, endMs, tStart, tEnd)) continue;
+        const who = String(t.tenantName || "the current resident");
+        const window = `${String(t.startDate ?? "").slice(0, 10)} → ${tEndRaw || "open-ended"}`;
+        throw new Error(
+            `This lease period overlaps an existing tenancy for this unit (${who}, ${window}). End or renew that tenancy first, or correct the lease dates.`
+        );
+    }
+}
+
+/** Boolean twin of the guard — for bulk paths that skip rather than throw. */
+async function hasOverlappingTenancy(
+    ctx: any,
+    firmId: string,
+    unitKey: string,
+    start: string,
+    end: string | null
+): Promise<boolean> {
+    try {
+        await assertNoOverlappingTenancy(ctx, firmId, unitKey, start, end);
+        return false;
+    } catch {
+        return true;
+    }
+}
+
 // ── Validation helpers ──────────────────────────────────────────────────────
 
 /** Validate + normalize a YYYY-MM-DD (or full ISO) date argument. */
@@ -437,8 +609,11 @@ export const allocateTenant = mutation({
     tenantEmail: v.optional(v.string()),
     leaseStart: v.string(),
     leaseEnd: v.optional(v.string()),
-    rentAmount: v.number(),
-    rentFrequency: v.string(),
+    // Rent terms are REQUIRED only when this firm manages rent for the unit
+    // (property-management scope, 2026-12-18). An estate-only manager must be
+    // able to record a tenancy without inventing a rent figure.
+    rentAmount: v.optional(v.number()),
+    rentFrequency: v.optional(v.string()),
     cautionDeposit: v.optional(v.number()),
     legalFee: v.optional(v.number()),
     agencyFee: v.optional(v.number()),
@@ -461,8 +636,6 @@ export const allocateTenant = mutation({
     const start = isoDay(args.leaseStart, "Lease start");
     const end = args.leaseEnd ? isoDay(args.leaseEnd, "Lease end") : null;
     if (end && end <= start) throw new Error("Lease end must be after lease start.");
-    const rentAmount = roundMoney(assertNonNegativeAmount(args.rentAmount, "Rent amount"));
-    const frequency = assertRentFrequency(args.rentFrequency);
     const emergency = normalizeEmergency(args);
     const phone = String(args.tenantPhone ?? "").trim() || null;
     const email = String(args.tenantEmail ?? "").trim().toLowerCase() || null;
@@ -478,14 +651,36 @@ export const allocateTenant = mutation({
     const unitKey = unitKeyFor(ref);
     const snap = snapshotUnit(ref);
 
-    // Concurrent-submission guard 2: at most one ACTIVE tenancy per unit —
-    // check-then-insert inside this mutation's serializable transaction.
+    // Rent-management scope decides whether rent terms are part of this
+    // record at all. Estate-only and mixed-not-managed units record the
+    // tenancy WITHOUT a rent figure — the manager was never appointed to
+    // collect it, and a zero would read as a real financial fact.
+    const rentScope = rentDecision(ref.property, ref.unit);
+    let rentAmount: number | null = null;
+    let frequency: string | null = null;
+    if (rentScope.managed) {
+      if (args.rentAmount == null) {
+        throw new Error("Rent amount is required: this firm collects rent for this unit.");
+      }
+      if (!args.rentFrequency) {
+        throw new Error("Rent frequency is required: this firm collects rent for this unit.");
+      }
+      rentAmount = roundMoney(assertNonNegativeAmount(args.rentAmount, "Rent amount"));
+      frequency = assertRentFrequency(args.rentFrequency);
+    }
+
+    // Concurrent-submission guard 2 + tenancy integrity: at most one live
+    // tenancy per unit, and no two OVERLAPPING lease periods on one unit —
+    // both checked inside this mutation's serializable transaction, so two
+    // concurrent creates cannot both pass (the same argument as
+    // wallet_transactions' paystack dedup).
     const active = await findActiveTenancy(ctx, firmId, unitKey);
     if (active) {
       throw new Error(
         `This unit already has an active tenancy (${active.tenantName || "current resident"}). Renew or end it before allocating someone new.`
       );
     }
+    await assertNoOverlappingTenancy(ctx, firmId, unitKey, start, end);
     // Informal occupancy (legacy data, no ledger row) — refuse with guidance.
     if (String(snap.status ?? "").toLowerCase() === "occupied" || snap.tenantName) {
       throw new Error(
@@ -524,6 +719,10 @@ export const allocateTenant = mutation({
       endDate: end,
       rentAmount,
       paymentFrequency: frequency,
+      // The scope decision at signature time — historical rows keep the
+      // arrangement that was in force when the tenancy started, so a later
+      // property-level change never rewrites the past.
+      rentManaged: rentScope.managed,
       cautionDeposit: args.cautionDeposit != null ? roundMoney(assertNonNegativeAmount(args.cautionDeposit, "Caution deposit")) : null,
       legalFee: args.legalFee != null ? roundMoney(assertNonNegativeAmount(args.legalFee, "Legal fee")) : null,
       agencyFee: args.agencyFee != null ? roundMoney(assertNonNegativeAmount(args.agencyFee, "Agency fee")) : null,
@@ -545,8 +744,8 @@ export const allocateTenant = mutation({
         currentTenantId: tenantUserId || contactId || null,
         leaseStart: start,
         leaseEnd: end ?? undefined,
-        rentAmount,
-        rentFrequency: frequency,
+        rentAmount: rentAmount ?? undefined,
+        rentFrequency: frequency ?? undefined,
         cautionDeposit: args.cautionDeposit != null ? roundMoney(args.cautionDeposit) : undefined,
         legalFee: args.legalFee != null ? roundMoney(args.legalFee) : undefined,
         agencyFee: args.agencyFee != null ? roundMoney(args.agencyFee) : undefined,
@@ -628,6 +827,12 @@ export const recordExistingTenancy = mutation({
       );
     }
 
+    // Same tenancy-integrity rule as allocateTenant: a sitting resident whose
+    // period overlaps an already-recorded lease is a duplicate, not a second
+    // tenancy — refuse rather than write a second active row for one period.
+    await assertNoOverlappingTenancy(ctx, firmId, unitKey, snap.leaseStart || isoDay(new Date().toISOString(), "Lease start"), snap.leaseEnd || null);
+    const scope = rentDecision(ref.property, ref.unit);
+
     let tenantUserId: string | null = null;
     if (snap.tenantEmail) {
       const resolver = createUnitResolver(ctx, firmId);
@@ -657,6 +862,7 @@ export const recordExistingTenancy = mutation({
       endDate: snap.leaseEnd || null,
       rentAmount: snap.rentAmount || null,
       paymentFrequency: snap.rentFrequency || null,
+      rentManaged: scope.managed,
       cautionDeposit: snap.cautionDeposit || null,
       legalFee: snap.legalFee || null,
       agencyFee: snap.agencyFee || null,
@@ -743,6 +949,15 @@ export const backfillTenanciesFromUnits = mutation({
 
       if (!snap.tenantName) return "vacant";
 
+      // Tenancy integrity for the backfill path too: a sitting resident whose
+      // lease period overlaps a row that already exists is a duplicate, not a
+      // new resident — skip instead of writing a second active row.
+      const startDay = snap.leaseStart || new Date().toISOString().slice(0, 10);
+      if (await hasOverlappingTenancy(ctx, firmId, unitKey, startDay, snap.leaseEnd || null)) {
+        return "already_recorded";
+      }
+      const scope = rentDecision(ref.property, ref.unit);
+
       let tenantUserId: string | null = null;
       if (snap.tenantEmail) {
         const u = await resolver.userByEmail(snap.tenantEmail.toLowerCase());
@@ -770,6 +985,7 @@ export const backfillTenanciesFromUnits = mutation({
         endDate: snap.leaseEnd || null,
         rentAmount: snap.rentAmount || null,
         paymentFrequency: snap.rentFrequency || null,
+        rentManaged: scope.managed,
         cautionDeposit: snap.cautionDeposit || null,
         legalFee: snap.legalFee || null,
         agencyFee: snap.agencyFee || null,
@@ -887,6 +1103,23 @@ export const renewTenancy = mutation({
       ? assertRentFrequency(args.newRentFrequency)
       : (t.paymentFrequency ?? null);
 
+    // Rent-management scope at renewal time. An estate-only renewal carries
+    // no rent terms even when the previous row had them — the manager was
+    // never appointed to collect rent, so nothing may be billed for it.
+    const renewRef = t.unitId
+      ? await resolveUnitOrThrow(ctx, firmId, String(t.unitId)).catch(() => null)
+      : null;
+    const renewScope = renewRef
+      ? rentDecision(renewRef.property, renewRef.unit)
+      : { managed: true, scope: "full" as const, unitOverride: null, mode: "" };
+    const renewRentAmount = renewScope.managed ? rentAmount : null;
+    const renewFrequency = renewScope.managed ? frequency : null;
+
+    // Tenancy integrity: the renewed period may not overlap ANOTHER live
+    // tenancy on the unit. The row being renewed is excluded by id — it is
+    // closed at the new start date below, so the two periods touch by design.
+    await assertNoOverlappingTenancy(ctx, firmId, String(t.unitKey || ""), start, end, t._id);
+
     const now = new Date().toISOString();
     const newId = await ctx.db.insert("tenancies", {
       ...identityFields(t),
@@ -898,8 +1131,9 @@ export const renewTenancy = mutation({
       status: "active",
       startDate: start,
       endDate: end,
-      rentAmount,
-      paymentFrequency: frequency,
+      rentAmount: renewRentAmount,
+      paymentFrequency: renewFrequency,
+      rentManaged: renewScope.managed,
       endReason: null,
       endedAt: null,
       endNotes: null,
@@ -929,7 +1163,7 @@ export const renewTenancy = mutation({
         await syncUnitTenantFields(
           ctx,
           ref,
-          { leaseStart: start, leaseEnd: end ?? undefined, rentAmount: rentAmount ?? undefined, rentFrequency: frequency ?? undefined },
+          { leaseStart: start, leaseEnd: end ?? undefined, rentAmount: renewRentAmount ?? undefined, rentFrequency: renewFrequency ?? undefined },
           "set"
         );
         await appendTimelineEvent(
@@ -1110,6 +1344,12 @@ export const transferTenant = mutation({
         `The target unit already has an active tenancy (${targetActive.tenantName || "current resident"}). End it first.`
       );
     }
+    // Same integrity rule on the target unit: no overlapping lease period.
+    await assertNoOverlappingTenancy(ctx, firmId, targetKey, start, end);
+    // Rent-management scope of the TARGET unit decides the successor's terms.
+    const transferScope = rentDecision(targetRef.property, targetRef.unit);
+    const transferRentAmount = transferScope.managed ? rentAmount : null;
+    const transferFrequency = transferScope.managed ? frequency : null;
     if (String(targetSnap.status ?? "").toLowerCase() === "occupied" || targetSnap.tenantName) {
       throw new Error(
         "The target unit is marked occupied but has no recorded tenancy. Record and end that tenancy first."
@@ -1152,8 +1392,9 @@ export const transferTenant = mutation({
       status: "active",
       startDate: start,
       endDate: end,
-      rentAmount,
-      paymentFrequency: frequency,
+      rentAmount: transferRentAmount,
+      paymentFrequency: transferFrequency,
+      rentManaged: transferScope.managed,
       endReason: null,
       endedAt: null,
       endNotes: null,
@@ -1177,8 +1418,8 @@ export const transferTenant = mutation({
         currentTenantId: t.tenantUserId || t.tenantContactId || null,
         leaseStart: start,
         leaseEnd: end ?? undefined,
-        rentAmount: rentAmount ?? undefined,
-        rentFrequency: frequency ?? undefined,
+        rentAmount: transferRentAmount ?? undefined,
+        rentFrequency: transferFrequency ?? undefined,
         status: "Occupied",
       },
       "set"
@@ -1562,6 +1803,15 @@ export const getResidentDirectory = query({
           endDate: activeRow.endDate ?? null,
           rentAmount: Number(activeRow.rentAmount) || 0,
           paymentFrequency: activeRow.paymentFrequency ?? null,
+          // Scope snapshot + date truth: a "status: active" row whose lease
+          // end has passed is presented as EXPIRED, never as a live lease.
+          rentManaged:
+            typeof (activeRow as any).rentManaged === "boolean"
+              ? (activeRow as any).rentManaged
+              : null,
+          leaseExpired:
+            !!activeRow.endDate &&
+            String(activeRow.endDate).slice(0, 10) < new Date().toISOString().slice(0, 10),
         };
       }
 
@@ -2124,34 +2374,45 @@ export const getResidentBill = query({
       }
     }
 
-    // (b) Rent obligations derived from the lease terms (the rent-arrears
-    //     model Round B flagged as missing — derivable, never invented: the
-    //     amounts come from the tenancy row's terms; a term-less row raises
-    //     no rent line).
-    if (activeRow) {
-      const rentTerms = Number(
-        (activeRow as any).rent ?? (activeRow as any).rentAmount ?? snapshotUnit(ref).rentAmount
-      ) || 0;
-      if (rentTerms > 0) {
-        const d = new Date(fromMs);
-        const end = new Date(toMs);
-        // One debit per calendar month in the window (a rent bill is
-        // monthly by convention; other frequencies are still billed
-        // monthly and the label carries no invented period).
-        let guard = 0;
-        while (d <= end && guard < 36) {
-          guard++;
-          const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-          lines.push({
-            kind: "rent",
-            date: new Date(d.getFullYear(), d.getMonth(), 1).getTime(),
-            label: `Rent — ${monthKey}`,
-            detail: "per lease terms",
-            debitKb: kb(rentTerms),
-            creditKb: 0,
-          });
-          d.setMonth(d.getMonth() + 1);
-        }
+    // (b) Rent obligations derived from the lease terms — ONE line per
+    //     billing period, never one per calendar month. The old derivation
+    //     raised a full-period charge for every month in the window, so an
+    //     annual lease of ₦1,400,000 showed ₦2,800,000 across two months.
+    //     A term-less row, or a unit this firm does not collect rent for,
+    //     raises no rent line at all.
+    const rentTerms = Number(
+      (activeRow as any).rent ?? (activeRow as any).rentAmount ?? snapshotUnit(ref).rentAmount
+    ) || 0;
+    const rentFrequency =
+      String((activeRow as any).paymentFrequency ?? snapshotUnit(ref).rentFrequency ?? "") || null;
+    const billLeaseStart =
+      String((activeRow as any).startDate ?? snapshotUnit(ref).leaseStart ?? "").slice(0, 10) || null;
+    const billLeaseEnd =
+      String((activeRow as any).endDate ?? (activeRow as any).endedAt ?? snapshotUnit(ref).leaseEnd ?? "").slice(0, 10) || null;
+    // The signed snapshot wins; legacy rows (no field) fall back to the
+    // property/unit arrangement in force today.
+    const rentManaged =
+      activeRow && typeof (activeRow as any).rentManaged === "boolean"
+        ? (activeRow as any).rentManaged
+        : rentDecision(ref.property, ref.unit).managed;
+    const rentScope = rentDecision(ref.property, ref.unit).scope;
+    if (activeRow && rentManaged && rentTerms > 0) {
+      for (const w of rentPeriodWindowsFor({
+        leaseStart: billLeaseStart,
+        leaseEnd: billLeaseEnd,
+        rentAmount: rentTerms,
+        rentFrequency,
+        fromMs,
+        toMs,
+      })) {
+        lines.push({
+          kind: "rent",
+          date: w.startMs,
+          label: `Rent — ${w.label}`,
+          detail: "per lease terms",
+          debitKb: kb(w.amount),
+          creditKb: 0,
+        });
       }
     }
 
@@ -2263,6 +2524,10 @@ export const getResidentBill = query({
     return {
       unitLabel,
       residentName: activeRow?.tenantName ?? nameArg ?? emailLower ?? null,
+      // Rent-management scope: the statement tells the caller whether the
+      // rent section is meaningful for this unit at all.
+      rentManaged,
+      rentScope,
       period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() },
       openingBalance: naira(openingKb),
       openingNote:

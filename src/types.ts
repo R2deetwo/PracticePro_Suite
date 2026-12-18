@@ -361,7 +361,7 @@ export interface Property {
     propertyType?: 'Residential' | 'Commercial' | 'Industrial' | 'Land' | 'Mixed Use';
     description?: string;
     status: PropertyStatus;
-    rentCollectionMode?: 'Full (Collect Rent)' | 'Management Only (No Rent)';
+    rentCollectionMode?: 'Full (Collect Rent)' | 'Management Only (No Rent)' | 'Mixed (Varies by Unit)';
     value?: number;
     rentalDetails?: {
         id?: string;

@@ -1623,6 +1623,11 @@ export default defineSchema({
     endDate: nullableString,             // contractual lease end (or superseded-at on renewal)
     rentAmount: nullableNumber,
     paymentFrequency: nullableString,
+    // Property-management scope (2026-12-18): was this firm appointed to
+    // collect rent when the tenancy started? Snapshot at signature time so a
+    // later property-level change never rewrites the historical arrangement.
+    // Absent on legacy rows → treated as managed (the pre-scope behaviour).
+    rentManaged: v.optional(v.boolean()),
     cautionDeposit: nullableNumber,
     legalFee: nullableNumber,
     agencyFee: nullableNumber,

@@ -56,6 +56,10 @@ type DirectoryEntry = {
         unitId: string | null; unitKey: string | null; unitLabel: string;
         propertyId: string | null; startDate: string | null; endDate: string | null;
         rentAmount: number; paymentFrequency: string | null;
+        /** Property-management scope snapshot (null on legacy rows). */
+        rentManaged?: boolean | null;
+        /** Date truth: a status-active row past its end date is EXPIRED. */
+        leaseExpired?: boolean;
     } | null;
     totals: { tenancies: number; maintenanceCount: number };
     openMaintenance: { count: number; oldestDays: number | null } | null;
@@ -309,14 +313,14 @@ export const ResidentDirectory: React.FC = () => {
                     )}
                 </div>
             ) : (
-                <div className="space-y-3">
+                <div className="space-y-2">
                     {paged.pageRows.map((r) => {
                         const isOpen = selectedKey !== null && r.key === selectedKey;
                         const outstanding = r.outstanding;
                         return (
-                            <div key={r.key ?? r.name ?? 'resident'} className="space-y-2">
+                            <div key={r.key ?? r.name ?? 'resident'} className="space-y-1">
                                 <div
-                                    className={`bg-white dark:bg-zinc-800 rounded-lg border p-4 cursor-pointer transition-colors ${
+                                    className={`bg-white dark:bg-zinc-800 rounded-lg border p-3 cursor-pointer transition-colors ${
                                         isOpen
                                             ? 'border-primary-400 dark:border-primary-900'
                                             : 'border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600'
@@ -328,15 +332,18 @@ export const ResidentDirectory: React.FC = () => {
                                             <p className="text-sm font-bold text-slate-800 dark:text-white truncate">
                                                 {r.name || 'Resident'}
                                             </p>
+                                            {/* Compact row (2026-12-18): ONE metadata line
+                                                carries unit · lease window · rent (or the
+                                                not-managed truth) and the contact handle —
+                                                the roster scans hundreds of residents without
+                                                per-row paragraphs of meta. */}
                                             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                                                 {r.currentTenancy
-                                                    ? `${r.currentTenancy.unitLabel} · ${day(r.currentTenancy.startDate)} → ${day(r.currentTenancy.endDate)}${r.currentTenancy.rentAmount ? ` · ${formatNaira(r.currentTenancy.rentAmount)}${r.currentTenancy.paymentFrequency ? ` / ${String(r.currentTenancy.paymentFrequency).toLowerCase()}` : ''}` : ''}`
+                                                    ? `${r.currentTenancy.unitLabel} · ${day(r.currentTenancy.startDate)} → ${day(r.currentTenancy.endDate)} · ${r.currentTenancy.rentManaged === false ? 'rent not managed' : r.currentTenancy.rentAmount ? formatNaira(r.currentTenancy.rentAmount) + (r.currentTenancy.paymentFrequency ? ` / ${String(r.currentTenancy.paymentFrequency).toLowerCase()}` : '') : 'rent not recorded'}`
                                                     : `${r.totals.tenancies} past tenanc${r.totals.tenancies === 1 ? 'y' : 'ies'}`}
-                                            </p>
-                                            <p className="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">
-                                                {r.phone || '—'}{r.email ? ` · ${r.email}` : ''}
-                                                {` · linked contact: ${r.contactId ? 'yes' : 'no'}`}
-                                                {r.hasPortalAccount ? ' · portal account' : ''}
+                                                {r.phone ? ` · ${r.phone}` : ''}
+                                                {r.email ? ` · ${r.email}` : ''}
+                                                {r.hasPortalAccount ? ' · portal' : ''}
                                             </p>
                                             {/* Owner round 2026-12-18: action chips — what to do
                                                 next for THIS resident, colour-coded (red = act now:
