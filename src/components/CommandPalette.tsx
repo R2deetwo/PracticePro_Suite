@@ -104,6 +104,9 @@ const CommandPalette: React.FC = () => {
         { id: 'nav-dashboard', title: 'Go to Dashboard', type: 'Navigation', icon: <DashboardIcon />, action: () => navigateTo('dashboard') },
         ...(isLegalFirm ? ([{ id: 'nav-matters', title: 'Go to Matters', type: 'Navigation', icon: <MattersIcon />, action: () => navigateTo('matters') }] as SearchResult[]) : []),
         ...(isPropertyFirm ? ([{ id: 'nav-properties', title: 'Go to Properties', type: 'Navigation', icon: <OfficeBuildingIcon />, action: () => navigateTo('properties') }] as SearchResult[]) : []),
+        // D2 Residents lens (owner decision 2026-12-18): the tenancy-ledger
+        // roster — same product gate as Properties (K-2 parity).
+        ...(isPropertyFirm ? ([{ id: 'nav-residents', title: 'Go to Residents', type: 'Navigation', icon: <ContactsIcon />, action: () => navigateTo('residents') }] as SearchResult[]) : []),
         { id: 'nav-contacts', title: 'Go to Contacts', type: 'Navigation', icon: <ContactsIcon />, action: () => navigateTo('contacts') },
         { id: 'nav-tasks', title: 'Go to Tasks', type: 'Navigation', icon: <TasksIcon />, action: () => navigateTo('tasks') },
         { id: 'nav-calendar', title: 'Go to Calendar', type: 'Navigation', icon: <CalendarIcon />, action: () => navigateTo('calendar') },

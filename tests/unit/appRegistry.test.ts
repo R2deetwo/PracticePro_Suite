@@ -57,7 +57,29 @@ describe('workspace app registry', () => {
     const visible = ids({ hasPropertyFeatures: false });
     expect(visible).not.toContain('properties');
     expect(visible).not.toContain('operations');
+    expect(visible).not.toContain('residents');
     expect(visible).toContain('matters');
+  });
+
+  it('shows the Residents lens to property-capable firms (D2, 2026-12-18)', () => {
+    const visible = ids({});
+    expect(visible).toContain('residents');
+    const atrium = ids({ isLegal: false });
+    expect(atrium).toContain('residents');
+    // The lens is registered with the tenancy-ledger roster view.
+    expect(appForView('residents')?.id).toBe('residents');
+    expect(WORKSPACE_APPS.find((a) => a.id === 'residents')?.view).toBe('residents');
+  });
+
+  it('registers Research and ALOA-X as demoted (operations group) after the D1 decision', () => {
+    // Placement-only demotion: the apps still exist and stay reachable —
+    // but they belong to the secondary group and sit after the primary
+    // surfaces in the launcher order.
+    const order = WORKSPACE_APPS.map((a) => a.id);
+    expect(WORKSPACE_APPS.find((a) => a.id === 'research')?.group).toBe('operations');
+    expect(WORKSPACE_APPS.find((a) => a.id === 'indexer')?.group).toBe('operations');
+    expect(order.indexOf('research')).toBeGreaterThan(order.indexOf('billing'));
+    expect(order.indexOf('indexer')).toBeGreaterThan(order.indexOf('billing'));
   });
 
   it('hides Financials and Analytics when the role cannot view billing', () => {

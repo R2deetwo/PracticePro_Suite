@@ -15,6 +15,7 @@ import {
     DashboardIcon, MattersIcon, TasksIcon, CalendarIcon, ContactsIcon,
     DocumentsIcon, BillingIcon, ReportingIcon, MessagingIcon, ArchiveIcon, HelpIcon, CogIcon, ResearchIcon, OfficeBuildingIcon, LockClosedIcon, MicrophoneIcon
 } from '../constants';
+import { Users as UsersIcon } from 'lucide-react';
 
 interface NavItemDef {
     view: View;
@@ -51,6 +52,9 @@ const navItemsList: NavItemDef[] = [
     { view: 'billing', text: 'Financials', icon: <BillingIcon />, permission: (p) => p.canViewBilling },
     { view: 'reporting', text: 'Analytics', icon: <ReportingIcon />, permission: (p) => p.canViewBilling },
     { view: 'properties', text: 'Properties', icon: <OfficeBuildingIcon />, permission: () => true },
+    // D2 Residents lens (owner decision 2026-12-18): the tenancy-ledger
+    // roster for property-capable firms — filtered below like Properties.
+    { view: 'residents', text: 'Residents', icon: <UsersIcon />, permission: () => true },
     { view: 'messaging', text: 'Conversations', icon: <MessagingIcon />, permission: (p) => p.canViewMessaging },
     { view: 'archive', text: 'Archive', icon: <ArchiveIcon />, permission: (p) => p.canViewArchive },
     { view: 'help', text: 'Help', icon: <HelpIcon />, permission: () => true },
@@ -214,6 +218,9 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         // upgrade card) from the mobile bar. Vega/Komplete unchanged.
         if (item.view === 'quickCapture' && !isLegal) return false;
         if (item.view === 'properties' && !hasPropertyFeatures) return false;
+        // D2: Residents is a property surface — hidden for Vega-only firms
+        // exactly like Properties (same parity rule the desktop applies).
+        if (item.view === 'residents' && !hasPropertyFeatures) return false;
         return item.permission(permissions);
     });
 

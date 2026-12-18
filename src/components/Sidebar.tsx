@@ -15,7 +15,7 @@ import {
     ShieldCheckIcon, LockClosedIcon, ReportingIcon as DashboardChartIcon,
     ArchiveIcon, HelpIcon
 } from '../constants';
-import { CalendarCheck as OperationsIcon } from 'lucide-react';
+import { CalendarCheck as OperationsIcon, Users as UsersIcon } from 'lucide-react';
 import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
 import { useAloa } from '../contexts/AloaProvider';
@@ -64,7 +64,7 @@ const NavSection: React.FC<{ title?: string; children: React.ReactNode; isRetrac
                 px-1 mb-2 text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-widest mt-2 transition-all duration-300
                 ${isRetracted ? 'text-center opacity-40' : 'px-3'}
             `}>
-                {isRetracted ? (title === 'OPERATIONS' ? 'OPS' : 'MENU') : title}
+                {isRetracted ? (title === 'OPERATIONS' ? 'OPS' : title === 'MY WORK' ? 'WORK' : 'MENU') : title}
             </h4>
         )}
         <div className="space-y-0.5">
@@ -422,13 +422,16 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
             {/* Nav List */}
             <div key={product} className="flex-1 overflow-y-auto py-4 custom-scrollbar scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-zinc-800 scrollbar-track-transparent animate-fade-in-up">
 
-                {/* Main Menu — V7 (C: information architecture): items are
-                    grouped by business operation instead of interleaved. Legal
-                    practice operations (Matters → Documents → Contract
-                    Analyzer → Research → ALOA-X) are contiguous, property
-                    operations follow (Properties), then shared workspace
-                    utilities (Tasks, Messages, Calendar, Clients). Product
-                    gating and every lock are unchanged — order only. */}
+                {/* Main Menu — SIMPLIFY S3 (owner decision 2026-12-18, doc 04
+                    §1 [D1]): the owner confirmed the primary set with Tasks
+                    and Calendar staying top-level inside "My Work" (their
+                    own section below). Research and ALOA-X are DEMOTED out
+                    of the primary menu (reachable via the contextual
+                    entries, the ⌘K palette and the secondary "Knowledge &
+                    Research" entry) — the workspace, its routes, its data
+                    and every permission are untouched; only menu placement
+                    moves. Residents (D2) joins as a lens over the same
+                    people directory, not a new data model. */}
                 <NavSection title="MAIN MENU" isRetracted={isSidebarRetracted}>
 
                     {/* (ROUND 21, owner directive 2026-11-26: the sidebar
@@ -452,30 +455,8 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                             setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                         />
                     )}
-                    {/* 2026-11-22: the standalone Contract Analyzer nav item is
-                        GONE — the analyzer was subsumed into Research as its
-                        third tab (owner direction: "AI Notes, Practice Notes,
-                        and Contract Analyzer"). MODULE 1 is standard on every
-                        plan (R48), so the Research item is no longer plan-
-                        locked either: Practice Notes and Contract Analyzer
-                        are open to every legal workspace, and the AI Notes
-                        tab gates itself inside the view (Growth+; Vox is
-                        Pro+). */}
-                    {isLegal && (
-                        <NavItemLink
-                            item={{ view: 'research', text: 'Research', icon: <ResearchIcon /> }}
-                            setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                        />
-                    )}
-                    {isHighTier && showAloaX && (
-                        <NavItemLink
-                            item={{ view: 'indexer', text: 'ALOA-X', icon: <IndexerIcon /> }}
-                            setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                        />
-                    )}
                     {/* Property Navigation — shown for Atrium AND Komplete
-                        (unified); follows the legal cluster so each business
-                        operation reads as a group.
+                        (unified).
                         NOTE: Standalone "Revenue Monitor" nav item removed.
                         Revenue Monitor is now a tab inside the Financials page,
                         unified with billing for both legal and property firms. */}
@@ -485,16 +466,21 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                             setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                         />
                     )}
-                    <NavItemLink
-                        item={{ view: 'tasks', text: 'Tasks', icon: <TasksIcon /> }}
-                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                    />
+                    {/* D2 — RESIDENTS AS A LENS (owner decision 2026-12-18,
+                        doc 04 §2): the resident roster derived from the
+                        tenancy ledger server-side (staff-gated), surfacing
+                        the same ResidentProfilePanel as the rest of the
+                        product. NOT a new data model — the unified contacts
+                        directory stays the source of truth. Property-capable
+                        firms only (Atrium + Komplete). */}
+                    {hasPropertyFeatures && (
+                        <NavItemLink
+                            item={{ view: 'residents', text: 'Residents', icon: <UsersIcon /> }}
+                            setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                        />
+                    )}
                     <NavItemLink
                         item={{ view: 'messaging', text: 'Conversations', icon: <MessagingIcon /> }}
-                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                    />
-                    <NavItemLink
-                        item={{ view: 'calendar', text: 'Calendar', icon: <CalendarIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                     />
                     <NavItemLink
@@ -503,7 +489,24 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     />
                 </NavSection>
 
-                {/* Operations (Finance, Analytics, Settings) */}
+                {/* MY WORK — D1 (owner decision 2026-12-18): Tasks and
+                    Calendar stay TOP-LEVEL inside "My Work". The grouping is
+                    presentational only: the views, routes and deep links are
+                    exactly /tasks and /calendar as before. */}
+                <div className="my-4 border-t border-slate-100 dark:border-zinc-800 mx-6"></div>
+
+                <NavSection title="MY WORK" isRetracted={isSidebarRetracted}>
+                    <NavItemLink
+                        item={{ view: 'tasks', text: 'Tasks', icon: <TasksIcon /> }}
+                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                    />
+                    <NavItemLink
+                        item={{ view: 'calendar', text: 'Calendar', icon: <CalendarIcon /> }}
+                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                    />
+                </NavSection>
+
+                {/* Operations (Finance, Analytics, secondary knowledge entries, Settings) */}
                 <div className="my-4 border-t border-slate-100 dark:border-zinc-800 mx-6"></div>
 
                 <NavSection title="OPERATIONS" isRetracted={isSidebarRetracted}>
@@ -542,6 +545,31 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                         locked={!features.canUseReportGenerator}
                         onLockedClick={() => openModal('upgradePlan')}
                     />
+                    )}
+                    {/* SIMPLIFY S3 — KNOWLEDGE & RESEARCH (owner decision
+                        2026-12-18, doc 04 §1): the secondary navigation entry
+                        for the demoted Research workspace. Same view, route
+                        (/research), permissions and tabs as before — only the
+                        menu placement moved out of the primary menu. The
+                        contextual entries (DraftPro "Send to Research", ALOA
+                        research chips, /analyzer deep links, ⌘K palette) are
+                        untouched. Still NEVER plan-locked: Practice Notes and
+                        Contract Analyzer are standard on every legal plan; the
+                        AI Notes tab self-gates inside the view. */}
+                    {isLegal && (
+                    <NavItemLink
+                        item={{ view: 'research', text: 'Knowledge & Research', icon: <ResearchIcon /> }}
+                        setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                    />
+                    )}
+                    {/* ALOA-X — demoted alongside Research (doc 04 §1). Same
+                        double gate as before: high tier + the owner's explicit
+                        in-settings opt-in (aloax_sidebar_enabled). */}
+                    {isHighTier && showAloaX && (
+                        <NavItemLink
+                            item={{ view: 'indexer', text: 'ALOA-X', icon: <IndexerIcon /> }}
+                            setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                        />
                     )}
                     {/* UX-42 (nav parity): Archive and Help were reachable on
                         mobile's More sheet but absent from the desktop Sidebar

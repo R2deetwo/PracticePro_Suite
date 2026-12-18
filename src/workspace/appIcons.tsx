@@ -8,7 +8,7 @@ import {
   ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
   ResearchIcon, OfficeBuildingIcon, ArchiveIcon, HelpIcon,
 } from '../constants';
-import { CalendarCheck, Sparkles } from 'lucide-react';
+import { CalendarCheck, Sparkles, Users } from 'lucide-react';
 import type { WorkspaceAppId } from './appRegistry';
 
 /**
@@ -33,6 +33,10 @@ export const APP_ICONS: Record<WorkspaceAppId, React.ReactNode> = {
   research: <ResearchIcon />,
   indexer: <Sparkles className="w-5 h-5" />,
   properties: <OfficeBuildingIcon />,
+  // D2 Residents lens (owner decision 2026-12-18): the resident roster
+  // wears the people glyph — it is a lens over the same people directory,
+  // not a second buildings icon beside Properties.
+  residents: <Users className="w-5 h-5" />,
   operations: <CalendarCheck className="w-5 h-5" />,
   tasks: <TasksIcon />,
   messaging: <MessagingIcon />,

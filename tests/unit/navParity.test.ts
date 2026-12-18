@@ -8,11 +8,18 @@
  *   | Module      | Visibility                          | Lock                            |
  *   |-------------|-------------------------------------|---------------------------------|
  *   | Properties  | property-capable firms only         | never locked                    |
+ *   | Residents   | property-capable firms only (D2)    | never locked                    |
  *   | Matters     | legal-capable firms only            | never locked                    |
  *   | Documents   | legal-capable firms only            | never locked                    |
- *   | Research    | legal-capable firms only            | never locked (2026-11-22)       |
+ *   | Research    | legal-capable firms only            | never locked (2026-11-22); DEMOTED from the primary menu 2026-12-18 (doc 04 §1 [D1]) — placement only, never plan-locked |
  *   | Financials  | canViewBilling (role + product)     | property-capable: never; Vega: Pro+ |
  *   | Analytics   | canViewBilling (role + product)     | Growth+ (else upgrade modal)    |
+ *
+ * 2026-12-18 (SIMPLIFY S3, owner decisions D1+D2): the Sidebar grows a
+ * "MY WORK" section (Tasks + Calendar stay top-level inside it) and
+ * Research/ALOA-X move to the OPERATIONS section ("Knowledge & Research").
+ * The Residents lens joins the property surfaces. Routes, FeatureGuards,
+ * deep links and every permission rule are unchanged — placement only.
  *
  * 2026-11-22: Research is no longer plan-locked on either surface — the
  * Contract Analyzer (standard on every plan, R48) and Practice Notes
@@ -57,6 +64,49 @@ describe('BottomNav ↔ Sidebar parity (one entitlement interpretation, both sur
         expect(side).toMatch(/\{hasPropertyFeatures && \(/);
         // Mobile
         expect(bottom).toContain("if (item.view === 'properties' && !hasPropertyFeatures) return false;");
+    });
+
+    it('Residents lens: hidden for Vega-only firms on BOTH surfaces (D2, 2026-12-18)', () => {
+        // Desktop — gated beside Properties
+        expect(side).toContain("item={{ view: 'residents', text: 'Residents'");
+        // Mobile — the same parity filter
+        expect(bottom).toContain("if (item.view === 'residents' && !hasPropertyFeatures) return false;");
+    });
+
+    it('D1: Tasks and Calendar sit top-level inside the MY WORK section (owner decision 2026-12-18)', () => {
+        expect(side).toContain('title="MY WORK"');
+        // The MY WORK section renders between the MAIN MENU and OPERATIONS
+        // sections and owns exactly the two confirmed work surfaces.
+        const myWorkIdx = side.indexOf('<NavSection title="MY WORK"');
+        const opsIdx = side.indexOf('<NavSection title="OPERATIONS"');
+        expect(myWorkIdx).toBeGreaterThan(-1);
+        expect(opsIdx).toBeGreaterThan(myWorkIdx);
+        const myWorkBlock = side.slice(myWorkIdx, opsIdx);
+        expect(myWorkBlock).toContain("view: 'tasks'");
+        expect(myWorkBlock).toContain("view: 'calendar'");
+        expect(myWorkBlock).not.toContain("view: 'messaging'");
+        expect(myWorkBlock).not.toContain("view: 'research'");
+    });
+
+    it('D1: Research and ALOA-X are demoted OUT of the primary menu, with the secondary Knowledge & Research entry in their place', () => {
+        // The old primary-menu label is gone — placement moved, nothing else.
+        expect(side).not.toContain("item={{ view: 'research', text: 'Research'");
+        expect(side).toContain("item={{ view: 'research', text: 'Knowledge & Research'");
+        // The ALOA-X double gate survives verbatim (high tier + opt-in).
+        expect(side).toContain('{isHighTier && showAloaX && (');
+        // The demotion is placement-only: the route/FeatureGuard stay alive.
+        const app = read('src/components/App.tsx');
+        expect(app).toContain("case 'research': return <ViewWrapper><FeatureGuard requiredProduct=\"legal\">");
+        expect(app).toContain("case 'indexer': return <ViewWrapper>");
+    });
+
+    it('D2: the /residents route is property-guarded and renders the tenancy-ledger directory', () => {
+        const app = read('src/components/App.tsx');
+        expect(app).toContain("case 'residents':");
+        expect(app).toContain("const ResidentDirectory = lazyWithReload(() => import('./atrium/ResidentDirectory'));");
+        // FeatureGuard property wraps the Residents view (same pattern as
+        // /operations and /properties).
+        expect(app).toMatch(/case 'residents':[\s\S]*?<FeatureGuard requiredProduct="property">/);
     });
 
     it('Matters/Research/Documents: legal-only modules hidden for Atrium-only firms on BOTH surfaces', () => {
@@ -127,6 +177,10 @@ describe('Desktop CommandPalette agrees with the nav surfaces', () => {
     it('legal-only commands (Matters, Research) render only for legal-capable firms', () => {
         expect(palette).toContain("...(isLegalFirm ? ([{ id: 'nav-matters'");
         expect(palette).toContain("...(isLegalFirm ? ([{ id: 'nav-research'");
+    });
+
+    it('the Residents command carries the same product gate as Properties (D2)', () => {
+        expect(palette).toContain("...(isPropertyFirm ? ([{ id: 'nav-residents'");
     });
 });
 

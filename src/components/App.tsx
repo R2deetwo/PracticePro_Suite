@@ -105,6 +105,10 @@ const SecurityAccessView = lazyWithReload(() => import('./SecurityAccessView'));
 const OperationalCommandCentre = lazyWithReload(() => import('./atrium/estateOps/OperationalCommandCentre'));
 const PropertyManagerView = lazyWithReload(() => import('./PropertyManagerView'));
 const PropertyDetailView = lazyWithReload(() => import('./details/PropertyDetailView'));
+// D2 RESIDENTS LENS (owner decision 2026-12-18, doc 04 §2): the pre-built
+// resident roster (Round E) gets a top-level route. Staff-gated server-side;
+// the view is property-guarded below.
+const ResidentDirectory = lazyWithReload(() => import('./atrium/ResidentDirectory'));
 const MatterDetailView = lazyWithReload(() => import('./details/MatterDetailView').then(m => ({ default: m.MatterDetailView })));
 const ContactDetailView = lazyWithReload(() => import('./details/ContactDetailView').then(m => ({ default: m.ContactDetailView })));
 const DocumentDetailView = lazyWithReload(() => import('./details/DocumentDetailView').then(m => ({ default: m.DocumentDetailView })));
@@ -774,6 +778,23 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     </ViewWrapper>
                 );
 
+
+            case 'residents':
+                // D2 RESIDENTS AS A LENS (owner decision 2026-12-18, doc 04
+                // §2): the firm-wide resident roster derived from the
+                // tenancy ledger (server-side staff gating inside
+                // getResidentDirectory). A property-filtered lens over the
+                // same people the contacts directory holds — NOT a new data
+                // model — surfacing the existing ResidentProfilePanel.
+                return (
+                    <ViewWrapper>
+                        <FeatureGuard requiredProduct="property">
+                            <React.Suspense fallback={<GenericSkeleton />}>
+                                <ResidentDirectory />
+                            </React.Suspense>
+                        </FeatureGuard>
+                    </ViewWrapper>
+                );
 
             case 'tenantPortal': return (
                 <ViewWrapper>

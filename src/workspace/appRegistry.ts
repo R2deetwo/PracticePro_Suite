@@ -22,6 +22,7 @@ export type WorkspaceAppId =
   | 'research'
   | 'indexer'
   | 'properties'
+  | 'residents'
   | 'operations'
   | 'tasks'
   | 'messaging'
@@ -79,24 +80,6 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     keywords: ['documents', 'files', 'drafts', 'uploads'],
   },
   {
-    id: 'research',
-    label: 'Research',
-    description: 'Case law, practice notes and analysis',
-    view: 'research',
-    group: 'main',
-    product: 'legal',
-    keywords: ['research', 'case law', 'notes', 'analyzer'],
-  },
-  {
-    id: 'indexer',
-    label: 'ALOA-X',
-    description: 'AI workspace index',
-    view: 'indexer',
-    group: 'main',
-    product: 'legal',
-    keywords: ['aloa', 'indexer', 'ai'],
-  },
-  {
     id: 'properties',
     label: 'Properties',
     description: 'Estates, units and leases',
@@ -104,6 +87,20 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     group: 'main',
     product: 'property',
     keywords: ['properties', 'estates', 'units', 'leases'],
+  },
+  {
+    // D2 RESIDENTS AS A LENS (owner decision 2026-12-18, doc 04 §2): a
+    // property-filtered view of the firm's resident roster — NOT a new
+    // data model. The directory derives every row from the tenancy ledger
+    // server-side (staff-gated) and surfaces the same ResidentProfilePanel
+    // as everywhere else. Atrium/Komplete only.
+    id: 'residents',
+    label: 'Residents',
+    description: 'The resident roster — tenancies, balances and profiles',
+    view: 'residents',
+    group: 'main',
+    product: 'property',
+    keywords: ['residents', 'tenants', 'tenancies', 'roster', 'leases'],
   },
   {
     id: 'operations',
@@ -171,6 +168,33 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     group: 'operations',
     product: 'shared',
     keywords: ['analytics', 'reports', 'reporting'],
+  },
+  {
+    // SIMPLIFY S3 (owner decision 2026-12-18, doc 04 §1 [D1]): Research is
+    // DEMOTED from the primary menu — the workspace, its three tabs and
+    // all data are untouched; it stays reachable via the contextual entries
+    // (DraftPro "Send to Research", ALOA research chips, /analyzer deep
+    // link, ⌘K palette) plus the secondary "Knowledge & Research" entry.
+    // Registered after the primary surfaces so the launcher lists it with
+    // the secondary ones, and moved to the operations group.
+    id: 'research',
+    label: 'Research',
+    description: 'Case law, practice notes and analysis',
+    view: 'research',
+    group: 'operations',
+    product: 'legal',
+    keywords: ['research', 'case law', 'notes', 'analyzer', 'knowledge'],
+  },
+  {
+    // SIMPLIFY S3: ALOA-X demoted alongside Research (same rationale,
+    // same guards: high tier + explicit opt-in, unchanged).
+    id: 'indexer',
+    label: 'ALOA-X',
+    description: 'AI workspace index',
+    view: 'indexer',
+    group: 'operations',
+    product: 'legal',
+    keywords: ['aloa', 'indexer', 'ai'],
   },
   {
     id: 'archive',
@@ -272,6 +296,7 @@ export function appForView(view: View): WorkspaceApp | undefined {
     indexer: 'indexer',
     properties: 'properties',
     propertyDetail: 'properties',
+    residents: 'residents',
     operations: 'operations',
     tasks: 'tasks',
     messaging: 'messaging',
