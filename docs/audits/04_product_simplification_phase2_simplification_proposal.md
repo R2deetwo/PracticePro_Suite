@@ -2,15 +2,15 @@
 
 > **Document:** `04` (Phase 2 — Product Simplification Proposal, per brief Part 10 Phase 2; delivers assessment-02's deliverables 2–5)
 > **Evidence base:** `03_product_simplification_phase1_full_product_discovery.md` (§ references below point there)
-> **Status: APPROVAL GATE.** Nothing in this document is implemented. Every change proposal awaits explicit owner approval; retirement candidates are recommendations, not deletions.
-> **Standing rule honoured:** no code changes were made in Phase 1, and none will be made until this proposal is approved (in whole, in part, or as amended).
+> **Status: APPROVED IN PART (owner decisions 2026-12-18).** The owner approved D2 (Residents as a lens), D3 (KOMPLETE marketing-only, in-app identity unchanged), D4 items 1/3/4 (item 2 — the quick-notes drawer — stays DEFERRED; voice notes belong to Vox), and D7 (deferred to the Phase-5-style schema round). D1 was DELEGATED to the builder with the direction that Tasks and Calendar stay top-level inside "My Work" — confirmed and implemented in the S3 navigation round. D15 (usage telemetry) was requested by the owner and is implemented (minimal event set, §10). D5/D6/D8–D14 remain open. Implementation status: S1 (truth-in-marketing) and S3 (IA round) + the D4 notes items shipped 2026-12-18; S2 (confirmed-defect round) and S4/S5 await their own go-ahead per §12.
+> **Standing rule honoured:** no deletions — every retirement is a UI/route-level change with the data, APIs and deep links intact.
 
 ---
 
 ## 0. How to read this document
 
 - **[F]** = confirmed technical finding (evidence in doc 03). **[R]** = product recommendation requiring owner approval. **[D]** = owner decision required before the recommendation can proceed.
-- Doc 02's ground rules are adopted: usage telemetry does not exist (03 §14), so every "who uses it / how often" judgement below is **architectural inference, labelled as such** — never observed behaviour.
+- Doc 02's ground rules are adopted: usage telemetry did not exist (03 §14), so every "who uses it / how often" judgement below is **architectural inference, labelled as such** — never observed behaviour. **Update (2026-12-18): the owner requested usage telemetry and the D15 minimal event set is now live (module opens for nav items, Settings tabs, Financials tabs, Help sections — name-only payloads, staff-gated, `getModuleUsageSummary` founder aggregate). From the next evidence round onward, real counts replace the inference label where the data has accumulated.** Until then the columns below stay honestly labelled as inference.
 - Doc 02's three-category vocabulary is used throughout: **Keep Prominent**, **Consolidate / De-emphasise**, **Investigate for Retirement**.
 - Guardrails carried from doc 01 Part 9: no deletions without dependency tracing; nav-hiding must never disable APIs, crons, permissions, or deep links; no data migrations without a documented plan; no branding/theme changes; KOMPLETE internal compatibility preserved.
 
@@ -34,7 +34,7 @@
 
 **Why safe [F]:** nav parity is test-pinned so the change is deliberate (03 §15.4); the `/research` route, machine links, notifications, and exports are untouched; only menu placement moves.
 
-**[D1]** Confirm the exact primary set (e.g., whether Tasks and Calendar stay top-level inside "My Work" or remain standalone items). Simplest first step preserves the current five top-level work items and only demotes Research.
+**[D1] — DECIDED (owner, 2026-12-18): the exact primary set is delegated to the builder, with Tasks and Calendar staying top-level inside "My Work". Confirmed primary set (shipped in the S3 navigation round): MAIN MENU = Home · Matters · Documents · (Properties) · (Residents) · Conversations · Contacts; MY WORK = Tasks · Calendar; OPERATIONS = (Operations) · Financials · Analytics · Knowledge & Research · (ALOA-X) · Archive · Help · Settings. Research and ALOA-X are demoted from the primary menu — routes, permissions and contextual entries unchanged.**
 
 ---
 
@@ -53,7 +53,7 @@
 
 **[R] Tasks/Calendar/Conversations/Contacts** remain cross-product work-management items (assessment-02 explicitly supports this).
 
-**[D2]** Approve the Residents-as-lens approach vs a standalone Residents nav item backed by saved filters. The lens is the simplest option that preserves operational value and future flexibility (doc 01 Part 11 rule).
+**[D2] — APPROVED (owner, 2026-12-18): Residents as a lens, not a standalone table. Shipped as the /residents view over the existing tenancy-ledger roster (ResidentDirectory), property-gated on all nav surfaces.**
 
 **Gatehouse/SentryPass [F]:** positioning is already correct — paid add-on for every plan, Settings placement, least-privilege external terminals (03 §12). **[R]** No nav change; only the marketing-copy fix in §4.
 
@@ -74,7 +74,7 @@
 
 **Keep as-is [F/R]:** `KOMPLETE_TIER` in `tiers.ts` (needed by existing unified tenants and SubscriptionSettings — it is not rendered by any public marketing page today [F]); Signup gating; hub footer retirement; `productConfig.ts` metadata; internal broadcast targeting. **[R]** Fix the two `tiers.ts` comment contradictions (§6.4) while touching the file.
 
-**[D3]** Confirm that existing unified tenants keep full functionality and the "Komplete ● Unified" in-app identity unchanged (this proposal changes *marketing*, not the product).
+**[D3] — CONFIRMED (owner, 2026-12-18): marketing-only; existing unified tenants keep full functionality and the "Komplete ● Unified" in-app identity unchanged. Shipped as the S1 round: Vega cross-sell removed, hub strip removed, FAQ reworded, /komplet de-indexed, PWA pre-auth default neutralised (explicit Komplete shells and cached unified users still resolve Komplete), resources claims corrected.**
 
 ---
 
@@ -101,7 +101,7 @@
 5. **ALOA-X stays de-emphasised** (double gate already correct) **+ route-guard it** (`/indexer` currently has none — one `FeatureGuard`-style check, a hardening fix not a nav change).
 6. **Do not merge the five knowledge stores** in this programme. [F] They have genuinely different governance (user PDFs / admin-approved / curated seed / autonomous crawl / verified citations) and the crawl corpus is not yet user-facing. **[R]** Record the five-store map as an accepted ALOA Phase-X concern instead (its brief already tracks it).
 
-**[D4]** Approve 1–4 individually; #4 touches the search server contract.
+**[D4] — DECIDED (owner, 2026-12-18): item 1 APPROVED (shipped: /notes → Practice Notes redirect, legacy chunk out of the runtime); item 2 stays DEFERRED ("voice notes belong to Vox"); item 3 APPROVED (shipped: PropertyNotesBlock, strictly contextual in the Property Summary tab); item 4 APPROVED with record-level permissions and privacy scopes (shipped: server-gated notes search category honouring private-notebook ownership and private-matter visibility).**
 
 ### 4.2 Tasks / Operations / Calendar: stop three-ways-of-recording-work
 
@@ -141,7 +141,7 @@
 1. **Fix the HIGH gap**: allow the resident matcher to *detect* an existing Client contact and offer "use this person" (pre-fill + category addition) instead of silently creating a second row. Detection only; no automatic merging (doc 01 Part 4 forbids unrequested auto-merge).
 2. **Relationships as data, not categories**: surface existing disambiguating data (tenancies, `property_relationships`, `operationalRole`, portal `userId`, matter links) as **filters and badges** on the Contacts view ("Is client · Is resident · Is owner · Has portal · On estate staff") — the detail page already computes most of this for its tabs.
 3. **Detail-page relationship strip**: keep the existing tabs (Matters/Properties/Resident panel) and add a one-line "relationships" summary so a person's roles are readable at a glance.
-4. **[D7] Multi-category**: converting `category` to a multi-select is a schema change with filter implications — recommend deferring until the Phase-5-style schema round, using filters (2) as the interim answer.
+4. **[D7] Multi-category**: converting `category` to a multi-select is a schema change with filter implications — **DEFERRED BY OWNER (2026-12-18) until the Phase-5-style schema round**, using filters (2) as the interim answer.
 5. **Merge-suggestions view** (batch dedup candidates by email/phone similarity): worthwhile, but only after (1) stops creating the worst duplicates.
 
 ---
@@ -233,7 +233,7 @@ Doc 02 §8's eight questions are answered per module below. **Usage columns are 
 **[R] Minimal, consent-gated instrumentation** using the plumbing that already exists (no new vendor):
 - Emit `module_open` events (view name only) via the existing `analytics:trackEvent` mutation (staff-gated) or activate PostHog once a key is supplied — PostHog is already wired, consent-gated, PII-stripped, autocapture off (03 §14).
 - Events limited to: nav item opens, Settings tab opens, Financials tab opens, Help article opens. No content, no IDs beyond the existing salted hash.
-- **[D15]** Owner consent decision required (NDPA/PII stance is a standing backlog item). Until approved, every doc-02-evidence column stays "inference" honestly.
+- **[D15] — APPROVED AND SHIPPED (owner, 2026-12-18): "can we have usage telemetry?" → the minimal event set above is implemented and live.** `src/utils/usageTelemetry.ts` queues name-only `module_open` events for the four approved surfaces (nav item opens via `navigateTo`, Settings tab opens, Financials tab opens, Help section opens), flushes on an idle timer + page-hide, and sends ONLY for signed-in staff sessions through the existing `analytics:trackEvent` mutation (server re-verifies identity + firm; portal users and visitors never emit; no third-party vendor; no content, no record ids). The founder-side `getModuleUsageSummary` aggregate (per-module / per-day / per-firm counts, bounded read) is the Evidence read path; `module_open` is noise-filtered out of the founder audit feed. Nothing was fabricated in the meantime — every pre-telemetry judgement in this document remains labelled as inference.
 
 ---
 
