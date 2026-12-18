@@ -109,6 +109,11 @@ const UnitRow: React.FC<UnitRowProps> = ({ entry, actions, expanded, onToggleExp
         if (health.level === 'watch' && health.reasons.some(r => r.includes('needs info'))) {
             return <span className="text-2xs font-bold text-amber-500 dark:text-amber-400 italic">needs info</span>;
         }
+        // Phase 3 (brief §9c): periods with NO demand record are missing
+        // information — say "no record" (amber) rather than claiming "clear".
+        if (health.streams.sc.unrecordedCount > 0 || health.streams.mv.unrecordedCount > 0) {
+            return <span className="text-2xs font-bold text-amber-500 dark:text-amber-400 italic" title="Some billing periods have no demand record — not counted as overdue">no record</span>;
+        }
         if (health.streams.sc.state === 'clear' || health.streams.rent.state === 'clear') {
             return <span className="text-2xs font-bold text-emerald-600/70 dark:text-emerald-400/70">clear</span>;
         }

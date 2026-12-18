@@ -36,3 +36,28 @@ export const TENANCY_HINT: Record<TenancyDim, string> = {
     expired: 'Lease end date passed with the resident in place — review the tenancy',
     not_recorded: 'No tenancy-ledger row for this unit yet — record the tenancy',
 };
+
+/**
+ * Phase 3 (brief §9c, missing ≠ overdue): the service-charge badge vocabulary
+ * for the detail band's Financial Overview. `no_record` is NEUTRAL — periods
+ * with no demand record are missing information, never a red overdue claim;
+ * red stays reserved for a RECORDED demand past due. `partial` is amber —
+ * money is in, the remainder is owed.
+ */
+export type ScBadgeState = 'clear' | 'due' | 'overdue' | 'partial' | 'no_record';
+
+export const SC_BADGE_LABEL: Record<ScBadgeState, string> = {
+    clear: 'Clear',
+    due: 'Due',
+    overdue: 'Overdue',
+    partial: 'Partial',
+    no_record: 'No record',
+};
+
+export const SC_BADGE_CLASS: Record<ScBadgeState, string> = {
+    clear: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
+    due: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+    overdue: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400',
+    partial: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+    no_record: 'bg-slate-100 text-slate-600 dark:bg-zinc-700 dark:text-zinc-300',
+};

@@ -151,6 +151,11 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
     const now = Date.now();
 
     // ── The three live billing timelines (same engine as the card strips) ──
+    // Phase 3 (brief §9c, missing ≠ overdue): SC and MV are DEMAND ledgers —
+    // a past-window period with no stored demand record is `unrecorded` and
+    // is never counted in overdueCount/outstandingTotal, so this unit can
+    // only go 'in_arrears' / enter the 'arrears' attention category on a
+    // RECORDED demand that is past due. Rent stays time-derived (rule 3).
     const sc = serviceChargeTimeline({ unit, rental: unit.rentalDetails, defaultProperty: property });
     const mvEnabled = !!(unit as any).minimumVendEnabled;
     const mvAmount = Number((unit as any).minimumVendAmount || 0);
@@ -159,6 +164,7 @@ export function deriveUnitHealth(args: UnitHealthArgs): UnitHealth {
         leaseEnd: rental.leaseEnd,
         cadence: { months: 1, perPeriodAmount: mvAmount, frequency: 'Monthly', explicit: false },
         stored: rental.mvPeriods,
+        requireDemandRecord: true,
     });
     const rentPeriods = includeRent
         ? buildRentTimeline({

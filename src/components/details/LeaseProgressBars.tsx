@@ -141,7 +141,11 @@ export const LeaseProgressBars: React.FC<LeaseProgressBarsProps> = ({ property, 
             return { expected: expectedCycle, paid, remaining: Math.max(0, expectedCycle - paid), pct, state, status };
         }
 
-        const expected = periods.reduce((sum, p) => sum + (p.isAdvance ? 0 : p.amount), 0);
+        // Phase 3 (brief §9c, missing ≠ overdue): `unrecorded` periods (closed
+        // window, no stored demand record) are missing information — they are
+        // not "expected" money here any more than they are owed in the units
+        // drawer, so the bar never paints a missing record as red "outstanding".
+        const expected = periods.reduce((sum, p) => sum + (p.isAdvance || p.status === 'unrecorded' ? 0 : p.amount), 0);
         const paid = periods.reduce((sum, p) =>
             sum + (p.status === 'paid' || p.status === 'advance_paid' || p.status === 'late' ? p.amount : p.paidAmount), 0);
 
@@ -152,7 +156,10 @@ export const LeaseProgressBars: React.FC<LeaseProgressBarsProps> = ({ property, 
         if (pct < 50) state = 'critical';
         else if (pct < 100) state = 'behind';
 
-        const status = summary.state === 'clear' ? 'PAID_FULLY'
+        // "Paid fully" is only claimed when every elapsed period is settled —
+        // periods with no demand record (`unrecordedCount`) fall back to the
+        // stored aggregate instead of asserting a settlement nobody recorded.
+        const status = summary.state === 'clear' && summary.unrecordedCount === 0 ? 'PAID_FULLY'
             : summary.state === 'due' || summary.state === 'overdue' ? 'UNPAID'
             : (rental?.serviceChargeStatus || 'UNPAID').toUpperCase();
 
