@@ -467,6 +467,28 @@ export const BillingView: React.FC = () => {
         return allTabs;
     }, [productScope, isProperty, isUnified, features.canUseRetainerAutoBilling, coreState.firmDetails?.trustAccountingEnabled, currentUser?.role]);
 
+    // SIMPLIFY S3 — FINANCIALS FIVE-TAB DEFAULT (doc 04 §4.3, approved in
+    // the Phase 3 navigation round): the default tab row per product is
+    // Overview · Invoices & Demands (money owed) · Payments & Receipts
+    // (money received) · Charges & Fees (charges and demands) · Reports.
+    // The specialist tabs (Payment Proofs, Reconciliation, Billing Monitor,
+    // Trust, Tax) fold under a compact "More" disclosure that appears only
+    // for the products/roles that can use them. NAVIGATION-LEVEL ONLY: every
+    // tab id, the ?billingTab= deep links and all routes are unchanged, and
+    // Komplete admins keep access to everything.
+    const PRIMARY_TAB_ORDER: FinancialsTab[] = ['overview', 'invoices', 'payments', 'revenue', 'reports'];
+    const primaryTabs = useMemo(() => {
+        const present = new Set(tabs.map(t => t.id));
+        return PRIMARY_TAB_ORDER.filter(id => present.has(id)).map(id => tabs.find(t => t.id === id)!);
+    }, [tabs]);
+    const specialistTabs = useMemo(() => tabs.filter(t => !PRIMARY_TAB_ORDER.includes(t.id)), [tabs]);
+    const [moreTabsOpen, setMoreTabsOpen] = useState(false);
+    // Deep-link honouring: when a specialist tab is the active one (emailed
+    // links, dashboard jumps), its disclosure row opens automatically so the
+    // active tab is never hidden behind a collapsed "More".
+    const specialistActive = specialistTabs.some(t => t.id === activeTab);
+    const showSpecialistRow = moreTabsOpen || specialistActive;
+
     useEffect(() => {
         if (tabs.length > 0 && !tabs.some(t => t.id === activeTab)) {
             // UX-38: preserve the user's tab intent across a scope switch —
@@ -727,10 +749,12 @@ export const BillingView: React.FC = () => {
                     </div>
                 )}
 
-                {/* Tab Bar — matches the Analytics page pattern */}
+                {/* Tab Bar — matches the Analytics page pattern. S3 §4.3:
+                    the five-tab default row; specialist tabs live under the
+                    "More" disclosure (auto-opens when one is deep-linked). */}
                 <div className="mb-6 border-b border-slate-200 dark:border-zinc-700">
                     <nav className="-mb-px flex space-x-6 overflow-x-auto">
-                        {tabs.map((tab) => (
+                        {primaryTabs.map((tab) => (
                             <button
                                 key={tab.id}
                                 onClick={() => setActiveTab(tab.id)}
@@ -757,7 +781,54 @@ export const BillingView: React.FC = () => {
                                 )}
                             </button>
                         ))}
+                        {specialistTabs.length > 0 && (
+                            <button
+                                onClick={() => setMoreTabsOpen(o => !o)}
+                                aria-expanded={showSpecialistRow}
+                                aria-label={showSpecialistRow ? 'Hide specialist financial tabs' : 'Show specialist financial tabs'}
+                                className={`flex-shrink-0 whitespace-nowrap py-3 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors ${
+                                    showSpecialistRow
+                                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                                        : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
+                                }`}
+                            >
+                                More
+                                <span aria-hidden="true" className="text-2xs">{showSpecialistRow ? '▲' : '▼'}</span>
+                                {specialistActive && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-primary-500" />}
+                            </button>
+                        )}
                     </nav>
+                    {showSpecialistRow && specialistTabs.length > 0 && (
+                        <nav aria-label="Specialist financial tabs" className="-mb-px flex space-x-6 overflow-x-auto pt-1 pb-2 mt-1 border-t border-dashed border-slate-100 dark:border-zinc-800">
+                            {specialistTabs.map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    onClick={() => setActiveTab(tab.id)}
+                                    className={`flex-shrink-0 whitespace-nowrap py-2 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-colors ${
+                                        activeTab === tab.id
+                                            ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                                            : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
+                                    }`}
+                                >
+                                    {tab.label}
+                                    {tab.productTag && productScope === 'combined' && (
+                                        <span className={`px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider ${
+                                            tab.productTag === 'Legal'
+                                                ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
+                                                : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+                                        }`}>
+                                            {tab.productTag}
+                                        </span>
+                                    )}
+                                    {tab.id === 'monitor' && (
+                                        <span className="px-1.5 py-0.5 rounded-full text-3xs font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
+                                            Premium
+                                        </span>
+                                    )}
+                                </button>
+                            ))}
+                        </nav>
+                    )}
                 </div>
 
                 {/* Tab Content */}
