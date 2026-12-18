@@ -18,7 +18,7 @@ import { api } from '../../convex/_generated/api';
 import { searchResultDestination, type ServerSearchResult } from '../utils/searchGrouping';
 
 import { Z_CLASS } from '../overlays/constants';
-type ResultType = 'Navigation' | 'Actions' | 'System' | 'Matter' | 'Contact' | 'Document' | 'Task' | 'Property';
+type ResultType = 'Navigation' | 'Actions' | 'System' | 'Matter' | 'Contact' | 'Document' | 'Task' | 'Property' | 'Note';
 
 interface SearchResult {
     id: string;
@@ -242,11 +242,17 @@ const CommandPalette: React.FC = () => {
         push(data.contacts, 'Contact', <ContactsIcon />, (c) => ({ title: c.name, subtitle: c.email }));
         push(data.documents, 'Document', <DocumentsIcon />, (d) => ({ title: d.title }));
         push(data.tasks, 'Task', <TasksIcon />, (t) => ({ title: t.title }));
+        // D4.4 (owner decision 2026-12-18): notes are a search category for
+        // legal-capable firms — same gate as the Research commands (K-2
+        // parity: the palette never surfaces a module the firm cannot open).
+        if (isLegalFirm) {
+            push(data.notes, 'Note', <ResearchIcon />, (n) => ({ title: n.title, subtitle: n.updatedAt }));
+        }
         if (isPropertyFirm) {
             push(data.properties, 'Property', <OfficeBuildingIcon />, (p) => ({ title: p.address, subtitle: p.status }));
         }
         return out;
-    }, [canServerSearch, serverState, isPropertyFirm, openModal, navigateTo]);
+    }, [canServerSearch, serverState, isPropertyFirm, isLegalFirm, openModal, navigateTo]);
 
 
     // 4. Filtering Logic

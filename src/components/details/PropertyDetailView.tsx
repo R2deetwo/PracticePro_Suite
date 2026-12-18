@@ -4,6 +4,9 @@ import { createPortal } from 'react-dom';
 import { Property, Contact, ModalType, MatterStatus, InvoiceStatus, BillingModel } from '../../types';
 import { OfficeBuildingIcon, EditIcon, DocumentIcon, CalendarIcon, CheckCircleIcon, PlusIcon, MinusIcon, GavelIconLarge, CalculatorIcon, ZapIcon, LockClosedIcon, SearchIcon, CurrencyDollarIcon, MattersIcon, CogIcon, XIcon, TrashIcon } from '../../constants';
 import { formatNaira, formatNairaCompact, formatNairaFull, normalizeAddress } from '../../utils/formatting';
+// D4.3 property-notes reader (owner decision 2026-12-18): the read surface
+// for the notePages rows linked to this property.
+import PropertyNotesBlock from './PropertyNotesBlock';
 import NairaSymbol from '../NairaSymbol';
 import { ClipboardList, Home, Megaphone, FileText, Eye, Radio, Receipt, Wallet, Mail, Phone, FileDown, Link2 } from 'lucide-react';
 import { useUI } from '../../contexts/UIContext';
@@ -1312,6 +1315,18 @@ const PropertyDetailViewContent: React.FC = () => {
                                 );
                             })()}
                         </div>
+
+                        {/* 3. Property Notes — D4.3 reader (owner decision
+                            2026-12-18, doc 04 §4.1 action 3): the notePages
+                            rows saved to THIS property finally have their
+                            read surface. Strictly contextual (Summary tab
+                            only), read-only, privacy already scoped by the
+                            hydrated snapshot's private-notebook filter. */}
+                        <PropertyNotesBlock
+                            propertyId={property.id}
+                            notePages={documentState.notePages}
+                            onOpenNotes={() => navigateTo('research', null, { researchTab: 'notes' })}
+                        />
                     </div>
                 )}
 

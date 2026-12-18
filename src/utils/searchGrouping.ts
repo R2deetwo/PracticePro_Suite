@@ -10,7 +10,7 @@
  * this projection keeps mobile and desktop consistent.
  */
 
-export type SearchResultType = 'Matter' | 'Contact' | 'Document' | 'Task' | 'Property';
+export type SearchResultType = 'Matter' | 'Contact' | 'Document' | 'Task' | 'Property' | 'Note';
 
 export interface ServerSearchResult {
     matters: { id: string; title: string; suitNumber?: string }[];
@@ -18,6 +18,10 @@ export interface ServerSearchResult {
     documents: { id: string; title: string }[];
     tasks: { id: string; title: string }[];
     properties: { id: string; address: string; status?: string }[];
+    /** D4.4 (owner decision 2026-12-18): notes joined global search —
+     *  server-gated to legal-capable firms; optional so legacy cached
+     *  responses predate the key without breaking the projection. */
+    notes?: { id: string; title: string; updatedAt?: string }[];
 }
 
 export interface GroupedSearchResults {
@@ -59,6 +63,13 @@ export function groupServerResults(
             id: t.id,
             label: t.title || 'Untitled task',
         })),
+        // D4.4: notes are a first-class search category (legal-capable
+        // firms only — the server omits the key entirely for others).
+        Note: (server.notes || []).map((n) => ({
+            id: n.id,
+            label: n.title || 'Untitled note',
+            subtitle: n.updatedAt,
+        })),
     };
 
     const totalCount = Object.values(grouped).reduce((n, rows) => n + rows.length, 0);
@@ -77,5 +88,9 @@ export function searchResultDestination(
         case 'Contact': return { view: 'contactDetail', id };
         case 'Document': return { view: 'documentDetail', id };
         case 'Task': return { view: 'tasks', id: null, modal: 'viewTask' };
+        // D4.4: a note result opens the canonical notes home. The 'notes'
+        // view redirects to Practice Notes (Research tab) — the one-release
+        // route contract from the NotesView retirement.
+        case 'Note': return { view: 'notes', id: null };
     }
 }

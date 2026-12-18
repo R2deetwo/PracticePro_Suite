@@ -125,7 +125,7 @@ describe('R73 load: the app-only views are lazy (App.tsx)', () => {
         for (const v of [
             'Dashboard', 'ContactsView', 'TasksView', 'DocumentList', 'CalendarView',
             'BillingView', 'BillingMonitorView', 'ComplianceView', 'SettingsView',
-            'MessagesView', 'NotesView', 'HelpView', 'ArchiveView', 'SecurityAccessView',
+            'MessagesView', 'HelpView', 'ArchiveView', 'SecurityAccessView',
             'PropertyManagerView', 'PropertyDetailView', 'MatterDetailView',
             'ContactDetailView', 'DocumentDetailView', 'InvoiceDetailView',
             'ReceiptDetailView', 'AtriumPublicApplicationForm', 'AloaPanel',
@@ -134,6 +134,11 @@ describe('R73 load: the app-only views are lazy (App.tsx)', () => {
         ]) {
             expect(app).toContain(`const ${v} = lazyWithReload(`);
         }
+        // SIMPLIFY S3 (D4.1, 2026-12-18): NotesView was retired from the UI —
+        // /notes now redirects to Practice Notes, so the legacy chunk is
+        // gone from the runtime. The component file remains for one release
+        // for its contract tests, then is deleted.
+        expect(app).not.toContain("const NotesView = lazyWithReload(");
     });
 
     it('no static imports remain for those views (the eager-load killer)', () => {

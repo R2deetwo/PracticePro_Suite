@@ -1281,7 +1281,14 @@ export default defineSchema({
     .index("by_property", ["propertyId"])
     .index("by_context", ["contextType"])
     .index("by_archived", ["archivedAt"])
-    .index("by_section", ["sectionId"]),
+    .index("by_section", ["sectionId"])
+    // D4.4 (owner decision 2026-12-18, doc 04 §4.1 action 4): NOTES get a
+    // global-search category. Server-gated like the property category
+    // (legal-capable firms only) and scoped in the query: private-notebook
+    // pages stay invisible to non-owners, archived pages never match, and
+    // matter-linked notes honour the private-matter visibility rules.
+    // Rows without a title are simply not indexed.
+    .searchIndex("search_title", { searchField: "title" }),
 
   eventTypes: defineTable({
     firmId: nullableString,

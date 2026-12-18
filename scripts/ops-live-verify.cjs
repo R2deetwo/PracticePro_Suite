@@ -162,9 +162,10 @@ const fetchText = async (url) => {
     // NOTE ON MARKERS: minified bundles rename identifiers (withSaveTimeout,
     // topLevelPagesFor) — checks use surviving STRING LITERALS from the same
     // feature area; the logic itself is pinned by the unit suites.
-    ['NotesView: selectionPath contract (direct-open area)', 'page_'],
-    ['NotesView: orphan-rescue area marker', 'Pages in '],
-    ['NotesView: collapse strip', 'Hide pages panel for full-width reading'],
+    // SIMPLIFY S3 (D4.1, 2026-12-18): the legacy NotesView chunk is retired
+    // from the runtime — /notes redirects to Practice Notes (Research tab).
+    // Its markers are replaced by the Practice Notes workspace markers.
+    ['PracticeNotes: workspace marker', 'Practice Notes'],
     ['SaveToNoteForm: Save wording (drawer subtitle)', 'Save to your firm library'],
     ['UnitsToolbar: overflow filters', 'Expired leases'],
     ['UnitsConsole: more-below cue', 'more expired below'],

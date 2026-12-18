@@ -98,7 +98,11 @@ const BillingMonitorView = lazyWithReload(() => import('./BillingMonitorView'));
 const ComplianceView = lazyWithReload(() => import('./ComplianceView'));
 const SettingsView = lazyWithReload(() => import('./settings/SettingsView'));
 const MessagesView = lazyWithReload(() => import('./MessagesView'));
-const NotesView = lazyWithReload(() => import('./NotesView').then(m => ({ default: m.NotesView })));
+// SIMPLIFY S3 (D4.1, owner decision 2026-12-18): the legacy NotesView UI is
+// RETIRED — the /notes route now redirects to Practice Notes (the Research
+// 'notes' tab), exactly like the /analyzer precedent. The NotesView
+// component file stays in the repo for one release (its deep-link contract
+// tests still read its source) and is removed next release.
 const HelpView = lazyWithReload(() => import('./HelpView'));
 const ArchiveView = lazyWithReload(() => import('./ArchiveView'));
 const SecurityAccessView = lazyWithReload(() => import('./SecurityAccessView'));
@@ -816,7 +820,12 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             case 'settings': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><SettingsView /></React.Suspense></ViewWrapper>;
 
             case 'messaging': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><MessagesView /></React.Suspense></ViewWrapper>;
-            case 'notes': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><NotesView /></React.Suspense></ViewWrapper>;
+            // SIMPLIFY S3 (D4.1, owner decision 2026-12-18): the legacy
+            // three-column NotesView is retired from the UI. The /notes URL
+            // (bookmarks, [[note]] backlinks) keeps working for one release
+            // as a redirect to Practice Notes — the same pattern as the
+            // /analyzer route since the analyzer became a Research tab.
+            case 'notes': return <ViewWrapper><FeatureGuard requiredProduct="legal"><React.Suspense fallback={<GenericSkeleton />}><ResearchView initialTab="notes" /></React.Suspense></FeatureGuard></ViewWrapper>;
             // /help/<sectionId> deep links (welcome-email "Get Started"
             // buttons): selectedId carries the section from the URL path.
             case 'help': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><HelpView initialSection={selectedId} /></React.Suspense></ViewWrapper>;

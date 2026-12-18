@@ -3,7 +3,7 @@ import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useQuery_experimental } from 'convex/react';
 import { api } from '../../convex/_generated/api';
-import { MattersIcon, ContactsIcon, DocumentsIcon, TasksIcon, SearchIcon, OfficeBuildingIcon } from '../constants';
+import { MattersIcon, ContactsIcon, DocumentsIcon, TasksIcon, SearchIcon, OfficeBuildingIcon, ResearchIcon } from '../constants';
 import { Z_CLASS } from '../overlays/constants';
 import {
     groupServerResults,
@@ -40,6 +40,10 @@ const typeConfig: Record<SearchResultType, { icon: React.FC<any>; color: string;
     Contact: { icon: ContactsIcon, color: 'bg-blue-500 text-white', headerColor: 'text-blue-600 dark:text-blue-400' },
     Document: { icon: DocumentsIcon, color: 'bg-teal-500 text-white', headerColor: 'text-teal-600 dark:text-teal-400' },
     Task: { icon: TasksIcon, color: 'bg-amber-500 text-white', headerColor: 'text-amber-600 dark:text-amber-400' },
+    // D4.4 (owner decision 2026-12-18): notes joined global search — they
+    // surface only for legal-capable firms (the server omits the category
+    // for everyone else).
+    Note: { icon: ResearchIcon, color: 'bg-violet-500 text-white', headerColor: 'text-violet-600 dark:text-violet-400' },
 };
 
 function useDebounce<T>(value: T, delay: number): T {
