@@ -534,7 +534,10 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     <NavItemLink
                         item={{ view: 'billing', text: 'Financials', icon: <BillingIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
-                        locked={hasPropertyFeatures ? false : !features.canUseAdvancedBilling}
+                        // C-A (2026-12-18): the lock reads the Financials
+                        // entitlement itself — paying Growth opens the hub
+                        // for Vega firms; only Core (Free) stays locked.
+                        locked={!features.canUseFinancials}
                         onLockedClick={() => openModal('upgradePlan')}
                     />
                     )}

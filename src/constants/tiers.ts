@@ -145,7 +145,10 @@ export const VEGA_TIERS: Record<TierId, TierDef> = {
       '1 user — the sole practitioner',
       '10 active matters',
       '1 GB digital case file storage',
-      'Legal billing & ledger record-keeping',
+      // C-A (doc 05 §4, 2026-12-18): the old line advertised "Legal billing &
+      // ledger record-keeping" while the Financials hub is plan-locked for the
+      // Free plan — a feature the firm cannot open. Reworded to what Free has.
+      'Matters, documents, tasks, calendar & contacts',
       'DraftPro™ contract analyzer (standard)',
     ],
     maxUsers: 1,
@@ -378,7 +381,7 @@ export const KOMPLETE_TIER: TierDef = {
   monthlyPriceDisplay: '—',         // No monthly option for Komplete
   annualPriceDisplay: fmt(KOMPLETE_ANNUAL),
   features: [
-    'Unlimited Seats (was 10 — now unlimited per pricing audit)',
+    'Unlimited seats',
     'Unlimited Matters & Units',
     'Unlimited Active Tenants',
     'Unlimited WhatsApp Reminders',
@@ -388,7 +391,10 @@ export const KOMPLETE_TIER: TierDef = {
     // The visitor-management add-on is intentionally ABSENT here — always
     // sold separately, never bundled with or mentioned inside Komplete
     // (owner rule 2026-11-22).
-    '500 GB shared storage',
+    // C-A (doc 05 §2, 2026-12-18): this string said "500 GB" while the tier
+    // field is maxCaseFileStorageGb: null (unlimited) and nothing measures
+    // storage — the tier contradicted itself. One honest statement.
+    'Shared storage across legal and property — effectively unlimited',
     'Dedicated account manager',
     'Priority phone & WhatsApp support',
     'Custom integrations included',

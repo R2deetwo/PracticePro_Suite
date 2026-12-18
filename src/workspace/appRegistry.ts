@@ -231,7 +231,10 @@ export interface AppVisibilityInput {
   hasPropertyFeatures: boolean;
   canViewBilling: boolean;
   canViewArchive: boolean;
-  canUseAdvancedBilling: boolean;
+  /** The Financials money hub entitlement (C-A, 2026-12-18): Vega-only firms
+   *  on Growth+ open it; only Core (Free) locks. Property-capable firms never
+   *  lock — Financials is their operational revenue hub. */
+  canUseFinancials: boolean;
   canUseReportGenerator: boolean;
   /** ALOA-X is a high-tier, explicitly enabled nav item. */
   isHighTier: boolean;
@@ -263,9 +266,9 @@ export function resolveWorkspaceApps(input: AppVisibilityInput): ResolvedWorkspa
         break;
       case 'billing':
         if (!input.canViewBilling) hidden = true;
-        // Property-capable firms never lock Financials (their revenue hub);
-        // Vega-only firms below Pro do — same rule as the Sidebar.
-        else if (!input.hasPropertyFeatures && !input.canUseAdvancedBilling) locked = true;
+        // C-A (2026-12-18): the Financials entitlement carries the property
+        // rule itself — same lock as the Sidebar and BottomNav.
+        else if (!input.canUseFinancials) locked = true;
         break;
       case 'reporting':
         if (!input.canViewBilling) hidden = true;

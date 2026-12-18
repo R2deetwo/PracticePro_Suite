@@ -45,6 +45,8 @@ import { withCronReporting } from "./observability";
 import { computeInvoiceTotals, normalizeTaxRate } from "./invoiceFinancials";
 import { issueInvoiceNumber } from "./invoiceNumbering";
 import { portalLoginUrl } from "./emailBranding";
+// C-A (2026-12-18): the retainer gate reads the shared, trial-aware rule.
+import { canUseRetainerAutoBilling, effectiveFirmPlan } from "./tierLimits";
 
 // ─── V2 RETAINER HONESTY (V-FIN-3/5) ─────────────────────────────────────────
 //
@@ -135,6 +137,8 @@ function cycleDateStr(nextBillingDate: any): string {
 interface FirmRecord {
   subscriptionPlan?: string;
   product?: string;
+  trialPlan?: string | null;
+  trialEndsAt?: number | null;
 }
 
 /**
@@ -143,26 +147,19 @@ interface FirmRecord {
  * logic — keep both in sync when changing tier rules.
  *
  * Eligible:
- *   - Vega (legal) firms on Growth, Pro, or Enterprise
- *   - Komplete (unified) firms (any plan)
+ *   - Legal-capable firms (Vega / Komplete) whose TRIAL-AWARE plan is
+ *     Growth, Pro, Enterprise or Komplete
  *   - Atrium (property) firms are NOT eligible — retainer billing is legal-only
+ *
+ * C-A (doc 05 §2, 2026-12-18): this gate disagreed with the client three
+ * ways (unified-on-Core, Komplete-on-a-vega-row, and trials). It now reads
+ * the SAME pure rule the entitlement test pins on both mirrors.
  */
 export function isFirmPremiumRetainerEligible(
   firm: FirmRecord | null | undefined,
 ): boolean {
   if (!firm) return false;
-  const product = firm.product || "legal";
-  const plan = firm.subscriptionPlan || "Core";
-
-  // Komplete includes everything
-  if (product === "unified") return true;
-
-  // Retainer billing is a LEGAL feature. Atrium-only firms are excluded.
-  const isLegalFirm = product === "legal" || product === "vega";
-  if (!isLegalFirm) return false;
-
-  // Vega tiers: Growth+, Pro, Enterprise
-  return plan === "Growth" || plan === "Pro" || plan === "Enterprise";
+  return canUseRetainerAutoBilling(effectiveFirmPlan(firm), firm.product);
 }
 
 // ─── Mutation: upsertMatterRetainerSchedule ─────────────────────────────────

@@ -34,7 +34,7 @@ const UpgradeModal: React.FC<UpgradeModalProps> = ({ featureName, onUpgrade, onC
           "Unlimited Active Tenants",
           assistantCopilot + " (Uncapped Priority)",
           isProperty ? 'Full Property Suite' : 'Full Legal + Property Suite',
-          "500 GB shared storage",
+          "Shared storage across legal and property — effectively unlimited",
           "Dedicated account manager"
         ],
         buttonText: "Upgrade to Komplete",

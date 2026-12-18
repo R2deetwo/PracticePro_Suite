@@ -179,8 +179,9 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         // Research tabs. The AI Notes tab gates ITSELF inside the view
         // (locked screen + upgrade CTA), so free users keep the analyzer.
         // Financials: property-capable firms never lock (their revenue
-        // hub); Vega-only firms lock below Pro (Sidebar: same rule)
-        billing: !hasPropertyFeatures && !features.canUseAdvancedBilling,
+        // hub); Vega-only firms lock only on Core — Growth (a paying plan)
+        // opens Financials (C-A, 2026-12-18; Sidebar: same rule)
+        billing: !features.canUseFinancials,
         // Analytics: Growth+ (Sidebar: locked + upgrade modal)
         reporting: !features.canUseReportGenerator,
         // VOX (owner spec 2026-11-20; Pro-target since 2026-11-23): voice

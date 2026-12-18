@@ -321,11 +321,11 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         hasPropertyFeatures,
         canViewBilling: workspacePermissions.canViewBilling,
         canViewArchive: workspacePermissions.canViewArchive,
-        canUseAdvancedBilling: workspaceFeatures.canUseAdvancedBilling,
+        canUseFinancials: workspaceFeatures.canUseFinancials,
         canUseReportGenerator: workspaceFeatures.canUseReportGenerator,
         isHighTier: workspaceFeatures.currentPlan === 'Enterprise' || workspaceFeatures.currentPlan === 'Komplete',
         showAloaX: aloaXEnabled,
-    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseAdvancedBilling, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
+    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseFinancials, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
 
     // MODERN WORKSPACE Round 3: resolve record titles for the tab strip.
     // Lookups are best-effort — an unloaded/deleted record falls back to the

@@ -63,7 +63,7 @@ const CommandPalette: React.FC = () => {
     const permissions = usePermissions();
     const researchLocked = !features.canUseResearchStudio;
     const reportingLocked = !features.canUseReportGenerator;
-    const billingLocked = !hasPropertyFeatures && !features.canUseAdvancedBilling;
+    const billingLocked = !features.canUseFinancials;
     const [query, setQuery] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);

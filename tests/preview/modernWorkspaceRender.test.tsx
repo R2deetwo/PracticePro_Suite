@@ -40,7 +40,7 @@ const FULL_ACCESS = {
     hasPropertyFeatures: true,
     canViewBilling: true,
     canViewArchive: true,
-    canUseAdvancedBilling: true,
+    canUseFinancials: true,
     canUseReportGenerator: true,
     isHighTier: true,
     showAloaX: true,

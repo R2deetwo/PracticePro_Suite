@@ -129,9 +129,14 @@ describe('BottomNav ↔ Sidebar parity (one entitlement interpretation, both sur
         expect(researchView).toContain("{ id: 'notes', label: 'Practice Notes' }");
     });
 
-    it('Financials: property-capable firms never lock, Vega-only firms lock below Pro — BOTH surfaces', () => {
-        expect(side).toContain('locked={hasPropertyFeatures ? false : !features.canUseAdvancedBilling}');
-        expect(bottom).toContain('billing: !hasPropertyFeatures && !features.canUseAdvancedBilling,');
+    it('Financials: ONE entitlement lock on BOTH surfaces — Core (Free) locks, paying Growth opens (C-A, 2026-12-18)', () => {
+        // 2026-12-18 (doc 05 §4 "VEGA"): the lock reads the Financials
+        // entitlement itself; the old `hasPropertyFeatures` wrapper was the
+        // same rule spelled twice (the entitlement already carries the
+        // property-capable exemption), and it locked paying Growth firms
+        // out of their own money hub.
+        expect(side).toContain('locked={!features.canUseFinancials}');
+        expect(bottom).toContain('billing: !features.canUseFinancials,');
     });
 
     it('Financials/Analytics visibility uses the SAME role+product permission on BOTH surfaces', () => {
