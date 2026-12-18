@@ -61,6 +61,17 @@ const LOCAL = {
   panelTop: 110,
 } as const;
 
+/**
+ * AUDIT REMEDIATION P2-12 (2026-12-18): the skip links need the FOCUS
+ * variant of the site-overlay tier as a COMPLETE class literal — an
+ * interpolated `focus:${Z_CLASS.siteOverlay}` never generated CSS (the
+ * scanner only extracts whole class tokens). The literal lives here, the
+ * gate-exempt home of the ladder; it deliberately sits OUTSIDE Z_CLASS so
+ * the Z_CLASS↔Z_TIERS 1:1 governance map (zTiers.test) is unchanged —
+ * this is a variant of the existing 300 rung, not a new rung.
+ */
+export const SITE_OVERLAY_FOCUS = 'focus:z-[300]';
+
 // ── Shells — marketing sites and product app shells ───────────────────
 const SHELL = {
   /** Command palette dialog. */
@@ -228,6 +239,7 @@ export const Z_CLASS = {
   lightbox: 'z-[280]',
   hotspot: 'z-[290]',
   siteOverlay: 'z-[300]',
+
   // MOBILE
   bottomNav: 'z-[1000]',
   bottomNavVeil: 'z-[1001]',

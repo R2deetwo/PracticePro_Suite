@@ -60,11 +60,11 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>PracticePro Systems — Build Systems That Help Scale Your Business</title>
-  <meta name="description" content="PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Two products: Vega for law firms and Atrium for property managers. Client builds: Kozy Care. From Lagos, for businesses anywhere." />
-  <meta name="keywords" content="PracticePro Systems, PracticePro, Atrium, Vega, Kozy Care, custom software development Lagos, business systems Nigeria, property management software, legal practice management Nigeria, NDPA compliance, software integrations, software company Lagos" />
+  <meta name="description" content="PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Three products: Vega for law firms, Atrium for property portfolios, and Sentry for the gate. Client builds: Kozy Care. From Lagos, for businesses anywhere." />
+  <meta name="keywords" content="PracticePro Systems, PracticePro, Atrium, Vega, Sentry, visitor management Nigeria, Kozy Care, custom software development Lagos, business systems Nigeria, property management software, legal practice management Nigeria, NDPA compliance, software integrations, software company Lagos" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="PracticePro Systems — Build Systems That Help Scale Your Business" />
-  <meta property="og:description" content="PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Two products: Vega for law firms and Atrium for property managers. Client builds: Kozy Care. From Lagos, for businesses anywhere." />
+  <meta property="og:description" content="PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Three products: Vega for law firms, Atrium for property portfolios, and Sentry for the gate. Client builds: Kozy Care. From Lagos, for businesses anywhere." />
   <meta property="og:site_name" content="PracticePro Systems" />
   <!-- R76 (2026-11-24, WhatsApp share audit): og:image and og:url are now
        ABSOLUTE on the live production origin — WhatsApp's crawler does not
@@ -73,13 +73,21 @@
        resolve (NXDOMAIN); the deploy origin is the honest canonical URL
        until the brand domain is bought and pointed. -->
   <meta property="og:url" content="https://practice-pro-vega.vercel.app/" />
+  <!-- AUDIT REMEDIATION P1-10 (2026-12-18): the shells ship a canonical
+       link — crawlers that read only the static HTML previously saw
+       og:url but no canonical. The origin stays the deploy origin per
+       the recorded domain stance (D-S4): practicepro.ng does not
+       resolve yet, and switching the canonical/og:url to it is an
+       explicit owner decision AFTER the domain is bought, pointed and
+       verified. -->
+  <link rel="canonical" href="https://practice-pro-vega.vercel.app/" />
   <meta property="og:image" content="https://practice-pro-vega.vercel.app/assets/landing/og-brand.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="PracticePro Systems — build systems that help scale your business" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="PracticePro Systems — Build Systems That Help Scale Your Business" />
-  <meta name="twitter:description" content="We build systems that help scale your business — two products (Vega for law firms, Atrium for property managers), client commissions (Kozy Care), and custom systems for your business." />
+  <meta name="twitter:description" content="We build systems that help scale your business — three products (Vega for law firms, Atrium for property portfolios, Sentry for the gate), client commissions (Kozy Care), and custom systems for your business." />
   <meta name="twitter:image" content="https://practice-pro-vega.vercel.app/assets/landing/og-brand.png" />
   <meta name="twitter:image:alt" content="PracticePro Systems — build systems that help scale your business" />
   <meta name="robots" content="index, follow" />

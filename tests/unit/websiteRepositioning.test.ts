@@ -129,6 +129,7 @@ const atriumEstate = read("src", "sites", "atrium", "sections", "AtriumEstate.ts
 const estatePhone = read("src", "sites", "atrium", "sections", "estate", "EstatePhoneExplorer.tsx");
 const vegaSiteConfig = read("src", "sites", "vega", "siteConfig.ts");
 const vegaHotspots = read("src", "sites", "vega", "sections", "DashboardHotspots.tsx");
+const seoSource = read("src", "utils", "seo.ts");
 
 describe("W6/W7 — the root page is the company's corporate home", () => {
   it("the hero sells what the company does, value-first", () => {
@@ -2388,5 +2389,70 @@ describe("AUDIT REMEDIATION Round 3 — P1-7 / P1-8 / P1-9 (2026-12-18)", () => 
   it("9.3: the bare /apply route redirects to the hub home", () => {
     expect(appIndex).toContain("location.pathname === '/apply'");
     expect(appIndex).toContain('<Navigate to="/" replace />');
+  });
+});
+
+describe("AUDIT REMEDIATION Round 4 — P1-10 / P2-12 / P2-14 (2026-12-18)", () => {
+  it("P1-10: the shells ship exactly one canonical link, mirroring og:url; titles unified", () => {
+    const shells: Array<[string, string]> = [
+      [read("index.html"), "https://practice-pro-vega.vercel.app/"],
+      [read("vega.html"), "https://practice-pro-vega.vercel.app/vega"],
+      [read("atrium.html"), "https://practice-pro-vega.vercel.app/atrium"],
+      [read("visitormanagement.html"), "https://practice-pro-vega.vercel.app/visitormanagement"],
+    ];
+    for (const [html, url] of shells) {
+      const canonicals = html.match(/rel="canonical" href="[^"]*"/g) || [];
+      expect(canonicals).toHaveLength(1);
+      expect(canonicals[0]).toContain(url);
+      // the shells sell the three-product story (SENTRY is public per D-S3)
+      expect(html).not.toContain("Two products");
+    }
+    // the route table carries the same titles the shells + branding swap to
+    expect(seoSource).toContain("Vega — Legal Practice OS for Nigerian Law Firms | PracticePro");
+    expect(seoSource).toContain("Atrium — Property Management OS for Nigerian Portfolios | PracticePro");
+  });
+
+  it("P2-12: the six overlays share the focus trap; skip links carry static z classes", () => {
+    // The PUBLIC overlays use the overlay trap (scroll-lock + always-focus);
+    // the in-app Modal/Drawer shells keep the V7 useFocusTrap untouched.
+    const trap = read("src/hooks/useOverlayFocusTrap.ts");
+    expect(trap).toContain("export function useOverlayFocusTrap");
+    for (const f of [
+      read("src/sites/vega/VegaShell.tsx"),
+      read("src/sites/atrium/AtriumShell.tsx"),
+      read("src/sites/hub/HubShell.tsx"),
+      read("src/sites/shared/ContactSalesDrawer.tsx"),
+      read("src/sites/shared/LegalDirectoriesDrawer.tsx"),
+      read("src/sites/hub/sections/OurWorkSection.tsx"),
+    ]) {
+      expect(f).toContain("useOverlayFocusTrap(");
+    }
+    // the old hand-rolled lock in the hub preview modal is gone (one lock owner)
+    expect(read("src/sites/hub/sections/OurWorkSection.tsx")).not.toContain("prevOverflow");
+    for (const f of [
+      read("src/sites/vega/index.tsx"),
+      read("src/sites/hub/index.tsx"),
+      read("src/sites/atrium/index.tsx"),
+      read("src/sites/sentry/index.tsx"),
+    ]) {
+      // the focus variant is interpolated from the ladder's own literal —
+      // complete token in overlays/constants.ts, extractable by Tailwind
+      expect(f).toContain("focus:${SITE_OVERLAY_FOCUS}");
+      expect(f).not.toContain("focus:${Z_CLASS.siteOverlay} ");
+    }
+    // FAQ trigger/panel pairs are announced
+    expect(vegaFAQ).toContain("aria-controls={`vega-faq-panel-${i}`}");
+    expect(read("src/sites/atrium/sections/AtriumFAQ.tsx")).toContain("aria-controls={`atrium-faq-panel-${i}`}");
+  });
+
+  it("P2-14: the cookie banner offers an explicit reject path (D-S6)", () => {
+    const banner = read("src/components/CookieConsent.tsx");
+    expect(banner).toContain("onClick={handleReject}");
+    expect(banner).toContain("onClick={handleAccept}");
+    // declining stores 'false' and must NOT initialise analytics
+    const rejectIdx = banner.indexOf("const handleReject");
+    const rejectBody = banner.slice(rejectIdx, banner.indexOf("};", rejectIdx));
+    expect(rejectBody).not.toContain("initPostHog");
+    expect(rejectBody).toContain("'practicepro_cookie_consent', 'false'");
   });
 });

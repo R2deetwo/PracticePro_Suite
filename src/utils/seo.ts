@@ -38,21 +38,27 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     path: '/',
     title: 'PracticePro Systems — Build Systems That Help Scale Your Business',
     description:
-      'PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Two products: Vega for law firms and Atrium for property managers. From Lagos, for businesses anywhere.',
+      // AUDIT REMEDIATION P1-10 (2026-12-18): unified with the crawler
+      // shell's description (the branding hook restores the SHELL's original
+      // metas on the hub, so this table must carry the same text).
+      'PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Three products: Vega for law firms, Atrium for property portfolios, and Sentry for the gate. Client builds: Kozy Care. From Lagos, for businesses anywhere.',
     indexable: true,
   },
   {
     path: '/vega',
-    title: 'Vega — Legal Practice Management for Law Firms | PracticePro',
+    // AUDIT REMEDIATION P1-10 (2026-12-18): title/description unified with
+    // the crawler shell and the runtime branding swap (both already carried
+    // the OS register — this table was the stale straggler).
+    title: 'Vega — Legal Practice OS for Nigerian Law Firms | PracticePro',
     description:
-      'Vega is the operating system for a modern law firm: matters, DraftPro document automation, court proceedings, billing and trust accounting, client portal and NDPA-conscious analytics.',
+      'Case management, AI-assisted drafting with ALOA, court-rule-aware calendaring and billing for Nigerian law firms — from intake to judgment, in one workspace. A PracticePro product.',
     indexable: true,
   },
   {
     path: '/atrium',
-    title: 'Atrium — Property Management for Estates and Rentals | PracticePro',
+    title: 'Atrium — Property Management OS for Nigerian Portfolios | PracticePro',
     description:
-      'Atrium runs estates and rental portfolios: tenants and leases, dues and invoices, gatehouse and resident portal, service charges and NDPA-conscious records.',
+      "Rent and service-charge collection, residents' portal, maintenance workflows, Sentry Pass visitor management and revenue intelligence for Nigerian property portfolios — applying the tenancy law of all 36 states and the FCT. A PracticePro product.",
     indexable: true,
   },
   {
@@ -81,7 +87,7 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     path: '/komplet',
     title: 'PracticePro Systems — Build Systems That Help Scale Your Business',
     description:
-      'PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Two products: Vega for law firms and Atrium for property managers. From Lagos, for businesses anywhere.',
+      'PracticePro Systems designs, builds and runs systems that help you scale your business — custom software, integrations, customer portals, payments and AI automation. Three products: Vega for law firms, Atrium for property portfolios, and Sentry for the gate. Client builds: Kozy Care. From Lagos, for businesses anywhere.',
     indexable: false,
   },
   {

@@ -3,6 +3,7 @@ import { openLegalDocument } from '../utils/legalLinks';
 import { initPostHog } from '../utils/analytics';
 
 import { Z_CLASS } from '../overlays/constants';
+import { Button } from './ui';
 const CookieConsent: React.FC = () => {
     const [isVisible, setIsVisible] = useState(false);
 
@@ -40,6 +41,15 @@ const CookieConsent: React.FC = () => {
         initPostHog();
     };
 
+    // AUDIT REMEDIATION P2-14 (2026-12-18, owner decision D-S6): the banner
+    // gains an explicit reject path — declining stores consent 'false' and
+    // does NOT initialise analytics. The consent wording stays flagged for
+    // the owner's legal review like the rest of the consent cluster.
+    const handleReject = () => {
+        localStorage.setItem('practicepro_cookie_consent', 'false');
+        setIsVisible(false);
+    };
+
     if (!isVisible) return null;
 
     return (
@@ -49,12 +59,12 @@ const CookieConsent: React.FC = () => {
                 <button onClick={() => openLegalDocument('privacy')} className="cookie-link text-primary-400 hover:text-primary-300 underline font-medium">Privacy Policy</button>
             </div>
             <div className="flex gap-3 w-full sm:w-auto shrink-0 pr-4">
-                <button
-                    onClick={handleAccept}
-                    className="cookie-ack flex-1 sm:flex-none px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white text-sm font-bold rounded-lg transition-colors shadow-lg"
-                >
-                    Acknowledge
-                </button>
+                <Button variant="outline" onClick={handleReject} className="flex-1 sm:flex-none">
+                    Reject
+                </Button>
+                <Button variant="primary" onClick={handleAccept} className="cookie-ack flex-1 sm:flex-none shadow-lg">
+                    Accept
+                </Button>
             </div>
         </div>
     );

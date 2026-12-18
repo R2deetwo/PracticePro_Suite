@@ -4,6 +4,7 @@ import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMa
 import { PrimaryButton } from '../shared/ctas';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
 /**
  * AtriumShell — /atrium's chrome (P0 split). A copy of the shared
  * NavBar/Footer/MobileStickyCTA/WhatsAppFAB from LandingPage.tsx with
@@ -29,6 +30,10 @@ export const AtriumNavBar: React.FC<{
     onBackToHub: () => void;
 }> = ({ activeSection, scrollTo, onLogin, onSignup, onResources, onContactSales, onOpenProduct, onBackToHub }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+    // AUDIT REMEDIATION P2-12 (2026-12-18): shared focus trap on the
+    // mobile sheet (see src/hooks/useFocusTrap.ts).
+    const menuRef = React.useRef<HTMLDivElement>(null);
+    useOverlayFocusTrap(menuRef, mobileMenuOpen);
     // Products dropdown — click-toggle (not hover) so iPad/tablet touch users
     // can open it. Outside-pointer closes, Escape closes, choosing closes.
     const [productsOpen, setProductsOpen] = React.useState(false);
@@ -119,7 +124,7 @@ export const AtriumNavBar: React.FC<{
                         className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-1 transition-all duration-200 ${navLinkCls}`}
                     >
                         Products
-                        <svg className={`w-4 h-4 ml-0.5 opacity-60 transition-transform ${productsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                        <svg aria-hidden="true" className={`w-4 h-4 ml-0.5 opacity-60 transition-transform ${productsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1 w-[210px]">
@@ -229,7 +234,7 @@ export const AtriumNavBar: React.FC<{
 
         {/* Mobile overlay menu — shown below lg (1024px). */}
         {mobileMenuOpen && (
-            <div className={`lg:hidden fixed inset-0 top-[calc(4rem+env(safe-area-inset-top,0px))] ${Z_CLASS.shellMenu} overflow-y-auto bg-white`}>
+            <div ref={menuRef} tabIndex={-1} className={`lg:hidden fixed inset-0 top-[calc(4rem+env(safe-area-inset-top,0px))] ${Z_CLASS.shellMenu} overflow-y-auto bg-white`}>
                 <nav className="container mx-auto px-4 py-6 flex flex-col gap-1" aria-label="Mobile navigation">
                     {/* Back-to-hub affordance — mobile users need a way back. */}
                     <button

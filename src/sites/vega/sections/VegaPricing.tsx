@@ -203,9 +203,12 @@ export const VegaPricing: React.FC<{
                     <div className="divide-y divide-slate-200/80 border-y border-slate-200/80">
                         {FAQS.map((f, i) => (
                             <div key={f.q}>
+                                {/* AUDIT REMEDIATION P2-12 (2026-12-18): the
+                                    trigger/panel pair is announced to AT. */}
                                 <button
                                     onClick={() => setOpen(open === i ? -1 : i)}
                                     aria-expanded={open === i}
+                                    aria-controls={`vega-faq-panel-${i}`}
                                     className="w-full flex items-center justify-between gap-4 py-5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-sm"
                                 >
                                     <span className="font-semibold text-slate-900 text-[15px]">{f.q}</span>
@@ -217,7 +220,7 @@ export const VegaPricing: React.FC<{
                                     </span>
                                 </button>
                                 {open === i && (
-                                    <p className="pb-5 pr-8 text-sm leading-[1.7] text-slate-600">{f.a}</p>
+                                    <p id={`vega-faq-panel-${i}`} className="pb-5 pr-8 text-sm leading-[1.7] text-slate-600">{f.a}</p>
                                 )}
                             </div>
                         ))}

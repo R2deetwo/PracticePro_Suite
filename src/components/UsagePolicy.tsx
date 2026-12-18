@@ -38,7 +38,7 @@ const UsagePolicy: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <hr className="my-8" />
 
                     <p>
-                        This Usage Policy governs the acceptable use of the PracticePro platform, including the Vega (Legal Practice Management) and Atrium (Property Management) products, together with all associated services, websites, portals, and documentation (collectively, the "Platform"). This Platform is operated by PracticePro Systems Limited ("PracticePro," "we," "us," or "our"). By accessing or using the Platform, you ("User" or "you") agree to comply with this Usage Policy. This policy is incorporated by reference into the PracticePro Terms of Service and forms part of your agreement with us.
+                        This Usage Policy governs the acceptable use of the PracticePro platform, including the Vega (Legal Practice Management), Atrium (Property Management) and Sentry (Visitor Management &amp; Access Control) products, together with all associated services, websites, portals, and documentation (collectively, the "Platform"). This Platform is operated by PracticePro Systems Limited ("PracticePro," "we," "us," or "our"). By accessing or using the Platform, you ("User" or "you") agree to comply with this Usage Policy. This policy is incorporated by reference into the PracticePro Terms of Service and forms part of your agreement with us.
                     </p>
 
                     <h2>1. Acceptable Use</h2>

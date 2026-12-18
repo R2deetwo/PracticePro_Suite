@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { SITE_OVERLAY_FOCUS } from '../../overlays/constants';
 import { useNavigate } from 'react-router-dom';
 import { useSiteChrome } from '../shared/useSiteChrome';
 import { useSiteScroll } from '../shared/useSiteScroll';
@@ -14,7 +15,6 @@ import { HowWeWorkSection } from './sections/HowWeWorkSection';
 import { AboutSection } from './sections/AboutSection';
 import { HubFinalCTASection } from './sections/HubFinalCTASection';
 
-import { Z_CLASS } from '../../overlays/constants';
 /**
  * HubSite — the PracticePro corporate hub (/).
  *
@@ -97,7 +97,7 @@ export const HubSite: React.FC = () => {
             {/* Skip to content link for accessibility. */}
             <a
                 href="#main-content"
-                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${Z_CLASS.siteOverlay} focus:px-4 focus:py-2 focus:bg-primary-600 focus:text-white focus:rounded-lg focus:text-sm focus:font-semibold`}
+                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:bg-primary-600 focus:text-white focus:rounded-lg focus:text-sm focus:font-semibold`}
             >
                 Skip to content
             </a>

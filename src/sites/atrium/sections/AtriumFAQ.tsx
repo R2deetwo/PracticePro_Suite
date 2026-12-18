@@ -80,9 +80,11 @@ export const AtriumFAQ: React.FC = () => {
                                 onClick={() => setOpenIndex(openIndex === i ? null : i)}
                                 className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-emerald-50 transition-colors"
                                 aria-expanded={openIndex === i}
+                                aria-controls={`atrium-faq-panel-${i}`}
                             >
                                 <span className="font-semibold text-slate-900 text-sm md:text-base">{item.q}</span>
                                 <svg
+                                    aria-hidden="true"
                                     className={`w-5 h-5 flex-shrink-0 transition-transform duration-300 ${openIndex === i ? 'rotate-180 text-emerald-600' : 'text-slate-400'}`}
                                     fill="none" stroke="currentColor" viewBox="0 0 24 24"
                                 >
@@ -90,7 +92,7 @@ export const AtriumFAQ: React.FC = () => {
                                 </svg>
                             </button>
                             {openIndex === i && (
-                                <div className="px-5 pb-4 pt-3.5 text-sm text-slate-600 leading-relaxed border-t border-slate-100">
+                                <div id={`atrium-faq-panel-${i}`} className="px-5 pb-4 pt-3.5 text-sm text-slate-600 leading-relaxed border-t border-slate-100">
                                     {item.a}
                                 </div>
                             )}

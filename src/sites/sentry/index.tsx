@@ -6,7 +6,7 @@ import { useContactSales } from '../shared/useSignupOpener';
 import ContactSalesDrawer from '../shared/ContactSalesDrawer';
 import { GateIcon, ArrowLeftIcon, ExternalLinkIcon, ShieldCheckIcon } from '../../constants';
 
-import { Z_CLASS } from '../../overlays/constants';
+import { SITE_OVERLAY_FOCUS, Z_CLASS } from '../../overlays/constants';
 import {
     SentryHowItWorks,
     SentryRealGates,
@@ -243,7 +243,7 @@ export const SentrySite: React.FC = () => {
             {/* Skip link */}
             <a
                 href="#main-content"
-                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 ${Z_CLASS.siteOverlay} focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:rounded-lg focus:bg-white focus:text-slate-950`}
+                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:rounded-lg focus:bg-white focus:text-slate-950`}
             >
                 Skip to content
             </a>

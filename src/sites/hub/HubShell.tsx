@@ -4,6 +4,7 @@ import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMa
 import { GateIcon } from '../../constants';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
 /**
  * HubShell — the W18-era hub chrome, restored (P1's systems-studio chrome
  * retired with the P1 redesign).
@@ -35,6 +36,10 @@ export const HubNavBar: React.FC<{
     onOpenProduct: (p: 'vega' | 'atrium' | 'sentry') => void;
 }> = ({ activeSection, scrollTo, onContactSales, onOpenProduct }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+    // AUDIT REMEDIATION P2-12 (2026-12-18): shared focus trap on the
+    // mobile sheet (see src/hooks/useFocusTrap.ts).
+    const menuRef = React.useRef<HTMLDivElement>(null);
+    useOverlayFocusTrap(menuRef, mobileMenuOpen);
     // Click-toggle dropdown (not hover) so iPad/tablet touch users can open
     // it. Outside-pointer closes, Escape closes, choosing closes — the
     // robust W14 pattern (the old onBlur+setTimeout was fragile).
@@ -125,7 +130,7 @@ export const HubNavBar: React.FC<{
                         className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1 transition-all duration-150 active:scale-[0.98]"
                     >
                         Products
-                        <svg className={`w-4 h-4 ml-0.5 opacity-60 transition-transform duration-150 ${productsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                        <svg aria-hidden="true" className={`w-4 h-4 ml-0.5 opacity-60 transition-transform duration-150 ${productsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1.5 w-[210px] menu-in origin-top-left">
@@ -221,7 +226,7 @@ export const HubNavBar: React.FC<{
 
         {/* Mobile overlay menu (offset clears the floating pill) */}
         {mobileMenuOpen && (
-            <div className={`lg:hidden fixed inset-0 top-[84px] ${Z_CLASS.shellMenu} bg-white/95 backdrop-blur-md overflow-y-auto menu-in-top origin-top pointer-events-auto`}>
+            <div ref={menuRef} tabIndex={-1} className={`lg:hidden fixed inset-0 top-[84px] ${Z_CLASS.shellMenu} bg-white/95 backdrop-blur-md overflow-y-auto menu-in-top origin-top pointer-events-auto`}>
                 <nav className="container mx-auto px-4 py-6 flex flex-col gap-1" aria-label="Mobile navigation">
                     <div className="mb-2">
                         <p className="text-xs font-bold uppercase tracking-wider text-slate-400 px-4 py-2">Products</p>

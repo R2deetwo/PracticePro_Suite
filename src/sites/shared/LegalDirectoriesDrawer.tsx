@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
 /**
  * LegalDirectoriesDrawer — the classy "Official Legal Directories (Lagos
  * & Nigeria)" slide-over (desktop) / bottom sheet (mobile), 2026-11-22
@@ -74,6 +75,9 @@ const LegalDirectoriesDrawer: React.FC<{
 }> = ({ isOpen, onClose }) => {
     const [isVisible, setIsVisible] = useState(false);
     const panelRef = useRef<HTMLDivElement>(null);
+    // AUDIT REMEDIATION P2-12 (2026-12-18): shared focus trap on the
+    // slide-over panel; Escape handling stays in its own effect.
+    useOverlayFocusTrap(panelRef, isOpen);
 
     // Animate in/out (the ContactSalesDrawer pattern) + Escape to close.
     useEffect(() => {
@@ -104,6 +108,7 @@ const LegalDirectoriesDrawer: React.FC<{
             />
             <div
                 ref={panelRef}
+                tabIndex={-1}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="legal-directories-heading"

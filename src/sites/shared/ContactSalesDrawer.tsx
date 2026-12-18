@@ -5,6 +5,7 @@ import { api } from '../../../convex/_generated/api';
 import { whatsappSupportUrl } from '../../utils/whatsappShare';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
 /**
  * ContactSalesDrawer — Unauthenticated slide-out drawer for high-intent lead capture.
  *
@@ -79,6 +80,11 @@ const ContactSalesDrawer: React.FC<{
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSubmitted, setIsSubmitted] = useState(false);
     const [isVisible, setIsVisible] = useState(false);
+    // AUDIT REMEDIATION P2-12 (2026-12-18): the drawer traps focus and
+    // returns it to the opener on close (shared hook); Escape stays as
+    // wired below.
+    const trapRef = React.useRef<HTMLDivElement>(null);
+    useOverlayFocusTrap(trapRef, isOpen);
 
     const submitInquiry = useMutation(api.salesInquiries.submitSalesInquiry);
 
@@ -198,6 +204,8 @@ const ContactSalesDrawer: React.FC<{
         <>
             {/* Backdrop — flex container that centers the panel in the viewport */}
             <div
+                ref={trapRef}
+                tabIndex={-1}
                 className={`fixed inset-0 ${Z_CLASS.contactVeil} bg-black/40 backdrop-blur-sm transition-opacity duration-300 flex items-end sm:items-center sm:justify-center p-0 sm:p-4 ${isVisible ? 'opacity-100' : 'opacity-0'}`}
                 onClick={handleClose}
                 role="dialog"

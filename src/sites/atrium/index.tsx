@@ -1,4 +1,5 @@
 import React from 'react';
+import { SITE_OVERLAY_FOCUS } from '../../overlays/constants';
 import { useNavigate } from 'react-router-dom';
 import { useUI } from '../../contexts/UIContext';
 import { useSiteChrome } from '../shared/useSiteChrome';
@@ -22,7 +23,6 @@ import { AtriumDiaspora } from './sections/AtriumDiaspora';
 import { AtriumFAQ } from './sections/AtriumFAQ';
 import { AtriumFinalCTA } from './sections/AtriumFinalCTA';
 
-import { Z_CLASS } from '../../overlays/constants';
 /**
  * AtriumSite — /atrium, "The Well-Kept Estate" (P0 split). 13 bands, this
  * exact order: photo hero → sage stat band → features grid → trust strip →
@@ -86,7 +86,7 @@ export const AtriumSite: React.FC = () => {
                 emerald. */}
             <a
                 href="#main-content"
-                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${Z_CLASS.siteOverlay} focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:rounded-lg focus:bg-atrium-emerald focus:text-white`}
+                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:rounded-lg focus:bg-atrium-emerald focus:text-white`}
             >
                 Skip to content
             </a>

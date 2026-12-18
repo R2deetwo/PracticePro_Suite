@@ -169,6 +169,13 @@ for (const [key, p] of Object.entries(PRODUCTS)) {
   html = replaceTag(html, 'meta property="og:title"', `  <meta property="og:title" content="${p.title}" />`);
   html = replaceTag(html, 'meta property="og:description"', `  <meta property="og:description" content="${p.description}" />`);
   html = replaceTag(html, 'meta property="og:url"', `  <meta property="og:url" content="${p.url}" />`);
+  // 3b) AUDIT REMEDIATION P1-10 (2026-12-18): each product shell ships a
+  //     canonical link mirroring og:url (see the index.html comment for the
+  //     D-S4 domain stance — deploy origin until practicepro.ng resolves).
+  html = html.replace(
+    /  <link rel="canonical" href="[^"]*" \/>/,
+    `  <link rel="canonical" href="${p.url}" />`,
+  );
   html = replaceTag(html, 'meta property="og:image"', `  <meta property="og:image" content="${p.ogImage}" />`);
   html = replaceTag(html, 'meta property="og:image:alt"', `  <meta property="og:image:alt" content="${p.ogImageAlt}" />`);
 

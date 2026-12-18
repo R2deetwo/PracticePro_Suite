@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-18T01:35:00.000Z",
+  "generatedAt": "2026-12-18T05:08:20.067Z",
   "totals": {
-    "button": 1534,
+    "button": 1533,
     "input": 398,
     "select": 141,
     "textarea": 59
   },
-  "total": 2132,
+  "total": 2131,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -27,7 +27,7 @@
       "input": 3
     },
     "src/components/BillingView.tsx": {
-      "button": 10,
+      "button": 11,
       "input": 1
     },
     "src/components/BottomNav.tsx": {
@@ -63,7 +63,7 @@
       "button": 7
     },
     "src/components/CookieConsent.tsx": {
-      "button": 2
+      "button": 1
     },
     "src/components/CookiePolicy.tsx": {
       "button": 1

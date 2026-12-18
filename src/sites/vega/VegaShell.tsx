@@ -5,6 +5,7 @@ import { PrimaryButton } from '../shared/ctas';
 import { vegaSiteConfig } from './siteConfig';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
 /**
  * VegaShell — /vega's chrome (P0 split). A copy of the shared
  * NavBar/Footer/MobileStickyCTA/WhatsAppFAB from LandingPage.tsx with
@@ -43,6 +44,11 @@ export const VegaNavBar: React.FC<{
     onOpenProduct: (p: 'vega' | 'atrium' | 'sentry') => void;
 }> = ({ activeSection, scrollTo, onLogin, onSignup, onResources, onContactSales, onOpenProduct }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+    // AUDIT REMEDIATION P2-12 (2026-12-18): the mobile sheet traps focus,
+    // returns it to the opener on close, and locks the page's inner
+    // scroller behind it (shared hook — src/hooks/useFocusTrap.ts).
+    const menuRef = React.useRef<HTMLDivElement>(null);
+    useOverlayFocusTrap(menuRef, mobileMenuOpen);
     // Products dropdown — click-toggle (not hover) so iPad/tablet touch users
     // can open it. Outside-pointer closes, Escape closes, choosing closes.
     const [productsOpen, setProductsOpen] = React.useState(false);
@@ -131,7 +137,7 @@ export const VegaNavBar: React.FC<{
                         className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-1 transition-all duration-150 ${navLinkCls}`}
                     >
                         Products
-                        <svg className={`w-4 h-4 ml-0.5 opacity-60 transition-transform duration-150 ${productsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                        <svg aria-hidden="true" className={`w-4 h-4 ml-0.5 opacity-60 transition-transform duration-150 ${productsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                     </button>
                     {productsOpen && (
                         <div className="absolute top-full left-0 pt-1.5 w-[210px] menu-in origin-top-left">
@@ -288,7 +294,7 @@ export const VegaNavBar: React.FC<{
         {/* Mobile overlay menu — shown below lg (1024px). R56: the white
             sheet, slate type — the same stock as the page. */}
         {mobileMenuOpen && (
-            <div className={`lg:hidden fixed inset-0 top-[calc(4rem+env(safe-area-inset-top,0px))] ${Z_CLASS.shellMenu} overflow-y-auto bg-white menu-in-top origin-top`}>
+            <div ref={menuRef} tabIndex={-1} className={`lg:hidden fixed inset-0 top-[calc(4rem+env(safe-area-inset-top,0px))] ${Z_CLASS.shellMenu} overflow-y-auto bg-white menu-in-top origin-top`}>
                 <nav className="container mx-auto px-4 py-6 flex flex-col gap-1" aria-label="Mobile navigation">
                     <div className="mb-2">
                         <p className="text-2xs font-bold uppercase tracking-wider text-slate-600 px-4 py-2">Products</p>

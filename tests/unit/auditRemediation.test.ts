@@ -74,22 +74,22 @@ describe('Audit remediation P0.4 — no visitor-visible KOMPLETE marketing', () 
         expect(resourcesShell).toContain("entry.audience.filter(a => a !== 'komplete')");
     });
 
-    it('the root PWA manifest does not name Komplete', () => {
+    it('the root PWA manifest does not name Komplete (R4: it names the three public products)', () => {
         expect(manifest).not.toContain('Komplete');
-        expect(manifest).toContain('Vega for law firms and Atrium for property managers');
+        expect(manifest).toContain('Vega for law firms, Atrium for property portfolios, and Sentry for the gate');
     });
 
-    it('the Usage Policy names the two public products; billing line has no Komplete clause', () => {
-        expect(usagePolicy).toContain('the Vega (Legal Practice Management) and Atrium (Property Management) products');
+    it('the Usage Policy names the three public products (D-S3); billing line has no Komplete clause', () => {
+        expect(usagePolicy).toContain('the Vega (Legal Practice Management), Atrium (Property Management) and Sentry (Visitor Management &amp; Access Control) products');
         expect(usagePolicy).not.toContain('Komplete (unified) products');
         expect(usagePolicy).not.toContain('Komplete is billed annually only');
         // D-S5: the trademark listing is legitimate and stays.
         expect(usagePolicy).toContain('"Komplete,"');
     });
 
-    it('Terms of Service §26.1 names the two public products with neutral unified wording', () => {
-        expect(termsOfService).toContain('PracticePro ships as Vega (legal practice management) and Atrium (property/estate management)');
-        expect(termsOfService).toContain('unified workspaces that combine both product scopes exist by internal arrangement and are not offered as a public subscription tier');
+    it('Terms of Service §26.1 names the three public products (D-S3) with neutral unified wording', () => {
+        expect(termsOfService).toContain('PracticePro ships as Vega (legal practice management), Atrium (property/estate management) and Sentry (visitor management and access control)');
+        expect(termsOfService).toContain('unified workspaces that combine product scopes exist by internal arrangement and are not offered as a public subscription tier');
         expect(termsOfService).not.toContain('Komplete (the combined bundle)');
         expect(termsOfService).not.toContain('balanced property bridge');
     });

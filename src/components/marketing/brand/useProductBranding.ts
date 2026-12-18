@@ -70,7 +70,7 @@ export const PRODUCT_BRANDS: Record<'vega' | 'atrium' | 'komplete', ProductBrand
     atrium: {
         title: 'Atrium — Property Management OS for Nigerian Portfolios | PracticePro',
         description:
-            "Rent and service-charge collection, residents' portal, maintenance workflows and revenue intelligence for property portfolios — applying the tenancy law of all 36 states and the FCT. A PracticePro product.",
+            "Rent and service-charge collection, residents' portal, maintenance workflows, Sentry Pass visitor management and revenue intelligence for Nigerian property portfolios — applying the tenancy law of all 36 states and the FCT. A PracticePro product.",
         url: `${LIVE_ORIGIN}/atrium`,
         faviconSvg: '/brand/atrium/favicon.svg',
         faviconPng: '/brand/atrium/favicon-48.png',

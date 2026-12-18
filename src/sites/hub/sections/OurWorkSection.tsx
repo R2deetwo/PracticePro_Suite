@@ -30,6 +30,7 @@ import { CheckIcon, DeviceMobileIcon, ExternalLinkIcon, LockClosedIcon, PlusIcon
 import { Button } from '../../../components/ui';
 import { SystemTour, type TourSystem } from '../../../components/marketing/SystemTour';
 import { createPortal } from 'react-dom';
+import { useOverlayFocusTrap } from '../../../hooks/useOverlayFocusTrap';
 import { Z_CLASS } from '../../../overlays/constants';
 // ─── OUR WORK (corporate hub) — the portfolio ──────────────────────────────
 // P8: every card maps to a real, deployed system. Vega and Atrium are
@@ -349,19 +350,18 @@ const WorkDetailModal: React.FC<{
     onClose: () => void;
     onContactSales: () => void;
 }> = ({ work, onClose, onContactSales }) => {
-    // Escape + scroll-lock (the landing page scrolls inside its own div).
+    // AUDIT REMEDIATION P2-12 (2026-12-18): the shared trap owns focus
+    // cycling, return-focus and the inner-scroller lock (it locks the same
+    // [data-public-page] the old hand-rolled lock did, so the lock logic
+    // lives in one place); this effect keeps only Escape.
+    const trapRef = React.useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (!work) return;
-        const scroller = document.querySelector('[data-public-page]') as HTMLElement | null;
-        const prevOverflow = scroller?.style.overflow ?? '';
-        if (scroller) scroller.style.overflow = 'hidden';
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
         window.addEventListener('keydown', onKey);
-        return () => {
-            if (scroller) scroller.style.overflow = prevOverflow;
-            window.removeEventListener('keydown', onKey);
-        };
+        return () => window.removeEventListener('keydown', onKey);
     }, [work, onClose]);
+    useOverlayFocusTrap(trapRef, !!work);
 
     if (!work) return null;
 
@@ -369,7 +369,7 @@ const WorkDetailModal: React.FC<{
         // Z_CLASS.refreshBanner — above the cookie consent banner
         // (Z_CLASS.systemAlert) so a preview is never obscured; the banner
         // reappears once the modal closes.
-        <div className={`fixed inset-0 ${Z_CLASS.refreshBanner} flex items-center justify-center p-4 sm:p-6`} role="dialog" aria-modal="true" aria-label={`${work.name} — system preview`}>
+        <div ref={trapRef} tabIndex={-1} className={`fixed inset-0 ${Z_CLASS.refreshBanner} flex items-center justify-center p-4 sm:p-6`} role="dialog" aria-modal="true" aria-label={`${work.name} — system preview`}>
             <div className="absolute inset-0 bg-[#070D18]/85 backdrop-blur-md" onClick={onClose} aria-hidden="true" />
             <div className="relative bg-white rounded-3xl shadow-2xl shadow-black/50 w-full max-w-5xl max-h-[88vh] overflow-hidden flex flex-col menu-in">
                 {/* Header */}
