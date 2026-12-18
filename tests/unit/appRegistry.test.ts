@@ -3,7 +3,7 @@
  *
  * The launcher must respect the same product, role and plan gates as the
  * Classic Sidebar — an Atrium-only firm must never see legal modules, and
- * a Vega-only firm below Pro must see Financials as locked rather than
+ * a Vega-only firm on the Free plan must see Financials as locked rather than
  * hidden (the Sidebar's existing behaviour).
  */
 import { describe, it, expect } from 'vitest';
@@ -20,7 +20,7 @@ const BASE: AppVisibilityInput = {
   hasPropertyFeatures: true,
   canViewBilling: true,
   canViewArchive: true,
-  canUseAdvancedBilling: true,
+  canUseFinancials: true,
   canUseReportGenerator: true,
   isHighTier: true,
   showAloaX: true,
@@ -88,25 +88,26 @@ describe('workspace app registry', () => {
     expect(visible).not.toContain('reporting');
   });
 
-  it('locks Financials for a Vega-only firm below Pro (never hides it)', () => {
+  it('locks Financials for a Vega-only firm on the Free plan (never hides it)', () => {
     const resolved = resolveWorkspaceApps({
       ...BASE,
       hasPropertyFeatures: false,
-      canUseAdvancedBilling: false,
+      canUseFinancials: false,
     });
     const billing = resolved.find((app) => app.id === 'billing');
     expect(billing?.hidden).toBe(false);
     expect(billing?.locked).toBe(true);
   });
 
-  it('never locks Financials for a property-capable firm', () => {
-    const resolved = resolveWorkspaceApps({
-      ...BASE,
-      hasPropertyFeatures: true,
-      canUseAdvancedBilling: false,
-    });
-    const billing = resolved.find((app) => app.id === 'billing');
-    expect(billing?.locked).toBe(false);
+  it('opens Financials for an entitled firm — a Vega Growth firm included (C-A, 2026-12-18)', () => {
+    // Paying Growth firms were previously locked out of their money hub
+    // (the old lock read the Pro-only `canUseAdvancedBilling`).
+    const vegaGrowth = resolveWorkspaceApps({ ...BASE, hasPropertyFeatures: false, canUseFinancials: true })
+      .find((app) => app.id === 'billing');
+    expect(vegaGrowth?.locked).toBe(false);
+    const propertyFirm = resolveWorkspaceApps({ ...BASE, hasPropertyFeatures: true, canUseFinancials: true })
+      .find((app) => app.id === 'billing');
+    expect(propertyFirm?.locked).toBe(false);
   });
 
   it('locks Analytics when the report generator is not entitled', () => {

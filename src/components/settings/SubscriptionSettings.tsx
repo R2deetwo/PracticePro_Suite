@@ -100,17 +100,18 @@ const formatSettingsPrice = (
     return tier.annualPriceDisplay;
 };
 
-const ENTERPRISE_MODALITIES: { specialty: FirmSpecialty; label: string; description: string; abbr: string; price: number }[] = [
-    { specialty: FirmSpecialty.Maritime, label: 'Maritime & Admiralty', description: 'Ship arrest workflows, Writ in Rem drafting, vessel tracking & P&I insurer management built in.', abbr: 'MA', price: 35000 },
-    { specialty: FirmSpecialty.OilGas, label: 'Oil & Gas', description: 'OML/OPL license lifecycle, PIA compliance alerts, NUPRC deadline tracking & farm-in/out management.', abbr: 'O&G', price: 50000 },
-    { specialty: FirmSpecialty.Corporate, label: 'Corporate & Commercial', description: 'CAC compliance, M&A due diligence checklists, annual returns tracking & board resolution storage.', abbr: 'CC', price: 30000 },
-    { specialty: FirmSpecialty.Tax, label: 'Tax Law', description: 'FIRS audit management, 30-day objection deadline alerts, TAT appeal tracking & TCC processing.', abbr: 'TX', price: 30000 },
-    { specialty: FirmSpecialty.RealEstate, label: 'Real Estate & Property', description: "Title perfection stages, Governor's Consent tracking, Deed drafting & recovery of premises workflow.", abbr: 'RE', price: 25000 },
-    { specialty: FirmSpecialty.Litigation, label: 'Civil Litigation', description: 'Court process tracking, hearing reminders, Rules of Court deadline automation & ALOA litigation briefing.', abbr: 'LIT', price: 20000 },
+// C-A (2026-12-18): Enterprise is priced by quotation — the per-module
+// prices that used to live here were never billed, so they are gone.
+const ENTERPRISE_MODALITIES: { specialty: FirmSpecialty; label: string; description: string; abbr: string }[] = [
+    { specialty: FirmSpecialty.Maritime, label: 'Maritime & Admiralty', description: 'Ship arrest workflows, Writ in Rem drafting, vessel tracking & P&I insurer management built in.', abbr: 'MA' },
+    { specialty: FirmSpecialty.OilGas, label: 'Oil & Gas', description: 'OML/OPL license lifecycle, PIA compliance alerts, NUPRC deadline tracking & farm-in/out management.', abbr: 'O&G' },
+    { specialty: FirmSpecialty.Corporate, label: 'Corporate & Commercial', description: 'CAC compliance, M&A due diligence checklists, annual returns tracking & board resolution storage.', abbr: 'CC' },
+    { specialty: FirmSpecialty.Tax, label: 'Tax Law', description: 'FIRS audit management, 30-day objection deadline alerts, TAT appeal tracking & TCC processing.', abbr: 'TX' },
+    { specialty: FirmSpecialty.RealEstate, label: 'Real Estate & Property', description: "Title perfection stages, Governor's Consent tracking, Deed drafting & recovery of premises workflow.", abbr: 'RE' },
+    { specialty: FirmSpecialty.Litigation, label: 'Civil Litigation', description: 'Court process tracking, hearing reminders, Rules of Court deadline automation & ALOA litigation briefing.', abbr: 'LIT' },
 ];
 
 
-const ENTERPRISE_BASE_PRICE = { monthly: 120000, annual: 96000 };
 
 const PlanCard: React.FC<{
     plan: SubscriptionPlan;
@@ -248,12 +249,10 @@ const BillingCalculator: React.FC<{
     let baseCost = 0, addOnCost = 0, addOnLabel = 'Additional Seats', baseSeatLabel = 'Admin Seat (You)';
 
     if (currentPlan === SubscriptionPlan.Enterprise) {
-        const baseRate = isAnnual ? ENTERPRISE_BASE_PRICE.annual : ENTERPRISE_BASE_PRICE.monthly;
-        const modalityCost = selectedModalities.reduce((sum, s) => {
-            const found = ENTERPRISE_MODALITIES.find(m => m.specialty === s);
-            return sum + (found ? (isAnnual ? Math.round(found.price * 0.8) : found.price) : 0);
-        }, 0);
-        const total = (baseRate + modalityCost) * multiplier;
+        // C-A (doc 05 §4 "Enterprise", 2026-12-18): Enterprise is priced by
+        // quotation. This breakdown used to total three hardcoded figures
+        // that were never billed (a ₦120K/₦150K "base" plus ₦20K–₦50K per
+        // module) while tiers.ts said "Custom". One price, one truth.
         return (
             <div className="relative rounded-2xl overflow-hidden mb-8 shadow-2xl">
                 <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-zinc-900 to-slate-800" />
@@ -275,26 +274,25 @@ const BillingCalculator: React.FC<{
                                 <p className="text-sm font-bold text-white">Enterprise Platform Base</p>
                                 <p className="text-2xs text-zinc-400">Unlimited users · Full AI suite · All core features</p>
                             </div>
-                            <p className="font-mono font-bold text-amber-400">₦{(baseRate * multiplier).toLocaleString()}</p>
+                            <p className="font-mono font-bold text-amber-400">Custom</p>
                         </div>
                         {selectedModalities.map(s => {
                             const m = ENTERPRISE_MODALITIES.find(m => m.specialty === s);
                             if (!m) return null;
-                            const rate = isAnnual ? Math.round(m.price * 0.8) : m.price;
                             return (
                                 <div key={s} className="flex justify-between items-center p-3 rounded-lg bg-white/5 border border-white/10">
                                     <div>
                                         <p className="text-sm font-bold text-white">{ModalityIcons[m.specialty]} {m.label} Modality</p>
                                         <p className="text-2xs text-zinc-400">Specialist dashboards · Statutory forms · AI Expert Mode</p>
                                     </div>
-                                    <p className="font-mono font-bold text-amber-400">₦{(rate * multiplier).toLocaleString()}</p>
+                                    <p className="font-mono font-bold text-amber-400">In quote</p>
                                 </div>
                             );
                         })}
                     </div>
-                    <div className="border-t border-white/10 pt-4 flex justify-between items-end">
-                        <p className="text-sm text-zinc-400">Total Billed {isAnnual ? 'Annually' : 'Monthly'}{isAnnual && <span className="text-amber-400 font-bold ml-2">20% annual discount applied</span>}</p>
-                        <p className="text-3xl font-black text-amber-400">₦{total.toLocaleString()}</p>
+                    <div className="border-t border-white/10 pt-4 flex justify-between items-end gap-4">
+                        <p className="text-sm text-zinc-400">Priced by quotation — your modules, seat count and billing interval are scoped with sales.</p>
+                        <p className="text-3xl font-black text-amber-400">Custom</p>
                     </div>
                 </div>
             </div>
@@ -415,9 +413,14 @@ const BillingCalculator: React.FC<{
                     </div>
                 )}
 
-                {/* Seat Threshold Logic — when exceeding tier limit, show upgrade/buy buttons */}
+                {/* Seat Threshold Logic — when at the tier's seat limit, offer the upgrade */}
                 {maxUsers !== null && (totalActualUsers + simulationCount) >= maxUsers && currentPlan !== ('Enterprise' as any) && (
                     <div className="flex gap-2 pt-2">
+                        {/* C-A (doc 05, 2026-12-18): a second button used to
+                            read "+ Buy Extra Seat (₦4,000)" beside this one, but
+                            there is no seat product — it opened the same
+                            upgrade flow. An unbilled price on a button is not a
+                            price; removed. */}
                         <button
                             onClick={() => onUpgrade?.(undefined as any)}
                             className="flex-1 px-3 py-2 bg-gradient-to-r from-primary-600 to-primary-500 text-white text-xs font-bold rounded-lg hover:from-primary-700 hover:to-primary-600 transition-all shadow-md flex items-center justify-center gap-1.5"
@@ -425,19 +428,6 @@ const BillingCalculator: React.FC<{
                             <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.928 6.327L20 8.18l-5 4.876L16.18 20 10 16.586 3.82 20 5 13.056 0 8.18l7.072-.853L10 1z" /></svg>
                             Upgrade Plan
                         </button>
-                        {/* Seat-purchase upsell only on PAID tiers — on the
-                            free tier (Vega Core, ₦0) "+ Buy Extra Seat (₦4,000)"
-                            read like a price on a free plan and clicked into
-                            the same upgrade flow anyway (both buttons called
-                            onUpgrade). Free users see the upgrade CTA only. */}
-                        {(currentTierDef?.monthlyPrice !== 0 || currentTierDef?.annualPrice !== 0) && (
-                            <button
-                                onClick={() => onUpgrade?.(undefined as any)}
-                                className="px-3 py-2 border-2 border-primary-300 dark:border-primary-700 text-primary-600 dark:text-primary-400 text-xs font-bold rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all flex items-center gap-1.5"
-                            >
-                                + Buy Extra Seat (<NairaSymbol />4,000)
-                            </button>
-                        )}
                     </div>
                 )}
 
@@ -454,15 +444,10 @@ const BillingCalculator: React.FC<{
     );
 };
 
-// --- ENTERPRISE UPGRADE SECTION ---
+// --- ENTERPRISE ICONS (the Projected Billing breakdown labels the firm's modules) ---
 // SVG icon components — glassmorphic, no emojis
-const GlassIcon: React.FC<{ children: React.ReactNode; selected: boolean }> = ({ children, selected }) => (
-    <div className={`w-9 h-9 rounded-lg flex items-center justify-center mb-2 border transition-all ${selected ? 'bg-amber-400/15 border-amber-400/40' : 'bg-white/5 border-white/10'}`}
-        style={{ backdropFilter: 'blur(8px)' }}>
-        {children}
-    </div>
-);
-
+// (C-A, 2026-12-18: the dead Enterprise configurator and its GlassIcon were
+// removed — the component was defined here but never rendered anywhere.)
 const ModalityIcons: Record<string, React.ReactNode> = {
     [FirmSpecialty.Maritime]: (
         <svg viewBox="0 0 24 24" className="w-5 h-5 text-amber-500 drop-shadow" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -507,101 +492,6 @@ const ModalityIcons: Record<string, React.ReactNode> = {
     ),
 };
 
-const EnterpriseSection: React.FC<{
-    currentPlan: SubscriptionPlan;
-    isAnnual: boolean;
-    firmDetails: FirmDetails;
-    selectedModalities: FirmSpecialty[];
-    onToggleModality: (s: FirmSpecialty) => void;
-    onActivate: () => void;
-}> = ({ currentPlan, isAnnual, selectedModalities, onToggleModality, onActivate }) => {
-    const isEnterprise = currentPlan === SubscriptionPlan.Enterprise;
-    const baseRate = isAnnual ? 120000 : 150000;
-    const modalityTotal = selectedModalities.reduce((sum, s) => {
-        const m = ENTERPRISE_MODALITIES.find(m => m.specialty === s);
-        return sum + (m ? (isAnnual ? Math.round(m.price * 0.8) : m.price) : 0);
-    }, 0);
-    const totalMonthly = baseRate + modalityTotal;
-
-    return (
-        <div className="relative rounded-2xl overflow-hidden mt-6 border border-amber-400/10">
-            <div className="absolute inset-0 bg-gradient-to-br from-[#0d0d0f] via-[#141418] to-[#0a0a0c]" />
-            <div className="absolute inset-0" style={{ backgroundImage: 'radial-gradient(ellipse at 10% 50%, rgba(212,168,84,0.07) 0%, transparent 50%)' }} />
-            <div className="absolute top-0 inset-x-0 h-[1px] bg-gradient-to-r from-transparent via-amber-400/50 to-transparent" />
-            <div className="relative p-5">
-                {/* Header */}
-                <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-400 to-yellow-600 flex items-center justify-center shadow-md">
-                            <svg viewBox="0 0 24 24" className="w-4 h-4 text-black" fill="currentColor"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/></svg>
-                        </div>
-                        <div>
-                            <p className="text-3xs font-black text-amber-400/60 uppercase tracking-wide-label">PracticePro</p>
-                            <h3 className="text-lg font-black text-white leading-tight">Enterprise</h3>
-                        </div>
-                    </div>
-                    <div className="text-right">
-                        <p className="text-2xl font-black text-amber-400">&#x20A6;{totalMonthly.toLocaleString()}<span className="text-zinc-500 text-xs font-normal">/mo</span></p>
-                        <p className="text-2xs text-zinc-500">{isAnnual ? 'Annual (20% off)' : 'Monthly'}{selectedModalities.length > 0 ? ` · ${selectedModalities.length} module${selectedModalities.length > 1 ? 's' : ''}` : ' · Base'}</p>
-                    </div>
-                </div>
-                {/* Included */}
-                <div className="flex flex-wrap gap-1.5 mb-4">
-                    {['Unlimited users', 'Custom Storage', 'Audit Logs', 'SLA Guarantee', 'Account manager'].map(f => (
-                        <span key={f} className="text-2xs font-semibold text-zinc-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full">{f}</span>
-                    ))}
-                </div>
-                {/* Modules */}
-                <p className="text-3xs font-black text-amber-400/50 uppercase tracking-wide-label mb-2">Add Practice Modules</p>
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 mb-4">
-                    {ENTERPRISE_MODALITIES.map(mod => {
-                        const isSelected = selectedModalities.includes(mod.specialty);
-                        const displayPrice = isAnnual ? Math.round(mod.price * 0.8) : mod.price;
-                        return (
-                            <button
-                                key={mod.specialty}
-                                onClick={() => onToggleModality(mod.specialty)}
-                                className={`relative text-left p-3 rounded-lg border transition-all duration-150 ${isSelected ? 'border-amber-400/40 bg-amber-400/5' : 'border-white/5 bg-white/[0.02] hover:border-white/10'}`}
-                            >
-                                {isSelected && (
-                                    <div className="absolute top-2 right-2 w-3.5 h-3.5 rounded-full bg-amber-400 flex items-center justify-center">
-                                        <svg viewBox="0 0 12 12" className="w-2 h-2" fill="none" stroke="black" strokeWidth="2"><polyline points="2,6 5,9 10,3"/></svg>
-                                    </div>
-                                )}
-                                <GlassIcon selected={isSelected}>{ModalityIcons[mod.specialty]}</GlassIcon>
-                                <p className={`font-bold text-xs mb-1 ${isSelected ? 'text-amber-300' : 'text-zinc-200'}`}>{mod.label}</p>
-                                <p className="text-2xs text-zinc-500 leading-relaxed mb-1.5">{mod.description}</p>
-                                <p className={`text-2xs font-black ${isSelected ? 'text-amber-400' : 'text-zinc-500'}`}>+&#x20A6;{displayPrice.toLocaleString()}/mo</p>
-                            </button>
-                        );
-                    })}
-                </div>
-                {/* CTA */}
-                {isEnterprise ? (
-                    <div className="flex items-center gap-2 p-3 rounded-lg bg-amber-400/5 border border-amber-400/20">
-                        <svg viewBox="0 0 24 24" className="w-4 h-4 text-amber-400 flex-shrink-0" fill="currentColor"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/></svg>
-                        <div>
-                            <p className="font-black text-white text-xs">You are on the Enterprise Plan</p>
-                            <p className="text-zinc-500 text-2xs">Contact your account manager to adjust modules or billing.</p>
-                        </div>
-                    </div>
-                ) : (
-                    <button
-                        onClick={onActivate}
-                        className="w-full py-3 rounded-lg bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-black font-black text-xs uppercase tracking-label shadow-lg hover:opacity-95 hover:scale-[1.005] active:scale-[0.99] transition-all duration-150"
-                    >
-                        {selectedModalities.length > 0
-                            ? `Activate Enterprise with ${selectedModalities.length} Module${selectedModalities.length > 1 ? 's' : ''}`
-                            : 'Select Modules Above to Activate Enterprise'}
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-};
-
-
-
 const SubscriptionSettings: React.FC<SubscriptionSettingsProps> = ({ firmDetails, onUpdateFirmDetails }) => {
     const { addToast, openModal, closeModal } = useUI();
     const { coreState, isDataLoaded } = useCoreState();
@@ -609,11 +499,10 @@ const SubscriptionSettings: React.FC<SubscriptionSettingsProps> = ({ firmDetails
     const [isAnnual, setIsAnnual] = useState(true);
     const [viewAsMonthlyCost, setViewAsMonthlyCost] = useState(true);
     const [simulationCount, setSimulationCount] = useState(0);
-    const [selectedModalities, setSelectedModalities] = useState<FirmSpecialty[]>(firmDetails.firmSpecialties || []);
-
-    const handleToggleModality = (s: FirmSpecialty) => {
-        setSelectedModalities(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
-    };
+    // The firm's Enterprise practice modules (labels for the Projected
+    // Billing breakdown). Read-only: the configurator that toggled them was
+    // dead code and is gone (C-A, 2026-12-18).
+    const selectedModalities = firmDetails.firmSpecialties || [];
 
     const processUpgrade = (newPlan: SubscriptionPlan, price: number) => {
         const currentLevel = getPlanLevel(firmDetails.subscriptionPlan);
@@ -714,42 +603,6 @@ const SubscriptionSettings: React.FC<SubscriptionSettingsProps> = ({ firmDetails
                     }
                 });
                 closeModal();
-            }
-        });
-    };
-
-    const handleActivateEnterprise = () => {
-        if (selectedModalities.length === 0) {
-            addToast('Please select at least one Practice Modality to activate Enterprise.', { type: 'error' });
-            return;
-        }
-        // CRO AUDIT FIX (Track A — A1): Enterprise is a paid tier. Cannot be
-        // self-activated without payment. Route through the same pending flow.
-        openModal('deleteConfirmation', null, {
-            title: 'Activate Enterprise Plan',
-            message: `You are requesting Enterprise access with ${selectedModalities.length} practice modalit${selectedModalities.length > 1 ? 'ies' : 'y'}: ${selectedModalities.join(', ')}.\n\nEnterprise requires a setup fee and annual billing. Click continue to see bank-transfer details. Your workspace will be activated once payment is verified.`,
-            confirmText: 'Continue to Payment',
-            confirmButtonClass: 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black hover:opacity-90',
-            onConfirm: () => {
-                closeModal();
-                // Open the payment modal with Enterprise pricing
-                const enterprisePrice = (getTiersForProduct(resolveProductMode(firmDetails.product)) as any)?.Enterprise?.annualPrice || 5000000;
-                openModal('paymentGateway', null, {
-                    amount: enterprisePrice,
-                    title: 'Activate Enterprise',
-                    description: `Annual subscription — ${firmDetails.name}`,
-                    forcePracticeProAccount: true,
-                    subscriptionContext: {
-                        requestedPlan: SubscriptionPlan.Enterprise,
-                        billingInterval: 'annual',
-                        firmId: firmDetails.id,
-                    },
-                    onConfirm: () => {
-                        logActivity('Requested Enterprise activation (bank transfer)', 'User',
-                            coreState.users.find(u => u.role === 'Admin')?.id);
-                        addToast('Enterprise activation request logged. Our team will contact you within 24 hours.', { type: 'success' });
-                    }
-                });
             }
         });
     };
@@ -945,7 +798,7 @@ const SubscriptionSettings: React.FC<SubscriptionSettingsProps> = ({ firmDetails
                 viewAsMonthlyCost={viewAsMonthlyCost}
                 simulationCount={simulationCount}
                 setSimulationCount={setSimulationCount}
-                selectedModalities={selectedModalities.length > 0 ? selectedModalities : (firmDetails.firmSpecialties || [])}
+                selectedModalities={firmDetails.firmSpecialties || []}
                 // CRO AUDIT: pass toggle controls into the calculator so they sit
                 // in the "estimated monthly cost" area, not at the top of the page.
                 showBillingToggle={!isAnnualOnlyProduct}

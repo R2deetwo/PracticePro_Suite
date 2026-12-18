@@ -81,3 +81,31 @@ export function featureRedirectMessage(
   const current = productDisplayName(currentProduct);
   return `This area is part of ${missing}. Your ${current} workspace doesn't include it — taking you to your dashboard.`;
 }
+
+/**
+ * S2 confirmed-defect round (doc 04 §3.1) — the ALOA-X DOUBLE gate as pure
+ * logic. The Sidebar has always shown /indexer only when the trial-aware plan
+ * is Enterprise or Komplete (the same `features.currentPlan` the nav reads)
+ * AND the device carries the in-Settings opt-in (`aloax_sidebar_enabled`).
+ * The ROUTE had no guard at all, so any signed-in staff member who typed or
+ * carried the URL rendered the indexer. Same rule, written once.
+ */
+export function canOpenAloaX(input: {
+  currentPlan: string | null | undefined;
+  optInEnabled: boolean | null | undefined;
+}): boolean {
+  const highTier = input.currentPlan === 'Enterprise' || input.currentPlan === 'Komplete';
+  return highTier && input.optInEnabled === true;
+}
+
+/** One-line reason for a blocked /indexer visit (the redirect toast). */
+export function aloaXAccessMessage(input: {
+  currentPlan: string | null | undefined;
+  optInEnabled: boolean | null | undefined;
+}): string {
+  const highTier = input.currentPlan === 'Enterprise' || input.currentPlan === 'Komplete';
+  if (!highTier) {
+    return 'ALOA-X document indexing is included with the Enterprise and Komplete plans — taking you to your dashboard.';
+  }
+  return 'ALOA-X is switched off on this device. Turn it on in Settings → Legal Intelligence — taking you to your dashboard.';
+}

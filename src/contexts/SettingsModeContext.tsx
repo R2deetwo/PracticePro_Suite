@@ -1,14 +1,29 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { Button } from '../components/ui';
+import { useAuth } from './AuthContext';
 
 export type SettingsMode = 'simple' | 'advanced';
 
-const STORAGE_KEY = 'practicepro_settings_mode';
+/** The pre-D12 device-global key. Kept ONLY as a one-time migration seed —
+ * never written again, never deleted. */
+const LEGACY_STORAGE_KEY = 'practicepro_settings_mode';
 
-function readInitialMode(): SettingsMode {
+/** D12 (doc 04 §13, S2): settings mode is a PERSONAL preference. The live
+ * store is keyed by the signed-in user, so two accounts on one device no
+ * longer share one Simple/Advanced choice. (The old store was device-global;
+ * the per-user hook that documented this contract had zero importers.) */
+const storageKeyFor = (userId?: string | null): string | null =>
+  userId ? `${LEGACY_STORAGE_KEY}_${userId}` : null;
+
+function readInitialMode(userId?: string | null): SettingsMode {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const perUserKey = storageKeyFor(userId);
+    const raw = perUserKey ? localStorage.getItem(perUserKey) : null;
     if (raw === 'advanced' || raw === 'simple') return raw;
+    // Migration: the first read for a user on this device inherits whatever
+    // the old device-global store already held.
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy === 'advanced' || legacy === 'simple') return legacy;
   } catch {
     // ignore storage errors
   }
@@ -28,16 +43,27 @@ const SettingsModeContext = createContext<SettingsModeContextValue>({
 });
 
 export const SettingsModeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [mode, setModeState] = useState<SettingsMode>(readInitialMode);
+  const { currentUser } = useAuth();
+  const userId = currentUser?.id ?? null;
+  const [mode, setModeState] = useState<SettingsMode>(() => readInitialMode(userId));
+
+  // Follow the signed-in user (account switch on one device).
+  useEffect(() => {
+    setModeState(readInitialMode(userId));
+    // readInitialMode reads only userId + storage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   const setMode = useCallback((next: SettingsMode) => {
     setModeState(next);
     try {
-      localStorage.setItem(STORAGE_KEY, next);
+      // With no signed-in user (not expected inside Settings) the legacy
+      // device key is used so the choice still persists for this device.
+      localStorage.setItem(storageKeyFor(userId) ?? LEGACY_STORAGE_KEY, next);
     } catch {
       // ignore storage errors
     }
-  }, []);
+  }, [userId]);
 
   return (
     <SettingsModeContext.Provider value={{ mode, isAdvanced: mode === 'advanced', setMode }}>

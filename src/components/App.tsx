@@ -144,6 +144,8 @@ import ContextMenu from './ContextMenu';
 import { SplitMasterDetail } from './layout/SplitMasterDetail';
 import ErrorBoundary from './ErrorBoundary';
 import { FeatureGuard } from './FeatureGuard';
+// S2: the route half of the ALOA-X double gate (plan + device opt-in).
+import { AloaXRouteGate } from './AloaXRouteGate';
 import {
     DashboardSkeleton,
     TasksSkeleton,
@@ -319,11 +321,11 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         hasPropertyFeatures,
         canViewBilling: workspacePermissions.canViewBilling,
         canViewArchive: workspacePermissions.canViewArchive,
-        canUseAdvancedBilling: workspaceFeatures.canUseAdvancedBilling,
+        canUseFinancials: workspaceFeatures.canUseFinancials,
         canUseReportGenerator: workspaceFeatures.canUseReportGenerator,
         isHighTier: workspaceFeatures.currentPlan === 'Enterprise' || workspaceFeatures.currentPlan === 'Komplete',
         showAloaX: aloaXEnabled,
-    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseAdvancedBilling, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
+    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseFinancials, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
 
     // MODERN WORKSPACE Round 3: resolve record titles for the tab strip.
     // Lookups are best-effort — an unloaded/deleted record falls back to the
@@ -841,7 +843,10 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             // MODULE 2's statutory tab still gates itself inside the view.
             case 'analyzer': return <ViewWrapper><FeatureGuard requiredProduct="legal"><React.Suspense fallback={<GenericSkeleton />}><ResearchView initialTab="contract_analyzer" /></React.Suspense></FeatureGuard></ViewWrapper>;
             case 'research': return <ViewWrapper><FeatureGuard requiredProduct="legal"><React.Suspense fallback={<GenericSkeleton />}><ResearchView /></React.Suspense></FeatureGuard></ViewWrapper>;
-            case 'indexer': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><AloaXView /></React.Suspense></ViewWrapper>;
+            // S2 (doc 04 §3.1): /indexer now carries the nav's double gate at
+            // the route — Enterprise/Komplete plan (trial-aware) + the device
+            // opt-in. Blocked visits redirect home with one toast (never a wall).
+            case 'indexer': return <ViewWrapper><AloaXRouteGate><React.Suspense fallback={<GenericSkeleton />}><AloaXView /></React.Suspense></AloaXRouteGate></ViewWrapper>;
             case 'compliance': return <ViewWrapper><FeatureGuard requiredProduct="legal"><React.Suspense fallback={<GenericSkeleton />}><ComplianceView /></React.Suspense></FeatureGuard></ViewWrapper>; // Reachable via Settings → Compliance (nav item) + /compliance
             case 'invoiceDetail': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><InvoiceDetailView /></React.Suspense></ViewWrapper>;
             case 'receiptDetail': return <ViewWrapper><React.Suspense fallback={<GenericSkeleton />}><ReceiptDetailView /></React.Suspense></ViewWrapper>;

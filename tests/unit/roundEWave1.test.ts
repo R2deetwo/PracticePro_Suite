@@ -826,6 +826,6 @@ describe('E1 — source contracts', () => {
     const mod = read('convex/tenancyLifecycle.ts');
     expect(mod).toContain('requireStaffCaller');
     expect(mod).toContain('are read-only here'); // documented invariant
-    expect((mod.match(/requireStaffCaller\(/g) || []).length).toBe(13); // 13 public functions (8 E1 + the 2 Wave E2 reads + the Wave E3 property financial summary + the Wave E4 bulk mutation + the Round F Wave F1 resident bill — see roundEWave2/3/4.test.ts)
+    expect((mod.match(/requireStaffCaller\(/g) || []).length).toBe(14); // 14 public functions (8 E1 + the 2 Wave E2 reads + the Wave E3 property financial summary + the Wave E4 bulk mutation + the Round F Wave F1 resident bill + the 2026-12-18 firm-level backfill — see roundEWave2/3/4.test.ts and roundEBackfill.test.ts)
   });
 });

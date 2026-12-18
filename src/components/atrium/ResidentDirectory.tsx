@@ -34,6 +34,9 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { Badge, EmptyState, Input, Select, Button, Pagination } from '../ui';
 import { ResidentProfilePanel } from '../details/ResidentProfilePanel';
 import { formatNaira } from '../../utils/formatting';
+// Owner round 2026-12-18: the "who needs me next?" brain — named flags,
+// deterministic score, display chips (pure module, unit-tested).
+import { attentionChips, attentionFlags, attentionScore, hasAttention } from '../../utils/residentAttention';
 // E4 (§5): sort + pagination through the shared pure list brain.
 import { applyListControls, SortDirection } from '../../utils/listControls';
 import { Users, Wallet, Wrench, ChevronDown, ChevronRight, Search, ArrowDownUp } from 'lucide-react';
@@ -55,18 +58,24 @@ type DirectoryEntry = {
         rentAmount: number; paymentFrequency: string | null;
     } | null;
     totals: { tenancies: number; maintenanceCount: number };
+    openMaintenance: { count: number; oldestDays: number | null } | null;
     outstanding: { amount: number; charges: number; unpaid: number; partial: number; paid: number; defaulters: number } | null;
 };
 
-// E4 (§5): the roster columns a manager actually orders residents by.
+// E4 (§5): the roster columns a manager actually orders residents by —
+// plus the owner's 2026-12-18 "breeze through residents on the fly"
+// attention order (deterministic score: expired lease > defaulter >
+// balance > aged ticket > open ticket > ending soon > missing dates).
 const RESIDENT_SORTERS: Record<string, (r: DirectoryEntry) => unknown> = {
     name: (r) => r.name,
+    attention: (r) => attentionScore(r),
     leaseStart: (r) => r.currentTenancy?.startDate ?? null,
     leaseEnd: (r) => r.currentTenancy?.endDate ?? null,
     balance: (r) => r.outstanding?.amount ?? 0,
-    maintenance: (r) => r.totals?.maintenanceCount ?? 0,
+    maintenance: (r) => r.openMaintenance?.count ?? 0,
 };
 const RESIDENT_SORT_OPTIONS = [
+    { value: 'attention', label: 'Sort: Needs attention' },
     { value: 'name', label: 'Sort: Name' },
     { value: 'leaseStart', label: 'Sort: Lease start' },
     { value: 'leaseEnd', label: 'Sort: Lease end' },
@@ -93,6 +102,29 @@ export const ResidentDirectory: React.FC = () => {
     const authArgs = currentUser?.email && bearerToken
         ? { sessionToken: bearerToken, userEmail: currentUser.email }
         : null;
+    // Owner round 2026-12-18: the ONE-CLICK bridge — register every sitting
+    // resident still living only on unit records onto the tenancy ledger
+    // (firm-wide, idempotent). The roster lights up without re-entry.
+    const backfillMutation = useMutation(api.tenancyLifecycle.backfillTenanciesFromUnits);
+    const [importing, setImporting] = useState(false);
+    const [importSummary, setImportSummary] = useState<string | null>(null);
+
+    const handleBackfillImport = async () => {
+        if (!authArgs) { addToast('Sign in to import residents.', { type: 'error' }); return; }
+        setImporting(true);
+        try {
+            const res: any = await backfillMutation({ ...authArgs, firmId });
+            const summary = res
+                ? `Recorded ${res.recorded ?? 0} sitting tenanc${(res.recorded ?? 0) === 1 ? 'y' : 'ies'} from unit records · ${res.alreadyRecorded ?? 0} already recorded · ${res.vacant ?? 0} vacant unit${(res.vacant ?? 0) === 1 ? '' : 's'} skipped.`
+                : 'Import finished.';
+            setImportSummary(summary);
+            addToast(summary, { type: (res?.recorded ?? 0) > 0 ? 'success' : 'info', duration: 8000 });
+        } catch (e: any) {
+            addToast(e?.message || 'Could not import sitting residents.', { type: 'error' });
+        } finally {
+            setImporting(false);
+        }
+    };
 
     const handleResidentWhatsAppOptIn = async (r: DirectoryEntry) => {
         if (!authArgs) { addToast('Sign in to opt this resident in.', { type: 'error' }); return; }
@@ -116,7 +148,7 @@ export const ResidentDirectory: React.FC = () => {
 
     const firmId = coreState.firmDetails?.id || (currentUser as any)?.firmId || '';
 
-    const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'past'>('all');
+    const [statusFilter, setStatusFilter] = useState<'all' | 'attention' | 'active' | 'past'>('all');
     const [search, setSearch] = useState('');
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     // E4 (§5): sort + pagination state — the page resets whenever the
@@ -135,6 +167,7 @@ export const ResidentDirectory: React.FC = () => {
 
     const filtered = useMemo(() => {
         let rows = residents;
+        if (statusFilter === 'attention') rows = rows.filter((r) => hasAttention(attentionFlags(r)));
         if (statusFilter === 'active') rows = rows.filter((r) => r.active);
         if (statusFilter === 'past') rows = rows.filter((r) => !r.active);
         const q = search.trim().toLowerCase();
@@ -189,7 +222,7 @@ export const ResidentDirectory: React.FC = () => {
                 <div className="bg-white dark:bg-zinc-800 rounded-lg p-3 border border-slate-200 dark:border-zinc-700">
                     <p className="text-2xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1"><Wrench className="w-3 h-3" /> Open maintenance</p>
                     <p className="text-2xl font-black text-amber-600 dark:text-amber-400">
-                        {residents.reduce((s, r) => s + (r.totals?.maintenanceCount ?? 0), 0)}
+                        {residents.reduce((s, r) => s + (r.openMaintenance?.count ?? 0), 0)}
                     </p>
                 </div>
             </div>
@@ -200,9 +233,10 @@ export const ResidentDirectory: React.FC = () => {
                     <Select
                         label="Status"
                         value={statusFilter}
-                        onChange={(e) => { setStatusFilter(e.target.value as 'all' | 'active' | 'past'); setPage(1); }}
+                        onChange={(e) => { setStatusFilter(e.target.value as 'all' | 'attention' | 'active' | 'past'); setPage(1); }}
                         options={[
                             { value: 'all', label: 'All residents' },
+                            { value: 'attention', label: 'Needs attention' },
                             { value: 'active', label: 'Active leases' },
                             { value: 'past', label: 'Past residents' },
                         ]}
@@ -221,7 +255,13 @@ export const ResidentDirectory: React.FC = () => {
                     <Select
                         label="Sort"
                         value={sortKey}
-                        onChange={(e) => { setSortKey(e.target.value); setPage(1); }}
+                        onChange={(e) => {
+                            const k = e.target.value;
+                            setSortKey(k);
+                            // Attention reads most-urgent-first; text keys read A→Z.
+                            setSortDir(k === 'attention' ? 'desc' : 'asc');
+                            setPage(1);
+                        }}
                         options={RESIDENT_SORT_OPTIONS}
                     />
                 </div>
@@ -241,11 +281,29 @@ export const ResidentDirectory: React.FC = () => {
             {filtered.length === 0 ? (
                 <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 p-10 text-center">
                     {residents.length === 0 ? (
-                        <EmptyState
-                            title="No residents yet"
-                            description="Allocate a unit (a property's Units tab → Tenancy Lifecycle) or record a sitting tenancy — every resident the ledger knows about appears here with their full history."
-                            icon={<Users className="w-8 h-8" />}
-                        />
+                        <div className="space-y-4">
+                            <EmptyState
+                                title="No residents yet"
+                                description="Every resident the tenancy ledger knows about appears here with their full history."
+                                icon={<Users className="w-8 h-8" />}
+                            />
+                            {/* Owner round 2026-12-18: sitting residents of pre-ledger
+                                units live ONLY on the unit record — one click registers
+                                them all (idempotent; vacant units are skipped). */}
+                            <div className="flex flex-col items-center gap-2 pb-2">
+                                <Button
+                                    variant="primary"
+                                    disabled={importing}
+                                    onClick={() => void handleBackfillImport()}
+                                >
+                                    {importing ? 'Scanning unit records…' : 'Import sitting residents from unit records'}
+                                </Button>
+                                <p className="text-2xs text-slate-400 dark:text-zinc-500 max-w-md">
+                                    One click — every occupied unit with a resident on its record is registered on the tenancy ledger. Nothing is re-entered, nothing is duplicated.
+                                </p>
+                                {importSummary && <p className="text-2xs text-slate-500 dark:text-zinc-400 max-w-md">{importSummary}</p>}
+                            </div>
+                        </div>
                     ) : (
                         <p className="text-sm text-slate-400">No residents match the current filters.</p>
                     )}
@@ -280,6 +338,32 @@ export const ResidentDirectory: React.FC = () => {
                                                 {` · linked contact: ${r.contactId ? 'yes' : 'no'}`}
                                                 {r.hasPortalAccount ? ' · portal account' : ''}
                                             </p>
+                                            {/* Owner round 2026-12-18: action chips — what to do
+                                                next for THIS resident, colour-coded (red = act now:
+                                                expired lease / balance due / aged ticket; amber = act
+                                                soon: open ticket / renewal window / missing dates). */}
+                                            {(() => {
+                                                const chips = attentionChips(r);
+                                                if (chips.length === 0) return null;
+                                                return (
+                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                        {chips.map((c) => (
+                                                            <span
+                                                                key={c.key}
+                                                                className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
+                                                                    c.tone === 'danger'
+                                                                        ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                                                                        : c.tone === 'warning'
+                                                                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                                                                            : 'bg-slate-100 text-slate-600 dark:bg-zinc-700/60 dark:text-zinc-300'
+                                                                }`}
+                                                            >
+                                                                {c.label}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                );
+ })()}
                                             {/* ROUND 54 (WhatsApp pipeline): the resident record's
                                                 one-click WhatsApp opt-in / Start Chat. */}
                                             {r.phone ? (
@@ -353,10 +437,21 @@ export const ResidentDirectory: React.FC = () => {
             />
 
             {residents.length > 0 && (
-                <p className="text-2xs text-slate-400 dark:text-zinc-500 flex items-center gap-1">
-                    <Search className="w-3 h-3" />
-                    The roster is derived from the tenancy ledger — residents never linked to a contact row still appear. Lifecycle actions live on the property (Units tab → Tenancy Lifecycle).
-                </p>
+                <div className="space-y-1">
+                    <p className="text-2xs text-slate-400 dark:text-zinc-500 flex items-center gap-1">
+                        <Search className="w-3 h-3" />
+                        The roster is derived from the tenancy ledger — residents never linked to a contact row still appear. Lifecycle actions live on the property (Units tab → Tenancy Lifecycle).
+                    </p>
+                    <Button
+                        variant="bare"
+                        disabled={importing}
+                        onClick={() => void handleBackfillImport()}
+                        className="text-2xs font-bold text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50"
+                    >
+                        {importing ? 'Scanning unit records…' : 'Import sitting residents from unit records'}
+                    </Button>
+                    {importSummary && <p className="text-2xs text-slate-500 dark:text-zinc-400">{importSummary}</p>}
+                </div>
             )}
         </div>
     );

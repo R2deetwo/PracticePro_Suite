@@ -24,6 +24,8 @@ interface CategoriesSettingsProps {
     openModal: (modalType: ModalType, id?: string | null, context?: any) => void;
     onDeleteContactCategory: (categoryId: string) => void;
     onDeleteDocumentCategory: (categoryId: string) => void;
+    // S2 confirmed-defect fix: event types get their OWN delete handler.
+    onDeleteEventType: (eventTypeId: string) => void;
     activeTab: CategorySubTab | null;
 }
 
@@ -69,7 +71,7 @@ const DocumentCategoryList: React.FC<{ categories: DocumentCategory[], parentId:
 
 const CategoriesSettings: React.FC<CategoriesSettingsProps> = (props) => {
     const { closeModal } = useUI();
-    const { openModal, onDeleteContactCategory, onDeleteDocumentCategory, activeTab } = props;
+    const { openModal, onDeleteContactCategory, onDeleteDocumentCategory, onDeleteEventType, activeTab } = props;
     const [localActiveTab, setLocalActiveTab] = useState<CategorySubTab>('events');
 
     useEffect(() => {
@@ -87,7 +89,7 @@ const CategoriesSettings: React.FC<CategoriesSettingsProps> = (props) => {
                         <CategoryList
                             items={props.eventTypes}
                             onEdit={(id: string) => openModal('editEventType', id)}
-                            onDelete={(id: string) => openModal('deleteConfirmation', id, { onConfirm: () => { onDeleteContactCategory(id); closeModal(); } })} // Assuming a generic delete handler
+                            onDelete={(id: string) => openModal('deleteConfirmation', id, { onConfirm: () => { onDeleteEventType(id); closeModal(); } })}
                             renderItem={(item: CustomEventType) => (
                                 <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getEventTypeBadgeClass(item.color)}`}>{item.name}</span>
                             )}

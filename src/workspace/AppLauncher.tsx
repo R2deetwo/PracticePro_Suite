@@ -113,7 +113,13 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
   const filtered = useMemo(() => searchWorkspaceApps(apps, query).filter((app) => !app.hidden), [apps, query]);
   const pinned = filtered.filter((app) => pinnedIds.includes(app.id));
   const recent = filtered.filter((app) => recentIds.includes(app.id) && !pinnedIds.includes(app.id));
-  const rest = filtered.filter((app) => !pinnedIds.includes(app.id) && !recentIds.includes(app.id));
+  // Owner round 2026-12-18 ("can we just have some consistency?"): All
+  // applications is the COMPLETE visible set in sidebar order — an app that
+  // is also pinned or recent appears in those shortcut sections AND here,
+  // so nothing can ever look missing from the tray. Pinned/Recent stay as
+  // quick shortcuts above; no group headers are drawn inside the tray (the
+  // registry order IS the sidebar grouping).
+  const rest = filtered;
 
   if (!isOpen) return null;
 

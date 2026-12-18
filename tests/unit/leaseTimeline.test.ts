@@ -23,6 +23,7 @@ import {
     resolveCadence,
     summarizeTimeline,
     serviceChargeTimeline,
+    hasRecordedDemand,
     monthLabel,
     periodMonths,
     type CadenceResolution,
@@ -572,8 +573,17 @@ describe('serviceChargeTimeline — one call, whole picture', () => {
         expect(cadence.months).toBe(1);
         expect(periods.length).toBe(3);
         expect(periods.every(p => p.amount === 15000)).toBe(true);
-        expect(summary.state).toBe('overdue'); // nothing paid yet
-        expect(summary.overdueCount).toBe(2);
+        // Phase 3 (Atrium brief §9c, 2026-12 — missing ≠ overdue): this unit has
+        // NO scPeriods demand records, so its two closed windows are "no record"
+        // (`unrecorded`), never red overdue — only the current cycle is due.
+        // Before Phase 3 this pinned `state: 'overdue'` / `overdueCount: 2`.
+        expect(periods[0].status).toBe('unrecorded');
+        expect(periods[0].hasDemandRecord).toBe(false);
+        expect(summary.state).toBe('due');
+        expect(summary.overdueCount).toBe(0);
+        expect(summary.unrecordedCount).toBe(2);
+        expect(summary.dueCount).toBe(1);            // Mar — the current cycle
+        expect(summary.outstandingTotal).toBe(15000); // only the current cycle, not 3×
     });
 
     it('production shape: only an annual total exists → spread across 12 months', () => {
@@ -703,5 +713,207 @@ describe('buildAdvanceRows + advanceCoverageLabel — pay N cycles ahead', () =>
         const s = summarizeTimeline(periods, new Date('2026-06-15'));
         expect(s.state).toBe('clear'); // half a year covered in advance
         expect(s.outstandingTotal).toBe(0);
+    });
+});
+
+// ─── Phase 3 (Atrium brief §9c) — MISSING ≠ OVERDUE ─────────────────────────
+describe('Phase 3 (brief §9c) — missing ≠ overdue on the demand ledgers', () => {
+    // The SC/MV timelines are DEMAND ledgers: a period is only owed when a
+    // demand record exists (a stored scPeriods/mvPeriods row, or money matched
+    // against it). A past-window period with NO stored entry is "no record" —
+    // never a red overdue claim. Rent stays time-derived (a rent period past its
+    // window is contractually due with no separate demand record).
+    const scUnit = (extra: Record<string, any> = {}) => ({
+        rentalDetails: {
+            leaseStart: '2025-11-01',
+            rentFrequency: 'Annually',
+            serviceChargeFrequency: 'Monthly',
+            serviceChargeAmount: 10000,
+            ...extra,
+        },
+    });
+
+    it('past-window period with NO stored entry → `unrecorded` (neutral), never `overdue`', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+        });
+        // Nov, Dec, Jan, Feb windows closed — all "no record", none red.
+        expect(periods.map(p => p.status)).toEqual(['unrecorded', 'unrecorded', 'unrecorded', 'unrecorded', 'due']);
+        expect(periods.every(p => p.hasDemandRecord === false)).toBe(true);
+    });
+
+    it('inside its window with NO stored entry → amber `due` (unchanged — "new charge is due")', () => {
+        const periods = buildTimeline({
+            leaseStart: '2026-03-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+        });
+        expect(periods[0].status).toBe('due');
+        expect(periods[0].hasDemandRecord).toBe(false);
+    });
+
+    it('a past-window period WITH a stored demand entry that is unpaid KEEPS today\'s red `overdue`', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            stored: [{ index: 1, dueDate: '2025-11-01', status: 'outstanding', amount: 10000 }],
+        });
+        expect(periods[0].status).toBe('overdue');       // the demand record is what makes it red
+        expect(periods[0].hasDemandRecord).toBe(true);
+        expect(periods[1].status).toBe('unrecorded');    // neighbours with no record stay neutral
+    });
+
+    it('a stored demand entry INSIDE its window → amber `due`, hasDemandRecord true', () => {
+        const periods = buildTimeline({
+            leaseStart: '2026-02-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            stored: [{ index: 2, dueDate: '2026-03-01', status: 'outstanding', amount: 10000 }],
+        });
+        expect(periods[0].status).toBe('unrecorded'); // Feb closed, no record
+        expect(periods[1].status).toBe('due');        // Mar — recorded, inside window
+        expect(periods[1].hasDemandRecord).toBe(true);
+    });
+
+    it('the builder distinguishes "no scPeriods entry" from "entry with outstanding status" — same window, different colour', () => {
+        const noEntry = buildTimeline({
+            leaseStart: '2026-01-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+        })[0];
+        const withEntry = buildTimeline({
+            leaseStart: '2026-01-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            stored: [{ index: 1, dueDate: '2026-01-01', status: 'outstanding', amount: 10000 }],
+        })[0];
+        expect(noEntry.status).toBe('unrecorded');
+        expect(withEntry.status).toBe('overdue');
+    });
+
+    it('summarizeTimeline never counts an unrecorded period as owed — and reports how many there are', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-12-01', cadence: monthly(10000), now: new Date('2026-03-15'), requireDemandRecord: true,
+        });
+        const s = summarizeTimeline(periods, new Date('2026-03-15'));
+        expect(s.state).toBe('due');            // NOT overdue — nothing recorded was left unpaid
+        expect(s.overdueCount).toBe(0);
+        expect(s.dueCount).toBe(1);              // Mar, the current cycle
+        expect(s.outstandingTotal).toBe(10000);  // only Mar — not 4 × 10000
+        expect(s.unrecordedCount).toBe(3);       // Dec, Jan, Feb
+        expect(s.currentPeriod?.dueDate).toBe('2026-03-01');
+    });
+
+    it('all periods unrecorded with no current cycle (lease ended) → clear with nothing owed, not "overdue"', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-11-01', leaseEnd: '2026-01-15', cadence: monthly(10000),
+            now: new Date('2026-03-15'), requireDemandRecord: true,
+        });
+        expect(periods.every(p => p.status === 'unrecorded')).toBe(true);
+        const s = summarizeTimeline(periods, new Date('2026-03-15'));
+        expect(s.state).toBe('clear');
+        expect(s.overdueCount).toBe(0);
+        expect(s.outstandingTotal).toBe(0);
+        expect(s.unrecordedCount).toBe(periods.length);
+    });
+
+    it('mixed ledger: only the RECORDED unpaid demands count overdue; unrecorded periods are not owed', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            stored: [
+                { index: 1, dueDate: '2025-11-01', status: 'outstanding', amount: 10000 },
+                { index: 2, dueDate: '2025-12-01', status: 'paid', paidDate: '2025-12-03', amount: 10000 },
+                { index: 3, dueDate: '2026-01-01', status: 'outstanding', amount: 10000 },
+                // Feb (index 4) has NO entry → no record
+            ],
+        });
+        expect(periods.map(p => p.status)).toEqual(['overdue', 'paid', 'overdue', 'unrecorded', 'due']);
+        const s = summarizeTimeline(periods, NOW);
+        expect(s.state).toBe('overdue');
+        expect(s.overdueCount).toBe(2);            // Nov + Jan only — Feb's missing record is not arrears
+        expect(s.unrecordedCount).toBe(1);
+        expect(s.outstandingTotal).toBe(30000);    // 2 recorded + the current cycle, not 5 × 10000
+        expect(s.currentPeriod?.dueDate).toBe('2026-01-01'); // oldest recorded demand
+    });
+
+    it('RENT is unchanged — rent stays time-derived: a past-window unpaid rent period is still `overdue`', () => {
+        // No demand record is needed for rent: the lease itself makes it due.
+        const rent = buildRentTimeline({
+            leaseStart: '2025-11-01', rentFrequency: 'Monthly', rentAmount: 100000, now: NOW,
+        });
+        expect(rent[0].status).toBe('overdue');
+        expect(rent.slice(0, 4).every(p => p.status === 'overdue')).toBe(true);
+        expect(rent[4].status).toBe('due');
+        // and the summary still counts it red
+        expect(summarizeTimeline(rent, NOW).state).toBe('overdue');
+    });
+
+    it('the flag is OPT-IN: buildTimeline without requireDemandRecord keeps the time-derived red', () => {
+        const periods = buildTimeline({ leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW });
+        expect(periods[0].status).toBe('overdue');
+        expect(periods[0].hasDemandRecord).toBe(false);
+    });
+
+    it('partial payment stays partial — a stored partial row on a closed window is amber, never unrecorded or red', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            stored: [{ index: 1, dueDate: '2025-11-01', status: 'partial', paidAmount: 4000, paidDate: '2025-11-10', amount: 10000 }],
+        });
+        expect(periods[0].status).toBe('partial');
+        expect(periods[0].paidAmount).toBe(4000);
+        expect(periods[0].hasDemandRecord).toBe(true);
+        const s = summarizeTimeline(periods, NOW);
+        expect(s.partialCount).toBe(1);
+        expect(s.partialPaidTotal).toBe(4000);
+        expect(s.overdueCount).toBe(0);                 // a banked cycle never counts red
+        expect(s.outstandingTotal).toBe(6000 + 10000);  // Nov remainder + Mar (the current cycle); Dec–Feb have no record
+        expect(s.unrecordedCount).toBe(3);
+    });
+
+    it('a payment matched against a window IS a demand record (hasDemandRecord true), even on a demand ledger', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            payments: [{ amount: 10000, paidDate: '2025-11-20', status: 'paid' }],
+        });
+        expect(periods[0].status).toBe('paid');
+        expect(periods[0].hasDemandRecord).toBe(true);
+        expect(periods[1].hasDemandRecord).toBe(false);
+        expect(summarizeTimeline(periods, NOW).unrecordedCount).toBe(3);
+    });
+
+    it('hasRecordedDemand: false when every period is calendar-derived, true once a stored row or matched money exists', () => {
+        const noRecords = buildTimeline({ leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true });
+        expect(hasRecordedDemand(noRecords)).toBe(false);
+        expect(hasRecordedDemand([])).toBe(false);
+        expect(hasRecordedDemand(undefined)).toBe(false);
+        const withRecord = buildTimeline({
+            leaseStart: '2025-11-01', cadence: monthly(10000), now: NOW, requireDemandRecord: true,
+            stored: [{ index: 3, dueDate: '2026-01-01', status: 'paid', paidDate: '2026-01-05', amount: 10000 }],
+        });
+        expect(hasRecordedDemand(withRecord)).toBe(true);
+    });
+
+    it('serviceChargeTimeline is a demand ledger end-to-end (SC convenience call opts in)', () => {
+        const { periods, summary } = serviceChargeTimeline({ unit: scUnit(), now: NOW });
+        expect(periods[0].status).toBe('unrecorded');
+        expect(summary.overdueCount).toBe(0);
+        expect(summary.unrecordedCount).toBe(4);
+        // …and a stored demand entry is what turns the same unit red
+        const recorded = serviceChargeTimeline({
+            unit: scUnit({ scPeriods: [{ index: 1, dueDate: '2025-11-01', status: 'outstanding', amount: 10000 }] }),
+            now: NOW,
+        });
+        expect(recorded.periods[0].status).toBe('overdue');
+        expect(recorded.summary.state).toBe('overdue');
+        expect(recorded.summary.overdueCount).toBe(1);
+        expect(recorded.summary.unrecordedCount).toBe(3);
+        expect(recorded.summary.outstandingTotal).toBe(20000); // Nov + Mar only
+    });
+
+    it('the late-payment report stays true on demand ledgers: three late marks are settled, the rest is no record', () => {
+        const periods = buildTimeline({
+            leaseStart: '2025-12-01', cadence: monthly(10000), now: new Date('2026-02-28'), requireDemandRecord: true,
+            stored: [
+                { index: 1, dueDate: '2025-12-01', status: 'late', paidDate: '2025-12-20', paidOnTime: false },
+                { index: 2, dueDate: '2026-01-01', status: 'late', paidDate: '2026-01-18', paidOnTime: false },
+                { index: 3, dueDate: '2026-02-01', status: 'late', paidDate: '2026-02-25', paidOnTime: false },
+            ],
+        });
+        const s = summarizeTimeline(periods, new Date('2026-02-28'));
+        expect(s.state).toBe('clear');
+        expect(s.overdueCount).toBe(0);
+        expect(s.outstandingTotal).toBe(0);
+        expect(s.unrecordedCount).toBe(0);
     });
 });

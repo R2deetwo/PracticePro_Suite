@@ -112,6 +112,14 @@ export interface Entitlements {
     canUseTenantPortal: boolean;
     canUseCourtIntelligence: boolean;
     canUseAdvancedBilling: boolean;
+    /** The Financials money hub (invoices, payments, receipts, reports).
+     *  C-A (doc 05 §4 "VEGA", 2026-12-18): a PAYING Growth firm must not be
+     *  locked out of its own money hub — Vega-only firms on Growth and above
+     *  open Financials; Core (Free) stays locked, which is what its card now
+     *  says. Property-capable firms (Atrium, Komplete) treat Financials as
+     *  their operational revenue hub and never lock. `canUseAdvancedBilling`
+     *  keeps its meaning: the Pro-and-above advanced billing surface. */
+    canUseFinancials: boolean;
     canUseReportGenerator: boolean;
     canUseRetainerAutoBilling: boolean;
     canUseResearchStudio: boolean;
@@ -213,6 +221,7 @@ export function computeEntitlements(input: EntitlementInput): Entitlements {
         canUseTenantPortal: isGrowthOrAbove && isPropertyFirm,
         canUseCourtIntelligence: isGrowthOrAbove && isLegalFirm,
         canUseAdvancedBilling: isProOrAbove,
+        canUseFinancials: isPropertyFirm || isGrowthOrAbove,
         canUseReportGenerator: isGrowthOrAbove,
         canUseRetainerAutoBilling: isLegalFirm && isGrowthOrAbove,
         canUseResearchStudio: isLegalFirm && isGrowthOrAbove,

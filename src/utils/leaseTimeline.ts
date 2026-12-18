@@ -27,6 +27,19 @@
  *      A `due` chip appears every month until settled — "new service charge
  *      is due" is finally something the UI says out loud.
  *
+ * MISSING ≠ OVERDUE (Atrium brief Phase 3, §9c):
+ *   The rule above is the RENT rule — a rent period past its window is
+ *   contractually due with no separate demand record, so rent stays
+ *   time-derived. The SERVICE-CHARGE and MINIMUM-VEND timelines are DEMAND
+ *   ledgers: a period is only owed when a demand record exists (a stored
+ *   scPeriods/mvPeriods row, or money matched against it). Timelines built
+ *   with `requireDemandRecord: true` therefore distinguish
+ *     • stored entry, unpaid, window closed  → `overdue`   (red — a demand past due)
+ *     • NO stored entry, window closed       → `unrecorded` (neutral "no record" — never red)
+ *     • NO stored entry, inside its window   → `due`        (amber, same as before)
+ *   `summarizeTimeline` never counts `unrecorded` periods as owed; it reports
+ *   them through `unrecordedCount` so every chip can say "no record".
+ *
  * CADENCE RESOLUTION (the 12× trap):
  *   - explicit `serviceChargeFrequency` → its cadence; per-period amount =
  *     the resolved total (amount-first chain) for non-monthly cycles.
@@ -74,7 +87,13 @@ export type PeriodStatus =
     | 'partial'       // part-paid: 0 < paidAmount < amount — the remainder stays owed
     | 'due'           // unpaid, inside its own billing window (amber)
     | 'overdue'       // unpaid, window closed past grace (red)
-    | 'outstanding';  // legacy stored value — normalized at build time
+    | 'outstanding'   // legacy stored value — normalized at build time
+    // Phase 3 (brief §9c, missing ≠ overdue): window closed but NO demand
+    // record exists for the period — a missing record, never a red overdue
+    // claim. Only `requireDemandRecord` timelines (SC/MV) derive it; rent
+    // stays time-derived (a rent period past its window is contractually due
+    // with no separate demand record).
+    | 'unrecorded';
 
 /** One billing period with its window + derived payment state. */
 export interface TimelinePeriod {
@@ -88,6 +107,10 @@ export interface TimelinePeriod {
     paidOnTime?: boolean;     // settled within its window
     isAdvance?: boolean;      // pre-paid future cycle
     receiptNumber?: string;   // preserved from stored overrides
+    /** Phase 3 (brief §9c): true when a stored demand entry (scPeriods/mvPeriods
+     *  row) or a matched payment backs this period; absent/false = calendar-
+     *  derived only — "no record". Read-only derivation, never persisted. */
+    hasDemandRecord?: boolean;
 }
 
 /** Payment-shaped record — rentPaymentHistory rows satisfy this today. */
@@ -117,6 +140,9 @@ export interface TimelineSummary {
     nextDueDate: string | null;
     /** Month label of the last settled period — "thru Aug 2026". */
     settledThrough: string | null;
+    /** Phase 3 (brief §9c): periods past their window with NO demand record.
+     *  Missing information — never counted in due/overdue/outstanding totals. */
+    unrecordedCount: number;
 }
 
 // ─── Cadence resolution ─────────────────────────────────────────────────────
@@ -194,6 +220,10 @@ export function buildTimeline(args: {
     now?: Date;
     graceDays?: number;
     maxPeriods?: number;
+    /** Phase 3 (brief §9c): DEMAND-ledger timelines (SC/MV) set this so a
+     *  past-window period with NO stored entry derives `unrecorded` (never
+     *  red). Rent leaves it off — rent past its window is contractually due. */
+    requireDemandRecord?: boolean;
 }): TimelinePeriod[] {
     const { cadence, stored, payments, now = new Date(), graceDays = DEFAULT_GRACE_DAYS } = args;
     if (!args.leaseStart) return [];
@@ -238,6 +268,9 @@ export function buildTimeline(args: {
         let paidDate: string | undefined;
         let receiptNumber: string | undefined;
         let isAdvance: boolean | undefined;
+        // Phase 3 (brief §9c): a stored row — whatever its state — is a
+        // demand record; so is money matched against the window.
+        let hasDemandRecord = false;
 
         if (override) {
             const os = String(override.status || '');
@@ -269,21 +302,28 @@ export function buildTimeline(args: {
                 // from time so stale stored rows don't freeze the strip red.
                 ({ status, paidOnTime } = deriveFromTime(nowMs, dueDate, windowEnd, graceDays));
             }
+            hasDemandRecord = true; // a stored row IS a demand record
         } else if (paidAmount >= amount * 0.999 && matched.lastPaidDate) {
             status = 'paid';
             paidDate = matched.lastPaidDate;
             paidOnTime = withinWindow(paidDate, windowEnd);
+            hasDemandRecord = true;
         } else if (paidAmount > 0) {
             // partial — a banked amount keeps the cycle part-settled; the
             // remainder is owed (counted amber, never invisible)
             status = 'partial';
+            hasDemandRecord = true;
         } else {
             ({ status, paidOnTime } = deriveFromTime(nowMs, dueDate, windowEnd, graceDays));
+            // Phase 3 (missing ≠ overdue): on demand-ledger timelines a closed
+            // window with NO stored entry is a missing record — never red. The
+            // current (in-window) cycle stays amber `due` exactly as before.
+            if (status === 'overdue' && args.requireDemandRecord) status = 'unrecorded';
         }
 
         periods.push({
             index: idx, dueDate, windowEnd, status, amount,
-            paidAmount, paidDate, paidOnTime, isAdvance, receiptNumber,
+            paidAmount, paidDate, paidOnTime, isAdvance, receiptNumber, hasDemandRecord,
         });
 
         cursor = windowEndDate;
@@ -308,6 +348,7 @@ export function buildTimeline(args: {
             paidOnTime: true,
             isAdvance: true,
             receiptNumber: s.receiptNumber,
+            hasDemandRecord: true, // stored advance row
         });
     }
     return periods;
@@ -419,6 +460,7 @@ export function summarizeTimeline(periods: TimelinePeriod[], now: Date = new Dat
         state: 'none', dueCount: 0, overdueCount: 0, outstandingTotal: 0,
         partialCount: 0, partialPaidTotal: 0,
         currentPeriod: null, nextDueDate: null, settledThrough: null,
+        unrecordedCount: 0,
     };
 
     // 'late' is SETTLED (paid after its window) — it is NOT owed anymore.
@@ -428,6 +470,10 @@ export function summarizeTimeline(periods: TimelinePeriod[], now: Date = new Dat
     // 'partial' IS still owed its remainder, but a banked amount must never
     // be counted as unpaid either — outstanding nets it out and the cycle
     // counts amber (due-like), not red (overdue).
+    // 'unrecorded' (Phase 3, brief §9c) is a MISSING RECORD, never owed: a
+    // closed window with no stored demand entry must not read as arrears. It
+    // is reported separately through `unrecordedCount` so chips can say so.
+    const unrecordedCount = real.filter(p => p.status === 'unrecorded').length;
     const unsettled = real.filter(p => p.status === 'due' || p.status === 'overdue' || p.status === 'outstanding' || p.status === 'partial');
     const partials = unsettled.filter(p => p.status === 'partial');
     const duePeriods = unsettled.filter(p => p.status === 'due' || p.status === 'partial');
@@ -453,7 +499,7 @@ export function summarizeTimeline(periods: TimelinePeriod[], now: Date = new Dat
             state: 'overdue', dueCount: duePeriods.length, overdueCount: overduePeriods.length,
             outstandingTotal, partialCount, partialPaidTotal,
             currentPeriod: overduePeriods[overduePeriods.length - 1] ?? null,
-            nextDueDate, settledThrough,
+            nextDueDate, settledThrough, unrecordedCount,
         };
     }
     if (duePeriods.length > 0) {
@@ -461,13 +507,13 @@ export function summarizeTimeline(periods: TimelinePeriod[], now: Date = new Dat
             state: 'due', dueCount: duePeriods.length, overdueCount: 0,
             outstandingTotal, partialCount, partialPaidTotal,
             currentPeriod: duePeriods[duePeriods.length - 1] ?? null,
-            nextDueDate, settledThrough,
+            nextDueDate, settledThrough, unrecordedCount,
         };
     }
     return {
         state: 'clear', dueCount: 0, overdueCount: 0, outstandingTotal: 0,
         partialCount: 0, partialPaidTotal: 0,
-        currentPeriod: null, nextDueDate, settledThrough,
+        currentPeriod: null, nextDueDate, settledThrough, unrecordedCount,
     };
 }
 
@@ -545,6 +591,10 @@ export function advanceCoverageLabel(
  * unified resolution (0 is a real value — a resolved 0 short-circuits to an
  * empty timeline); cadence from resolveCadence; stored scPeriods and any
  * payment-shaped records attach as overrides/matches.
+ *
+ * Phase 3 (brief §9c): the SC ledger is a DEMAND ledger — built with
+ * `requireDemandRecord`, so a past-window period with no stored scPeriods
+ * entry reads `unrecorded` (never red) and is never counted as owed.
  */
 export function serviceChargeTimeline(args: {
     unit: Record<string, any>;
@@ -572,8 +622,17 @@ export function serviceChargeTimeline(args: {
         stored: rental?.scPeriods,
         payments: args.payments,
         now: args.now,
+        requireDemandRecord: true,
     });
     return { periods, summary: summarizeTimeline(periods, args.now), cadence };
+}
+
+/** True when at least one period on a timeline carries a stored demand record
+ *  (or matched money). Phase 3 (brief §9c): a unit with NO recorded demand
+ *  must not have a live-derived outstanding figure presented as if a demand
+ *  existed — callers fall back to the stored aggregate, as for a clear one. */
+export function hasRecordedDemand(periods: TimelinePeriod[] | null | undefined): boolean {
+    return (periods || []).some(p => p?.hasDemandRecord === true);
 }
 
 // ─── Formatting helpers (shared by all timeline surfaces) ───────────────────

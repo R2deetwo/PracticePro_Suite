@@ -19,6 +19,88 @@ interface HelpViewProps {
     initialSection?: string | null;
                         }
 
+// ─── Help section catalogue (module level) ──────────────────────────────────
+// S2 confirmed-defect round (doc 04 §6 / §7-Help.2): the catalogue is built
+// OUTSIDE the component so `helpArticleCount` below can hand Settings a live,
+// product-scoped article count. Before this, Settings rendered a hardcoded
+// "16 guides" that had already drifted to 27. Content and order are unchanged;
+// titles that name the assistant are resolved per product at call time.
+type HelpSectionMeta = {
+    id: string; category: string; title: string; subtitle: string; keywords: string[];
+    /** Article only for firms with the legal product surface (never Atrium). */
+    legalOnly?: boolean;
+    /** Article only for firms with the property product surface (never Vega-only). */
+    propertyOnly?: boolean;
+};
+
+const buildHelpSections = (assistantName: string): HelpSectionMeta[] => [
+    { id: 'getting-started', category: 'Getting Started', title: 'Getting Started: The Basics', subtitle: 'Dashboard, modules, and navigation', keywords: ['welcome', 'practicepro', 'modules', 'dashboard', 'overview', 'basics', 'navigation', 'sidebar'] },
+    // PRODUCT BOUNDARY (Atrium isolation): legalOnly articles (litigation,
+    // trust accounting, jurisdiction intake, ALOA Vox voice capture,
+    // DraftPro, Research Studio, ALDIA, Research Mode) never surface for
+    // pure Atrium — in search results OR the article index. propertyOnly
+    // mirrors the render gates for Vega-only firms.
+    { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
+    { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & [[ ]] Mentions', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
+    // 2026-12-15 (owner brief, Research audit chunk): the Practice Notes
+    // + AI Notes (NotebookLM-style) guide. Practice Notes is universal;
+    // the AI Notes tab inside it is legal-tier (marked in the article).
+    { id: 'notes-research', category: 'Core Workflows', title: 'Practice Notes & AI Notes', subtitle: 'Notebooks, pages, saving to your firm library, sources and synthesis', keywords: ['practice notes', 'ai notes', 'notebooklm', 'save to note', 'save note', 'notebook', 'pages', 'firm library', 'sources', 'synthesis', 'research notebook', 'collapse', 'single page', 'direct open'] },
+    { id: 'messaging', category: 'Core Workflows', title: 'Messaging & Compose', subtitle: 'Conversations, notices, scheduled messages, bulk compose', keywords: ['messaging', 'messages', 'compose', 'whatsapp', 'email', 'notice', 'scheduled', 'ticket', 'conversation', 'inbox', 'resident', 'client', 'team'] },
+    { id: 'property-management', propertyOnly: true, category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
+    { id: 'revenue-engine', propertyOnly: true, category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
+    // 2026-12-15 (owner brief, cadence + units chunks): the unified
+    // PM/FM/CSO cadence workspace guide, and the Units tab workflows.
+    { id: 'operations-cadence', propertyOnly: true, category: 'Core Workflows', title: 'Estate Operations (PM · FM · CSO)', subtitle: 'The unified cadence workspace: role lenses, operating model, checklists, tasks', keywords: ['operations', 'cadence', 'pm', 'fm', 'cso', 'property manager', 'facilities', 'chief security', 'role', 'lens', 'shared', 'merged', 'operating model', 'checklist', 'weekly', 'monthly', 'quarterly', 'annual', 'handoff', 'notification routing', 'duties'] },
+    { id: 'units-workflows', propertyOnly: true, category: 'Core Workflows', title: 'Units Tab Workflows', subtitle: 'The units console, search (/), filters, expired leases, add unit', keywords: ['units', 'unit', 'console', 'cards', 'search', 'slash', '/', 'filter', 'expired', 'expiring', 'add unit', 'group', 'attention', 'no units match'] },
+    { id: 'portals', category: 'Core Workflows', title: 'Client & Resident Portals', subtitle: 'Self-service portal for clients and residents', keywords: ['portal', 'client', 'resident', 'tenant', 'self-service', 'intake', 'access', 'invite', 'password'] },
+    { id: 'trust-accounting', legalOnly: true, category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
+    { id: 'enterprise-jurisdiction', legalOnly: true, category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
+    { id: 'aloa-tips', category: 'AI & Voice', title: `${assistantName} — Your AI Assistant`, subtitle: 'Commands, dictation, briefings and everyday use', keywords: ['ai', 'assistant', 'voice', 'dictation', 'briefing', 'rag', 'brain', 'chat', 'notetaker', 'recorder', assistantName.toLowerCase(), 'aromitse', 'aria', 'tips', 'mastering'] },
+    { id: 'quick-capture-voice', legalOnly: true, category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
+    { id: 'draftpro-editor', legalOnly: true, category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
+    { id: 'research-guide', legalOnly: true, category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
+    { id: 'aldia-analysis', legalOnly: true, category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
+    { id: 'ai-research-mode', legalOnly: true, category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
+    { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet', 'email', 'delivery', 'brevo', 'fallback', '24 hour window', 'whatsapp'] },
+    { id: 'comms-testing', category: 'Notifications & Reminders', title: 'Email & WhatsApp Delivery Testing', subtitle: 'Live email tests, Woosh test inboxes, skip/fallback rows in Sent', keywords: ['email test', 'email testing', 'woosh', 'test inbox', 'brevo', 'delivered', 'blocked', 'bounced', 'sent', 'fallback', '24h', 'whatsapp', 'template', 'visitor pass', 'e2e'] },
+    { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
+    { id: 'security-2fa', category: 'Account, Settings & Troubleshooting', title: 'Security & 2FA', subtitle: 'Two-factor authentication, biometrics, lockout recovery, admin reset', keywords: ['security', '2fa', 'two-factor', 'biometric', 'fingerprint', 'face id', 'lockout', 'recovery', 'disable', 'admin', 'account'] },
+    { id: 'apk-updates', category: 'Account, Settings & Troubleshooting', title: 'App Updates & APK Installs (Android)', subtitle: 'Update banner, "failed to extract" install fix, safe downloads, storage', keywords: ['apk', 'update', 'updates', 'install', 'download', 'failed to extract', 'extract', 'cant open file', 'package', 'parsing', 'version', 'build', 'android', 'browser', 'chrome', 'opera mini', 'data saver', 'storage', 'reinstall', 'troubleshoot', 'unknown apps'] },
+    // 2026-12-15 (owner brief, updates + boundaries chunks): the PWA /
+    // What's New / push-verification companion to the APK guide, and the
+    // product-scope + per-estate licensing explainer.
+    { id: 'pwa-updates-push', category: 'Account, Settings & Troubleshooting', title: 'PWA Installs, What\'s New & Push Notifications', subtitle: 'Install to home screen, update notices, test pushes, web vs APK', keywords: ['pwa', 'install', 'home screen', 'add to home screen', 'web app', 'whats new', 'what\'s new', 'release notes', 'changelog', 'push', 'notification', 'test push', 'web push', 'version check', 'update available', 'refresh', 'practicepro komplete', 'resident portal', 'client portal'] },
+    { id: 'product-scope', category: 'Account, Settings & Troubleshooting', title: 'Product Scope: Atrium vs Vega vs Komplete', subtitle: 'Which features live where, and how per-estate licensing works', keywords: ['product', 'scope', 'atrium', 'vega', 'komplete', 'boundary', 'aloa', 'vox', 'license', 'licensing', 'per estate', 'per-estate', 'multi estate', 'estate license', 'billing', 'entitlement', 'features', 'which product'] },
+    // SECURITY & ACCESS ARCHITECTURE — the LAST topic (owner brief
+    // 2026-12-15): the "how it works" / architecture & shipping
+    // reference for SentryPass lives HERE (Help), while the actionable
+    // controls stay in Settings → Security & Access. Property-only,
+    // like the feature itself.
+    // 2026-12-15 (owner brief, retention chunk): the 90-day gate-log
+    // retention policy vs residents' personal history clearing.
+    { id: 'gate-log-retention', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Gate Log Retention & Resident History', subtitle: '90-day security log window, the daily purge, and what residents can clear', keywords: ['retention', 'gate log', 'gatehouse', 'cso', '90 days', 'purge', 'delete', 'data retention', 'ndpa', 'storage limitation', 'resident history', 'clear history', 'visitor pass history', 'privacy'] },
+    { id: 'security-architecture', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Security & Access Architecture', subtitle: 'How visitor access codes are generated, verified, isolated and audited', keywords: ['security', 'access', 'architecture', 'visitor', 'codes', 'gatehouse', 'sentrypass', 'vms', 'sentry', 'cso', 'staff pass', 'audit', 'privacy', 'code generation', 'verification', 'data isolation', 'rotation', 'how it works'] },
+];
+
+/** Product-boundary filter — the one rule the index and search both apply. */
+export function filterHelpSections(
+    sections: HelpSectionMeta[],
+    scope: { hasLegalFeatures: boolean; hasPropertyFeatures: boolean },
+): HelpSectionMeta[] {
+    const { hasLegalFeatures, hasPropertyFeatures } = scope;
+    return sections.filter(s =>
+        !(s.legalOnly && !hasLegalFeatures) &&
+        !(s.propertyOnly && !hasPropertyFeatures)
+    );
+}
+
+/** Derived article count for a firm's product scope (the Settings Help card). */
+export function helpArticleCount(scope: { hasLegalFeatures: boolean; hasPropertyFeatures: boolean }): number {
+    return filterHelpSections(buildHelpSections('ALOA'), scope).length;
+}
+
+
 const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
     const { currentHistoryEntry, navigateTo } = useUI();
     const [searchQuery, setSearchQuery] = useState('');
@@ -104,64 +186,13 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
     // AI & Voice (all AI things in one space), Notifications & Reminders, and
     // Account/Settings/Troubleshooting last. The order here MUST match the
     // accordion render order below.
-    const SECTIONS = useMemo(() => [
-        { id: 'getting-started', category: 'Getting Started', title: 'Getting Started: The Basics', subtitle: 'Dashboard, modules, and navigation', keywords: ['welcome', 'practicepro', 'modules', 'dashboard', 'overview', 'basics', 'navigation', 'sidebar'] },
-        // PRODUCT BOUNDARY (Atrium isolation): legalOnly articles (litigation,
-        // trust accounting, jurisdiction intake, ALOA Vox voice capture,
-        // DraftPro, Research Studio, ALDIA, Research Mode) never surface for
-        // pure Atrium — in search results OR the article index. propertyOnly
-        // mirrors the render gates for Vega-only firms.
-        { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
-        { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & Bidirectional Backlinks', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
-        // 2026-12-15 (owner brief, Research audit chunk): the Practice Notes
-        // + AI Notes (NotebookLM-style) guide. Practice Notes is universal;
-        // the AI Notes tab inside it is legal-tier (marked in the article).
-        { id: 'notes-research', category: 'Core Workflows', title: 'Practice Notes & AI Notes', subtitle: 'Notebooks, pages, saving to your firm library, sources and synthesis', keywords: ['practice notes', 'ai notes', 'notebooklm', 'save to note', 'save note', 'notebook', 'pages', 'firm library', 'sources', 'synthesis', 'research notebook', 'collapse', 'single page', 'direct open'] },
-        { id: 'messaging', category: 'Core Workflows', title: 'Messaging & Compose', subtitle: 'Conversations, notices, scheduled messages, bulk compose', keywords: ['messaging', 'messages', 'compose', 'whatsapp', 'email', 'notice', 'scheduled', 'ticket', 'conversation', 'inbox', 'resident', 'client', 'team'] },
-        { id: 'property-management', propertyOnly: true, category: 'Core Workflows', title: 'Property Management', subtitle: 'Properties, rent, maintenance, leases, service charges', keywords: ['property', 'rent', 'resident', 'lease', 'maintenance', 'service charge', 'unit', 'tenant', 'landlord'] },
-        { id: 'revenue-engine', propertyOnly: true, category: 'Core Workflows', title: 'Revenue Monitor (Atrium)', subtitle: 'Defaulter dashboard, ledger, automations, rent collection', keywords: ['revenue', 'monitor', 'defaulter', 'ledger', 'rent', 'collection', 'atrium', 'service charge', 'sce', 'automations'] },
-        // 2026-12-15 (owner brief, cadence + units chunks): the unified
-        // PM/FM/CSO cadence workspace guide, and the Units tab workflows.
-        { id: 'operations-cadence', propertyOnly: true, category: 'Core Workflows', title: 'Estate Operations (PM · FM · CSO)', subtitle: 'The unified cadence workspace: role lenses, operating model, checklists, tasks', keywords: ['operations', 'cadence', 'pm', 'fm', 'cso', 'property manager', 'facilities', 'chief security', 'role', 'lens', 'shared', 'merged', 'operating model', 'checklist', 'weekly', 'monthly', 'quarterly', 'annual', 'handoff', 'notification routing', 'duties'] },
-        { id: 'units-workflows', propertyOnly: true, category: 'Core Workflows', title: 'Units Tab Workflows', subtitle: 'The units console, search (/), filters, expired leases, add unit', keywords: ['units', 'unit', 'console', 'cards', 'search', 'slash', '/', 'filter', 'expired', 'expiring', 'add unit', 'group', 'attention', 'no units match'] },
-        { id: 'portals', category: 'Core Workflows', title: 'Client & Resident Portals', subtitle: 'Self-service portal for clients and residents', keywords: ['portal', 'client', 'resident', 'tenant', 'self-service', 'intake', 'access', 'invite', 'password'] },
-        { id: 'trust-accounting', legalOnly: true, category: 'Core Workflows', title: 'Trust Accounting', subtitle: 'Trust ledger, deposits, withdrawals, transfers', keywords: ['trust', 'accounting', 'ledger', 'deposit', 'withdrawal', 'transfer', 'escrow', 'client funds'] },
-        { id: 'enterprise-jurisdiction', legalOnly: true, category: 'Core Workflows', title: 'Enterprise Jurisdiction & Intake', subtitle: 'Procedural intelligence, party representation, intake wizard', keywords: ['enterprise', 'jurisdiction', 'intake', 'court rules', 'procedural', 'wizard', 'party', 'claimant', 'defendant'] },
-        { id: 'aloa-tips', category: 'AI & Voice', title: `${assistantName} — Your AI Assistant`, subtitle: 'Commands, dictation, briefings and everyday use', keywords: ['ai', 'assistant', 'voice', 'dictation', 'briefing', 'rag', 'brain', 'chat', 'notetaker', 'recorder', assistantName.toLowerCase(), 'aromitse', 'aria', 'tips', 'mastering'] },
-        { id: 'quick-capture-voice', legalOnly: true, category: 'AI & Voice', title: 'ALOA Vox & Voice Guide', subtitle: 'Voice notes, read-only questions, new matters, endorsements, snippets, dictionary, quiet mode, edit by voice', keywords: ['vox', 'aloa vox', 'quick capture', 'voice note', 'voice', 'dictation', 'microphone', 'mic', 'recording', 'quiet mode', 'quiet', 'snippet', 'dictionary', 'backtracking', 'scratch that', 'edit selection', 'endorsement', 'reminder', 'diary', 'standalone task', 'expense', 'property note', 'draft kickoff', 'sino truck', 'matter creation', 'personal dictionary', 'voice dictionary', 'question', 'questions', 'read only', 'read-only', 'quick ask', 'ask', 'lookup', 'schedule today', 'whats my schedule', 'hearings this week', 'long press', 'long-press', 'hold', 'press and hold', 'aloa button', 'fab', 'shortcut', 'auto record', 'auto-record', 'start recording'] },
-        { id: 'draftpro-editor', legalOnly: true, category: 'AI & Voice', title: 'DraftPro Document Editor', subtitle: 'AI drafting, watermarks, focus mode, zoom, line spacing', keywords: ['draftpro', 'editor', 'drafting', 'document', 'page', 'font', 'watermark', 'focus', 'zoom', 'spacing', 'ribbon', 'toolbar', 'placeholder', 'template', 'redraft', 'auto-format'] },
-        { id: 'research-guide', legalOnly: true, category: 'AI & Voice', title: 'Research Studio', subtitle: 'Chronology, legal matrix, gap analysis, audio briefings', keywords: ['research', 'chronology', 'case law', 'notebook', 'discovery', 'matrix', 'gap', 'audio', 'briefing'] },
-        { id: 'aldia-analysis', legalOnly: true, category: 'AI & Voice', title: 'ALDIA Document Analysis', subtitle: 'Risk scoring, metadata extraction, PII detection', keywords: ['aldia', 'document', 'analysis', 'risk', 'metadata', 'pii', 'ndpa', 'rpc', 'compliance', 'opposing counsel'] },
-        { id: 'ai-research-mode', legalOnly: true, category: 'AI & Voice', title: `${assistantName} — Research Mode & AI Engine`, subtitle: 'Auto/Flash/Pro/Research modes, web querying, citations, jurisdiction guardrails', keywords: ['research', 'mode', 'auto', 'flash', 'pro', 'engine', 'citation', 'jurisdiction', 'web', 'url', 'fetch', 'bluebook', 'oscola', 'nigerian', 'reasoning', 'thinking'] },
-        { id: 'notifications-reminders', category: 'Notifications & Reminders', title: 'Notifications & Reminders', subtitle: 'Notification Center, event reminders, snooze, device alerts, preferences', keywords: ['notification', 'notifications', 'reminder', 'reminders', 'bell', 'snooze', 'device', 'push', 'alert', 'deadline', 'hearing', 'court date', 'inspection', 'preferences', 'quiet', 'email', 'delivery', 'brevo', 'fallback', '24 hour window', 'whatsapp'] },
-        { id: 'comms-testing', category: 'Notifications & Reminders', title: 'Email & WhatsApp Delivery Testing', subtitle: 'Live email tests, Woosh test inboxes, skip/fallback rows in Sent', keywords: ['email test', 'email testing', 'woosh', 'test inbox', 'brevo', 'delivered', 'blocked', 'bounced', 'sent', 'fallback', '24h', 'whatsapp', 'template', 'visitor pass', 'e2e'] },
-        { id: 'admin-guide', category: 'Account, Settings & Troubleshooting', title: 'Admin Guide & Settings', subtitle: 'Users, branding, letterhead, templates, portal access', keywords: ['admin', 'settings', 'users', 'branding', 'firm', 'logo', 'letterhead', 'workflow', 'template', 'portal', 'invite', 'permissions'] },
-        { id: 'security-2fa', category: 'Account, Settings & Troubleshooting', title: 'Security & 2FA', subtitle: 'Two-factor authentication, biometrics, lockout recovery, admin reset', keywords: ['security', '2fa', 'two-factor', 'biometric', 'fingerprint', 'face id', 'lockout', 'recovery', 'disable', 'admin', 'account'] },
-        { id: 'apk-updates', category: 'Account, Settings & Troubleshooting', title: 'App Updates & APK Installs (Android)', subtitle: 'Update banner, "failed to extract" install fix, safe downloads, storage', keywords: ['apk', 'update', 'updates', 'install', 'download', 'failed to extract', 'extract', 'cant open file', 'package', 'parsing', 'version', 'build', 'android', 'browser', 'chrome', 'opera mini', 'data saver', 'storage', 'reinstall', 'troubleshoot', 'unknown apps'] },
-        // 2026-12-15 (owner brief, updates + boundaries chunks): the PWA /
-        // What's New / push-verification companion to the APK guide, and the
-        // product-scope + per-estate licensing explainer.
-        { id: 'pwa-updates-push', category: 'Account, Settings & Troubleshooting', title: 'PWA Installs, What\'s New & Push Notifications', subtitle: 'Install to home screen, update notices, test pushes, web vs APK', keywords: ['pwa', 'install', 'home screen', 'add to home screen', 'web app', 'whats new', 'what\'s new', 'release notes', 'changelog', 'push', 'notification', 'test push', 'web push', 'version check', 'update available', 'refresh', 'practicepro komplete', 'resident portal', 'client portal'] },
-        { id: 'product-scope', category: 'Account, Settings & Troubleshooting', title: 'Product Scope: Atrium vs Vega vs Komplete', subtitle: 'Which features live where, and how per-estate licensing works', keywords: ['product', 'scope', 'atrium', 'vega', 'komplete', 'boundary', 'aloa', 'vox', 'license', 'licensing', 'per estate', 'per-estate', 'multi estate', 'estate license', 'billing', 'entitlement', 'features', 'which product'] },
-        // SECURITY & ACCESS ARCHITECTURE — the LAST topic (owner brief
-        // 2026-12-15): the "how it works" / architecture & shipping
-        // reference for SentryPass lives HERE (Help), while the actionable
-        // controls stay in Settings → Security & Access. Property-only,
-        // like the feature itself.
-        // 2026-12-15 (owner brief, retention chunk): the 90-day gate-log
-        // retention policy vs residents' personal history clearing.
-        { id: 'gate-log-retention', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Gate Log Retention & Resident History', subtitle: '90-day security log window, the daily purge, and what residents can clear', keywords: ['retention', 'gate log', 'gatehouse', 'cso', '90 days', 'purge', 'delete', 'data retention', 'ndpa', 'storage limitation', 'resident history', 'clear history', 'visitor pass history', 'privacy'] },
-        { id: 'security-architecture', propertyOnly: true, category: 'Account, Settings & Troubleshooting', title: 'Security & Access Architecture', subtitle: 'How visitor access codes are generated, verified, isolated and audited', keywords: ['security', 'access', 'architecture', 'visitor', 'codes', 'gatehouse', 'sentrypass', 'vms', 'sentry', 'cso', 'staff pass', 'audit', 'privacy', 'code generation', 'verification', 'data isolation', 'rotation', 'how it works'] },
-    ], [assistantName]);
+    const SECTIONS = useMemo(() => buildHelpSections(assistantName), [assistantName]);
 
     // Filter sections based on search query — matching covers the category
     // label too, so "ai" surfaces the whole AI & Voice group.
     // PRODUCT BOUNDARY: legalOnly/propertyOnly sections are filtered FIRST
     // so an Atrium search can never surface a legal article (and vice versa).
-    const productFiltered = SECTIONS.filter(s =>
-        !(s.legalOnly && !hasLegalFeatures) &&
-        !(s.propertyOnly && !hasPropertyFeatures)
-    );
+    const productFiltered = filterHelpSections(SECTIONS, { hasLegalFeatures, hasPropertyFeatures });
     const visibleSections = hasSearch
         ? productFiltered.filter(s =>
             s.title.toLowerCase().includes(normalizedQuery) ||
@@ -461,7 +492,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
 
                         <AccordionItem
                             id="notes-backlinks"
-                            title="Notes & Bidirectional Backlinks"
+                            title="Notes & [[ ]] Mentions"
                             isOpen={isSectionOpen('notes-backlinks')}
                             onToggle={() => handleSectionToggle('notes-backlinks')}
                         >
@@ -470,24 +501,29 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg mb-2">Notes & Endorsements</h4>
                                     <p className="text-sm mb-2">Notes are free-form text entries you can create from several places:</p>
                                     <ul className="list-disc pl-5 space-y-1 text-sm">
-                                        <li><strong>Notes view</strong> — standalone notes organized into notebooks</li>
+                                        <li><strong>Practice Notes</strong> — notebooks and pages in your firm library (Research &amp; Knowledge → Practice Notes)</li>
                                         <li><strong>Matter Endorsements tab</strong> — notes attached to a specific matter (team discussion, case strategy, etc.)</li>
                                         <li><strong>Save to Note form</strong> — capture voice-dictated or typed notes from the AI assistant</li>
                                     </ul>
                                 </div>
 
                                 <div>
-                                    <h4 className="font-bold text-lg mb-2">Bidirectional Backlinks — Linking Notes to Entities</h4>
+                                    {/* D10 (doc 04 §13, 2026-12-18): this article promised a
+                                        "Mentioned In" panel on entity detail pages. No such panel
+                                        exists (findBacklinks has zero callers) and the old
+                                        standalone Notes view was retired into Practice Notes
+                                        (D4). The copy now describes only what runs. */}
+                                    <h4 className="font-bold text-lg mb-2">Linking Notes to Entities — [[ ]] Mentions</h4>
                                     <p className="text-sm mb-2">
-                                        Backlinks let you connect notes to matters, contacts, properties, and documents without leaving the note. When you mention an entity in a note using the <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">[[Entity Name]]</code> syntax, two things happen automatically:
+                                        Mentions let you connect a note to matters, contacts, properties, and documents without leaving the note. When you reference an entity in a note using the <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">[[Entity Name]]</code> syntax, the name becomes a clickable link inside the note.
                                     </p>
                                     <ul className="list-disc pl-5 space-y-1 text-sm mb-3">
                                         <li>The entity name becomes a clickable link inside the note</li>
-                                        <li>A <strong>"Mentioned In"</strong> panel appears on that entity's detail page, listing every note that references it</li>
+                                        <li>There is no reverse <strong>"Mentioned In"</strong> list on the entity's page yet — the link works from the note to the entity, not the other way round</li>
                                     </ul>
-                                    <p className="text-sm mb-2"><strong>How to create a backlink:</strong></p>
+                                    <p className="text-sm mb-2"><strong>How to create a mention:</strong></p>
                                     <ol className="list-decimal pl-5 space-y-1 text-sm mb-3">
-                                        <li>Open any note (in the Notes view, a Matter's Endorsements tab, or the Save to Note form)</li>
+                                        <li>Open any note (Practice Notes in Research &amp; Knowledge, a Matter's Endorsements tab, or the Save to Note form)</li>
                                         <li>Type two open brackets: <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">[[</code></li>
                                         <li>Type the name of the matter, contact, property, or document you want to link to</li>
                                         <li>Close with two closing brackets: <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">]]</code></li>
@@ -496,15 +532,8 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         <p className="font-mono text-xs text-slate-500 dark:text-zinc-400 mb-1">Example in a note:</p>
                                         <p className="text-sm">Discussed the claim in [[Adegbenro v. State Bank of Nigeria]] with [[John Doe]] today. Need to review the [[Lease Agreement - Lekki Phase 1]] before the hearing.</p>
                                     </div>
-                                    <p className="text-sm mb-2"><strong>Where to find the "Mentioned In" panel:</strong></p>
-                                    <ul className="list-disc pl-5 space-y-1 text-sm">
-                                        <li><strong>Matter detail page</strong> → Endorsements tab → scroll to the bottom</li>
-                                        <li><strong>Contact detail page</strong> → bottom of the page</li>
-                                        <li><strong>Property detail page</strong> → bottom of the page</li>
-                                        <li><strong>Document detail page</strong> → bottom of the page</li>
-                                    </ul>
-                                    <p className="text-sm mt-3 text-slate-500 dark:text-zinc-400">
-                                        The panel also has a <strong>?</strong> help button you can click for a quick reminder of the syntax. If no notes mention the entity yet, the panel shows an example of how to create one.
+                                    <p className="text-sm text-slate-500 dark:text-zinc-400">
+                                        To find every note that mentions an entity today, use global search — notes are included in the results.
                                     </p>
                                 </div>
                             </div>

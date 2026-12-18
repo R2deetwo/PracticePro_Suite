@@ -18,6 +18,9 @@
  * every Convex function).
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     computeEntitlements,
     normalizeProduct,
@@ -33,6 +36,7 @@ import {
     effectiveFirmPlan,
     resolveTierLimitsForFirm,
     canUseVox,
+    canUseRetainerAutoBilling as canUseRetainerAutoBillingServer,
 } from '../../convex/tierLimits';
 import { isPropertyCapable, isLegalCapable, isKomplete } from '../../src/constants/tiers';
 
@@ -382,5 +386,83 @@ describe('canUseVox — Vox is Pro-and-above on BOTH mirrors', () => {
         const past = Date.now() - 86_400_000;
         expect(computeEntitlements({ billingPlan: 'Core', trialPlan: 'Pro', trialEndsAt: past }).canUseVox).toBe(false);
         expect(canUseVox(effectiveFirmPlan({ subscriptionPlan: 'Core', trialPlan: 'Pro', trialEndsAt: past }))).toBe(false);
+    });
+});
+
+// ── C-A (doc 05 §4 "VEGA", 2026-12-18): the Financials money hub ──────────────
+// A PAYING Growth firm must never be locked out of its own money hub. The
+// Financials lock is its own entitlement (Growth+ for Vega firms, always on
+// for property-capable firms); `canUseAdvancedBilling` keeps meaning Pro+.
+describe('canUseFinancials — the money hub opens at Growth for Vega firms (C-A)', () => {
+    const vega = { product: 'vega' as const };
+
+    it.each(['Core'] as const)('locks Financials only on the Free plan (%s) for a Vega firm', (plan) => {
+        const e = computeEntitlements({ ...vega, billingPlan: plan });
+        expect(e.canUseFinancials).toBe(false);
+        expect(e.canUseAdvancedBilling).toBe(false); // advanced billing stays Pro+
+    });
+
+    it.each(['Growth', 'Pro', 'Enterprise'] as const)('opens Financials for a Vega firm on %s', (plan) => {
+        const e = computeEntitlements({ ...vega, billingPlan: plan });
+        expect(e.canUseFinancials).toBe(true);
+        // Only Pro+ carries the ADVANCED billing surface — Growth gets the
+        // hub, not the Pro-only advanced tier.
+        expect(e.canUseAdvancedBilling).toBe(plan !== 'Growth');
+    });
+
+    it('property-capable firms (Atrium, Komplete) always have Financials — even on Core', () => {
+        expect(computeEntitlements({ product: 'atrium', billingPlan: 'Core' }).canUseFinancials).toBe(true);
+        expect(computeEntitlements({ product: 'unified', billingPlan: 'Core' }).canUseFinancials).toBe(true);
+    });
+
+    it('is trial-aware: a LIVE Growth trial opens the hub, an EXPIRED one re-locks it', () => {
+        const future = Date.now() + 86_400_000;
+        const past = Date.now() - 86_400_000;
+        expect(computeEntitlements({ ...vega, billingPlan: 'Core', trialPlan: 'Growth', trialEndsAt: future }).canUseFinancials).toBe(true);
+        expect(computeEntitlements({ ...vega, billingPlan: 'Core', trialPlan: 'Growth', trialEndsAt: past }).canUseFinancials).toBe(false);
+    });
+});
+
+// ── C-A (doc 05 §2): the retainer gate agrees on BOTH mirrors ───────────────────
+// The server used to disagree three ways: a unified firm on Core passed the
+// server but failed the client; a Komplete plan on a vega product row passed
+// the client but failed the server; trials resolved only on the client — so
+// the toggle enabled and the server silently force-cleared it.
+describe('canUseRetainerAutoBilling — one rule on the client AND the server (C-A)', () => {
+    const future = Date.now() + 86_400_000;
+
+    // Every product × plan cell must give the same answer on both mirrors.
+    const products: Array<[string | undefined, string]> = [
+        ['legal', 'Vega'], ['vega', 'Vega'], ['unified', 'Komplete'], ['komplete', 'Komplete'],
+        ['property', 'Atrium'], ['atrium', 'Atrium'], ['sentry', 'Atrium'], [undefined, '(no product)'],
+    ];
+    const plans = ['Core', 'Growth', 'Pro', 'Enterprise', 'Komplete'];
+
+    it.each(products)('product %s (%s): client and server agree for every plan', (product) => {
+        for (const plan of plans) {
+            const client = computeEntitlements({ product, billingPlan: plan }).canUseRetainerAutoBilling;
+            const server = canUseRetainerAutoBillingServer(plan, product);
+            expect(server, `server ${product}/${plan}`).toBe(client);
+        }
+    });
+
+    it('the three historical drifts are closed', () => {
+        // (1) Unified firm on Core: both say NO (the old server said yes).
+        expect(canUseRetainerAutoBillingServer('Core', 'unified')).toBe(false);
+        // (2) Komplete plan on a vega product row: both say YES (the old server said no).
+        expect(canUseRetainerAutoBillingServer('Komplete', 'legal')).toBe(true);
+        expect(computeEntitlements({ product: 'legal', billingPlan: 'Komplete' }).canUseRetainerAutoBilling).toBe(true);
+        // (3) A live Growth trial: the trial-aware plan resolves on BOTH mirrors.
+        const firm = { subscriptionPlan: 'Core', trialPlan: 'Growth', trialEndsAt: future, product: 'legal' };
+        const resolved = effectiveFirmPlan(firm);
+        expect(resolved).toBe('Growth');
+        expect(canUseRetainerAutoBillingServer(resolved, firm.product)).toBe(true);
+        expect(computeEntitlements({ product: 'legal', billingPlan: 'Core', trialPlan: 'Growth', trialEndsAt: future }).canUseRetainerAutoBilling).toBe(true);
+    });
+
+    it('the retainer mutation gate reads the shared rule (source contract)', () => {
+        const src = readFileSync(resolvePath(dirname(fileURLToPath(import.meta.url)), '..', '..', 'convex/retainerBilling.ts'), 'utf8');
+        expect(src).toContain('return canUseRetainerAutoBilling(effectiveFirmPlan(firm), firm.product);');
+        expect(src).not.toContain('if (product === "unified") return true;');
     });
 });

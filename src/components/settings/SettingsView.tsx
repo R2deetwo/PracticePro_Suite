@@ -124,7 +124,17 @@ const tabMapping: Record<string, { main: SettingsTab, sub?: TemplateSubTab | Cat
     'help-and-support': { main: 'help' },
     'data-management': { main: 'data' },
     'account-recovery': { main: 'recovery' },
-    'portal-access': { main: 'portal' }
+    'portal-access': { main: 'portal' },
+    // S2 confirmed-defect round (doc 04 §5.5): back-restore whitelist. Every
+    // valid tab id must appear as some entry's `main` — these three are real
+    // destinations but had NO entry, so isValidSettingsTab() rejected their
+    // saved context and Back-navigation dropped the user on Profile.
+    'agent-system': { main: 'agentSystem' },
+    'changelog': { main: 'changelog' },
+    'legal-intelligence': { main: 'legalIntel' },
+    // Found by the S2 completeness pin: the same gap for the Advanced-only
+    // Communications panel — its saved context could never be restored either.
+    'whatsapp-business-settings': { main: 'communications' },
 };
 
 // ─── Nav Item ─────────────────────────────────────────────────────────────
@@ -257,8 +267,15 @@ const SidebarContents: React.FC<{
             icon: <UserCircleIcon />, section: 'account', tier: 'simple',
             children: [
                 { id: 'profile', label: 'Profile', visible: true, tier: 'simple', keywords: ['name', 'email', 'phone', 'whatsapp', 'password', 'title', 'me', 'account'] },
-                { id: 'notifications', label: 'Notifications', visible: canManageConfig, tier: 'simple', keywords: ['alerts', 'reminders', 'email', 'sounds', 'haptics', 'push', 'quiet'] },
-                { id: 'display', label: 'Preferences', visible: canManageConfig, tier: 'simple', keywords: ['appearance', 'theme', 'dark mode', 'oled', 'accent', 'colour', 'color', 'font', 'text size', 'startup', 'calendar', 'display'] },
+                // S2 (doc 04 §5.4): Notifications and Preferences are PERSONAL
+                // preference homes (reminder channels, in-app toggles, theme) —
+                // they were gated behind canManageConfig, so a Lawyer/Associate
+                // could not reach their own notification or theme settings.
+                // Now reachable by every staff member; the firm-wide email
+                // engine inside Notifications stays admin/solo-only (gated in
+                // NotificationSettings itself).
+                { id: 'notifications', label: 'Notifications', visible: true, tier: 'simple', keywords: ['alerts', 'reminders', 'email', 'sounds', 'haptics', 'push', 'quiet'] },
+                { id: 'display', label: 'Preferences', visible: true, tier: 'simple', keywords: ['appearance', 'theme', 'dark mode', 'oled', 'accent', 'colour', 'color', 'font', 'text size', 'startup', 'calendar', 'display'] },
                 { id: 'recovery', label: 'Account Recovery', visible: currentUser?.role === UserRole.Admin, tier: 'advanced', keywords: ['2fa', 'two factor', 'mfa', 'backup', 'recover'] },
             ],
         },
@@ -498,6 +515,20 @@ const HelpOnboardingPanel: React.FC = () => {
     const { addToast, navigateTo, setSettingsTargetId } = useUI();
     const { currentUser, bearerToken } = useAuth();
     const { isLegal, isProperty } = useProduct();
+    // S2 (doc 04 §6): the guide count is DERIVED from the Help Centre's own
+    // catalogue for this firm's product scope — the old copy was a hardcoded
+    // "16 guides" that had already drifted to 27. Loaded lazily so Settings
+    // never statically bundles the HelpView chunk; until it resolves (or
+    // offline) the copy simply carries no number.
+    const { hasLegalFeatures, hasPropertyFeatures } = useProduct();
+    const [guideCount, setGuideCount] = useState<number | null>(null);
+    useEffect(() => {
+        let alive = true;
+        import('../HelpView')
+            .then((m) => { if (alive) setGuideCount(m.helpArticleCount({ hasLegalFeatures, hasPropertyFeatures })); })
+            .catch(() => { /* Help chunk unavailable — the card stays number-free */ });
+        return () => { alive = false; };
+    }, [hasLegalFeatures, hasPropertyFeatures]);
     // SERVER-SIDE CHECKLIST DISMISSAL (2026-09-14): the dismissal now also
     // lives on the firm record (firms.checklistDismissedAt) so it survives
     // update refreshes, APK reinstalls and new devices. Restoring the
@@ -590,7 +621,7 @@ const HelpOnboardingPanel: React.FC = () => {
                 <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-800 dark:text-zinc-200">Full Help Center</p>
-                        <p className="text-xs text-slate-500 dark:text-zinc-400">16 guides: getting started, billing, security, portals, AI assistant and more.</p>
+                        <p className="text-xs text-slate-500 dark:text-zinc-400">{guideCount ? `${guideCount} guides: getting started, billing, security, portals, AI assistant and more.` : 'Getting started, billing, security, portals, the AI assistant and more.'}</p>
                     </div>
                     <button onClick={() => navigateTo('help')} className="flex-shrink-0 px-4 py-2 border border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-xs font-bold rounded-lg transition-colors">
                         Open
@@ -666,6 +697,9 @@ const SettingsViewInner: React.FC = () => {
         eventTypes: coreState.eventTypes,
         contactCategories: coreState.contactCategories,
         onDeleteContactCategory: (id: string) => deleteItem('contactCategories', id, 'Category'),
+        // S2 confirmed-defect fix: event types delete from the eventTypes
+        // table (they previously rode the contact-category handler).
+        onDeleteEventType: (id: string) => deleteItem('eventTypes', id, 'Event type'),
         documentCategories: coreState.documentCategories,
         documentTemplateCategories: coreState.documentTemplateCategories,
         folderPermissions: coreState.folderPermissions,
@@ -840,6 +874,7 @@ const SettingsViewInner: React.FC = () => {
                     selectedWorkflowId={selectedWorkflowId}
                     selectedSubCategory={selectedSubCategory}
                     onDeleteContactCategory={props.onDeleteContactCategory}
+                    onDeleteEventType={props.onDeleteEventType}
                     onDeleteDocumentCategory={props.onDeleteDocumentCategory}
                     automationRules={coreState.automationRules}
                 />;
@@ -868,6 +903,7 @@ const SettingsViewInner: React.FC = () => {
                     folderPermissions={coreState.folderPermissions}
                     openModal={openModal}
                     onDeleteContactCategory={props.onDeleteContactCategory}
+                    onDeleteEventType={props.onDeleteEventType}
                     onDeleteDocumentCategory={props.onDeleteDocumentCategory}
                     activeTab={null}
                 />

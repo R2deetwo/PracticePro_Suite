@@ -90,12 +90,17 @@ interface TemplatesSettingsProps {
     folderPermissions: Record<string, UserRole[]>;
     onDeleteContactCategory: (categoryId: string) => void;
     onDeleteDocumentCategory: (categoryId: string) => void;
+    // S2 confirmed-defect fix (doc 04 §12): event types had no delete
+    // handler of their own — the list wired its delete to the CONTACT
+    // category handler, so deleting an event type called
+    // deleteItem('contactCategories', eventTypeId) and silently missed.
+    onDeleteEventType: (eventTypeId: string) => void;
     // Automation Props
     automationRules: AutomationRule[];
 }
 
 const TemplatesSettings: React.FC<TemplatesSettingsProps> = (props) => {
-    const { openModal, activeTab, onDeleteContactCategory, onDeleteDocumentCategory, automationRules, workflows } = props;
+    const { openModal, activeTab, onDeleteContactCategory, onDeleteDocumentCategory, onDeleteEventType, automationRules, workflows } = props;
     const { closeModal, addToast } = useUI();
     const { isLegal, isProperty } = useProduct();
     const [topLevelTab, setTopLevelTab] = useState<'workflows' | 'categories' | 'automations'>(
@@ -256,7 +261,7 @@ const TemplatesSettings: React.FC<TemplatesSettingsProps> = (props) => {
                         <CategoryList
                             items={props.eventTypes}
                             onEdit={(id: string) => openModal('editEventType', id)}
-                            onDelete={(id: string) => openModal('deleteConfirmation', id, { onConfirm: () => { onDeleteContactCategory(id); closeModal(); } })} 
+                            onDelete={(id: string) => openModal('deleteConfirmation', id, { onConfirm: () => { onDeleteEventType(id); closeModal(); } })}
                             renderItem={(item: CustomEventType) => (
                                 <span className={`px-2 inline-flex text-xs leading-5 font-bold rounded-full ${getEventTypeBadgeClass(item.color)} text-white`}>{item.name}</span>
                             )}

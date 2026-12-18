@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +24,11 @@ describe('Settings Simple/Advanced mode (2026-12-13 spec)', () => {
     const settingsView = read('src/components/settings/SettingsView.tsx');
     const agentSettings = read('src/components/settings/AgentSettings.tsx');
     const toggle = read('src/components/settings/SettingsModeToggle.tsx');
-    const hook = read('src/hooks/useSettingsMode.ts');
+    // S2 / D12 (2026-12-18): the per-user contract now lives in the LIVE
+    // context. The documented-but-dead duplicate hook
+    // (src/hooks/useSettingsMode.ts — zero importers, a second store that
+    // never ran) was removed instead of being kept as parallel truth.
+    const modeContext = read('src/contexts/SettingsModeContext.tsx');
 
     it('the toggle renders in the Settings header (reachable from every tab)', () => {
         expect(settingsView).toContain('SettingsModeToggle');
@@ -36,8 +40,20 @@ describe('Settings Simple/Advanced mode (2026-12-13 spec)', () => {
     });
 
     it('default is Simple — no stored mode reads as simple', () => {
-        expect(hook).toContain("return raw === 'advanced' ? 'advanced' : 'simple'");
-        expect(hook).toContain("getServerSnapshot");
+        expect(modeContext).toContain("if (raw === 'advanced' || raw === 'simple') return raw;");
+        expect(modeContext).toContain("return 'simple';");
+    });
+
+    it('D12 (S2, 2026-12-18): the mode is stored PER USER in the live context', () => {
+        // The store used to be one device-global key shared by every account
+        // on the device; it is now keyed by the signed-in user and seeded
+        // once from the legacy key so existing choices carry over.
+        expect(modeContext).toContain('`${LEGACY_STORAGE_KEY}_${userId}`');
+        expect(modeContext).toContain("const LEGACY_STORAGE_KEY = 'practicepro_settings_mode';");
+        expect(modeContext).toContain('const { currentUser } = useAuth();');
+        expect(modeContext).toContain('localStorage.setItem(storageKeyFor(userId) ?? LEGACY_STORAGE_KEY, next)');
+        // The dead duplicate store is gone.
+        expect(existsSync(resolvePath(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src/hooks/useSettingsMode.ts'))).toBe(false);
     });
 
     it('Simple hides the granular AI surface; Advanced reveals it (AgentSettings gates on the advanced prop)', () => {

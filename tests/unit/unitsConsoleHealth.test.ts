@@ -43,6 +43,18 @@ const NEXT_YEAR_SAME_MONTH_END = iso(new Date(Y + 1, M + 1, 0));
 const baseProperty = { id: 'p1', address: 'No. 20 Westsyde Drive, Ogombo, Ajah' } as unknown as Property;
 const ACTIVE_LEDGER = { resolved: true, active: { tenantName: 'Mr. Chigozie' }, total: 1 };
 
+/** Stored scPeriods DEMAND rows — one unpaid entry per elapsed month, as the
+ *  payment drawer writes them (status 'outstanding', per-period amount).
+ *  Phase 3 (brief §9c): only a RECORDED demand can be overdue, so every
+ *  "SC arrears" fixture must carry its ledger. */
+const demandLedger = (startY: number, startM: number, months: number, amount: number) =>
+    Array.from({ length: months }, (_, i) => ({
+        index: i + 1,
+        dueDate: iso(new Date(startY, startM + i, 1)),
+        status: 'outstanding',
+        amount,
+    }));
+
 /** Fresh, complete unit whose first rent cycle is already settled → the OK baseline. */
 const mkUnit = (overrides: Record<string, any> = {}): Property => ({
     id: 'u1',
@@ -90,7 +102,10 @@ describe('Unit Health rubric (deriveUnitHealth)', () => {
 
     it('overdue service-charge cycles are ACTION and produce SC arrears tokens', () => {
         // Lease ran long ago with a real monthly SC → cycles closed unpaid.
-        const h = healthy(mkUnit({ rentalDetails: { unitName: 'Unit 2', tenantName: 'B', tenantPhone: '080', rentAmount: 100, rentFrequency: 'Monthly', leaseStart: '2023-01-01', leaseEnd: '2026-06-01', serviceChargeAmount: 50_000, serviceChargeFrequency: 'Monthly' } }));
+        // Phase 3 (Atrium brief §9c, 2026-12 — missing ≠ overdue): SC is a
+        // DEMAND ledger, so the fixture now carries the stored scPeriods
+        // demand records; a cycle with no record is "no record", not overdue.
+        const h = healthy(mkUnit({ rentalDetails: { unitName: 'Unit 2', tenantName: 'B', tenantPhone: '080', rentAmount: 100, rentFrequency: 'Monthly', leaseStart: '2023-01-01', leaseEnd: '2026-06-01', serviceChargeAmount: 50_000, serviceChargeFrequency: 'Monthly', scPeriods: demandLedger(2023, 0, 24, 50_000) } }));
         expect(h.streams.sc.overdueCount).toBeGreaterThan(0);
         expect(h.level).toBe('action');
         const tokens = arrearsTokens(h.streams);
@@ -171,9 +186,11 @@ describe('Phase 2 — the five status dimensions stay separate (brief §7)', () 
     /** A pure-arrears unit: SC cycles overdue on a LIVE lease (started two
      *  years ago, runs one more — ~67% elapsed, so tenancy stays 'active')
      *  with the rent stream absent (Management-Only property) — so the
-     *  primary issue is arrears, not the tenancy that severity puts above. */
+     *  primary issue is arrears, not the tenancy that severity puts above.
+     *  Phase 3 (brief §9c, 2026-12): the SC ledger carries a stored demand
+     *  entry per elapsed month — only a RECORDED demand can be overdue. */
     const mkArrearsUnit = () => healthy(
-        mkUnit({ rentalDetails: { unitName: 'Unit 2', tenantName: 'B', tenantPhone: '080', rentAmount: 0, rentFrequency: 'Monthly', leaseStart: iso(new Date(Y - 2, M, 1)), leaseEnd: iso(new Date(Y + 1, M, 1)), serviceChargeAmount: 50_000, serviceChargeFrequency: 'Monthly' } }),
+        mkUnit({ rentalDetails: { unitName: 'Unit 2', tenantName: 'B', tenantPhone: '080', rentAmount: 0, rentFrequency: 'Monthly', leaseStart: iso(new Date(Y - 2, M, 1)), leaseEnd: iso(new Date(Y + 1, M, 1)), serviceChargeAmount: 50_000, serviceChargeFrequency: 'Monthly', scPeriods: demandLedger(Y - 2, M, 24, 50_000) } }),
         { includeRent: false }
     );
 
@@ -309,6 +326,72 @@ describe('Phase 2 — the attention work queue (brief §8)', () => {
         const h = healths[2];
         expect(h.level).toBe('watch');
         expect(matchesAttentionCategory(h, 'tickets')).toBe(true);
+    });
+});
+
+// ── Phase 3 (brief §9c) — missing ≠ overdue in the Units attention model ─────
+
+describe('Phase 3 (brief §9c) — an unrecorded SC period is never an arrears claim', () => {
+    /** The same live-lease SC unit as the Phase 2 arrears fixture, but with
+     *  NO stored demand records — the production fleet's common shape today. */
+    const mkUnrecordedScUnit = () => healthy(
+        mkUnit({ rentalDetails: { unitName: 'Unit 2', tenantName: 'B', tenantPhone: '080', rentAmount: 0, rentFrequency: 'Monthly', leaseStart: iso(new Date(Y - 2, M, 1)), leaseEnd: iso(new Date(Y + 1, M, 1)), serviceChargeAmount: 50_000, serviceChargeFrequency: 'Monthly' } }),
+        { includeRent: false }
+    );
+    /** …and WITH a stored demand entry per elapsed month — a genuine ledger. */
+    const mkRecordedScUnit = () => healthy(
+        mkUnit({ rentalDetails: { unitName: 'Unit 2', tenantName: 'B', tenantPhone: '080', rentAmount: 0, rentFrequency: 'Monthly', leaseStart: iso(new Date(Y - 2, M, 1)), leaseEnd: iso(new Date(Y + 1, M, 1)), serviceChargeAmount: 50_000, serviceChargeFrequency: 'Monthly', scPeriods: demandLedger(Y - 2, M, 24, 50_000) } }),
+        { includeRent: false }
+    );
+
+    it('past-window SC periods with NO stored demand record: no overdue count, no arrears token, not in_arrears', () => {
+        const h = mkUnrecordedScUnit();
+        expect(h.streams.sc.overdueCount).toBe(0);
+        expect(h.streams.sc.unrecordedCount).toBe(24);      // two years of "no record"
+        expect(h.dimensions.financial).not.toBe('in_arrears');
+        expect(h.dimensions.financial).toBe('due');          // the current cycle is still amber-due
+        expect(arrearsTokens(h.streams).some(t => t.tone === 'overdue')).toBe(false);
+        expect(h.level).not.toBe('action');
+        expect(h.reasons.some(r => r.includes('overdue'))).toBe(false);
+    });
+
+    it('the same unit WITH a stored demand ledger is in arrears, red, "View arrears"', () => {
+        const h = mkRecordedScUnit();
+        expect(h.streams.sc.overdueCount).toBeGreaterThan(0);
+        expect(h.dimensions.financial).toBe('in_arrears');
+        expect(h.level).toBe('action');
+        expect(h.primary?.category).toBe('arrears');
+        expect(h.primary?.verb).toBe('View arrears');
+    });
+
+    it('the attention queue: "arrears" is only ever fed by a recorded demand (never by missing SC records)', () => {
+        const unrecorded = mkUnrecordedScUnit();
+        const recorded = mkRecordedScUnit();
+        expect(matchesAttentionCategory(unrecorded, 'arrears')).toBe(false);
+        expect(matchesAttentionCategory(recorded, 'arrears')).toBe(true);
+        const q = buildAttentionQueue([unrecorded, recorded]);
+        expect(q.categories.find(c => c.key === 'arrears')?.count).toBe(1); // the recorded ledger only
+    });
+
+    it('rent is NOT softened: a past-window unpaid RENT period still makes the unit arrears (rent stays time-derived)', () => {
+        const h = healthy(mkUnit({ rentPaymentHistory: [], rentalDetails: { unitName: 'Unit 7', tenantName: 'E', tenantPhone: '080', rentAmount: 100_000, rentFrequency: 'Monthly', leaseStart: iso(new Date(Y, M - 3, 1)), leaseEnd: NEXT_YEAR_SAME_MONTH_END, serviceChargeAmount: 0 } }));
+        expect(h.streams.rent.overdueCount).toBe(3);
+        expect(h.dimensions.financial).toBe('in_arrears');
+        expect(matchesAttentionCategory(h, 'arrears')).toBe(true);
+        expect(h.primary?.short).toBe('RENT OVERDUE');
+    });
+
+    it('MV is a demand ledger too: an undemanded minimum vend period is never overdue', () => {
+        const base = { unitName: 'Unit 5', tenantName: 'F', tenantPhone: '080', rentAmount: 0, rentFrequency: 'Monthly', leaseStart: iso(new Date(Y, M - 3, 1)), leaseEnd: NEXT_YEAR_SAME_MONTH_END, serviceChargeAmount: 0 };
+        const unrecorded = healthy(mkUnit({ rentalDetails: base, minimumVendEnabled: true, minimumVendAmount: 5000 }), { includeRent: false });
+        expect(unrecorded.streams.mv.overdueCount).toBe(0);
+        expect(unrecorded.streams.mv.unrecordedCount).toBe(3);
+        const recorded = healthy(mkUnit({
+            rentalDetails: { ...base, mvPeriods: demandLedger(Y, M - 3, 3, 5000) },
+            minimumVendEnabled: true, minimumVendAmount: 5000,
+        }), { includeRent: false });
+        expect(recorded.streams.mv.overdueCount).toBe(3);
+        expect(recorded.dimensions.financial).toBe('in_arrears');
     });
 });
 

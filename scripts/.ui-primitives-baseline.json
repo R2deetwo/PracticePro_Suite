@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-18T05:08:20.067Z",
+  "generatedAt": "2026-12-18T05:37:41.402Z",
   "totals": {
-    "button": 1533,
-    "input": 398,
+    "button": 1525,
+    "input": 397,
     "select": 141,
     "textarea": 59
   },
-  "total": 2131,
+  "total": 2122,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -115,9 +115,6 @@
     "src/components/InlineMatterReview.tsx": {
       "button": 2,
       "input": 1
-    },
-    "src/components/LinkAutocomplete.tsx": {
-      "button": 1
     },
     "src/components/LocalDocumentManager.tsx": {
       "button": 10,
@@ -723,10 +720,6 @@
     "src/components/modals/DocumentComparisonModal.tsx": {
       "button": 1
     },
-    "src/components/modals/GoogleDrivePickerModal.tsx": {
-      "button": 1,
-      "input": 1
-    },
     "src/components/modals/JoinFirmModal.tsx": {
       "input": 1
     },
@@ -868,9 +861,6 @@
     "src/components/research/ResearchStudio.tsx": {
       "button": 11
     },
-    "src/components/research/StrategyStudioPanel.tsx": {
-      "button": 3
-    },
     "src/components/resources/ResourcesShell.tsx": {
       "button": 14
     },
@@ -952,7 +942,7 @@
       "button": 10
     },
     "src/components/settings/SubscriptionSettings.tsx": {
-      "button": 34,
+      "button": 31,
       "textarea": 1
     },
     "src/components/settings/TemplatesSettings.tsx": {

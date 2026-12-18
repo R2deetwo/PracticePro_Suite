@@ -30,6 +30,18 @@
  * input path for SC/MV and is preserved — its marks now land on the
  * correct month because the engine merges stored rows by DUE DATE (legacy
  * annual-cadence marks migrate onto the monthly grid correctly).
+ *
+ * ATRIUM BRIEF PHASE 3 (§9):
+ *   • Labels (§9b): every strip label, chip tooltip, pill tooltip and drawer
+ *     header spells the stream out — "Service Charge (SC)", "Minimum Vend
+ *     (MV)" — while the chips themselves stay compact ("SC DUE").
+ *   • Missing ≠ overdue (§9c): SC/MV are DEMAND ledgers (engine flag
+ *     `requireDemandRecord`). A period whose window closed with NO stored
+ *     demand entry is `unrecorded` — a neutral "No record" pill, never red,
+ *     never counted as owed. Only a RECORDED demand past due is red.
+ *   • Period click (§9d): the drawer surfaces the source record fields —
+ *     charge type, demand record, demanded, paid, outstanding, due date,
+ *     payment date, receipt.
  */
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
@@ -91,9 +103,20 @@ const pillMonthLabel = (isoDate: string): string => {
 /** Max pills rendered inline before a "+N earlier" overflow chip appears. */
 const MAX_VISIBLE_PILLS = 18;
 
+/** Phase 3 (brief §9b): the spelled-out stream names. Chips stay compact
+ *  ("SC DUE", "MV OVERDUE"); strip labels, chip/pill tooltips and the drawer
+ *  header spell the stream out so nobody has to know the abbreviations. */
+const CHARGE_FULL_NAME: Record<'SC' | 'MV' | 'RENT', string> = {
+    SC: 'Service Charge (SC)',
+    MV: 'Minimum Vend (MV)',
+    RENT: 'Rent',
+};
+
 // ─── Status colors & metadata ───────────────────────────────────────────────
 // Four-color system, unchanged vocabulary:
 //   green  = Paid On Time   amber = DUE now / Paid Late   red = OVERDUE   blue = Advance
+//   slate  = No record (Phase 3, brief §9c — a closed window with NO stored
+//            demand entry: missing information, never a red overdue claim)
 interface StatusMeta {
     pill: string;       // pill background color
     hover: string;      // hover state
@@ -173,7 +196,19 @@ const getStatusMeta = (period: TimelinePeriod): StatusMeta => {
             description: `Due since ${formatDateShort(period.dueDate)} — inside its billing window (closes ${formatDateShort(period.windowEnd)})`,
         };
     }
-    // 'overdue' (and any legacy 'outstanding' leftovers) — red.
+    if (period.status === 'unrecorded') {
+        // Phase 3 (brief §9c): the window closed but NO demand record exists —
+        // a missing record (neutral), never a red overdue claim, never owed.
+        return {
+            pill: 'bg-slate-300 dark:bg-zinc-600',
+            hover: 'hover:bg-slate-400 dark:hover:bg-zinc-500',
+            label: 'text-slate-600 dark:text-zinc-300',
+            bg: 'bg-slate-50 dark:bg-zinc-800/60',
+            name: 'No record',
+            description: `No demand record for this period (window closed ${formatDateShort(period.windowEnd)}) — not counted as overdue. Click to record a payment.`,
+        };
+    }
+    // 'overdue' (and any legacy 'outstanding' leftovers) — red: a RECORDED demand past due.
     return {
         pill: 'bg-red-500',
         hover: 'hover:bg-red-600',
@@ -227,7 +262,7 @@ const PillTooltip: React.FC<PillTooltipProps> = ({ period, chargeType, targetRef
                 <div className="flex items-center gap-1.5">
                     <CalendarIcon className="w-3 h-3 text-slate-400" />
                     <span className="text-2xs font-black uppercase tracking-wider text-slate-300">
-                        {chargeType} · {getFullMonthYear(period.dueDate)}
+                        {CHARGE_FULL_NAME[chargeType]} · {getFullMonthYear(period.dueDate)}
                     </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -262,6 +297,14 @@ const PillTooltip: React.FC<PillTooltipProps> = ({ period, chargeType, targetRef
 };
 
 // ─── Quick Payment Drawer ───────────────────────────────────────────────────
+/** One read-only field of the drawer's Source Record block (Phase 3, §9d). */
+const SourceField: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+    <div className="min-w-0">
+        <dt className="text-2xs font-bold text-slate-400 uppercase tracking-wide">{label}</dt>
+        <dd className="text-xs font-semibold text-slate-700 dark:text-zinc-200 break-words">{value}</dd>
+    </div>
+);
+
 interface QuickPaymentDrawerProps {
     period: TimelinePeriod | null;
     chargeType: 'SC' | 'MV';
@@ -324,11 +367,11 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
             >
-                {/* Header */}
+                {/* Header — Phase 3 §9b: the stream is spelled out, not just "SC"/"MV" */}
                 <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-zinc-800 flex-shrink-0">
                     <div>
                         <p className="text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-widest">
-                            {chargeType} · {getFullMonthYear(period.dueDate)}
+                            {CHARGE_FULL_NAME[chargeType]} · {getFullMonthYear(period.dueDate)}
                         </p>
                         <h2 className="text-lg font-black text-slate-900 dark:text-white">
                             Quick Payment
@@ -387,6 +430,47 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                         <p className="text-2xl font-black text-slate-900 dark:text-white">
                             {formatNairaCompact(period.amount)}
                         </p>
+                    </div>
+
+                    {/* ── Source record (Phase 3, brief §9d) — the fields that back
+                        this pill, in one place: charge type · demand record ·
+                        demanded · paid · outstanding · due date · payment date ·
+                        receipt. Read-only presentation of the same period the
+                        strip was built from — no new query, no new money. ── */}
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700/60">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                            <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+                                Source Record
+                            </p>
+                            <span
+                                className={`text-2xs font-black px-2 py-0.5 rounded-full uppercase tracking-wide ${
+                                    period.hasDemandRecord
+                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+                                        : 'bg-slate-100 text-slate-500 dark:bg-zinc-700 dark:text-zinc-400'
+                                }`}
+                                title={period.hasDemandRecord
+                                    ? 'A stored demand entry (or a payment matched to this window) backs this period.'
+                                    : 'No stored demand entry — this period is derived from the lease calendar only and is never counted as overdue.'}
+                            >
+                                {period.hasDemandRecord ? 'Demand recorded' : 'No demand record'}
+                            </span>
+                        </div>
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                            <SourceField label="Charge type" value={CHARGE_FULL_NAME[chargeType]} />
+                            <SourceField label="Demand record" value={period.hasDemandRecord ? 'Stored entry' : 'None — calendar-derived'} />
+                            <SourceField label="Demanded" value={formatNairaFull(period.amount)} />
+                            <SourceField label="Due date" value={formatDateShort(period.dueDate) || '—'} />
+                            <SourceField label="Paid" value={period.paidAmount > 0 ? formatNairaFull(period.paidAmount) : '—'} />
+                            <SourceField label="Outstanding" value={remaining > 0 ? formatNairaFull(remaining) : '—'} />
+                            <SourceField label="Payment date" value={period.paidDate ? formatDateShort(period.paidDate) : '—'} />
+                            <SourceField label="Window closes" value={formatDateShort(period.windowEnd)} />
+                            <SourceField label="Receipt" value={period.receiptNumber || 'None issued yet'} />
+                        </dl>
+                        {!period.hasDemandRecord && (
+                            <p className="text-2xs text-slate-400 mt-2 italic">
+                                Marking a status below records this period as a demand — from then on it counts toward the balance.
+                            </p>
+                        )}
                     </div>
 
                     {/* Current status */}
@@ -667,9 +751,12 @@ const StatusPill: React.FC<StatusPillProps> = ({ period, chargeType, onClick }) 
 
 // ─── Timeline Status Chip (collapsed cards) ─────────────────────────────────
 // Replaces the color-only 8×28px dash: the unit's billing state in WORDS.
-//   emerald "SC CLEAR" / amber "SC DUE" / red "SC 3 MO OVERDUE"
+//   emerald "SC CLEAR" / amber "SC DUE" / red "SC 3 MO OVERDUE" / slate "SC NO RECORD"
 // Tooltip carries the amount + month. Same chip vocabulary as every other
 // badge in the units tab (text-3xs font-black uppercase rounded-full).
+// Phase 3 (brief §9b/§9c): the chip stays compact; its tooltip spells the
+// stream out ("Service Charge (SC)") and says how many periods carry no
+// demand record — those are never part of the OVERDUE count.
 interface TimelineStatusChipProps {
     chargeLabel: string;                    // "SC" | "RENT" | "MV" etc.
     summary: TimelineSummary;
@@ -678,6 +765,10 @@ interface TimelineStatusChipProps {
 }
 
 const TimelineStatusChip: React.FC<TimelineStatusChipProps> = ({ chargeLabel, summary, onClick, chargeType }) => {
+    const fullName = CHARGE_FULL_NAME[chargeType];
+    const noRecordNote = summary.unrecordedCount > 0
+        ? ` · ${summary.unrecordedCount} period${summary.unrecordedCount > 1 ? 's' : ''} with no demand record (not counted)`
+        : '';
     let cls: string;
     let text: string;
     let title: string;
@@ -687,17 +778,23 @@ const TimelineStatusChip: React.FC<TimelineStatusChipProps> = ({ chargeLabel, su
         const count = summary.overdueCount + summary.dueCount;
         text = `${chargeLabel} ${count > 1 ? `${count} MO ` : ''}OVERDUE`;
         const cur = summary.currentPeriod;
-        title = `${chargeLabel}: ${count} month${count > 1 ? 's' : ''} unsettled — ${formatNairaFull(summary.outstandingTotal)} outstanding${cur ? ` · oldest ${monthLabel(cur.dueDate)}` : ''}. Click to open payment drawer.`;
+        title = `${fullName}: ${count} month${count > 1 ? 's' : ''} unsettled — ${formatNairaFull(summary.outstandingTotal)} outstanding${cur ? ` · oldest ${monthLabel(cur.dueDate)}` : ''}${noRecordNote}. Click to open payment drawer.`;
     } else if (summary.state === 'due') {
         cls = 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
         text = `${chargeLabel} DUE`;
         const cur = summary.currentPeriod;
         const partial = cur && cur.paidAmount > 0 ? ` (${formatNairaCompact(cur.paidAmount)} paid)` : '';
-        title = `${chargeLabel}: ${formatNairaFull(summary.outstandingTotal)} due for ${cur ? monthLabel(cur.dueDate) : 'current cycle'}${partial}. Click to open payment drawer.`;
+        title = `${fullName}: ${formatNairaFull(summary.outstandingTotal)} due for ${cur ? monthLabel(cur.dueDate) : 'current cycle'}${partial}${noRecordNote}. Click to open payment drawer.`;
+    } else if (summary.state === 'clear' && summary.unrecordedCount > 0) {
+        // Phase 3 (brief §9c): nothing is owed, but some periods have no
+        // demand record — "no record" (neutral), never a "CLEAR" claim.
+        cls = 'bg-slate-100 text-slate-600 dark:bg-zinc-700 dark:text-zinc-300';
+        text = `${chargeLabel} NO RECORD`;
+        title = `${fullName}: no demand record for ${summary.unrecordedCount} period${summary.unrecordedCount > 1 ? 's' : ''} — nothing is counted as overdue${summary.settledThrough ? ` · settled through ${summary.settledThrough}` : ''}.${onClick ? ' Click to open payment drawer.' : ''}`;
     } else if (summary.state === 'clear') {
         cls = 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400';
         text = `${chargeLabel} CLEAR`;
-        title = `${chargeLabel}: settled through ${summary.settledThrough || 'latest period'}${summary.nextDueDate ? ` · next charge ${summary.nextDueDate}` : ''}.`;
+        title = `${fullName}: settled through ${summary.settledThrough || 'latest period'}${summary.nextDueDate ? ` · next charge ${summary.nextDueDate}` : ''}.`;
     } else {
         return null; // nothing tracked (no lease/amount) — render nothing
     }
@@ -718,11 +815,14 @@ const TimelineStatusChip: React.FC<TimelineStatusChipProps> = ({ chargeLabel, su
 };
 
 // ─── Legend (expanded view) ─────────────────────────────────────────────────
+// Phase 3 (brief §9c): red is reserved for a RECORDED demand past due; a
+// closed window with no demand record is the slate "No record" pill.
 const TimelineLegend: React.FC = () => (
     <div className="flex items-center gap-3 flex-wrap text-3xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wide">
         <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Paid</span>
         <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> Due / Paid Late</span>
-        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500" /> Overdue</span>
+        <span className="inline-flex items-center gap-1" title="A recorded demand whose window has closed unpaid"><span className="w-2 h-2 rounded-full bg-red-500" /> Overdue</span>
+        <span className="inline-flex items-center gap-1" title="Window closed with no demand record — missing information, never counted as overdue"><span className="w-2 h-2 rounded-full bg-slate-300 dark:bg-zinc-600" /> No record</span>
         <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500" /> Advance</span>
     </div>
 );
@@ -768,7 +868,8 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
     // Property-level minimum vend config
     const mvEnabled = (unit as any).minimumVendEnabled || false;
     const mvAmount = Number((unit as any).minimumVendAmount || 0);
-    const mvLabel = (unit as any).minimumVendLabel || 'Min Vend';
+    // Phase 3 (brief §9b): spelled out — "Minimum Vend (MV)" — unless the unit carries its own label.
+    const mvLabel = (unit as any).minimumVendLabel || 'Minimum Vend';
 
     // SC money — unified resolution (Item 2): a defined 0 renders no SC row.
     const scAmount = resolveServiceChargeAmount({ unit, rental: unit.rentalDetails });
@@ -786,6 +887,8 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
     // pill a year, 'not tracking the same way service charge tracks').
     // Stored mvPeriods rows still merge by DUE DATE, so legacy annual-step
     // marks land on their own month of the monthly grid.
+    // Phase 3 (brief §9c): MV is a demand ledger like SC — `requireDemandRecord`
+    // keeps an undemanded past window neutral ("No record"), never red.
     const mvPeriods = useMemo(() => buildTimeline({
         leaseStart, leaseEnd,
         cadence: {
@@ -794,6 +897,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
             frequency: 'Monthly', explicit: false,
         },
         stored: (rental as any)?.mvPeriods,
+        requireDemandRecord: true,
     }), [leaseStart, leaseEnd, mvAmount, (rental as any)?.mvPeriods]);
     const mvSummary = useMemo(() => summarizeTimeline(mvPeriods), [mvPeriods]);
 
@@ -1023,12 +1127,17 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         else if (newStatus === 'advance_paid') paidOnTime = true;
         else paidOnTime = undefined;
 
-        const updated = { ...selectedPeriod, status: newStatus, paidOnTime };
+        // The mark IS a demand record from this tick on (Phase 3, brief §9c).
+        const updated: TimelinePeriod = { ...selectedPeriod, status: newStatus, paidOnTime, hasDemandRecord: true };
+        // …but `hasDemandRecord` is an engine DERIVATION, not ledger state — the
+        // stored row becomes a demand record by existing, so never persist it.
+        const { hasDemandRecord: _derived, ...storedRow } = updated;
+        void _derived;
 
         if (existingIdx >= 0) {
-            updatedPeriods[existingIdx] = updated;
+            updatedPeriods[existingIdx] = storedRow;
         } else {
-            updatedPeriods.push(updated);
+            updatedPeriods.push(storedRow);
             updatedPeriods.sort((a, b) => a.index - b.index);
         }
 
@@ -1209,6 +1318,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
             paidAmount: newBanked,
             paidDate: todayIso,
             paidOnTime: completed ? new Date(todayIso) <= new Date(selectedPeriod.windowEnd) : undefined,
+            hasDemandRecord: true, // the banked row now exists — a demand record (Phase 3)
         };
         setSelectedPeriod(updatedSelected);
 
@@ -1309,9 +1419,12 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
             {expanded ? (
                 <>
                     <TimelineLegend />
-                    {renderStrip('RENT', rentHint, rentPeriods, 'RENT', onCollectRent ? () => onCollectRent() : undefined)}
-                    {renderStrip('SC', scHint, scPeriods, 'SC', (p) => handleBarClick(p, 'SC'))}
-                    {mvEnabled && renderStrip('MV', mvHint, mvPeriods, 'MV', (p) => handleBarClick(p, 'MV'))}
+                    {/* Phase 3 (brief §9b): the strip LABELS spell the streams out —
+                        "Service Charge (SC)", "Minimum Vend (MV)" — while the month
+                        pills and the collapsed chips below stay compact. */}
+                    {renderStrip(CHARGE_FULL_NAME.RENT, rentHint, rentPeriods, 'RENT', onCollectRent ? () => onCollectRent() : undefined)}
+                    {renderStrip(CHARGE_FULL_NAME.SC, scHint, scPeriods, 'SC', (p) => handleBarClick(p, 'SC'))}
+                    {mvEnabled && renderStrip(CHARGE_FULL_NAME.MV, mvHint, mvPeriods, 'MV', (p) => handleBarClick(p, 'MV'))}
                 </>
             ) : (
                 <div className="flex items-center gap-1.5 flex-wrap">

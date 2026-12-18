@@ -95,6 +95,29 @@ export function canUseVox(plan: string | null | undefined): boolean {
   return VOX_ENTITLED_PLANS.has((plan || '').trim());
 }
 
+// ─── RETAINER AUTO-BILLING ENTITLEMENT (C-A, 2026-12-18) ──────────────────────
+// Automated retainer billing is a LEGAL-capable feature on Growth and above
+// (incl. Komplete). Mirrors src/utils/entitlements.ts
+// canUseRetainerAutoBilling EXACTLY. The server used to disagree with the
+// client three ways (doc 05 §2): a unified firm on Core passed the server
+// but failed the client; a Komplete plan on a vega product row passed the
+// client but failed the server; and a trialing firm's plan resolved on the
+// client but not on the server — so the UI enabled the toggle and the
+// server force-cleared it.
+const RETAINER_ENTITLED_PLANS = new Set(['Growth', 'Pro', 'Enterprise', 'Komplete']);
+
+/** @param plan trial-resolved plan (pass effectiveFirmPlan(firm)). */
+export function canUseRetainerAutoBilling(
+  plan: string | null | undefined,
+  product: string | null | undefined,
+): boolean {
+  // Same normalization as the client: accepted spellings, unknown → unified.
+  const raw = (product || '').toLowerCase().trim();
+  const isPropertyOnly = raw === 'atrium' || raw === 'property' || raw === 'sentry';
+  const legalCapable = !isPropertyOnly;
+  return legalCapable && RETAINER_ENTITLED_PLANS.has((plan || '').trim());
+}
+
 function isUnifiedProduct(product: string | null | undefined): boolean {
   const prod = (product || '').toLowerCase().trim();
   return prod === 'unified' || prod === 'komplete';

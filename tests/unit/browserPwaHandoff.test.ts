@@ -221,7 +221,12 @@ describe("Security & Access — Settings keeps the controls, Help owns the archi
 
     it("Help Center carries the architecture article as the LAST topic", () => {
         // SECTIONS metadata: security-architecture is the final entry.
-        const sectionsBlock = help.slice(help.indexOf("const SECTIONS = useMemo"), help.indexOf("], [assistantName])"));
+        // S2 (2026-12-18): the catalogue was hoisted to module level
+        // (`buildHelpSections`, same file, same order) so Settings can derive
+        // a live guide count — the anchor names changed, the contract did not.
+        const start = help.indexOf("const buildHelpSections");
+        expect(start).toBeGreaterThan(-1);
+        const sectionsBlock = help.slice(start, help.indexOf("\n];", start));
         const ids = [...sectionsBlock.matchAll(/\{ id: '([a-z-]+)'/g)].map((m) => m[1]);
         expect(ids[ids.length - 1]).toBe("security-architecture");
         expect(ids[0]).toBe("getting-started");

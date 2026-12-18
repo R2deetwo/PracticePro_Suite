@@ -30,7 +30,11 @@ const FAQS = [
     },
     {
         q: 'What does the free plan include?',
-        a: 'Core practice management for a sole practitioner: up to 10 active matters, 1 GB of case-file storage, legal billing and ledger record-keeping, and the standard DraftPro contract analyzer. Move up as the practice grows.',
+        // C-A (doc 05 §4, 2026-12-18): the answer used to advertise "legal
+        // billing and ledger record-keeping" while Financials is locked on the
+        // Free plan — it now names what Free has and where billing starts
+        // (R21 kept: no tier names inside the FAQ answers).
+        a: 'Core practice management for a sole practitioner: up to 10 active matters, 1 GB of case-file storage, matters, documents, tasks, calendar and contacts, and the standard DraftPro contract analyzer. Billing and the money hub start with the first paid plan. Move up as the practice grows.',
     },
     {
         q: 'How long does it take to get started?',
@@ -93,8 +97,9 @@ export const VegaPricing: React.FC<{
                         <span className="text-[#1E3A8A]">DraftPro standard.</span>
                     </h2>
                     <p className="text-base md:text-lg leading-[1.75] text-slate-600 max-w-2xl">
-                        Every plan carries the core: full practice management, billing, case
-                        tracking — and standard AI contract analysis. The Regulatory
+                        Every plan carries the core: full practice management and case
+                        tracking, with standard AI contract analysis. Billing and the money hub
+                        start with Growth. The Regulatory
                         Cross-Referencing engine rides with the Enterprise plan.
                     </p>
                 </div>
