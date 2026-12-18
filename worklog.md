@@ -26877,3 +26877,25 @@ behaviour.
   PASSED; production build clean.
 - DEPLOYED (same transient-token protocol): push + Tests + PROMOTE follows
   this entry; live verification appended by the promote entry.
+
+- DEPLOYED (same transient-token protocol): the round rebased over the
+  public-site-audit merge (baseline 2122 taken) + two APK bot bumps;
+  Tests run 50239985221 SUCCESS on 46c9894e. PROMOTE took three dispatches
+  — the first two failed in checkout (a SHORT sha is not a valid checkout
+  ref; then a bot bump raced the tip so the pinned sha was no longer
+  shallow-fetchable — "not our ref"); the third pinned the FULL tip sha
+  df15ac7d1625a9ce9a5eecc2daa76e11ad18c033 (contains the round by
+  ancestry; only [skip ci] version bumps ride above it) — run
+  50241088552 SUCCESS. Live verification (never trust the deploy step):
+  Vercel version.json sha=df15ac7d… status=healthy apk=1.0.1089; Convex
+  myFunctions:ping {"ok":true} (the capacity gates + the three new tables'
+  CRUD + the reset-cron extension are server-side); the live bundle
+  carries the round's client fingerprints ("Service Charges & Fees",
+  "Property-level", "Per unit", "Auto-copy preview", "Move-in & One-off
+  Fees", "seats in use", "approaching your plan's limit", "Your trial
+  ended", "Capacity note", "Standard Bundle", "Add-Ons Catalogue",
+  "Add-on", ToggleSwitch in 7 chunks). Two deep-lazy strings (the portal
+  LedgerTab breakdown + the editor's opt-out CTA) sit in chunks the static
+  scanner cannot reach without executing the app — pinned by source tests
+  instead. The SERVER-side CAPACITY_LIMIT marker is correctly absent from
+  the client bundle (it lives in convex/capacity.ts).
