@@ -6,10 +6,13 @@ import { Button } from '../../../components/ui';
  *
  * The colophon concept survives, re-registered: a DEEP NAVY BAND (the
  * executive accent as the page's one saturated moment) with white type,
- * pill CTAs, and the compact cross-sell cards returned on white stock
- * below. Left-aligned like the hero — not a centered band.
+ * pill CTAs, and the compact cross-sell card on white stock below.
+ * Left-aligned like the hero — not a centered band.
  *
- * R21 (kept): the Komplete and bespoke-systems cross-sells live here.
+ * SIMPLIFY S1 (owner decision 2026-12-18, doc 04 §3 action 1): the Komplete
+ * cross-sell card is REMOVED — the public Vega site sells VEGA only;
+ * Komplete becomes internal-only (existing unified tenants keep their
+ * in-app identity unchanged, D3). The bespoke-systems cross-sell remains.
  * CTAs use the ui/Button primitive (ADR-0004).
  */
 export const VegaFinalCTA: React.FC<{
@@ -61,27 +64,12 @@ export const VegaFinalCTA: React.FC<{
             </div>
         </div>
 
-        {/* The cross-sells — relocated from the retired rate-card band
-            (R21). Compact, subordinate, white stock on the light ground. */}
+        {/* The cross-sell — relocated from the retired rate-card band
+            (R21). Compact, subordinate, white stock on the light ground.
+            S1: the Komplete card was removed here — the public Vega site
+            sells VEGA only (owner decision 2026-12-18). */}
         <div className="container mx-auto px-4 sm:px-6 max-w-7xl">
-            <div className="mt-12 md:mt-16 grid md:grid-cols-2 gap-5 max-w-4xl" data-vg-reveal style={{ '--vg-d': '120ms' } as React.CSSProperties}>
-                <div className="rounded-2xl border border-slate-200/80 border-l-2 border-l-[#1E3A8A] bg-white px-6 py-7 shadow-sm">
-                    <h3 className="font-display text-xl font-semibold text-slate-900 mb-2 tracking-tight">
-                        Are you a Real Estate Lawyer?
-                    </h3>
-                    <p className="text-sm text-slate-600 leading-relaxed mb-5">
-                        Discover <strong className="text-[#1E3A8A]">Komplete</strong> — Vega and Atrium in one workspace, built
-                        for real estate attorneys to coordinate high-stakes property legal operations, manage tenancy
-                        portfolios, and track chamber matters from a single secure terminal.
-                    </p>
-                    <Button
-                        variant="bare"
-                        onClick={() => onSignup('unified')}
-                        className="rounded-full px-6 py-3 text-sm font-bold bg-[#1E3A8A] text-white hover:bg-[#1E40AF] transition-all duration-150 active:scale-[0.98] focus-visible:ring-[#1E3A8A]"
-                    >
-                        Explore Komplete
-                    </Button>
-                </div>
+            <div className="mt-12 md:mt-16 max-w-4xl" data-vg-reveal style={{ '--vg-d': '120ms' } as React.CSSProperties}>
                 <div className="rounded-2xl border border-slate-200/80 bg-white px-6 py-7 shadow-sm">
                     <h3 className="font-display text-xl font-semibold text-slate-900 mb-2 tracking-tight">
                         Need Custom Automations or Tailored Management Tools?

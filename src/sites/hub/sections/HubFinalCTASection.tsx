@@ -110,11 +110,12 @@ export const HubFinalCTASection: React.FC<{
         </div>
 
         {/* The pathway strip — the clear routes off the parent page: the
-            estate (Atrium), the practice (Vega), the suite (Komplete). R29
-            register: Komplete is the two together, never a third product;
-            its route is the conversation. */}
+            estate (Atrium), the practice (Vega). SIMPLIFY S1 (owner decision
+            2026-12-18, doc 04 §3 action 2): the "Ask about Komplete" leg is
+            REMOVED — the hub sells the two products only; Komplete is
+            internal-only for existing unified tenants (D3). */}
         <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative mt-14 md:mt-16">
-            <div className="max-w-3xl mx-auto border-t border-white/10 pt-8 grid sm:grid-cols-3 gap-6 sm:gap-4">
+            <div className="max-w-3xl mx-auto border-t border-white/10 pt-8 grid sm:grid-cols-2 gap-6 sm:gap-4">
                 <Button
                     variant="bare"
                     onClick={() => onOpenProduct('atrium')}
@@ -132,15 +133,6 @@ export const HubFinalCTASection: React.FC<{
                 >
                     <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The practice</span>
                     <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Vega</span>
-                </Button>
-                <Button
-                    variant="bare"
-                    onClick={onContactSales}
-                    className="group text-center sm:text-left"
-                    aria-label="Ask about Komplete — Vega and Atrium on one workspace"
-                >
-                    <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The suite</span>
-                    <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Ask about Komplete</span>
                 </Button>
             </div>
         </div>

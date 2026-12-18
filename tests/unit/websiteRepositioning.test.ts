@@ -861,7 +861,11 @@ describe("W1/W2 — company-behind-products framing on the website", () => {
     expect(surfaces).not.toContain("our products");
     expect(surfaces).not.toContain("Our products");
     // Komplete is framed as the two together, never a third product.
-    expect(vegaFinalCTA).toContain("Vega and Atrium in one workspace");
+    // SIMPLIFY S1 (owner decision 2026-12-18): the public Vega site sells
+    // VEGA only — the Komplete cross-sell card is GONE (doc 04 §3 action 1).
+    expect(vegaFinalCTA).not.toContain("Vega and Atrium in one workspace");
+    expect(vegaFinalCTA).not.toContain("Explore Komplete");
+    expect(vegaFinalCTA).not.toContain("onSignup('unified')");
   });
 
   it("R29 — logging out of the workspace lands on the user's own product page", () => {
@@ -1242,7 +1246,9 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     // Invoices), Recent Matters, Firm Tasks, the calendar.
     expect(hotspots).toContain("The practice at a glance");
     expect(hotspots).toContain("Active matters, overdue tasks and outstanding invoices");
-    expect(hotspots).toContain("Side-by-side workspaces ride the Enterprise and Komplete plans");
+    expect(hotspots).toContain("Side-by-side workspaces ride the Enterprise plan");
+    // SIMPLIFY S1: the public tooltip no longer names the internal-only brand.
+    expect(hotspots).not.toContain("Enterprise and Komplete plans");
     // THE GEOMETRY FIX: R78 converted % of image height to cqw by ×1.6
     // — the INVERSE of the correct ×0.625; the zones rendered ~2.6× too
     // low and clipped off-frame (verified live). R80 re-measures and
@@ -1621,11 +1627,13 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     for (const tier of ["Most Popular", "Start Growth", "Start Pro Trial", "Save 20%"]) {
       expect(hub).not.toContain(tier);
     }
-    // The Komplete + bespoke cross-sells survive, relocated to the
-    // colophon CTA band with the same verbatim copy.
-    expect(vegaFinalCTA).toContain("Are you a Real Estate Lawyer?");
-    expect(vegaFinalCTA).toContain("Explore Komplete");
+    // SIMPLIFY S1 (owner decision 2026-12-18): the Komplete cross-sell is
+    // removed from the public Vega site; the bespoke-systems cross-sell
+    // survives with its verbatim copy.
+    expect(vegaFinalCTA).not.toContain("Are you a Real Estate Lawyer?");
+    expect(vegaFinalCTA).not.toContain("Explore Komplete");
     expect(vegaFinalCTA).toContain("Custom Automations");
+    expect(vegaFinalCTA).toContain("Contact Sales");
     // R26 The Warm Chambers: pill CTAs (LawPavilion's capsule buttons),
     // rounded-2xl cross-sell cards — never the old square/radius-3 looks.
     expect(vegaFinalCTA).toContain("rounded-full");

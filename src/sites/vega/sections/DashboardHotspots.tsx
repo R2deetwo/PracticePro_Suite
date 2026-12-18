@@ -94,7 +94,7 @@ interface ZoneDef {
 //   content cards (Recent Matters x 19.9–44.8 · Firm Tasks x 46.5–71.2 ·
 //     calendar x 73.0–97.8) all y 38–91%h
 const ZONES: ZoneDef[] = [
-    { id: 'workspace', label: 'Workspaces', desc: 'Badejo & Associates — multiple practices under one login, each with its own matters, calendar and billing. Side-by-side workspaces ride the Enterprise and Komplete plans. Click to switch.', top: 0.9, left: 1.1, width: 15.5, height: 3.9, shape: 'lg' },
+    { id: 'workspace', label: 'Workspaces', desc: 'Badejo & Associates — multiple practices under one login, each with its own matters, calendar and billing. Side-by-side workspaces ride the Enterprise plan. Click to switch.', top: 0.9, left: 1.1, width: 15.5, height: 3.9, shape: 'lg' },
     { id: 'profile', label: 'Your profile', desc: 'Profile, settings, lock and sign-out. Click to open.', top: 0.9, left: 91.0, width: 8.0, height: 3.9, shape: 'lg' },
     { id: 'presence', label: 'Your team, live', desc: 'Eight teammates in this workspace — click a face to message.', top: 0.9, left: 85.9, width: 5.6, height: 3.9, shape: 'lg' },
     { id: 'aloa', label: 'Aloa', desc: "The firm's legal AI — on every file. Click to ask.", top: 56.1, left: 93.5, width: 5.2, height: 3.8, shape: 'full' },

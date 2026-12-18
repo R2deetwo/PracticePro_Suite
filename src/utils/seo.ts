@@ -56,11 +56,16 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     indexable: true,
   },
   {
+    // SIMPLIFY S1 (owner decision 2026-12-18, doc 04 §3 action 4): /komplet
+    // is de-indexed — Komplete is internal-only, so there is no public
+    // landing page to index. The route keeps working with the honest hub
+    // redirect (App.tsx), it just no longer appears in search engines or
+    // the generated sitemap.
     path: '/komplet',
     title: 'Komplete — Custom Business Systems | PracticePro',
     description:
       'Komplete is the bespoke track: we design, build and run the system your business actually needs — portals, payments, integrations and AI automation.',
-    indexable: true,
+    indexable: false,
   },
   {
     path: '/privacy-policy',

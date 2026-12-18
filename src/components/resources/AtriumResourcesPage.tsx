@@ -530,9 +530,9 @@ const WHATS_NEW: WhatsNewRelease[] = [
         items: [
             { label: 'Product-Specific AI Section', body: 'AI Capabilities now shows ARIA (revenue intelligence, tenant data protection, portfolio security) for Atrium — no more generic copy.', badge: 'Both' },
             { label: 'Atrium Monthly Billing', body: 'Atrium now supports monthly billing (was annual-only). Starter N49K/mo, Growth N96.5K/mo, Pro N200K/mo. 20% premium over annual.' },
-            { label: 'Komplete Fixed', body: 'Price set at ₦2.5M/yr with unlimited seats. All add-ons included (Sentry Pass, storage, dedicated AM). Positioned at 19% premium over Atrium Pro alone.' },
+            { label: 'Komplete Fixed', body: 'Price set at ₦2.5M/yr with unlimited seats, storage and a dedicated account manager. Add-ons are sold separately — Sentry Pass is always a separate add-on. Positioned at 19% premium over Atrium Pro alone.' },
             { label: 'Core Naming Collision Fixed', body: 'Atrium "Core" renamed to "Starter". No more confusion between free and paid tiers.' },
-            { label: 'WhatsApp Limit Increased', body: 'Atrium Starter WhatsApp quota increased from 100 to 250 messages/month.' },
+            { label: 'WhatsApp Unlimited', body: 'Atrium WhatsApp rent and demand notices are unlimited on every plan (fair use). The earlier 100–250/month caps no longer apply.' },
             { label: '30-Day Money-Back Guarantee', body: 'All annual plans now include a 30-day money-back guarantee. Displayed on pricing section.' },
         ],
     },

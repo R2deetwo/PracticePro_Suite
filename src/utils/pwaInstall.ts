@@ -317,8 +317,14 @@ export function surfaceWebsitePath(surface: PwaSurface): '/vega' | '/atrium' | '
   return '/';
 }
 
-/** The workspace surface an installed PWA belongs to. */
-export type PwaSurface = 'atrium' | 'vega' | 'komplete';
+/** The workspace surface an installed PWA belongs to. `practicepro` is the
+ *  NEUTRAL pre-auth surface (SIMPLIFY S1, doc 04 §3 action 5): an installed
+ *  shell with no signal about which product it belongs to can no longer
+ *  advertise the internal-only Komplete brand before login — it shows the
+ *  suite brand instead. Explicit signals (?shell=komplete, a cached unified
+ *  user) still resolve to `komplete` — in-app Komplete identity is
+ *  unchanged for existing unified tenants (D3). */
+export type PwaSurface = 'atrium' | 'vega' | 'komplete' | 'practicepro';
 
 /**
  * Resolve which workspace surface the standalone shell should authenticate
@@ -328,7 +334,8 @@ export type PwaSurface = 'atrium' | 'vega' | 'komplete';
  *   2. the route itself (/atrium, /vega — pre-install links still work);
  *   3. the last signed-in user's cached product (an expired session still
  *      knows which workspace this shell was for);
- *   4. the Komplete hub (the whole-workspace default).
+ *   4. the neutral PracticePro surface (SIMPLIFY S1: was the Komplete hub —
+ *      a pre-auth shell must not advertise the internal-only brand).
  */
 export function resolvePwaSurface(
   pathname: string,
@@ -346,7 +353,11 @@ export function resolvePwaSurface(
   const p = (cachedProduct ?? '').toLowerCase();
   if (p === 'atrium' || p === 'property') return 'atrium';
   if (p === 'vega' || p === 'legal') return 'vega';
-  return 'komplete';
+  // D3 (owner decision 2026-12-18): a cached UNIFIED user's shell keeps its
+  // Komplete identity even with an expired session — in-app Komplete
+  // branding is unchanged for existing unified tenants.
+  if (p === 'unified' || p === 'komplete') return 'komplete';
+  return 'practicepro';
 }
 
 /**

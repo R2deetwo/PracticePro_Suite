@@ -307,8 +307,12 @@ describe("resolvePwaSurface — which workspace login an installed PWA opens", (
     expect(resolvePwaSurface("/", "", "unified")).toBe("komplete");
   });
 
-  it("unknown everything → the Komplete hub (the whole-workspace default)", () => {
-    expect(resolvePwaSurface("/", "", null)).toBe("komplete");
-    expect(resolvePwaSurface("/komplet", "")).toBe("komplete");
+  it("unknown everything → the neutral PracticePro surface (SIMPLIFY S1: pre-auth must not advertise the internal-only Komplete brand)", () => {
+    expect(resolvePwaSurface("/", "", null)).toBe("practicepro");
+    expect(resolvePwaSurface("/komplet", "")).toBe("practicepro");
+    // D3: explicit signals still resolve Komplete — in-app identity of
+    // existing unified tenants is unchanged.
+    expect(resolvePwaSurface("/", "?shell=komplete")).toBe("komplete");
+    expect(resolvePwaSurface("/", "", "unified")).toBe("komplete");
   });
 });

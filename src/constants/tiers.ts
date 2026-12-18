@@ -10,7 +10,8 @@
  *   ATRIUM — Monthly or Annual (annual gets ~20% discount). PRICING AUDIT: was annual-only.
  *            SCE (Service Charge Equivalent) is a framing device
  *            (annual ÷ 12 ÷ units), NOT a monthly payment option.
- *   KOMPLETE — Single tier, all features. Monthly or Annual.
+ *   KOMPLETE — Single tier, all features. ANNUAL ONLY (no monthly option;
+ *            the monthly constant below is null by owner design).
  *
  * Convex mirror: convex/tierLimits.ts (keep in sync when changing limits/prices)
  */
@@ -235,7 +236,9 @@ export const VEGA_TIERS: Record<TierId, TierDef> = {
 // ─── ATRIUM (Property) — 2× baseline pricing, operational limits only ─────────
 // PRICING AUDIT: Added monthly billing (20% premium over annual/12)
 // PRICING AUDIT: Renamed 'Core' label to 'Starter' (id stays 'Core' for DB compat)
-// PRICING AUDIT: Increased WhatsApp limits (Starter 100→250, Pro already unlimited)
+// WHATSAPP (corrected 2026-12-18 — the old "100→250" note drifted from the
+// code): WhatsApp rent/demand notices are UNLIMITED on every Atrium plan;
+// `whatsappLimit: null` below feeds the backend's fair-use sentinel.
 export const ATRIUM_TIERS: Record<TierId, TierDef> = {
   Core: {
     id: 'Core',
@@ -359,7 +362,10 @@ export const ATRIUM_TIERS: Record<TierId, TierDef> = {
 };
 
 // ─── KOMPLETE (Unified) — single tier, all features ──────────────────────────
-// FIX: ₦2.5M/yr (up from ₦2.2M). Unlimited seats, all add-ons included.
+// FIX: ₦2.5M/yr (up from ₦2.2M). Unlimited seats. Add-ons are sold
+// separately — Sentry Pass (VMS) is ALWAYS a separately-purchased add-on
+// for any plan and is never bundled with or listed inside Komplete
+// (owner rule 2026-11-22; see the constant block at the top of this file).
 // Position as "Everything. Everyone. One price."
 // Komplete is the TOP-TIER unified platform — its price MUST NEVER be
 // lower than individual standalone Pro/Enterprise plans.

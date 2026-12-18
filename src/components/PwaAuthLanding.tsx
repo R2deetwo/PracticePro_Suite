@@ -20,7 +20,10 @@ import { openMainSiteExternal, resolvePwaSurface, surfaceWebsitePath, websiteUrl
  *
  * Surface resolution (resolvePwaSurface): the ?shell= marker on the
  * workspace manifests' start_url → the route itself → the last cached
- * user's product → the Komplete hub.
+ * user's product → the neutral PracticePro surface (SIMPLIFY S1, doc 04
+ * §3 action 5: the pre-auth default no longer advertises the internal-only
+ * Komplete brand; explicit komplete markers / cached unified users still
+ * resolve to Komplete — D3 keeps their in-app identity unchanged).
  *
  * Chunk 2: the "Open website" link hands off to the EXTERNAL browser
  * (openMainSiteExternal) so a marketing page can never trap the user
@@ -67,6 +70,19 @@ const SURFACE: Record<
     komplete: {
         name: 'PracticePro Komplete',
         tagline: 'One workspace for legal and property operations — the complete operating system.',
+        bg: 'bg-gradient-to-br from-slate-900 via-zinc-950 to-slate-950',
+        logoColor: 'text-emerald-500',
+        primaryBtn: 'bg-primary-600 hover:bg-primary-700 shadow-xl shadow-primary-600/30',
+        primaryHover: 'hover:bg-primary-700',
+        chip: 'text-primary-400 border-primary-500/20 bg-primary-500/10',
+    },
+    // SIMPLIFY S1 (owner decision 2026-12-18, doc 04 §3 action 5): the
+    // no-signal pre-auth default — the SUITE brand, not any one product.
+    // Komplete branding stays exactly where it is legitimate: an explicit
+    // ?shell=komplete marker or a cached unified tenant (post-auth, D3).
+    practicepro: {
+        name: 'PracticePro',
+        tagline: 'Sign in to your legal or property workspace.',
         bg: 'bg-gradient-to-br from-slate-900 via-zinc-950 to-slate-950',
         logoColor: 'text-emerald-500',
         primaryBtn: 'bg-primary-600 hover:bg-primary-700 shadow-xl shadow-primary-600/30',
