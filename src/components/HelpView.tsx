@@ -41,7 +41,7 @@ const buildHelpSections = (assistantName: string): HelpSectionMeta[] => [
     // pure Atrium — in search results OR the article index. propertyOnly
     // mirrors the render gates for Vega-only firms.
     { id: 'litigation-tracking', legalOnly: true, category: 'Core Workflows', title: 'Litigation Tracking', subtitle: 'Court process pipeline: Preparation → Filing → Service → Proof', keywords: ['litigation', 'court', 'filing', 'deadline', 'process', 'pipeline', 'service', 'proof', 'court process', 'division', 'magisterial', 'capacity', 'charge sheet', 'criminal', 'stage', 'endorsement'] },
-    { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & Bidirectional Backlinks', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
+    { id: 'notes-backlinks', category: 'Core Workflows', title: 'Notes & [[ ]] Mentions', subtitle: 'Link notes to matters, contacts, properties, and documents', keywords: ['notes', 'backlinks', 'bidirectional', 'link', 'endorsements', 'mention', 'notebook', '[['] },
     // 2026-12-15 (owner brief, Research audit chunk): the Practice Notes
     // + AI Notes (NotebookLM-style) guide. Practice Notes is universal;
     // the AI Notes tab inside it is legal-tier (marked in the article).
@@ -492,7 +492,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
 
                         <AccordionItem
                             id="notes-backlinks"
-                            title="Notes & Bidirectional Backlinks"
+                            title="Notes & [[ ]] Mentions"
                             isOpen={isSectionOpen('notes-backlinks')}
                             onToggle={() => handleSectionToggle('notes-backlinks')}
                         >
@@ -501,24 +501,29 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                     <h4 className="font-bold text-lg mb-2">Notes & Endorsements</h4>
                                     <p className="text-sm mb-2">Notes are free-form text entries you can create from several places:</p>
                                     <ul className="list-disc pl-5 space-y-1 text-sm">
-                                        <li><strong>Notes view</strong> — standalone notes organized into notebooks</li>
+                                        <li><strong>Practice Notes</strong> — notebooks and pages in your firm library (Research &amp; Knowledge → Practice Notes)</li>
                                         <li><strong>Matter Endorsements tab</strong> — notes attached to a specific matter (team discussion, case strategy, etc.)</li>
                                         <li><strong>Save to Note form</strong> — capture voice-dictated or typed notes from the AI assistant</li>
                                     </ul>
                                 </div>
 
                                 <div>
-                                    <h4 className="font-bold text-lg mb-2">Bidirectional Backlinks — Linking Notes to Entities</h4>
+                                    {/* D10 (doc 04 §13, 2026-12-18): this article promised a
+                                        "Mentioned In" panel on entity detail pages. No such panel
+                                        exists (findBacklinks has zero callers) and the old
+                                        standalone Notes view was retired into Practice Notes
+                                        (D4). The copy now describes only what runs. */}
+                                    <h4 className="font-bold text-lg mb-2">Linking Notes to Entities — [[ ]] Mentions</h4>
                                     <p className="text-sm mb-2">
-                                        Backlinks let you connect notes to matters, contacts, properties, and documents without leaving the note. When you mention an entity in a note using the <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">[[Entity Name]]</code> syntax, two things happen automatically:
+                                        Mentions let you connect a note to matters, contacts, properties, and documents without leaving the note. When you reference an entity in a note using the <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">[[Entity Name]]</code> syntax, the name becomes a clickable link inside the note.
                                     </p>
                                     <ul className="list-disc pl-5 space-y-1 text-sm mb-3">
                                         <li>The entity name becomes a clickable link inside the note</li>
-                                        <li>A <strong>"Mentioned In"</strong> panel appears on that entity's detail page, listing every note that references it</li>
+                                        <li>There is no reverse <strong>"Mentioned In"</strong> list on the entity's page yet — the link works from the note to the entity, not the other way round</li>
                                     </ul>
-                                    <p className="text-sm mb-2"><strong>How to create a backlink:</strong></p>
+                                    <p className="text-sm mb-2"><strong>How to create a mention:</strong></p>
                                     <ol className="list-decimal pl-5 space-y-1 text-sm mb-3">
-                                        <li>Open any note (in the Notes view, a Matter's Endorsements tab, or the Save to Note form)</li>
+                                        <li>Open any note (Practice Notes in Research &amp; Knowledge, a Matter's Endorsements tab, or the Save to Note form)</li>
                                         <li>Type two open brackets: <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">[[</code></li>
                                         <li>Type the name of the matter, contact, property, or document you want to link to</li>
                                         <li>Close with two closing brackets: <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-mono text-xs">]]</code></li>
@@ -527,15 +532,8 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         <p className="font-mono text-xs text-slate-500 dark:text-zinc-400 mb-1">Example in a note:</p>
                                         <p className="text-sm">Discussed the claim in [[Adegbenro v. State Bank of Nigeria]] with [[John Doe]] today. Need to review the [[Lease Agreement - Lekki Phase 1]] before the hearing.</p>
                                     </div>
-                                    <p className="text-sm mb-2"><strong>Where to find the "Mentioned In" panel:</strong></p>
-                                    <ul className="list-disc pl-5 space-y-1 text-sm">
-                                        <li><strong>Matter detail page</strong> → Endorsements tab → scroll to the bottom</li>
-                                        <li><strong>Contact detail page</strong> → bottom of the page</li>
-                                        <li><strong>Property detail page</strong> → bottom of the page</li>
-                                        <li><strong>Document detail page</strong> → bottom of the page</li>
-                                    </ul>
-                                    <p className="text-sm mt-3 text-slate-500 dark:text-zinc-400">
-                                        The panel also has a <strong>?</strong> help button you can click for a quick reminder of the syntax. If no notes mention the entity yet, the panel shows an example of how to create one.
+                                    <p className="text-sm text-slate-500 dark:text-zinc-400">
+                                        To find every note that mentions an entity today, use global search — notes are included in the results.
                                     </p>
                                 </div>
                             </div>

@@ -105,7 +105,7 @@ describe('S2 — the Help card count is derived, never hardcoded', () => {
 });
 
 describe('S2 — verified dead code removed (doc 03 §17: zero importers)', () => {
-    it('the six orphan components and the dead settings-mode hook are gone', () => {
+    it('the six orphan components, the dead settings-mode hook and the dead LinkAutocomplete are gone', () => {
         for (const f of [
             'src/components/animations/PageWrapper.tsx',
             'src/components/auth/AuthLayout.tsx',
@@ -114,8 +114,22 @@ describe('S2 — verified dead code removed (doc 03 §17: zero importers)', () =
             'src/components/modals/GoogleDrivePickerModal.tsx',
             'src/components/research/StrategyStudioPanel.tsx',
             'src/hooks/useSettingsMode.ts',
+            'src/components/LinkAutocomplete.tsx',
         ]) {
             expect(exists(f), `${f} should be deleted`).toBe(false);
         }
+    });
+});
+
+describe('D10 — the Help article stops promising a "Mentioned In" panel that does not exist', () => {
+    it('describes the one-way [[ ]] mention honestly and the retired Notes view by its new home', () => {
+        const help = read('src/components/HelpView.tsx');
+        expect(help).not.toContain('panel appears on that entity');
+        expect(help).not.toContain('Where to find the "Mentioned In" panel');
+        expect(help).toContain('There is no reverse <strong>"Mentioned In"</strong> list on the entity\'s page yet');
+        // The legacy standalone Notes view was retired into Practice Notes (D4).
+        expect(help).not.toContain('<strong>Notes view</strong> — standalone notes organized into notebooks');
+        expect(help).toContain('<strong>Practice Notes</strong> — notebooks and pages in your firm library');
+        expect(help).toContain('title="Notes & [[ ]] Mentions"');
     });
 });

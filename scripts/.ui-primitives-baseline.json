@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-18T02:53:50.595Z",
+  "generatedAt": "2026-12-18T03:00:51.943Z",
   "totals": {
-    "button": 1527,
+    "button": 1526,
     "input": 397,
     "select": 141,
     "textarea": 59
   },
-  "total": 2124,
+  "total": 2123,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -115,9 +115,6 @@
     "src/components/InlineMatterReview.tsx": {
       "button": 2,
       "input": 1
-    },
-    "src/components/LinkAutocomplete.tsx": {
-      "button": 1
     },
     "src/components/LocalDocumentManager.tsx": {
       "button": 10,
