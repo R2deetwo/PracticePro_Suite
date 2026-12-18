@@ -179,8 +179,12 @@ describe('Task 59 — the form speaks property management, not "tenancy package"
     it('charges are grouped with plain-language category cards', () => {
         const s = src();
         expect(s).toContain('Move-in Cost Summary');
-        expect(s).toContain('Move-in Fees');
-        expect(s).toContain('One-time professional fees charged when a new resident signs');
+        // Phase 4c (2026-12-18): legal + agency + caution moved into ONE group
+        // card so one-off money can never sit beside the recurring charge at
+        // the same visual level. The plain-language contract is unchanged.
+        expect(s).toContain('Move-in &amp; One-off Fees');
+        expect(s).toContain('Everything charged once when a new resident signs');
+        expect(s).toContain('>One-off &amp; refundable</span>');
         expect(s).toContain('Held against damage beyond fair wear and tear');
         expect(s).toContain('Recurring estate charge for shared services');
     });

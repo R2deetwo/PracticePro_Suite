@@ -1765,6 +1765,18 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                             </div>
                         )}
 
+                        {/* Phase 4e — the two scopes of auto-copy, stated explicitly.
+                            Future units ALWAYS seed from Unit 1 (that is the seeding
+                            behaviour, not the toggle); the toggle only governs whether
+                            EXISTING units follow edits. No behaviour change — the
+                            choice is now legible instead of implied. */}
+                        {unitsData.length > 1 && (
+                            <div className="mx-1 mb-2 px-1 text-2xs leading-relaxed text-slate-400 dark:text-zinc-500">
+                                <p><span className="font-bold text-slate-500 dark:text-zinc-400">New units</span> always start from Unit 1's details — automatic, regardless of this switch.</p>
+                                <p><span className="font-bold text-slate-500 dark:text-zinc-400">Existing units</span> follow Unit 1 edits only while this is ON — and only where they still match Unit 1 or its defaults (preview below).</p>
+                            </div>
+                        )}
+
                         {/* Phase 4d — scope-and-effect safeguard: the blast radius of
                             the NEXT Unit 1 edit, computed with the same predicate the
                             editor applies, shown BEFORE it applies. */}
