@@ -362,6 +362,9 @@ export const getFounderMetrics = query({
       'user_logout', 'page_view', 'sidebar_toggle', 'modal_open',
       'modal_close', 'notification_read', 'toast_dismissed',
       'Demo Signup', 'sendHeartbeat',
+      // D15 usage telemetry: module_open is a high-volume counter event —
+      // it feeds getModuleUsageSummary's aggregate, not this audit feed.
+      'module_open',
       // Client-specific events — must not appear in admin app
       'aloa', 'search', 'chat_message', 'draft_generated',
       'ai_request', 'gemini', 'citation', 'research_',
@@ -2557,3 +2560,71 @@ export const getAloaUsageStats = query({
   },
 });
 
+
+// ─── D15 minimal usage telemetry — the Evidence aggregate (2026-12-18) ───────
+// The simplification programme (docs/audits/04) needed real adoption signal:
+// until now every usage judgement was honestly labelled "architectural
+// inference". module_open events (nav / Settings / Financials / Help opens)
+// now flow into analytics_events via the staff-gated analytics:trackEvent
+// mutation; this founder-gated query aggregates them into the per-module /
+// per-day counts the next Evidence column will cite. Privacy: counts and
+// module NAMES only — no user ids, no content, no firm record data.
+export const getModuleUsageSummary = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+    days: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const days = Math.min(Math.max(args.days ?? 30, 1), 90);
+    const since = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    // Bounded read (Item 4 policy): analytics_events via the by_timestamp
+    // index, capped at 5000 rows — module_open is a counter event, so the
+    // cap is documented truncation, never an OOM.
+    const events = (await ctx.db
+      .query("analytics_events")
+      .withIndex("by_timestamp", (q: any) => q.gte("timestamp", since))
+      .take(5000)) as any[];
+
+    const moduleOpens = events.filter((e) => e.event === 'module_open');
+    const byModule = new Map<string, number>();
+    const byDay = new Map<string, number>();
+    const firms = new Set<string>();
+    const byFirm = new Map<string, number>();
+
+    for (const e of moduleOpens) {
+      const moduleName = String(e.properties?.module || 'unknown');
+      byModule.set(moduleName, (byModule.get(moduleName) || 0) + 1);
+      if (typeof e.timestamp === 'number') {
+        const day = new Date(e.timestamp).toISOString().slice(0, 10);
+        byDay.set(day, (byDay.get(day) || 0) + 1);
+      }
+      if (e.firmId) {
+        firms.add(String(e.firmId));
+        byFirm.set(String(e.firmId), (byFirm.get(String(e.firmId)) || 0) + 1);
+      }
+    }
+
+    return {
+      days,
+      totalModuleOpens: moduleOpens.length,
+      sampledRows: events.length,
+      truncated: events.length >= 5000,
+      distinctFirms: firms.size,
+      topModules: Array.from(byModule.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 25)
+        .map(([module, opens]) => ({ module, opens })),
+      opensByDay: Array.from(byDay.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .slice(-days)
+        .map(([day, opens]) => ({ day, opens })),
+      topFirms: Array.from(byFirm.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 20)
+        .map(([firmId, opens]) => ({ firmId, opens })),
+    };
+  },
+});

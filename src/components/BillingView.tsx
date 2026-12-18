@@ -16,6 +16,8 @@ import { useMatterState } from '../contexts/MatterContext';
 import NairaSymbol from './NairaSymbol';
 import { useHighlight } from '../hooks/useHighlight';
 import { useUI } from '../contexts/UIContext';
+// D15 minimal usage telemetry (Financials tab opens — the tab id only).
+import { trackModuleOpen } from '../utils/usageTelemetry';
 import { useAuth } from '../contexts/AuthContext';
 import { useCoreState } from '../contexts/CoreContext';
 import { useDataActions } from '../contexts/DataContext';
@@ -420,6 +422,12 @@ export const BillingView: React.FC = () => {
             setActiveTab(t);
         }
     }, [currentHistoryEntry.context?.billingTab]);
+
+    // D15 usage telemetry: Financials tab opens (the approved minimal event
+    // set) — the tab id only, no amounts or record data.
+    useEffect(() => {
+        trackModuleOpen(`billing.${String(activeTab)}`);
+    }, [activeTab]);
 
     const allTabs: { id: FinancialsTab; label: string; badge?: string; productTag?: 'Legal' | 'Property' }[] = [
         // ROUND F (Wave F1): the unified money console — first tab for property firms.

@@ -5,6 +5,9 @@ import { useQuery, useMutation, useAction, useConvex } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { setSentryUser, clearSentryUser } from '../utils/sentry';
 import { identifyUser, resetUser as resetAnalyticsUser, initPostHog, markAnalyticsAuthenticated, clearAnalyticsAuthenticated } from '../utils/analytics';
+// D15 minimal usage telemetry (doc 04 §10): binds the module-open tracker
+// to the signed-in staff session (same identity/bearer every query uses).
+import { configureUsageTelemetry, clearUsageTelemetry } from '../utils/usageTelemetry';
 import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
 import { setInMemoryApiKey } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
@@ -1522,12 +1525,20 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 name: currentUser.name,
                 role: currentUser.role,
             });
+            // D15 minimal usage telemetry: staff-gated module-open events ride
+            // the caller's own session (server re-verifies identity + firm).
+            configureUsageTelemetry({
+                firmId: (currentUser as any).firmId || '',
+                userId: currentUser.id,
+                sessionToken: bearerToken ?? undefined,
+            });
         } else {
             clearSentryUser();
             clearAnalyticsAuthenticated();
             resetAnalyticsUser();
+            clearUsageTelemetry();
         }
-    }, [currentUser]);
+    }, [currentUser, bearerToken]);
 
     const updateCurrentUser = React.useCallback((data: Partial<User>) => {
         setLocalUserOverrides(prev => ({ ...prev, ...data }));

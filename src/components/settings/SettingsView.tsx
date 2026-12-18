@@ -40,6 +40,8 @@ import ProTip from '../ProTip';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
+// D15 minimal usage telemetry (Settings tab opens).
+import { trackModuleOpen } from '../../utils/usageTelemetry';
 import { useExecutionState } from '../../contexts/ExecutionContext';
 import { useDataActions } from '../../contexts/DataContext';
 
@@ -744,6 +746,9 @@ const SettingsViewInner: React.FC = () => {
                 settingsSubTab: activeSubTab,
             },
         });
+        // D15 usage telemetry: Settings tab opens (the approved minimal
+        // event set) — the tab id only, no content.
+        trackModuleOpen(`settings.${String(activeTab)}`);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab, activeSubTab]);
 

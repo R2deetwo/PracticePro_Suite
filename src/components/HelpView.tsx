@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { SearchIcon, HelpCircleIcon, ZapIcon, UserCircleIcon, OfficeBuildingIcon, SparklesIcon, ShieldCheckIcon } from '../constants';
 import Accordion, { AccordionItem } from './Accordion';
 import { Button } from './ui';
@@ -8,6 +8,8 @@ import { useAloa } from '../contexts/AloaProvider';
 import { useUI } from '../contexts/UIContext';
 import { useProduct } from '../contexts/ProductContext';
 import { getAssistantName, getAssistantFullName } from '../utils/assistantIdentity';
+// D15 minimal usage telemetry (Help section opens — the section id only).
+import { trackModuleOpen } from '../utils/usageTelemetry';
 
 interface HelpViewProps {
     /** Section ID deep-linked from the URL path (/help/<sectionId>). Set by
@@ -27,6 +29,12 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
     const assistantName = getAssistantName(isProperty);
     const assistantFullName = getAssistantFullName(isProperty);
     const accordionRef = useRef<HTMLDivElement>(null);
+
+    // D15 usage telemetry: Help section opens (the approved minimal event
+    // set) — the section id only, never the search query or article content.
+    useEffect(() => {
+        if (activeSection) trackModuleOpen(`help.${String(activeSection).slice(0, 48)}`);
+    }, [activeSection]);
 
     // HELP CENTER SCROLL FIX (owner report 2026-11-22): clicking a card
     // opened the target section while the section ABOVE it simultaneously

@@ -10,6 +10,9 @@ import { api } from "../../convex/_generated/api";
 import { useAuth } from './AuthContext';
 // R12: user-scoped theme storage (kills the cross-account/cross-tab theme leak)
 import { loadUserTheme, saveUserTheme, purgeLegacyThemeKey } from '../utils/themeStorage';
+// D15 minimal usage telemetry: nav-item opens (top-level views only; the
+// tracker's allowlist drops detail views, portals and marketing routes).
+import { trackModuleOpen } from '../utils/usageTelemetry';
 // TASK 64 — collision-free toast ids (see utils/toastIds.ts).
 import { nextToastId } from '../utils/toastIds';
 import { applyRouteSeo } from '../utils/seo';
@@ -840,7 +843,12 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     const navigateTo = React.useCallback((newView: View, newSelectedId: SelectedId = null, context?: any) => {
         // Sanitize string "null" or undefined IDs
         const safeId = (newSelectedId === 'null' || !newSelectedId) ? '' : newSelectedId;
-        
+
+        // D15 usage telemetry: nav-item open. The tracker allowlists the
+        // top-level destinations (detail views / portals silently drop) and
+        // records the view NAME only — no ids, no content.
+        trackModuleOpen(String(newView));
+
         let path = `/${newView}`;
         
         // Map legacy view names to routes

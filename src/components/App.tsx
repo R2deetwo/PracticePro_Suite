@@ -244,6 +244,8 @@ import { SectionErrorBoundary } from './ui'; // Documents crash-guard boundary (
 import { useContentProtection } from '../hooks/useContentProtection';
 import { isNativePlatform } from '../utils/capacitor';
 import { isStandaloneDisplay, isWebsiteEscapeRequest } from '../utils/pwaInstall';
+// D15 minimal usage telemetry: page-hide flush for the module-open queue.
+import { installUsageTelemetryFlushHooks } from '../utils/usageTelemetry';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 
 
@@ -1235,6 +1237,10 @@ export const App: React.FC = () => {
     React.useEffect(() => {
         trackPageView(location.pathname);
     }, [location.pathname, trackPageView]);
+
+    // D15 usage telemetry: flush queued module-open events when the tab/app
+    // is hidden or closed (install returns its own cleanup).
+    React.useEffect(() => installUsageTelemetryFlushHooks(), []);
 
     const hasSavedSession = React.useMemo(() => {
         try {
