@@ -1566,6 +1566,15 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                         <input autoComplete="off" data-lpignore="true" type="checkbox" checked={minimumVendEnabled} onChange={e => setMinimumVendEnabled(e.target.checked)} className="mt-1 rounded border-slate-200 text-teal-500 focus:ring-teal-500" />
                         <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-tight">Enable Minimum Vend Tracking</span>
                     </label>
+                    {/* Phase 4b — the section stays for the toggle; everything
+                        MV-specific hides while disabled (fields below are
+                        conditional, the per-unit MV ledger-settle button is
+                        gated, and the move-in summary has no MV row). */}
+                    {!minimumVendEnabled && (
+                        <p className="text-3xs text-slate-400 dark:text-zinc-500 px-1">
+                            Minimum Vend is off — no amount or label shows here, the per-unit MV settle button is hidden, and nothing is billed. Turn the toggle on to configure it.
+                        </p>
+                    )}
                     {minimumVendEnabled && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 animate-fade-in">
                             <div className="space-y-2 group">
@@ -2028,7 +2037,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                                 className={`${commonInputClass} ${unitsData[activeUnitIndex].isLegalNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''} pl-8 pr-20`}
                                                 placeholder="0.00"
                                             />
-                                            {!unitsData[activeUnitIndex].isLegalNA && (unitsData[activeUnitIndex].legalFee || 0) > 0 && (unitsData[activeUnitIndex].rentAmount || 0) > 0 && (
+                                            {!unitsData[activeUnitIndex].isLegalNA && rentCollecting && (unitsData[activeUnitIndex].legalFee || 0) > 0 && (unitsData[activeUnitIndex].rentAmount || 0) > 0 && (
                                                 <div className="absolute right-3 top-2.5 text-2xs font-bold text-slate-400 dark:text-zinc-500 pointer-events-none">
                                                     {Math.round(((unitsData[activeUnitIndex].legalFee || 0) / (unitsData[activeUnitIndex].rentAmount || 1)) * 100)}% of rent
                                                 </div>
@@ -2055,7 +2064,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                                 className={`${commonInputClass} ${unitsData[activeUnitIndex].isAgencyNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''} pl-8 pr-20`}
                                                 placeholder="0.00"
                                             />
-                                            {!unitsData[activeUnitIndex].isAgencyNA && (unitsData[activeUnitIndex].agencyFee || 0) > 0 && (unitsData[activeUnitIndex].rentAmount || 0) > 0 && (
+                                            {!unitsData[activeUnitIndex].isAgencyNA && rentCollecting && (unitsData[activeUnitIndex].agencyFee || 0) > 0 && (unitsData[activeUnitIndex].rentAmount || 0) > 0 && (
                                                 <div className="absolute right-3 top-2.5 text-2xs font-bold text-slate-400 dark:text-zinc-500 pointer-events-none">
                                                     {Math.round(((unitsData[activeUnitIndex].agencyFee || 0) / (unitsData[activeUnitIndex].rentAmount || 1)) * 100)}% of rent
                                                 </div>
