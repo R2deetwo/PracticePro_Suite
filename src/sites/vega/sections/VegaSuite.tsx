@@ -453,7 +453,9 @@ export const VegaSuite: React.FC<{ onSignup?: () => void }> = ({ onSignup }) => 
                     </h2>
                     <p className="text-base md:text-lg leading-[1.75] text-slate-600">
                         The chambers&rsquo; work, in the order it actually happens — every capture
-                        below is the live product, not a mockup. Walk the stages, page the exhibits.
+                        below is the live product, not a mockup, and the two exhibits carrying
+                        the Preview chip are live walkthroughs you operate, not captures. Walk
+                        the stages, page the exhibits.
                     </p>
                 </div>
 

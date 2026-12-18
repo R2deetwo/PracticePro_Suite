@@ -288,11 +288,11 @@ export const HubFooter: React.FC<{
                 <div className="md:col-start-4">
                     <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mb-4">Company</p>
                     <div className="flex flex-col gap-1">
-                        <span onClick={onPrivacyClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Privacy Policy</span>
-                        <span onClick={onTermsClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Terms of Service</span>
-                        <span onClick={onCookieClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Cookie Policy</span>
-                        <span onClick={onUsageClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Usage Policy</span>
-                        <span onClick={onContactSales} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Contact Sales</span>
+                        <a href="/privacy-policy" onClick={(e) => { e.preventDefault(); onPrivacyClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Privacy Policy</a>
+                        <a href="/terms-of-service" onClick={(e) => { e.preventDefault(); onTermsClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Terms of Service</a>
+                        <a href="/cookie-policy" onClick={(e) => { e.preventDefault(); onCookieClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Cookie Policy</a>
+                        <a href="/usage-policy" onClick={(e) => { e.preventDefault(); onUsageClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Usage Policy</a>
+                        <button onClick={onContactSales} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] text-left flex items-center">Contact Sales</button>
                         <a href="mailto:practiceprosystems@gmail.com" className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
                         {/* R47: the Security link retired from the company
                             footer — the security statements live with each
@@ -302,7 +302,7 @@ export const HubFooter: React.FC<{
                 </div>
             </div>
             <div className="border-t border-white/5 pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-                <p className="text-xs text-slate-400">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
+                <p className="text-xs text-slate-400">© {new Date().getFullYear()} PracticePro Systems Limited, Lagos, Nigeria</p>
                 <p className="text-xs text-slate-500 order-last md:order-none">Vega &amp; Atrium &amp; Sentry · Built by PracticePro</p>
                 {/* 2026-11-23 claims audit (owner direction): the old
                     certification claim overstated a status nobody issued

@@ -17,7 +17,11 @@ export interface VegaSiteConfig {
     loginPath: string;
     resourcesPath: string;
     legal: { privacy: string; terms: string; cookies: string; usage: string };
-    contact: { whatsapp: string; email: string };
+    // AUDIT REMEDIATION P1-9 (2026-12-18): the `contact` field is deleted —
+    // it was never rendered (the footers and the drawer hardcode the one
+    // company mailbox; the DPA/Cookie Policy carry the data-protection
+    // alias), and a typed-but-unused mailbox invites the fragmentation the
+    // audit flagged.
     /** Extension: Vega's client portal (a real route today). */
     portal: { client: string };
 }
@@ -37,10 +41,11 @@ export const vegaSiteConfig: VegaSiteConfig = {
         cookies: '/cookie-policy',
         usage: '/usage-policy',
     },
-    contact: {
-        whatsapp: '',
-        email: 'practiceprovega@gmail.com',
-    },
+    // AUDIT REMEDIATION P1-9 (2026-12-18): the never-rendered Vega
+    // mailbox constant is deleted — one company mailbox
+    // (practiceprosystems@gmail.com) plus one data-protection alias
+    // (practiceproindex@gmail.com: DPA, Cookie Policy, the data FAQ) is
+    // the whole published set.
     portal: {
         client: '/portal/client/login',
     },

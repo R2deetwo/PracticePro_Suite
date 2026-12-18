@@ -11,6 +11,12 @@
  * mobile pattern), tap a unit and it expands to its larger form, press
  * More for the rest. The bottom nav (Home · Properties · Financials ·
  * Tasks · More) is the Atrium product's own primary bar.
+ *
+ * AUDIT REMEDIATION 9.4 (2026-12-18): the fixed 0.72 scale (R43's visual
+ * preference) shrank the app's touch targets below the 44px floor. The
+ * scale is now a prop — AtriumEstate measures the handset's column and
+ * passes the largest fitting size, capped at 1:1 (the real 390px layout
+ * from md up; ~0.85 on the smallest phones instead of 0.72).
  */
 import React from 'react';
 import { ChevronLeft, ChevronRight, Bell, Home, Building2, Wallet, ListTodo, MoreHorizontal } from 'lucide-react';
@@ -19,14 +25,12 @@ import {
     useEstateExplorerState, PropertiesPanel, PropertyDetail, EstateToast,
 } from './estateChrome';
 
-/** The phone's logical size and the scale applied to fit the bezel.
- *  390x844 is the real handset layout the captures ran at — scaled to
- *  the bezel, never letterboxed. R43: 0.72 (was 0.78) — the owner found
- *  the handset "a bit too large" next to the workspace; this reads as a
- *  modest pocket device while the 390px layout stays fully legible. */
+/** The phone's logical size — 390x844 is the real handset layout the
+ *  captures ran at, scaled to the bezel, never letterboxed. The scale
+ *  itself is computed by AtriumEstate from the measured container width
+ *  (audit 9.4) and passed in as a prop, capped at 1:1. */
 const PHONE_W = 390;
 const PHONE_H = 844;
-const SCALE = 0.72;
 
 const BottomNavItem: React.FC<{
     label: string;
@@ -46,13 +50,13 @@ const BottomNavItem: React.FC<{
     </button>
 );
 
-export const EstatePhoneExplorer: React.FC = () => {
+export const EstatePhoneExplorer: React.FC<{ scale?: number }> = ({ scale = 1 }) => {
     const state = useEstateExplorerState();
 
     return (
         <div
             className="relative overflow-hidden bg-white"
-            style={{ width: PHONE_W * SCALE, height: PHONE_H * SCALE }}
+            style={{ width: PHONE_W * scale, height: PHONE_H * scale }}
             role="region"
             aria-label="Atrium on a phone — interactive preview"
         >
@@ -60,7 +64,7 @@ export const EstatePhoneExplorer: React.FC = () => {
                 scaled to the bezel — the same geometry as the capture. */}
             <div
                 className="absolute top-0 left-0 origin-top-left flex flex-col bg-white"
-                style={{ width: PHONE_W, height: PHONE_H, transform: `scale(${SCALE})` }}
+                style={{ width: PHONE_W, height: PHONE_H, transform: `scale(${scale})` }}
             >
                 {/* Status bar */}
                 <div className="h-6 flex items-center justify-between px-5 bg-white flex-shrink-0">

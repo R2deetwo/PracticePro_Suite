@@ -341,7 +341,9 @@ describe('voxSessions — landing band pins (the Vega Vox showcase)', () => {
     expect(suiteAt).toBeGreaterThan(-1);
     expect(voxAt).toBeGreaterThan(suiteAt);
     expect(whyAt).toBeGreaterThan(voxAt);
-    expect(idx).toContain("'home', 'suite', 'vox', 'practice-areas', 'pricing'");
+    // AUDIT REMEDIATION P1-8 (2026-12-18): why-nigeria and
+    // institutional-readiness join the scroll-spy so the menu matches the page.
+    expect(idx).toContain("'home', 'suite', 'vox', 'why-nigeria', 'practice-areas', 'institutional-readiness', 'pricing'");
   });
 
   it('the nav carries the Vox anchor (desktop + mobile)', () => {

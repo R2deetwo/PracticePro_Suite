@@ -56,7 +56,7 @@ export const VegaHero: React.FC<{
                             Litigation diaries, court-rule deadlines and client trust
                             accounting — with DraftPro&trade; drafting and naira billing — one
                             light, fast workspace that runs the whole practice, with every
-                            hearing reminder fired on time.
+                            hearing reminder fired on schedule.
                         </p>
 
                         {/* The primary CTA — Get Started (Vega-scoped signup). */}

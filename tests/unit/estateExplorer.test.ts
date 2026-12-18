@@ -31,7 +31,7 @@ describe("estate band (R41) — the two playable frames", () => {
     expect(atriumEstate).toContain("import { EstateExplorer } from './estate/EstateExplorer'");
     expect(atriumEstate).toContain("import { EstatePhoneExplorer } from './estate/EstatePhoneExplorer'");
     expect(atriumEstate).toContain("<EstateExplorer />");
-    expect(atriumEstate).toContain("<EstatePhoneExplorer />");
+    expect(atriumEstate).toContain("<EstatePhoneExplorer scale={phoneScale} />");
     // The R40 static captures are retired from this band — an <img> would
     // mean the interactivity regressed to a screenshot.
     expect(atriumEstate).not.toContain("atrium-estate-units.jpg");
@@ -41,10 +41,11 @@ describe("estate band (R41) — the two playable frames", () => {
 
   it("labels itself honestly as an interactive preview, never a live capture", () => {
     // The honest labelling moved into the section copy (taste pass
-    // 2026-12-12: the mono museum-caption under the frames was retired):
-    // "Both windows below are the app itself, running on a real demo
+    // 2026-12-12: the mono museum-caption under the frames was retired;
+    // audit P1-7, 2026-12-18, names the interactive preview explicitly):
+    // "an interactive preview: the app itself, running on a real demo
     // estate … Click into them" — that is the claim under test.
-    expect(atriumEstate).toContain("Both windows below are the app itself");
+    expect(atriumEstate).toContain("an interactive preview: the app itself");
     expect(atriumEstate).toContain("Click into them");
     expect(atriumEstate).not.toContain("LIVE CAPTURE");
   });
@@ -53,7 +54,7 @@ describe("estate band (R41) — the two playable frames", () => {
     // The phone renders at its true 390px layout and scales to the bezel —
     // no fixed-aspect <img> means no bars.
     expect(estatePhone).toContain("width: PHONE_W");
-    expect(estatePhone).toContain("transform: `scale(${SCALE})`");
+    expect(estatePhone).toContain("transform: `scale(${scale})`");
     expect(estatePhone).not.toMatch(/<img[\s\S]*>/);
     // The bottom nav is the Atrium product's own primary bar.
     for (const item of ["Home", "Properties", "Financials", "Tasks", "More"]) {
@@ -71,8 +72,10 @@ describe("estate band (R41) — the two playable frames", () => {
     // stretch the frame any more.
     expect(atriumEstate).toContain("w-fit rounded-[2.2rem]");
     expect(atriumEstate).not.toContain("figcaption");
-    // The modest handset (0.72 — the owner found 0.78 "a bit too large").
-    expect(estatePhone).toContain("const SCALE = 0.72");
+    // Audit 9.4 (2026-12-18): the fixed 0.72 scale broke the 44px touch
+    // floor — the scale is now a prop, fitted to the handset's column by
+    // AtriumEstate and capped at 1:1 (the real 390px layout from md up).
+    expect(estatePhone).toContain("scale?: number");
     // The compact (phone) panel drops the desktop middle-column border —
     // no stray line at the screen's right edge.
     expect(estateChrome).toContain("compact ? '' : 'border-r border-slate-200'");

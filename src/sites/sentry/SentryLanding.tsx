@@ -181,7 +181,7 @@ export const SentryRecords: React.FC = () => (
                                 { code: '63 08 55', who: 'Contractor · Solar install · Gate 2', state: 'Checked out 16:47', tone: 'text-slate-300' },
                                 { code: '91 44 26', who: 'Delivery · Vendor pass', state: 'Entry denied — expired pass', tone: 'text-rose-400' },
                             ].map((r) => (
-                                <div key={r.code} className="rounded-xl border border-white/10 bg-slate-950/60 p-4">
+                                <div key={r.code} className="rounded-lg border border-white/10 bg-slate-950/60 p-4">
                                     <div className="flex items-center justify-between gap-4">
                                         <p className="font-mono nums-tabular text-xl font-semibold tracking-[0.18em] text-white">{r.code}</p>
                                         <p className={`font-mono text-2xs font-semibold uppercase tracking-wider ${r.tone}`}>{r.state}</p>

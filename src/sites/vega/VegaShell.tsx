@@ -191,6 +191,23 @@ export const VegaNavBar: React.FC<{
                 >
                     Vox
                 </button>
+                {/* AUDIT REMEDIATION P1-8 (2026-12-18): the two orphaned
+                    bands (why-nigeria, institutional-readiness) join the
+                    nav/scroll-spy so the menu matches the page, and the
+                    practice-areas label reads as what the band is — the
+                    target-band/segments story — not a jurisdiction list.
+                    Anchor ids unchanged. */}
+                <button
+                    onClick={() => scrollTo('why-nigeria')}
+                    data-nav-id="why-nigeria"
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
+                        activeSection === 'why-nigeria'
+                            ? navLinkActiveCls
+                            : navLinkCls
+                    }`}
+                >
+                    Why Nigeria
+                </button>
                 <button
                     onClick={() => scrollTo('practice-areas')}
                     data-nav-id="practice-areas"
@@ -200,7 +217,18 @@ export const VegaNavBar: React.FC<{
                             : navLinkCls
                     }`}
                 >
-                    Practice Areas
+                    Solutions
+                </button>
+                <button
+                    onClick={() => scrollTo('institutional-readiness')}
+                    data-nav-id="institutional-readiness"
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
+                        activeSection === 'institutional-readiness'
+                            ? navLinkActiveCls
+                            : navLinkCls
+                    }`}
+                >
+                    Institutions
                 </button>
                 {/* R40 simplification: the How It Works nav item retired with
                     the procedure band — the suite and the pullouts carry the
@@ -276,7 +304,9 @@ export const VegaNavBar: React.FC<{
                     </div>
                     <button onClick={() => handleNavClick(() => scrollTo('suite'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>The Suite</button>
                     <button onClick={() => handleNavClick(() => scrollTo('vox'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>ALOA Vox</button>
-                    <button onClick={() => handleNavClick(() => scrollTo('practice-areas'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Practice Areas</button>
+                    <button onClick={() => handleNavClick(() => scrollTo('why-nigeria'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Why Nigeria</button>
+                    <button onClick={() => handleNavClick(() => scrollTo('practice-areas'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Solutions</button>
+                    <button onClick={() => handleNavClick(() => scrollTo('institutional-readiness'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Institutional readiness</button>
                     <button onClick={() => handleNavClick(onResources)} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Resources</button>
                     <button onClick={() => handleNavClick(onContactSales)} className={`w-full text-left px-4 py-3 rounded-sm text-sm font-semibold ${menuItemCls}`}>Contact</button>
                     <div className="h-px my-3 bg-slate-200" />
@@ -315,7 +345,7 @@ export const VegaFooter: React.FC<{
                                 Vega
                             </span>
                         </div>
-                        <p className="font-mono text-2xs tracking-[0.18em] text-slate-400 mt-2">by Practice Pro</p>
+                        <p className="font-mono text-2xs tracking-[0.18em] text-slate-500 mt-2">by PracticePro</p>
                     </div>
                     <p className="text-slate-600 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — Vega for law firms, Atrium for property portfolios, Sentry for the gate, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
                 </div>
@@ -340,13 +370,13 @@ export const VegaFooter: React.FC<{
                 <div>
                     <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Company</p>
                     <div className="flex flex-col gap-1">
-                        <span onClick={onPrivacyClick} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Privacy Policy</span>
-                        <span onClick={onTermsClick} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Terms of Service</span>
-                        <span onClick={onCookieClick} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Cookie Policy</span>
-                        <span onClick={onUsageClick} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Usage Policy</span>
-                        <span onClick={onContactSales} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Contact Sales</span>
+                        <a href="/privacy-policy" onClick={(e) => { e.preventDefault(); onPrivacyClick(); }} className="text-slate-600 hover:text-slate-900 text-sm transition-colors min-h-[2rem] flex items-center">Privacy Policy</a>
+                        <a href="/terms-of-service" onClick={(e) => { e.preventDefault(); onTermsClick(); }} className="text-slate-600 hover:text-slate-900 text-sm transition-colors min-h-[2rem] flex items-center">Terms of Service</a>
+                        <a href="/cookie-policy" onClick={(e) => { e.preventDefault(); onCookieClick(); }} className="text-slate-600 hover:text-slate-900 text-sm transition-colors min-h-[2rem] flex items-center">Cookie Policy</a>
+                        <a href="/usage-policy" onClick={(e) => { e.preventDefault(); onUsageClick(); }} className="text-slate-600 hover:text-slate-900 text-sm transition-colors min-h-[2rem] flex items-center">Usage Policy</a>
+                        <button onClick={onContactSales} className="text-slate-600 hover:text-slate-900 text-sm transition-colors min-h-[2rem] text-left flex items-center">Contact Sales</button>
                         <a href="mailto:practiceprosystems@gmail.com" className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
-                        <span onClick={onResources} className="text-slate-600 hover:text-slate-900 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Security</span>
+                        <button onClick={onResources} className="text-slate-600 hover:text-slate-900 text-sm transition-colors min-h-[2rem] text-left flex items-center">Security</button>
                     </div>
                 </div>
             </div>
@@ -356,7 +386,7 @@ export const VegaFooter: React.FC<{
                 the © ends the page, left-aligned with the columns
                 above. */}
             <div className="flex items-center">
-                <p className="text-xs text-slate-500">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
+                <p className="text-xs text-slate-500">© {new Date().getFullYear()} PracticePro Systems Limited, Lagos, Nigeria</p>
             </div>
         </div>
     </footer>

@@ -58,7 +58,7 @@ const FAQS = [
     },
     {
         q: 'How do support and updates work?',
-        a: 'Support runs in-app — send feedback from the app and receive replies — plus email for account and privacy matters (practiceproindex@gmail.com). Product updates arrive continuously, and the Resources page carries the changelog.',
+        a: 'Support runs in-app — send feedback from the app and receive replies — plus email for account matters (practiceprosystems@gmail.com). Product updates arrive continuously, and the Resources page carries the changelog.',
     },
 ];
 
@@ -128,7 +128,7 @@ export const VegaPricing: React.FC<{
                                     <span className="font-display text-3xl font-semibold text-slate-900">{price}</span>
                                     {per && <span className="text-sm text-slate-500 ml-1.5">{per === 'Per Annum' ? '/yr' : per}</span>}
                                 </p>
-                                <p className="font-mono text-2xs tracking-widest text-slate-400 mb-5">
+                                <p className="font-mono text-2xs tracking-widest text-slate-500 mb-5">
                                     {badge}
                                 </p>
                                 <ul className="space-y-2.5">

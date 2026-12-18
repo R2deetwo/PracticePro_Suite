@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { View, ModalType, AppState, Task, Document, User, NotePage, HistoryEntry, Invoice, UserRole, Theme, TaskStatus, ClientMessage, Contact, Lead, AppMode, SubscriptionPlan } from '../types';
 import { readPendingIdentity, clearPendingIdentity } from '../utils/professionalIdentity';
 import { resolveEmailAction, isSafePendingRedirectPath } from '../utils/emailActions';
@@ -2139,6 +2139,14 @@ export const App: React.FC = () => {
         // guards / gate operators. The GatekeeperInterface allows verification
         // of visitor access codes without requiring a full PracticePro login.
         // This is the missing wiring that makes the VMS feature usable end-to-end.
+        // AUDIT REMEDIATION 9.3 (2026-12-18): the BARE /apply route has
+        // no property referent — the application form only exists at
+        // /apply/:propertyId. Route it to the hub home instead of letting
+        // it fall through the auth chain to whatever renders.
+        if (location.pathname === '/apply' || location.pathname === '/apply/') {
+          return <Navigate to="/" replace />;
+        }
+
         // PUBLIC APPLICATION ROUTE — /apply/:propertyId
         // FIX: AtriumPublicApplicationForm was exported but never mounted
         // anywhere — public vacancy applications could never be submitted, and

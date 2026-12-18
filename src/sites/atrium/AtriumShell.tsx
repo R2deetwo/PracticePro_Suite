@@ -324,13 +324,13 @@ export const AtriumFooter: React.FC<{
                 <div>
                     <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Company</p>
                     <div className="flex flex-col gap-1">
-                        <span onClick={onPrivacyClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Privacy Policy</span>
-                        <span onClick={onTermsClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Terms of Service</span>
-                        <span onClick={onCookieClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Cookie Policy</span>
-                        <span onClick={onUsageClick} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Usage Policy</span>
-                        <span onClick={onContactSales} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Contact Sales</span>
+                        <a href="/privacy-policy" onClick={(e) => { e.preventDefault(); onPrivacyClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Privacy Policy</a>
+                        <a href="/terms-of-service" onClick={(e) => { e.preventDefault(); onTermsClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Terms of Service</a>
+                        <a href="/cookie-policy" onClick={(e) => { e.preventDefault(); onCookieClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Cookie Policy</a>
+                        <a href="/usage-policy" onClick={(e) => { e.preventDefault(); onUsageClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Usage Policy</a>
+                        <button onClick={onContactSales} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] text-left flex items-center">Contact Sales</button>
                         <a href="mailto:practiceprosystems@gmail.com" className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
-                        <span onClick={onResources} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Security</span>
+                        <button onClick={onResources} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] text-left flex items-center">Security</button>
                     </div>
                 </div>
             </div>
@@ -340,7 +340,7 @@ export const AtriumFooter: React.FC<{
                 aligned-safeguards statement; the hub footer keeps the
                 company-level one). */}
             <div className="flex items-center">
-                <p className="text-xs text-slate-400">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
+                <p className="text-xs text-slate-400">© {new Date().getFullYear()} PracticePro Systems Limited, Lagos, Nigeria</p>
             </div>
         </div>
     </footer>

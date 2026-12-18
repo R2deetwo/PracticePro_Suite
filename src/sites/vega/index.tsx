@@ -47,7 +47,10 @@ export const VegaSite: React.FC = () => {
     const { openModal } = useUI();
     useSiteChrome('vega');
     const { scrollRef, activeSection, scrollTo } = useSiteScroll(
-        ['home', 'suite', 'vox', 'practice-areas', 'pricing']
+        // AUDIT REMEDIATION P1-8 (2026-12-18): why-nigeria and
+        // institutional-readiness join the scroll-spy — every band is
+        // reachable from the nav, and the pill tracks them.
+        ['home', 'suite', 'vox', 'why-nigeria', 'practice-areas', 'institutional-readiness', 'pricing']
     );
     const openSignup = useSignupOpener('vega');
     // 2026-11-25 — the false demo entry is retired: the hero's old outline

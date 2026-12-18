@@ -125,6 +125,10 @@ const atriumHowItWorks = read("src", "sites", "atrium", "sections", "AtriumHowIt
 const atriumWhyRunOn = read("src", "sites", "atrium", "sections", "AtriumWhyRunOn.tsx");
 const atriumFAQ = read("src", "sites", "atrium", "sections", "AtriumFAQ.tsx");
 const atriumFinalCTA = read("src", "sites", "atrium", "sections", "AtriumFinalCTA.tsx");
+const atriumEstate = read("src", "sites", "atrium", "sections", "AtriumEstate.tsx");
+const estatePhone = read("src", "sites", "atrium", "sections", "estate", "EstatePhoneExplorer.tsx");
+const vegaSiteConfig = read("src", "sites", "vega", "siteConfig.ts");
+const vegaHotspots = read("src", "sites", "vega", "sections", "DashboardHotspots.tsx");
 
 describe("W6/W7 — the root page is the company's corporate home", () => {
   it("the hero sells what the company does, value-first", () => {
@@ -705,7 +709,8 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     // header lockup — the header is mark + wordmark only. The company
     // attribution lives in the footer brand column (one occurrence per
     // shell source). 2026-11-22 footer cleanup: Vega's attribution is
-    // re-cased "by Practice Pro" and seated below the mark+wordmark
+    // re-cased "by PracticePro" (audit P1-9 spelling unification, 2026-12-18)
+    // and seated below the mark+wordmark
     // lockup (mirroring the header); Atrium keeps the mono caps.
     expect(vegaShell).toContain('aria-label="Vega — reload this page"');
     expect(vegaShell).toContain("window.location.reload()");
@@ -717,7 +722,7 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     expect(hub).toContain("onClick={() => scrollTo('home')}");
     expect(productPages).toContain("pathname !== '/'");
     expect(productPages).toContain("navigate('/')");
-    expect((vegaShell.match(/by Practice Pro/g) || []).length).toBe(1);
+    expect((vegaShell.match(/by PracticePro/g) || []).length).toBe(1);
     expect((atriumShell.match(/BY PRACTICEPRO/g) || []).length).toBe(1);
   });
 
@@ -1261,13 +1266,18 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(hotspots).toContain("Z_CLASS.captureHintNote");
     expect(hotspots).not.toContain("Interactive preview — click around");
     expect(hotspots).not.toContain("setInteracted");
-    // THE ZONES: workspace chip (with the multi-workspace tier note),
+    // THE ZONES: workspace chip,
     // profile, the presence gap, the Aloa orb, the nav rail, the three
     // stat cards (Active Matters · Overdue Tasks · Outstanding
     // Invoices), Recent Matters, Firm Tasks, the calendar.
     expect(hotspots).toContain("The practice at a glance");
     expect(hotspots).toContain("Active matters, overdue tasks and outstanding invoices");
-    expect(hotspots).toContain("Side-by-side workspaces ride the Enterprise plan");
+    // AUDIT REMEDIATION P1-8 (2026-12-18): the workspaces tooltip no longer
+    // attributes the capability to the Enterprise plan — the tier definition
+    // (constants/tiers.ts) carries no workspaces entitlement; switching is
+    // identity-based, not plan-gated.
+    expect(hotspots).not.toContain("ride the Enterprise plan");
+    expect(hotspots).toContain("Click to switch");
     // SIMPLIFY S1: the public tooltip no longer names the internal-only brand.
     expect(hotspots).not.toContain("Enterprise and Komplete plans");
     // THE GEOMETRY FIX: R78 converted % of image height to cqw by ×1.6
@@ -1847,9 +1857,21 @@ describe("Atrium rebrand Pass B — 'The Well-Kept Estate' page-specific section
 
   it("features are the warm hover-expand grid, not a ruled ledger", () => {
     expect(atriumFeatures).toContain('id="features"');
-    expect(atriumFeatures).toContain("ATRIUM_FEATURE_CATEGORIES");
+    // AUDIT REMEDIATION P1.3 (2026-12-18): the rail now sells OUTCOMES, not
+    // a category inventory — the outcome-band constant replaces the old
+    // category constant, and the specialised remainder lives in a
+    // "More capabilities" grid below the story.
+    expect(atriumFeatures).toContain("ATRIUM_OUTCOME_BANDS");
+    expect(atriumFeatures).toContain("More capabilities");
     expect(atriumFeatures).toContain("landing-card feature-card");
     expect(atriumFeatures).not.toContain("vg-rule-h");
+    // Every outcome band is present; the Sentry card carries its own
+    // identity and the standalone/add-on explanation.
+    for (const outcome of ['Get paid', 'Run the estate', 'Serve residents', 'Access & security']) {
+      expect(atriumFeatures).toContain(`outcome: '${outcome}'`);
+    }
+    expect(atriumFeatures).toContain('Sentry — Visitor Management');
+    expect(atriumFeatures).toContain('available standalone');
   });
 
   it("the SCE pricing band is retired; the FAQ keeps the promise copy de-tiered", () => {
@@ -1954,9 +1976,9 @@ describe("W3 — honest social proof (P8)", () => {
     expect(atriumShell).not.toContain("Vega &amp; Atrium · Built by PracticePro");
     expect(atriumShell).not.toContain("*Encryption provided by infrastructure");
     expect(vegaShell).not.toContain("*Encryption provided by infrastructure");
-    expect(atriumShell).toContain("Practice Pro Systems Limited, Lagos, Nigeria");
-    expect(vegaShell).toContain("Practice Pro Systems Limited, Lagos, Nigeria");
-    expect(hubShell).toContain("Practice Pro Systems Limited, Lagos, Nigeria");
+    expect(atriumShell).toContain("PracticePro Systems Limited, Lagos, Nigeria");
+    expect(vegaShell).toContain("PracticePro Systems Limited, Lagos, Nigeria");
+    expect(hubShell).toContain("PracticePro Systems Limited, Lagos, Nigeria");
   });
 
   it("2026-11-23 commercial copy: money-back surfaced at CTAs; Atrium anchored annual-only", () => {
@@ -2314,11 +2336,57 @@ describe("2026-11-22 claims audit — every public claim states what the system 
     // "by Practice Pro" below aligned to the mark; the Open Atrium
     // button and the redundant attribution/NDPA lines are gone; the page
     // ends with the © line and no divider rules around it.
-    expect(vegaShell).toContain("by Practice Pro");
+    expect(vegaShell).toContain("by PracticePro");
     expect(vegaShell).not.toContain("Open Atrium");
     expect(vegaShell).not.toContain("Vega &amp; Atrium · Built by PracticePro");
     expect(vegaShell).not.toContain("NDPA 2023 Compliant · TLS 1.3");
-    expect(vegaShell).toContain("Practice Pro Systems Limited, Lagos, Nigeria");
+    expect(vegaShell).toContain("PracticePro Systems Limited, Lagos, Nigeria");
     expect(vegaShell).not.toContain("border-t border-slate-200 pt-8");
+  });
+});
+
+describe("AUDIT REMEDIATION Round 3 — P1-7 / P1-8 / P1-9 (2026-12-18)", () => {
+  it("P1-8: the nav matches the page — the orphaned bands join nav + scroll-spy, the label tells the truth", () => {
+    expect(vegaShell).toContain('data-nav-id="why-nigeria"');
+    expect(vegaShell).toContain('data-nav-id="institutional-readiness"');
+    expect(vegaShell).toContain(">\n                    Solutions\n                <");
+    expect(vegaShell).not.toContain(">Practice Areas<");
+    expect(vegaSite).toContain("'home', 'suite', 'vox', 'why-nigeria', 'practice-areas', 'institutional-readiness', 'pricing'");
+  });
+
+  it("P1-8: the suite honesty line covers the two chipped previews; no phantom tier claim; the hero claims the mechanism", () => {
+    expect(vegaSuite).toContain("Preview chip are live walkthroughs");
+    expect(vegaHotspots).not.toContain("ride the Enterprise plan");
+    expect(vegaHero).toContain("fired on schedule");
+    expect(vegaHero).not.toContain("fired on time");
+  });
+
+  it("P1-9: one mailbox, one alias, one wordmark — and footer legal links are real anchors", () => {
+    expect(vegaFAQ).toContain("account matters (practiceprosystems@gmail.com)");
+    expect(vegaSiteConfig).not.toContain("practiceprovega@gmail.com");
+    for (const shell of [vegaShell, atriumShell, hubShell]) {
+      // the published strings — owner-quote comments keep their verbatim text
+      expect(shell).not.toContain("Practice Pro Systems");
+      expect(shell).not.toContain("by Practice Pro");
+      expect(shell).toContain('href="/privacy-policy"');
+      expect(shell).not.toContain("<span onClick={onPrivacyClick}");
+    }
+    expect(atriumShell).toContain('href="/terms-of-service"');
+    expect(hubShell).toContain('href="/cookie-policy"');
+  });
+
+  it("P1-7: the estate band names the interactive preview; the desktop frame collapses below md; the handset fits its container", () => {
+    expect(atriumEstate).toContain("an interactive preview: the app itself");
+    expect(atriumEstate).toContain("hidden md:block lg:col-span-7");
+    expect(atriumEstate).toContain("lg:col-span-5");
+    expect(atriumEstate).toContain("scale={phoneScale}");
+    expect(estatePhone).toContain("scale?: number");
+    expect(estatePhone).not.toContain("SCALE = 0.72");
+    expect(atriumFeatures).toContain("available standalone");
+  });
+
+  it("9.3: the bare /apply route redirects to the hub home", () => {
+    expect(appIndex).toContain("location.pathname === '/apply'");
+    expect(appIndex).toContain('<Navigate to="/" replace />');
   });
 });

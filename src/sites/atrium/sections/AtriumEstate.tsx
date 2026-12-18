@@ -19,10 +19,41 @@ import { EstatePhoneExplorer } from './estate/EstatePhoneExplorer';
  * edge, no letterboxing. Interactive BY OWNER DIRECTION (R41); labelled
  * honestly as an interactive preview, never as a capture.
  *
+ * AUDIT REMEDIATION P1-7 / 9.4 (2026-12-18): the visible copy names the
+ * interactive preview; below md the desktop frame collapses away (its
+ * properties panel is hidden there, which left an empty laptop with no
+ * path into the demo) and the handset carries the experience alone; the
+ * handset renders at the largest size its column affords — the real
+ * 390px width from md up — instead of a fixed 0.72 scale that broke the
+ * 44px touch floor.
+ *
  * The colour semantics the page teaches elsewhere (emerald settled,
  * amber due, rose overdue) remain the app's own.
  */
 export const AtriumEstate: React.FC = () => {
+    // AUDIT REMEDIATION 9.4 (2026-12-18): fit-to-container handset scale.
+    // The measuring wrapper spans the column (w-full through the figure),
+    // so the bezel's shrink-wrap cannot make the measurement circular.
+    // useLayoutEffect so the first paint already carries the right size.
+    const phoneWrapRef = React.useRef<HTMLDivElement>(null);
+    const [phoneScale, setPhoneScale] = React.useState(1);
+    React.useLayoutEffect(() => {
+        const el = phoneWrapRef.current;
+        if (!el) return;
+        const BEZEL_PX = 20; // the handset bezel's 10px padding, both sides
+        const compute = () => {
+            const next = Math.max(0.6, Math.min(1, (el.clientWidth - BEZEL_PX) / 390));
+            setPhoneScale((prev) => (Math.abs(prev - next) > 0.001 ? next : prev));
+        };
+        compute();
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', compute);
+            return () => window.removeEventListener('resize', compute);
+        }
+        const ro = new ResizeObserver(compute);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
     return (
         <section
             aria-labelledby="atrium-estate-heading"
@@ -44,11 +75,13 @@ export const AtriumEstate: React.FC = () => {
                     </h2>
                     <p className="text-base md:text-lg leading-[1.7] text-slate-600">
                         Every unit, every tenant, every lease — the portfolio as it actually
-                        stands. Both windows below are the app itself, running on a real demo
-                        estate: on the laptop, the workspace; on the phone, the manager&rsquo;s
-                        app. Click into them — open a property, open a unit, pull its menu.
-                        No dashboards to build, no spreadsheets to reconcile; the moment a
-                        lease ends or a unit turns over, this view already knows.
+                        stands. What follows is an interactive preview: the app itself, running
+                        on a real demo estate — the workspace on the laptop-sized screen, the
+                        manager&rsquo;s app on the phone. Click into them — open a property,
+                        open a unit, pull its menu. No dashboards to build, no spreadsheets
+                        to reconcile; the moment a lease ends or a unit turns over, this
+                        view already knows. On small screens the handset carries the
+                        preview; the workspace joins it from tablet widths up.
                     </p>
                 </div>
 
@@ -57,8 +90,11 @@ export const AtriumEstate: React.FC = () => {
                     the way they sit on the manager's actual table. */}
                 <div className="at-desk p-4 sm:p-6 md:p-8">
                     <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-                        {/* Left — the WORKSPACE, playable */}
-                        <div className="lg:col-span-8">
+                        {/* Left — the WORKSPACE, playable. Collapses below
+                            md (audit 9.4): the properties panel is hidden
+                            there, which left an empty laptop with no path
+                            into the demo. */}
+                        <div className="hidden md:block lg:col-span-7">
                             <figure className="m-0">
                                 <div className="rounded-xl overflow-hidden border border-slate-200/80 bg-white shadow-elevation-2 h-[440px] sm:h-[520px] lg:h-[560px]">
                                     <EstateExplorer />
@@ -68,17 +104,19 @@ export const AtriumEstate: React.FC = () => {
                             </figure>
                         </div>
 
-                        {/* Right — the PHONE: a proper screen, no void (R43:
-                            the bezel now shrink-wraps the screen — w-fit — so
-                            the handset keeps real proportions and the app fills
-                            it edge to edge; the caption wraps instead of
-                            stretching the frame). */}
-                        <div className="lg:col-span-4 flex flex-col items-center">
-                            <figure className="m-0 flex flex-col items-center">
-                                {/* The handset — a dark bezel hugging the running app */}
-                                <div className="w-fit rounded-[2.2rem] bg-slate-900 p-[10px] shadow-[0_24px_48px_-20px_rgb(28_25_23/0.5)]">
-                                    <div className="rounded-[1.6rem] overflow-hidden bg-white">
-                                        <EstatePhoneExplorer />
+                        {/* Right — the PHONE: a proper screen, no void.
+                            The bezel shrink-wraps the screen (w-fit); the
+                            scale is measured from the column (audit 9.4), so
+                            the handset renders at its real 390px layout from
+                            md up and fits smaller widths below. */}
+                        <div className="lg:col-span-5 flex flex-col items-center">
+                            <figure className="m-0 w-full flex flex-col items-center">
+                                <div ref={phoneWrapRef} className="w-full flex justify-center">
+                                    {/* The handset — a dark bezel hugging the running app */}
+                                    <div className="w-fit rounded-[2.2rem] bg-slate-900 p-[10px] shadow-[0_24px_48px_-20px_rgb(28_25_23/0.5)]">
+                                        <div className="rounded-[1.6rem] overflow-hidden bg-white">
+                                            <EstatePhoneExplorer scale={phoneScale} />
+                                        </div>
                                     </div>
                                 </div>
                             </figure>

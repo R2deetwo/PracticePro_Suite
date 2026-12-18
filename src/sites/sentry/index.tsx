@@ -380,7 +380,7 @@ export const SentrySite: React.FC = () => {
                         </div>
                     </div>
                     <div className="border-t border-white/5 pt-6 flex flex-col md:flex-row items-center justify-between gap-3">
-                        <p className="text-xs text-slate-500">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
+                        <p className="text-xs text-slate-500">© {new Date().getFullYear()} PracticePro Systems Limited, Lagos, Nigeria</p>
                         <p className="text-xs text-slate-500 flex items-center gap-1.5">
                             <ShieldCheckIcon className="w-3.5 h-3.5" aria-hidden="true" />
                             Powered by PracticePro
