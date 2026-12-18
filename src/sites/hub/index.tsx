@@ -75,8 +75,8 @@ export const HubSite: React.FC = () => {
     // PWA's login screen instead. A router navigation is a same-tab
     // pushState: no capture is possible, and the target page renders in
     // the tab the user is already browsing.
-    const openProductPage = (p: 'vega' | 'atrium') => {
-        navigate(p === 'vega' ? '/vega' : '/atrium');
+    const openProductPage = (p: 'vega' | 'atrium' | 'sentry') => {
+        navigate(p === 'vega' ? '/vega' : p === 'atrium' ? '/atrium' : '/visitormanagement');
     };
 
     return (
@@ -158,6 +158,7 @@ export const HubSite: React.FC = () => {
                 source={contactDrawerSource}
                 initialMessage={contactDrawerPrefill}
                 variant={contactDrawerVariant}
+                product="vega"
             />
             <HubFooter
                 onPrivacyClick={() => navigate('/privacy-policy')}

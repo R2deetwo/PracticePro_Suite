@@ -15,7 +15,7 @@ import { useProductBranding } from '../../components/marketing/brand/useProductB
  *   3. Per-product document identity (favicon, title, OG card) — restored
  *      to the PracticePro company identity when product is null (hub).
  */
-export function useSiteChrome(product: 'vega' | 'atrium' | null) {
+export function useSiteChrome(product: 'vega' | 'atrium' | 'sentry' | null) {
     useEffect(() => {
         const html = document.documentElement;
         const savedClasses = html.className;
@@ -31,11 +31,19 @@ export function useSiteChrome(product: 'vega' | 'atrium' | null) {
         const body = document.body;
         body.classList.toggle('on-vega-page', product === 'vega');
         body.classList.toggle('on-atrium-page', product === 'atrium');
+        body.classList.toggle('on-sentry-page', product === 'sentry');
         return () => {
             body.classList.remove('on-vega-page');
             body.classList.remove('on-atrium-page');
+            body.classList.remove('on-sentry-page');
         };
     }, [product]);
 
-    useProductBranding(product ?? 'vega', product !== null);
+    // AUDIT REMEDIATION (2026-12-18): 'sentry' runs in PASSTHROUGH — no
+    // dedicated Sentry brand assets exist (favicon/OG image), so the page
+    // keeps the identity its generated static shell (visitormanagement.html)
+    // served: Sentry title/description/OG with the company marks. Swapping
+    // to the company identity at runtime would publish the hub's title on a
+    // page whose whole point is the third product's own discovery.
+    useProductBranding(product ?? 'vega', product !== null, { passthrough: product === 'sentry' });
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeftIcon, ExternalLinkIcon } from '../../constants';
+import { ArrowLeftIcon, ExternalLinkIcon, GateIcon } from '../../constants';
 import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMarks';
 import { PrimaryButton } from '../shared/ctas';
 
@@ -25,7 +25,7 @@ export const AtriumNavBar: React.FC<{
     onSignup: () => void;
     onResources: () => void;
     onContactSales: () => void;
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
+    onOpenProduct: (p: 'vega' | 'atrium' | 'sentry') => void;
     onBackToHub: () => void;
 }> = ({ activeSection, scrollTo, onLogin, onSignup, onResources, onContactSales, onOpenProduct, onBackToHub }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
@@ -140,6 +140,17 @@ export const AtriumNavBar: React.FC<{
                                     <span className="flex-1">Atrium</span>
                                     <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40" />
                                 </button>
+                                {/* AUDIT REMEDIATION (2026-12-18, D-S3): Sentry
+                                    joins the product triangle on every surface —
+                                    the strict-isolation rule below is superseded. */}
+                                <button
+                                    onClick={() => { onOpenProduct('sentry'); setProductsOpen(false); }}
+                                    className={`px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${vegaItemCls}`}
+                                >
+                                    <GateIcon className="w-4 h-4" />
+                                    <span className="flex-1">Sentry</span>
+                                    <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40" />
+                                </button>
                             </div>
                         </div>
                     )}
@@ -235,6 +246,9 @@ export const AtriumNavBar: React.FC<{
                         <button onClick={() => handleNavClick(() => onOpenProduct('atrium'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold flex items-center gap-3 ${atriumItemCls}`}>
                             <AtriumMark className="w-5 h-5" /> Atrium — For Property Managers <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
                         </button>
+                        <button onClick={() => handleNavClick(() => onOpenProduct('sentry'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold flex items-center gap-3 ${vegaItemCls}`}>
+                            <GateIcon className="w-5 h-5" /> Sentry — For Visitor Management <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
+                        </button>
                     </div>
                     <button onClick={() => handleNavClick(() => scrollTo('features'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Features</button>
                     <button onClick={() => handleNavClick(() => scrollTo('howItWorks'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>How It Works</button>
@@ -275,7 +289,7 @@ export const AtriumFooter: React.FC<{
                             <span className="font-mono text-2xs tracking-[0.18em] text-slate-400 mt-1">BY PRACTICEPRO</span>
                         </span>
                     </div>
-                    <p className="text-slate-500 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — two products, Vega and Atrium, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
+                    <p className="text-slate-500 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — Vega for law firms, Atrium for property portfolios, Sentry for the gate, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
                 </div>
                 {/* Product */}
                 <div>
@@ -292,10 +306,18 @@ export const AtriumFooter: React.FC<{
                     <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Portals</p>
                     <div className="flex flex-col gap-2.5">
                         <a href="/portal/tenant/login" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Residents' Portal</a>
-                        {/* SENTRY PORTAL (CSO brief, 2026-12-15): the gatehouse/CSO
-                            entry — Atrium landing page ONLY (strict isolation: never the
-                            hub, never Vega). */}
-                        <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">SentryPass Portal</a>
+                        {/* SENTRY PORTAL: the gatehouse/CSO entry — kept distinct
+                            from marketing per the audit. AUDIT REMEDIATION
+                            (2026-12-18, D-S3): the 2026-12-15 strict-isolation
+                            comment ("Atrium landing page ONLY — never the hub,
+                            never Vega") is SUPERSEDED by the owner's three-product
+                            direction: Sentry is now a public product discoverable
+                            from every surface (hub, Vega, Sentry, footers), while
+                            this portal link remains the sign-in door. The marketing
+                            link below points at the new /visitormanagement
+                            landing; /sentry itself is unchanged operations. */}
+                        <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">SentryPass Portal (sign-in)</a>
+                        <a href="/visitormanagement" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Sentry — Visitor Management</a>
                     </div>
                 </div>
                 {/* Company */}

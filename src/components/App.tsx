@@ -1245,7 +1245,7 @@ export const App: React.FC = () => {
     // effectiveness and conversion signals.
     const trackPageView = React.useCallback((pathname: string) => {
         try {
-            const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
+            const publicPaths = ['/', '/vega', '/atrium', '/visitormanagement', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
             // /apply/<propertyId> is a public route — the exact-match list only
             // contains the bare '/apply' prefix, so match the prefix here too.
             if (!publicPaths.includes(pathname) && !pathname.startsWith('/apply/') && !pathname.startsWith('/gatehouse')) return;
@@ -1541,7 +1541,7 @@ export const App: React.FC = () => {
     // during the brief window while auth is loading. We detect this by checking
     // sessionStorage for a stored portal type.
     useEffect(() => {
-        const publicPaths = ['/', '/vega', '/atrium', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
+        const publicPaths = ['/', '/vega', '/atrium', '/visitormanagement', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
 
         // TASK 15: Redirect authenticated users away from landing-page routes
         // (/vega, /atrium, /komplet) to the dashboard. These routes are for
@@ -2056,7 +2056,7 @@ export const App: React.FC = () => {
         // public pages a LOGGED-IN portal user must still reach — the one-click reset
         // email link opens in whatever browser/tab the resident has, and bouncing
         // them to the portal before the page renders made the link a no-op.
-        const landingPaths = ['/', '/vega', '/atrium', '/komplet', '/reset-password', '/setup-password', '/sentry'];
+        const landingPaths = ['/', '/vega', '/atrium', '/visitormanagement', '/komplet', '/reset-password', '/setup-password', '/sentry'];
         if (currentUser && isPortalUserRole && !landingPaths.includes(location.pathname)) {
             const isOnPortalRoute = location.pathname.startsWith('/portal/');
             // CLIENT PORTAL MATTER DETAIL (post-polish round 2026-12-16): the
@@ -2367,9 +2367,15 @@ export const App: React.FC = () => {
             // Komplete-specific landing page yet; the honest behavior is the hub
             // (product-neutral) where "Start Free Trial" opens the chooser with
             // the Komplete option present.
-            const urlProduct: 'vega' | 'atrium' | undefined =
+            // AUDIT REMEDIATION (2026-12-18): /visitormanagement joins /vega
+            // and /atrium as a product landing surface (SENTRY — the third
+            // public product, owner decisions D-S1/D-S3). /sentry itself stays
+            // the gatehouse operations portal and never renders a marketing
+            // site, so live estate operations are untouched.
+            const urlProduct: 'vega' | 'atrium' | 'sentry' | undefined =
                 location.pathname === '/vega' ? 'vega' :
-                location.pathname === '/atrium' ? 'atrium' : undefined;
+                location.pathname === '/atrium' ? 'atrium' :
+                location.pathname === '/visitormanagement' ? 'sentry' : undefined;
             // R73: the marketing sites load as their own lazy chunk (warmed at
             // module evaluation above) — the white fallback matches the
             // sites' paper ground so the handoff reads as a clean paint.

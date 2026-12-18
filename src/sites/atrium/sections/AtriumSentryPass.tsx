@@ -1,4 +1,5 @@
 import React from 'react';
+import { ExternalLinkIcon } from '../../../constants';
 
 /**
  * AtriumSentryPass — the gatehouse moment for /atrium.
@@ -60,10 +61,16 @@ export const AtriumSentryPass: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* Right — framing copy (feature copy kept verbatim) */}
+                    {/* Right — framing copy (feature copy kept verbatim).
+                        AUDIT REMEDIATION (2026-12-18, P1/D-S1/D-S3): Sentry is
+                        now a standalone product with its own landing surface —
+                        the band presents BOTH commercial paths (standalone
+                        enquiry; Atrium add-on) and links the marketing page.
+                        The /sentry portal link stays in the footer as the
+                        sign-in door; /visitormanagement is the product story. */}
                     <div className="lg:col-span-5">
                         <p className="at-kicker mb-5">
-                            Sentry Pass
+                            Sentry visitor management
                         </p>
                         <h2
                             id="atrium-sentry-heading"
@@ -72,21 +79,38 @@ export const AtriumSentryPass: React.FC = () => {
                         >
                             Every visitor, <span className="at-ruled">expected</span>.
                         </h2>
-                        <p className="text-base md:text-lg leading-[1.7] text-slate-600 mb-8">
+                        <p className="text-base md:text-lg leading-[1.7] text-slate-600 mb-6">
                             Generate 6-digit visitor access codes for guests, contractors, and delivery
                             personnel. Gatekeepers verify codes at the security terminal via PIN or QR
                             code scan. Full audit trail with check-in/check-out timestamps. Includes
                             offline fallback for unreliable gatehouse connectivity.
                         </p>
-                        {/* AUDIT REMEDIATION P0.6 (2026-12-18, owner decision D-S7):
-                            the activation gate and the 50-unit cap are real
+                        <p className="text-sm leading-relaxed text-slate-500 mb-4">
+                            <strong className="text-slate-700">Sentry is also available standalone</strong> — an
+                            estate or organisation can run the gate without Atrium. For Atrium
+                            subscribers it slots straight in: residents raise visits from the
+                            portal, and the gate log sits beside the rest of the estate&rsquo;s operations.
+                        </p>
+                        {/* D-S7: the activation gate and the 50-unit cap are real
                             entitlement behaviour (firms.vmsEnabled granted by
                             founder review — tests/unit/vmsEntitlement.test.ts;
-                            up to 50 units per the in-app add-on panel) and must be
-                            disclosed on the public surface that sells the add-on. */}
-                        <p className="text-sm leading-relaxed text-slate-500 mb-8">
-                            Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote).
+                            up to 50 units per the in-app add-on panel) and are
+                            disclosed on every surface that sells the add-on. */}
+                        <p className="text-sm leading-relaxed text-slate-500 mb-6">
+                            The add-on is &#8358;7,500/month after a 30-day trial, available to every plan. Activation follows a brief setup review, and it covers up to 50 units (larger estates: custom quote).
                         </p>
+                        <div className="flex flex-wrap items-center gap-4 mb-8">
+                            <a
+                                href="/visitormanagement"
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 transition-all duration-150 active:scale-[0.98]"
+                            >
+                                Explore Sentry
+                                <ExternalLinkIcon className="w-3.5 h-3.5" />
+                            </a>
+                            <span className="text-2xs font-mono uppercase tracking-widest text-slate-400">
+                                SentryPass Portal — sign in via the footer
+                            </span>
+                        </div>
                         <div className="flex flex-wrap gap-6">
                             <div>
                                 <p className="font-mono nums-tabular text-2xl font-semibold text-atrium-emerald">

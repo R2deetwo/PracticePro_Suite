@@ -267,7 +267,10 @@ describe("W6 — the portfolio: products + client commissions", () => {
     expect(hubShell).not.toContain("Kozy Care — a client build");
     expect(hubShell).not.toContain("Woosh — free temp email");
     expect(hubShell).not.toContain("onStartKomplete");
-    expect(hubShell).toContain("two products, Vega and Atrium");
+    // AUDIT REMEDIATION (2026-12-18, D-S3): the footer brand copy names the
+    // three-product family.
+    expect(hubShell).toContain("Sentry for the gate");
+    expect(hubShell).not.toContain("two products, Vega and Atrium");
     expect(hubShell).toContain(">Company</p>");
   });
 });
@@ -726,11 +729,15 @@ describe("W14 — navigation truth, the pulse, the descent and the pitch", () =>
     // product-selection surfaces now do a same-tab router navigation:
     // pushState cannot be captured, and the product page renders in the
     // tab the visitor is already browsing.
-    expect(surfaces).toContain("navigate(p === 'vega' ? '/vega' : '/atrium')");
+    // AUDIT REMEDIATION (2026-12-18, D-S3): three products — the ternary
+    // gained the /visitormanagement leg. Same-tab rule unchanged.
+    expect(surfaces).toContain("navigate(p === 'vega' ? '/vega' : p === 'atrium' ? '/atrium' : '/visitormanagement')");
     expect(surfaces).not.toContain("window.open(p === 'vega'");
     // Every product-selection surface navigates in-tab.
     expect(hub).toContain("onOpenProduct('vega')");
     expect(hub).toContain("onOpenProduct('atrium')");
+    // AUDIT REMEDIATION (2026-12-18, D-S3): Sentry joins the in-tab handler.
+    expect(hub).toContain("onOpenProduct('sentry')");
     // The final-CTA pathway strip rides the same in-tab handler.
     expect(hub).toContain("onClick={() => onOpenProduct('atrium')}");
     expect(hub).toContain("onClick={() => onOpenProduct('vega')}");
@@ -818,8 +825,9 @@ describe("W1/W2 — company-behind-products framing on the website", () => {
       "We design, build and run the systems businesses manage their affairs with"
     );
     expect(hub).toContain("From Lagos, for businesses anywhere");
-    // hub-restore: the W18 footer attribution line (bottom bar).
-    expect(hub).toContain("Vega &amp; Atrium · Built by PracticePro");
+    // hub-restore: the W18 footer attribution line (bottom bar). AUDIT
+    // REMEDIATION (2026-12-18, D-S3): Sentry joins the attribution.
+    expect(hub).toContain("Vega &amp; Atrium &amp; Sentry · Built by PracticePro");
   });
 
   it("the attribution eyebrow survives on Atrium's hero; Vega's is retired (R69)", () => {
@@ -845,19 +853,25 @@ describe("W1/W2 — company-behind-products framing on the website", () => {
     expect(surfaces).not.toContain("run on PracticePro");
   });
 
-  it("R29 — the possessive register is retired; exactly two products", () => {
+  it("R29 — the possessive register is retired; the product family", () => {
     // Owner direction: the site must stop saying "our product" — and it
-    // must be clear the company has exactly TWO products, Vega and
-    // Atrium. R54 retires the badge taxonomy itself; the two-products
-    // framing survives in the closing CTA and the three footers.
+    // must be clear what the company ships. R54 retired the badge taxonomy;
+    // the S1 round made Komplete internal-only (two public workspace
+    // products); the 2026-12-18 audit remediation (D-S3) adds Sentry as the
+    // third public product.
     expect(hubWork).not.toContain("badge: 'Our product'");
-    // The closing CTA counts them and points at both.
-    expect(hubFinalCTA).toContain("If one of the two products already fits");
-    expect(hubFinalCTA).toContain("Explore both products");
-    // All three footers (hub, vega, atrium) name the pair, not possess it.
-    expect(hubShell).toContain("two products, Vega and Atrium");
-    expect(vegaShell).toContain("two products, Vega and Atrium");
-    expect(atriumShell).toContain("two products, Vega and Atrium");
+    // The closing CTA counts them and points at the family.
+    expect(hubFinalCTA).toContain("If one of the products already fits");
+    // AUDIT REMEDIATION (2026-12-18, D-S3): three public products now — the
+    // pathway strip carries the third leg (the gatehouse) and the button no
+    // longer says "both".
+    expect(hubFinalCTA).toContain("Explore the products");
+    expect(hubFinalCTA).toContain("The gatehouse");
+    expect(hubFinalCTA).toContain("Explore Sentry");
+    // The footers name the family, not possess it.
+    expect(hubShell).toContain("Sentry for the gate");
+    expect(vegaShell).toContain("Sentry for the gate");
+    expect(atriumShell).toContain("Sentry for the gate");
     // No possessive product phrasing survives anywhere on the surfaces.
     expect(surfaces).not.toContain("our product");
     expect(surfaces).not.toContain("Our product");

@@ -56,6 +56,17 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     indexable: true,
   },
   {
+    // AUDIT REMEDIATION (2026-12-18): SENTRY becomes the third public
+    // product (owner decisions D-S1/D-S3). The marketing landing lives at
+    // /visitormanagement — /sentry stays the live gatehouse/CSO operations
+    // portal (bookmarkable by estate tablets, never repointed).
+    path: '/visitormanagement',
+    title: 'Sentry — Visitor Management & Access Control | PracticePro',
+    description:
+      'Sentry handles every gate visit: visitor pre-authorisation, 6-digit access codes and QR passes, gatehouse verification, entry and exit records, and offline-first verification. Standalone, with an optional Atrium integration.',
+    indexable: true,
+  },
+  {
     // SIMPLIFY S1 (owner decision 2026-12-18, doc 04 §3 action 4): /komplet
     // is de-indexed — Komplete is internal-only, so there is no public
     // landing page to index. The route keeps working with the honest hub

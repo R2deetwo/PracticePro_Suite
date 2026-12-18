@@ -56,7 +56,10 @@ describe("browser→PWA hijack fix — product links stay in the browser", () =>
             "src/sites/vega/index.tsx",
         ]) {
             const src = read(surface);
-            expect(src).toContain("navigate(p === 'vega' ? '/vega' : '/atrium')");
+            // AUDIT REMEDIATION (2026-12-18, D-S3): three products — the
+            // ternary gained the /visitormanagement leg. Same-tab rule
+            // unchanged (no window.open to a PWA-scope URL).
+            expect(src).toContain("navigate(p === 'vega' ? '/vega' : p === 'atrium' ? '/atrium' : '/visitormanagement')");
             expect(src).not.toContain("window.open(p === 'vega'");
             expect(src).not.toContain("window.open(p === 'atrium'");
         }

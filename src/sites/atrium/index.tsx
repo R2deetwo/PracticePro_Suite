@@ -60,8 +60,8 @@ export const AtriumSite: React.FC = () => {
     // window.open('/vega', '_blank') was a new-browsing-context navigation
     // inside every installed PWA's scope ('/'), so Android Chrome launched
     // the installed WebAPK instead of a browser tab.
-    const openProductPage = (p: 'vega' | 'atrium') => {
-        navigate(p === 'vega' ? '/vega' : '/atrium');
+    const openProductPage = (p: 'vega' | 'atrium' | 'sentry') => {
+        navigate(p === 'vega' ? '/vega' : p === 'atrium' ? '/atrium' : '/visitormanagement');
     };
 
     return (
@@ -135,6 +135,7 @@ export const AtriumSite: React.FC = () => {
                 source={contactDrawerSource}
                 initialMessage={contactDrawerPrefill}
                 variant={contactDrawerVariant}
+                product="atrium"
             />
             <AtriumFooter
                 onPrivacyClick={() => navigate('/privacy-policy')}

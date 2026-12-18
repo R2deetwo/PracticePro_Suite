@@ -1,6 +1,7 @@
 import React from 'react';
 import { Logo } from '../../constants';
 import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMarks';
+import { GateIcon } from '../../constants';
 
 import { Z_CLASS } from '../../overlays/constants';
 /**
@@ -31,7 +32,7 @@ export const HubNavBar: React.FC<{
     activeSection: string;
     scrollTo: (id: string) => void;
     onContactSales: () => void;
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
+    onOpenProduct: (p: 'vega' | 'atrium' | 'sentry') => void;
 }> = ({ activeSection, scrollTo, onContactSales, onOpenProduct }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
     // Click-toggle dropdown (not hover) so iPad/tablet touch users can open
@@ -145,6 +146,21 @@ export const HubNavBar: React.FC<{
                                     Atrium
                                     <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
                                 </button>
+                                {/* AUDIT REMEDIATION (2026-12-18, D-S3): Sentry joins
+                                    the public Products navigation — the third
+                                    product, discoverable without an Atrium
+                                    purchase. The 2026-12-15 strict-isolation rule
+                                    is superseded by the owner's three-product
+                                    direction (recorded in docs/audits decision
+                                    register D-S3). */}
+                                <button
+                                    onClick={() => { onOpenProduct('sentry'); setProductsOpen(false); }}
+                                    className="px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-all duration-150 active:scale-[0.98] flex items-center gap-2 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                                >
+                                    <GateIcon className="w-4 h-4 opacity-80" />
+                                    Sentry
+                                    <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
+                                </button>
                             </div>
                         </div>
                     )}
@@ -215,6 +231,9 @@ export const HubNavBar: React.FC<{
                         <button onClick={() => handleNavClick(() => onOpenProduct('atrium'))} className="w-full text-left px-4 py-3 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-all duration-150 active:scale-[0.98] flex items-center gap-3">
                             <AtriumMark className="w-5 h-5 opacity-80" /> Atrium — For Property Managers <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
                         </button>
+                        <button onClick={() => handleNavClick(() => onOpenProduct('sentry'))} className="w-full text-left px-4 py-3 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-all duration-150 active:scale-[0.98] flex items-center gap-3">
+                            <GateIcon className="w-5 h-5 opacity-80" /> Sentry — For Visitor Management <span aria-hidden="true" className="ml-auto text-slate-300">→</span>
+                        </button>
                     </div>
                     {NAV_SECTIONS.map((s) => (
                         <button key={s.id} onClick={() => handleNavClick(() => scrollTo(s.id))} className="w-full text-left px-4 py-3 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-all duration-150 active:scale-[0.98]">
@@ -255,7 +274,7 @@ export const HubFooter: React.FC<{
                             Practice<span className="text-primary-500">Pro</span>
                         </span>
                     </div>
-                    <p className="text-slate-500 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — two products, Vega and Atrium, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
+                    <p className="text-slate-500 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — Vega for law firms, Atrium for property portfolios, Sentry for the gate, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
                 </div>
                 {/* 2026-11-23 (owner direction): the "Products & Work"
                     column that sat here is RETIRED — "get rid of the
@@ -284,7 +303,7 @@ export const HubFooter: React.FC<{
             </div>
             <div className="border-t border-white/5 pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
                 <p className="text-xs text-slate-400">© {new Date().getFullYear()} Practice Pro Systems Limited, Lagos, Nigeria</p>
-                <p className="text-xs text-slate-500 order-last md:order-none">Vega &amp; Atrium · Built by PracticePro</p>
+                <p className="text-xs text-slate-500 order-last md:order-none">Vega &amp; Atrium &amp; Sentry · Built by PracticePro</p>
                 {/* 2026-11-23 claims audit (owner direction): the old
                     certification claim overstated a status nobody issued
                     and the orphan asterisk is gone — infrastructure

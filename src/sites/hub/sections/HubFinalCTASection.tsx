@@ -21,7 +21,7 @@ import { useScrollReveal } from '../hooks';
 export const HubFinalCTASection: React.FC<{
     onContactSales: () => void;
     scrollTo: (id: string) => void;
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
+    onOpenProduct: (p: 'vega' | 'atrium' | 'sentry') => void;
 }> = ({ onContactSales, scrollTo, onOpenProduct }) => {
     const ref = useScrollReveal<HTMLDivElement>();
     return (
@@ -85,7 +85,7 @@ export const HubFinalCTASection: React.FC<{
             </h2>
             <p className="text-lg text-slate-300 mt-4 max-w-2xl mx-auto">
                 Tell us how your business works today — we&apos;ll show you what its system could
-                look like. If one of the two products already fits, we&apos;ll say so. If it
+                look like. If one of the products already fits, we&apos;ll say so. If it
                 doesn&apos;t, we&apos;ll build the one that does.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center mt-8">
@@ -101,7 +101,7 @@ export const HubFinalCTASection: React.FC<{
                     onClick={() => scrollTo('ourWork')}
                     className="bg-transparent border border-white/20 text-white px-8 py-4 rounded-full font-semibold hover:bg-white/10 hover:border-white/30 transition-all duration-150 active:scale-[0.98]"
                 >
-                    Explore both products
+                    Explore the products
                 </Button>
             </div>
             <p className="text-sm text-slate-400 mt-6">
@@ -110,12 +110,13 @@ export const HubFinalCTASection: React.FC<{
         </div>
 
         {/* The pathway strip — the clear routes off the parent page: the
-            estate (Atrium), the practice (Vega). SIMPLIFY S1 (owner decision
-            2026-12-18, doc 04 §3 action 2): the "Ask about Komplete" leg is
-            REMOVED — the hub sells the two products only; Komplete is
-            internal-only for existing unified tenants (D3). */}
+            estate (Atrium), the practice (Vega), the gate (Sentry).
+            SIMPLIFY S1 (owner decision 2026-12-18, doc 04 §3 action 2): the
+            "Ask about Komplete" leg is REMOVED — Komplete is internal-only
+            for existing unified tenants (D3). AUDIT REMEDIATION (2026-12-18,
+            D-S3): Sentry becomes the third leg — the gate. */}
         <div className="container mx-auto px-4 sm:px-6 lg:px-8 relative mt-14 md:mt-16">
-            <div className="max-w-3xl mx-auto border-t border-white/10 pt-8 grid sm:grid-cols-2 gap-6 sm:gap-4">
+            <div className="max-w-3xl mx-auto border-t border-white/10 pt-8 grid sm:grid-cols-3 gap-6 sm:gap-4">
                 <Button
                     variant="bare"
                     onClick={() => onOpenProduct('atrium')}
@@ -133,6 +134,15 @@ export const HubFinalCTASection: React.FC<{
                 >
                     <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The practice</span>
                     <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Vega</span>
+                </Button>
+                <Button
+                    variant="bare"
+                    onClick={() => onOpenProduct('sentry')}
+                    className="group text-center sm:text-left"
+                    aria-label="Explore Sentry — opens its page"
+                >
+                    <span className="block font-mono text-2xs uppercase tracking-[0.18em] text-slate-500 mb-1.5">The gatehouse</span>
+                    <span className="block text-sm font-semibold text-white group-hover:text-emerald-300 transition-colors">Explore Sentry</span>
                 </Button>
             </div>
         </div>

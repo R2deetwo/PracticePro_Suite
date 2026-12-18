@@ -248,17 +248,33 @@ function ensureLink(rel: string, type?: string): HTMLLinkElement {
 /**
  * @param activeProduct the page's product ('vega' | 'atrium')
  * @param productChosen false on the company hub → company identity.
+ * @param options.passthrough (2026-12-18 audit remediation) register the
+ *        effect but change nothing — the page keeps the identity its
+ *        generated static shell served (used by the SENTRY landing page,
+ *        which has no dedicated brand assets and must not inherit the hub
+ *        title). Unmount is a no-op for the same reason.
  */
-export function useProductBranding(activeProduct: 'vega' | 'atrium', productChosen: boolean) {
+export function useProductBranding(
+    activeProduct: 'vega' | 'atrium' | 'sentry',
+    productChosen: boolean,
+    options?: { passthrough?: boolean },
+) {
     useEffect(() => {
+        if (options?.passthrough) return; // static-shell identity stands
+        // 'sentry' has no PRODUCT_BRANDS entry (no brand assets yet) — it
+        // only ever reaches this hook in passthrough mode, so treat the
+        // non-passthrough case as the two real marketing identities.
+        if (activeProduct === 'sentry') return;
         if (productChosen) {
             applyProductIdentity(PRODUCT_BRANDS[activeProduct]);
         } else {
             applyCompanyIdentity();
         }
         // On unmount, always hand the document back to the company brand.
-        return () => applyCompanyIdentity();
-    }, [activeProduct, productChosen]);
+        return () => {
+            if (!options?.passthrough) applyCompanyIdentity();
+        };
+    }, [activeProduct, productChosen, options?.passthrough]);
 }
 
 /**

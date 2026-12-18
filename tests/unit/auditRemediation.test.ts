@@ -273,3 +273,106 @@ describe('Audit remediation P2.2 (pulled forward) — zoom is not disabled on th
         expect(viewportMeta(atriumHtml)).toMatch(/maximum-scale=5\.0/);
     });
 });
+
+// ── Round 2 — SENTRY as the third public product (D-S1/D-S2/D-S3) ───────────
+const sentrySite = read('src/sites/sentry/index.tsx');
+const sentryLanding = read('src/sites/sentry/SentryLanding.tsx');
+const sentryShellHtml = read('visitormanagement.html');
+const landingPageRouter = read('src/components/LandingPage.tsx');
+const appRouter = read('src/components/App.tsx');
+const hubShellSrc = read('src/sites/hub/HubShell.tsx');
+const vegaShellSrc = read('src/sites/vega/VegaShell.tsx');
+const atriumShellSrc = read('src/sites/atrium/AtriumShell.tsx');
+const contactDrawer = read('src/sites/shared/ContactSalesDrawer.tsx');
+const sentryBand = read('src/sites/atrium/sections/AtriumSentryPass.tsx');
+
+describe('Audit remediation Round 2 — SENTRY public product discovery', () => {
+    it('the /visitormanagement marketing route is wired end to end', () => {
+        // Route surface: shell + vercel rewrite + App routing + site router.
+        expect(sentryShellHtml).toContain('Sentry — Visitor Management & Access Control | PracticePro');
+        expect(read('vercel.json')).toContain('/visitormanagement');
+        expect(appRouter).toContain("location.pathname === '/visitormanagement' ? 'sentry' : undefined");
+        expect(landingPageRouter).toContain("initialProduct === 'sentry' ? (");
+        // SEO: the route table carries the indexable entry.
+        const entry = seo.slice(seo.indexOf("path: '/visitormanagement'"), seo.indexOf("path: '/komplet'"));
+        expect(entry).toContain('indexable: true');
+        expect(entry).toContain('Visitor Management');
+        // The sitemap was regenerated to include it.
+        const sitemap = read('public/sitemap.xml');
+        expect(sitemap).toContain('/visitormanagement');
+        expect(sitemap).not.toContain('/komplet');
+    });
+
+    it('/sentry remains the operations portal — marketing must not hijack it', () => {
+        // The landing page lives at /visitormanagement; /sentry renders
+        // SentryPortal (App.tsx) and is never repointed.
+        expect(appRouter).toContain("if (location.pathname === '/sentry')");
+        expect(appRouter).toContain('<SentryPortal />');
+        // The landing page links the portal as a SIGN-IN door, distinct
+        // from the marketing CTAs.
+        expect(sentrySite).toContain('href="/sentry"');
+        expect(sentrySite).toContain('SentryPass Portal — sign in');
+        // No marketing route rewrite may exist for /sentry.
+        expect(read('vercel.json')).not.toContain('"/sentry"');
+    });
+
+    it('the standalone enquiry is contact-led and product-attributed (D-S1)', () => {
+        // No self-service signup on the Sentry page — the enquiry drawer is
+        // the conversion, with product="sentry" attribution.
+        expect(sentrySite).toContain('product="sentry"');
+        expect(sentrySite).toContain('Enquire about Sentry');
+        // No signup funnel may be invoked (the import PATH mentions the
+        // module, so pin on the call form).
+        expect(sentrySite).not.toMatch(/useSignupOpener\(/);
+        expect(sentrySite).not.toContain("openModal('signup'");
+        // The drawer records the product of interest and states the
+        // contact-led process.
+        expect(contactDrawer).toContain("productInterest: pc?.productInterest");
+        expect(contactDrawer).toContain("productInterest: 'Sentry'");
+        expect(contactDrawer).toContain('Sentry onboarding is contact-led');
+    });
+
+    it('SENTRY is discoverable from every public navigation (D-S3)', () => {
+        // Hub: dropdown + mobile menu + pathway strip.
+        expect(hubShellSrc).toContain("onOpenProduct('sentry')");
+        expect(hubShellSrc).toContain('Sentry — For Visitor Management');
+        expect(read('src/sites/hub/sections/HubFinalCTASection.tsx')).toContain('The gatehouse');
+        // Product navs: Vega and Atrium dropdowns + mobile menus.
+        expect(vegaShellSrc).toContain("onOpenProduct('sentry')");
+        expect(atriumShellSrc).toContain("onOpenProduct('sentry')");
+        // Atrium footer: portal link distinct from the marketing link.
+        expect(atriumShellSrc).toContain('SentryPass Portal (sign-in)');
+        expect(atriumShellSrc).toContain('href="/visitormanagement"');
+        // The strict-isolation comment is superseded, not silently restored.
+        expect(atriumShellSrc).toContain('SUPERSEDED by the owner');
+    });
+
+    it('the Sentry landing page sells the shipped behaviour — no fabrication', () => {
+        // Verified capabilities only.
+        for (const claim of ['6-digit', 'QR pass', 'gatehouse verification', '100', 'audit', 'offline']) {
+            expect(sentryLanding.toLowerCase()).toContain(claim.toLowerCase());
+        }
+        // Honest-exhibit discipline: the gate-log exhibit is a labelled
+        // illustration, and no fake capture/app-store claims exist.
+        expect(sentryLanding).toContain('illustration');
+        expect(sentryLanding).not.toContain('app-store');
+        expect(sentryLanding).not.toContain('App Store');
+        expect(sentryLanding).not.toContain('uptime');
+        expect(sentryLanding).not.toContain('mytripp');
+        // The Atrium add-on economics are preserved verbatim (owner rule
+        // 2026-11-22) with the D-S7 disclosures.
+        expect(sentryLanding).toContain('7,500/month');
+        expect(sentryLanding).toContain('30-day free trial');
+        expect(sentryLanding).toContain('up to 50 units');
+        expect(sentryLanding).toContain('brief setup review');
+    });
+
+    it('the Atrium page presents both commercial paths and links the product page', () => {
+        expect(sentryBand).toContain('Sentry is also available standalone');
+        expect(sentryBand).toContain('href="/visitormanagement"');
+        // The Atrium FAQ's standalone sentence (with the price substring the
+        // vmsEntitlement pin guards).
+        expect(atriumFaq).toContain('Sentry is also available standalone');
+        expect(atriumFaq).toContain('₦7,500/month as an add-on');
+    });
+});

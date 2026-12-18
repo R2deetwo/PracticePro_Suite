@@ -27,7 +27,7 @@ export const submitSalesInquiry = mutation({
         companyName: v.optional(v.string()),
         message: v.string(),
         source: v.optional(v.string()),
-        productInterest: v.optional(v.string()), // Vega / Atrium / Komplete
+        productInterest: v.optional(v.string()), // Vega / Atrium / Sentry (visitor management)
     },
     handler: async (ctx, args) => {
         const now = Date.now();

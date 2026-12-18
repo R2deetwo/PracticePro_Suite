@@ -21,14 +21,53 @@ import { Z_CLASS } from '../../overlays/constants';
  * - `variant="assist"` switches the header/labels to the non-lawyer register
  *   ("Ask a Question", "Your question", plain-words placeholder). The
  *   default 'sales' variant is byte-identical to the previous behaviour.
+ *
+ * AUDIT REMEDIATION (2026-12-18): `product` makes the drawer PRODUCT-AWARE.
+ * - The enquiry records the product of interest (salesInquiries.
+ *   productInterest — previously hardcoded undefined, so source attribution
+ *   existed but product attribution never did).
+ * - Vega keeps the law-firm register; Atrium gets property/estate examples
+ *   instead of legal-firm placeholders; SENTRY (the standalone enquiry,
+ *   owner decision D-S1 — contact-led onboarding first) identifies the
+ *   product and states the real buying process (enquiry → brief setup
+ *   review → activation). No email addresses were invented.
  */
+const PRODUCT_COPY: Record<'vega' | 'atrium' | 'sentry', {
+    productInterest: string;
+    emailPlaceholder: string;
+    orgLabel: string;
+    messagePlaceholder: string;
+    note?: string;
+}> = {
+    vega: {
+        productInterest: 'Vega',
+        emailPlaceholder: 'you@firm.com',
+        orgLabel: 'Firm / Company Name',
+        messagePlaceholder: "Tell us about your firm's legal operations...",
+    },
+    atrium: {
+        productInterest: 'Atrium',
+        emailPlaceholder: 'you@company.com',
+        orgLabel: 'Company / Estate Name',
+        messagePlaceholder: "Tell us about your portfolio — number of units or estates, how you collect rent and service charges today...",
+    },
+    sentry: {
+        productInterest: 'Sentry',
+        emailPlaceholder: 'you@company.com',
+        orgLabel: 'Organisation / Estate Name',
+        messagePlaceholder: "Tell us about your estate or organisation — how many gates or access points you run and roughly how many visitors you process daily...",
+        note: 'Sentry onboarding is contact-led: we review your setup together (a brief call), then activate your gate. No self-service subscription yet — the enquiry below is the fastest path.',
+    },
+};
+
 const ContactSalesDrawer: React.FC<{
     isOpen: boolean;
     onClose: () => void;
-    source?: string; // e.g. "Enterprise Pricing CTA", "Komplete Callout", "Footer"
+    source?: string; // e.g. "Enterprise Pricing CTA", "Footer"
     initialMessage?: string; // pre-seeded question text (landing assistant handoff)
     variant?: 'sales' | 'assist'; // 'assist' = non-lawyer question copy
-}> = ({ isOpen, onClose, source = 'landing_page', initialMessage, variant = 'sales' }) => {
+    product?: 'vega' | 'atrium' | 'sentry'; // audit remediation 2026-12-18
+}> = ({ isOpen, onClose, source = 'landing_page', initialMessage, variant = 'sales', product }) => {
     const [formData, setFormData] = useState({
         email: '',
         name: '',
@@ -42,6 +81,10 @@ const ContactSalesDrawer: React.FC<{
     const [isVisible, setIsVisible] = useState(false);
 
     const submitInquiry = useMutation(api.salesInquiries.submitSalesInquiry);
+
+    // Product-aware copy (audit remediation 2026-12-18): the drawer renders
+    // the product's register and records the product of interest on submit.
+    const pc = product ? PRODUCT_COPY[product] : null;
 
     // Animate in/out
     useEffect(() => {
@@ -109,7 +152,7 @@ const ContactSalesDrawer: React.FC<{
                 companyName: formData.companyName.trim() || undefined,
                 message: formData.message.trim() + (formData.phone.trim() ? `\n\nPhone: ${formData.phone.trim()} (preferred contact via WhatsApp/phone)` : ''),
                 source,
-                productInterest: undefined,
+                productInterest: pc?.productInterest,
             });
             setIsSubmitted(true);
         } catch (err) {
@@ -239,7 +282,7 @@ const ContactSalesDrawer: React.FC<{
                                         required
                                         value={formData.email}
                                         onChange={e => updateField('email', e.target.value)}
-                                        placeholder="you@firm.com"
+                                        placeholder={pc?.emailPlaceholder ?? 'you@firm.com'}
                                         className={`w-full pl-10 pr-3 py-2.5 rounded-lg text-sm bg-white dark:bg-zinc-800 text-slate-900 dark:text-white border ${errors.email ? 'border-red-400 dark:border-red-500' : 'border-slate-200 dark:border-zinc-700'} focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-slate-500 dark:placeholder:text-zinc-500`}
                                     />
                                 </div>
@@ -268,7 +311,7 @@ const ContactSalesDrawer: React.FC<{
                             {/* Firm / Company Name */}
                             <div>
                                 <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1.5">
-                                    Firm / Company Name <span className="text-slate-400 dark:text-zinc-500">(optional)</span>
+                                    {pc?.orgLabel ?? 'Firm / Company Name'} <span className="text-slate-400 dark:text-zinc-500">(optional)</span>
                                 </label>
                                 <div className="relative">
                                     <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
@@ -312,9 +355,9 @@ const ContactSalesDrawer: React.FC<{
                                         rows={4}
                                         value={formData.message}
                                         onChange={e => updateField('message', e.target.value)}
-                                        placeholder={variant === 'assist'
+                                        placeholder={pc?.messagePlaceholder ?? (variant === 'assist'
                                             ? "Describe your situation in your own words — e.g. 'My landlord wants to raise the rent mid-tenancy. What are my options?'"
-                                            : "Tell us about your firm's legal or property management operations..."}
+                                            : "Tell us about your firm's legal or property management operations...")}
                                         className={`w-full pl-10 pr-3 py-2.5 rounded-lg text-sm bg-white dark:bg-zinc-800 text-slate-900 dark:text-white border ${errors.message ? 'border-red-400 dark:border-red-500' : 'border-slate-200 dark:border-zinc-700'} focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all resize-none placeholder:text-slate-500 dark:placeholder:text-zinc-500`}
                                     />
                                 </div>
@@ -326,6 +369,14 @@ const ContactSalesDrawer: React.FC<{
                                 <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40">
                                     <p className="text-xs text-red-600 dark:text-red-400">{errors.submit}</p>
                                 </div>
+                            )}
+
+                            {/* Product buying-process note (Sentry — the
+                                contact-led standalone path, D-S1) */}
+                            {pc?.note && (
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400 leading-relaxed bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700 rounded-lg p-3">
+                                    {pc.note}
+                                </p>
                             )}
 
                             {/* Privacy note — 2026-11-23 (owner direction):

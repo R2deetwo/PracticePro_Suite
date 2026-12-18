@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExternalLinkIcon } from '../../constants';
+import { ExternalLinkIcon, GateIcon } from '../../constants';
 import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMarks';
 import { PrimaryButton } from '../shared/ctas';
 import { vegaSiteConfig } from './siteConfig';
@@ -40,7 +40,7 @@ export const VegaNavBar: React.FC<{
     onSignup: () => void;
     onResources: () => void;
     onContactSales: () => void;
-    onOpenProduct: (p: 'vega' | 'atrium') => void;
+    onOpenProduct: (p: 'vega' | 'atrium' | 'sentry') => void;
 }> = ({ activeSection, scrollTo, onLogin, onSignup, onResources, onContactSales, onOpenProduct }) => {
     const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
     // Products dropdown — click-toggle (not hover) so iPad/tablet touch users
@@ -152,6 +152,16 @@ export const VegaNavBar: React.FC<{
                                     <span className="flex-1">Atrium</span>
                                     <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40" />
                                 </button>
+                                {/* AUDIT REMEDIATION (2026-12-18, D-S3): Sentry
+                                    joins the product triangle on every surface. */}
+                                <button
+                                    onClick={() => { onOpenProduct('sentry'); setProductsOpen(false); }}
+                                    className={`px-4 py-2.5 text-left text-sm font-semibold rounded-lg transition-all duration-150 active:scale-[0.98] flex items-center gap-2 ${vegaItemCls}`}
+                                >
+                                    <GateIcon className="w-4 h-4" />
+                                    <span className="flex-1">Sentry</span>
+                                    <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40" />
+                                </button>
                             </div>
                         </div>
                     )}
@@ -260,6 +270,9 @@ export const VegaNavBar: React.FC<{
                         <button onClick={() => handleNavClick(() => onOpenProduct('atrium'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold flex items-center gap-3 transition-all duration-150 active:scale-[0.98] ${atriumItemCls}`}>
                             <AtriumMark className="w-5 h-5" /> Atrium — For Property Managers <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
                         </button>
+                        <button onClick={() => handleNavClick(() => onOpenProduct('sentry'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold flex items-center gap-3 transition-all duration-150 active:scale-[0.98] ${vegaItemCls}`}>
+                            <GateIcon className="w-5 h-5" /> Sentry — For Visitor Management <ExternalLinkIcon className="w-3.5 h-3.5 opacity-40 ml-auto" />
+                        </button>
                     </div>
                     <button onClick={() => handleNavClick(() => scrollTo('suite'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>The Suite</button>
                     <button onClick={() => handleNavClick(() => scrollTo('vox'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>ALOA Vox</button>
@@ -304,7 +317,7 @@ export const VegaFooter: React.FC<{
                         </div>
                         <p className="font-mono text-2xs tracking-[0.18em] text-slate-400 mt-2">by Practice Pro</p>
                     </div>
-                    <p className="text-slate-600 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — two products, Vega and Atrium, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
+                    <p className="text-slate-600 text-sm leading-relaxed max-w-xs">We design, build and run the systems businesses manage their affairs with — Vega for law firms, Atrium for property portfolios, Sentry for the gate, and custom commissions for clients. From Lagos, for businesses anywhere.</p>
                 </div>
                 {/* Product */}
                 <div>

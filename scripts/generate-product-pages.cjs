@@ -65,7 +65,6 @@ const PRODUCTS = {
     faviconSvg: '/brand/vega/favicon.svg',
     faviconPng: '/brand/vega/favicon-48.png',
     appleTouch: '/brand/vega/apple-touch-icon.png',
-    dropProduct: 'Atrium',
   },
   atrium: {
     file: 'atrium.html',
@@ -90,7 +89,38 @@ const PRODUCTS = {
     faviconSvg: '/brand/atrium/favicon.svg',
     faviconPng: '/brand/atrium/favicon-48.png',
     appleTouch: '/brand/atrium/apple-touch-icon.png',
-    dropProduct: 'Vega',
+  },
+  // AUDIT REMEDIATION (2026-12-18): SENTRY becomes the third public
+  // product (owner decisions D-S1/D-S3) with its own crawler shell.
+  // The /sentry route stays the LIVE gatehouse portal untouched; the
+  // marketing surface lives at /visitormanagement. No dedicated Sentry
+  // brand assets exist yet, so the shell keeps the COMPANY favicon block
+  // and the brand OG image — honest, nothing fabricated. The product
+  // JSON-LD node lives in index.html's @graph and is dropped for the
+  // other two shells.
+  sentry: {
+    file: 'visitormanagement.html',
+    // Sentry's register is the dark gatehouse (the portal chrome's
+    // slate-950) — pre-paint dark, boot overlay dark, so the pre-app
+    // phase never flashes white on a dark page.
+    prePaint: '#0B1220',
+    bootOverlay: '#0B1220',
+    title: 'Sentry — Visitor Management & Access Control | PracticePro',
+    description:
+      'Visitor pre-authorisation, 6-digit access codes and QR passes, gatehouse verification, entry and exit records, and offline-first verification for estates and organisations — standalone, with an optional Atrium integration. A PracticePro product.',
+    keywords:
+      'PracticePro Sentry, visitor management Nigeria, access control estate, gatehouse verification, visitor pass Nigeria, guest access codes, estate security software, SentryPass, PracticePro Sentry',
+    ogImageAlt: 'PracticePro Sentry — visitor management and access control',
+    twitterDescription:
+      'Sentry — visitor management and access control: pre-authorisation, access codes, gatehouse verification and audit history. Standalone, with an optional Atrium integration.',
+    url: `${ORIGIN}/visitormanagement`,
+    ogImage: `${ORIGIN}/assets/landing/og-brand.png`,
+    themeLight: '#0B1220',
+    appleTitle: 'Sentry',
+    faviconComment: null, // company favicon block stays (no Sentry mark yet)
+    faviconSvg: null,
+    faviconPng: null,
+    appleTouch: null,
   },
 };
 
@@ -113,9 +143,14 @@ function replaceTag(html, prefix, newTag, paired = false) {
   const re = paired
     ? new RegExp(`[ \\t]*<(${prefix})[^>]*>[\\s\\S]*?</${prefix}>\\n?`, 'g')
     : new RegExp(`[ \\t]*<(${prefix})[^>]*>\\n?`, 'g');
-  const out = html.replace(re, () => `${newTag}\n`);
-  if (out === html) throw new Error(`replaceTag found no match for: ${prefix}`);
-  return out;
+  // AUDIT REMEDIATION (2026-12-18): the no-match guard compared OUTPUT to
+  // INPUT — but a replacement can legitimately be IDENTICAL to the text it
+  // replaces (Sentry's og:image is the brand image the hub shell already
+  // carries), which read as "no match" and aborted the run. Detect the
+  // match on the REGEX, not on the diff.
+  if (!re.test(html)) throw new Error(`replaceTag found no match for: ${prefix}`);
+  re.lastIndex = 0; // .test advanced a global regex
+  return html.replace(re, () => `${newTag}\n`);
 }
 
 for (const [key, p] of Object.entries(PRODUCTS)) {
@@ -144,6 +179,10 @@ for (const [key, p] of Object.entries(PRODUCTS)) {
   html = replaceTag(html, 'meta name="twitter:image:alt"', `  <meta name="twitter:image:alt" content="${p.ogImageAlt}" />`);
 
   // 5) Favicons — the company P data-URL tile becomes the product marks.
+  //    (SKIPPED for a product without its own brand assets — e.g. Sentry,
+  //    whose shell keeps the company favicon block until a Sentry mark
+  //    ships. Nothing is fabricated.)
+  if (p.faviconSvg) {
   const faviconBlock = `  <!-- ${p.faviconComment} -->
   <link rel="icon" href="${p.faviconSvg}" type="image/svg+xml" />
   <link rel="icon" href="${p.faviconPng}" type="image/png" />
@@ -152,6 +191,7 @@ for (const [key, p] of Object.entries(PRODUCTS)) {
     /[ \t]*<!-- PracticePro Top Block Favicon -->\n[ \t]*<link rel="icon"\n[\s\S]*?type="image\/svg\+xml" \/>\n/,
     () => `${faviconBlock}\n`,
   );
+  }
 
   // 6) theme-color (light) + apple-mobile-web-app-title.
   html = html.replace(
@@ -164,11 +204,17 @@ for (const [key, p] of Object.entries(PRODUCTS)) {
     `  <meta name="apple-mobile-web-app-title" content="${p.appleTitle}">`,
   );
 
-  // 7) JSON-LD: drop the OTHER product's SoftwareApplication node.
-  const dropRe = new RegExp(
-    `      \\{\\n        "@type": "SoftwareApplication",\\n        "name": "${p.dropProduct}",[\\s\\S]*?      \\},?\\n`,
-  );
-  html = html.replace(dropRe, '');
+  // 7) JSON-LD: drop the OTHER products' SoftwareApplication nodes — the
+  //    hub @graph carries every public product (Vega, Atrium, Sentry), and
+  //    each product shell ships Organization + ONLY its own node.
+  for (const otherKey of Object.keys(PRODUCTS)) {
+    if (otherKey === key) continue;
+    const otherName = otherKey.charAt(0).toUpperCase() + otherKey.slice(1);
+    const dropRe = new RegExp(
+      `      \\{\\n        "@type": "SoftwareApplication",\\n        "name": "${otherName}",[\\s\\S]*?      \\},?\\n`,
+    );
+    html = html.replace(dropRe, '');
+  }
 
   // 7b) AUDIT REMEDIATION P0.1 (2026-12-18): when the dropped node was the
   //     LAST member of the @graph array (e.g. dropping Atrium for vega.html),

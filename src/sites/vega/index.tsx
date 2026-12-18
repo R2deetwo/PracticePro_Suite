@@ -122,8 +122,8 @@ export const VegaSite: React.FC = () => {
     // window.open('/atrium', '_blank') was a new-browsing-context navigation
     // inside every installed PWA's scope ('/'), so Android Chrome launched
     // the installed WebAPK instead of a browser tab.
-    const openProductPage = (p: 'vega' | 'atrium') => {
-        navigate(p === 'vega' ? '/vega' : '/atrium');
+    const openProductPage = (p: 'vega' | 'atrium' | 'sentry') => {
+        navigate(p === 'vega' ? '/vega' : p === 'atrium' ? '/atrium' : '/visitormanagement');
     };
 
     return (
@@ -202,6 +202,7 @@ export const VegaSite: React.FC = () => {
                 source={contactDrawerSource}
                 initialMessage={contactDrawerPrefill}
                 variant={contactDrawerVariant}
+                product="vega"
             />
             <VegaFooter
                 onPrivacyClick={() => navigate(vegaSiteConfig.legal.privacy)}
