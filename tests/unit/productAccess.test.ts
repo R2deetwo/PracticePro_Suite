@@ -13,7 +13,12 @@
  *      product-named toast — never a dead end.
  */
 import { describe, it, expect } from "vitest";
-import { isFeatureAllowed, productDisplayName, featureRedirectMessage } from "../../src/utils/productAccess";
+import { readFileSync } from "node:fs";
+import { resolve as resolvePath, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isFeatureAllowed, productDisplayName, featureRedirectMessage, canOpenAloaX, aloaXAccessMessage } from "../../src/utils/productAccess";
+
+const read = (...p: string[]) => readFileSync(resolvePath(dirname(fileURLToPath(import.meta.url)), '..', '..', ...p), 'utf8');
 
 describe("isFeatureAllowed — the access matrix", () => {
   it("unified (Komplete) workspaces include every feature", () => {
@@ -91,5 +96,41 @@ describe("featureRedirectMessage — the auto-redirect toast copy", () => {
   it("joins array requirements with 'or'", () => {
     const msg = featureRedirectMessage(["legal", "property"], "unified");
     expect(msg).toContain("Vega or Atrium");
+  });
+});
+
+describe("canOpenAloaX — the /indexer double gate (S2, doc 04 §3.1)", () => {
+  // The Sidebar rule, now applied at the route too: trial-aware plan AND the
+  // device opt-in. Before S2 the URL rendered the indexer for anyone.
+  it("needs BOTH an Enterprise/Komplete plan and the device opt-in", () => {
+    expect(canOpenAloaX({ currentPlan: 'Enterprise', optInEnabled: true })).toBe(true);
+    expect(canOpenAloaX({ currentPlan: 'Komplete', optInEnabled: true })).toBe(true);
+    expect(canOpenAloaX({ currentPlan: 'Enterprise', optInEnabled: false })).toBe(false);
+    expect(canOpenAloaX({ currentPlan: 'Pro', optInEnabled: true })).toBe(false);
+    expect(canOpenAloaX({ currentPlan: 'Growth', optInEnabled: true })).toBe(false);
+    expect(canOpenAloaX({ currentPlan: 'Core', optInEnabled: true })).toBe(false);
+  });
+
+  it("never opens on a missing plan or opt-in (fail closed)", () => {
+    expect(canOpenAloaX({ currentPlan: null, optInEnabled: true })).toBe(false);
+    expect(canOpenAloaX({ currentPlan: 'Komplete', optInEnabled: undefined })).toBe(false);
+    expect(canOpenAloaX({ currentPlan: 'Komplete', optInEnabled: null })).toBe(false);
+  });
+
+  it("the toast names the missing half: the plan, or the Settings opt-in", () => {
+    expect(aloaXAccessMessage({ currentPlan: 'Pro', optInEnabled: true })).toContain('Enterprise and Komplete');
+    expect(aloaXAccessMessage({ currentPlan: 'Komplete', optInEnabled: false })).toContain('Settings → Legal Intelligence');
+  });
+
+  it("the route is really wrapped (App.tsx), and the lazy chunk contract stays", () => {
+    const app = read('src/components/App.tsx');
+    expect(app).toContain("case 'indexer': return <ViewWrapper><AloaXRouteGate>");
+    // AloaXView still loads lazily inside the gate.
+    expect(app).toContain("<AloaXRouteGate><React.Suspense fallback={<GenericSkeleton />}><AloaXView />");
+    const gate = read('src/components/AloaXRouteGate.tsx');
+    expect(gate).toContain('canOpenAloaX({ currentPlan, optInEnabled: optIn })');
+    expect(gate).toContain("window.addEventListener('aloa_x_toggled', sync)");
+    // Redirect, never a dead-end wall.
+    expect(gate).toContain("navigate('/', { replace: true })");
   });
 });

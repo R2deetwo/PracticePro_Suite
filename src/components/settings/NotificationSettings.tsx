@@ -22,6 +22,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useUI } from '../../contexts/UIContext';
+// S2: the firm-wide email engine is gated by the canonical firm-settings permission.
+import { usePermissions } from '../../hooks/usePermissions';
 import { useProduct } from '../../contexts/ProductContext';
 import {
   BellIcon, MailIcon, ShieldCheckIcon, OfficeBuildingIcon,
@@ -130,6 +132,11 @@ export const NotificationSettings: React.FC = () => {
   const { addToast } = useUI();
   const { isProperty, isLegal, hasPropertyFeatures } = useProduct();
   const { handleUpdateUser } = useDataActions();
+  // S2 (doc 04 §7.1): this panel is now reachable by EVERY staff member
+  // (its personal cards are personal preferences). The firm-wide email
+  // engine is firm configuration, so it stays behind the same permission
+  // the old admin-only nav gate implied — admin or solo practitioner.
+  const { canManageFirmDetails: canManageFirmEmail } = usePermissions();
 
   const firmId = coreState?.firmDetails?.id || currentUser?.firmId || '';
 
@@ -325,6 +332,9 @@ export const NotificationSettings: React.FC = () => {
           mode it renders inline. Inside, every grouped section is a
           collapsible DisclosureGroup accordion — multiple may be open at
           once, none forced open by default. */}
+      {/* S2: firm configuration — admin / solo practitioner only (the panel
+          itself is open to every staff member for the personal cards above). */}
+      {canManageFirmEmail && (
       <div id="email-notification-types" className="space-y-6">
       <AdvancedDisclosure label="Advanced notification options">
       {/* Header */}
@@ -456,6 +466,7 @@ export const NotificationSettings: React.FC = () => {
       </div>
       </AdvancedDisclosure>
       </div>
+      )}
 
       {/* ─── Test Push Notification ─────────────────────────────────── */}
       {/* Allows the user to verify their device is properly registered for
