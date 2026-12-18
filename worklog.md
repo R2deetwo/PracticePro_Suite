@@ -26747,3 +26747,133 @@ Stage Summary:
 - TESTS: roundEBackfill.test.ts (NEW: auth quartet, shape-proof incl. the no-bleed rule + composite id + single-embedded fallback, idempotency, firm isolation both directions, open-maintenance truth) + residentAttention.test.ts (NEW: flags, lease-facts, score order, chip order/tone). Count pins raised 13 → 14 with justification in roundEWave1/2/4.
 - GATES: root tsc 0; convex tsc 0; vitest 338 files, 6,342 passed + 1 skipped (+25, zero regressions); eslint changed files 0 errors 0 warnings; design-token gate green (gray 0, animate-pulse 85/88); ui-primitives ratchet HELD at 2123 (chips are spans; the import control is the ui Button); identity audit PASSED; audit-gate PASS; production bundle build clean.
 - DEPLOYED (same session, same transient-token protocol): pushed a765906a..cc87f70f (rebased over the bot's 1.0.1085 bump); Tests run 50223349931 SUCCESS on cc87f70f; PROMOTE #243 (run 50223692122, dispatch pinned the FULL sha) — SUCCESS in ~5.3 min. Live verification (never trust the deploy step): Vercel version.json sha=cc87f70f… status=healthy apk=1.0.1085; Convex myFunctions:ping {"ok":true} (the backfill mutation + openMaintenance are server-side); the live bundle carries the round's fingerprints ("Import sitting residents from unit records", "Needs attention", "Lease dates missing", "Knowledge & Research"). The ledger still holds zero rows until the firm clicks the import — the button is the designed path (staff session required; the sandbox never impersonates the owner's account).
+
+## 2026-12-18 — Owner go on Phase 4 / C-B / Phase 5 (the deferred trio ships)
+
+Owner message: "Phase 4 / C-B / Phase 5 go-ahead." Three previously-deferred
+work items, each with its own recorded gating condition, now executed in one
+session. Nothing from the earlier deferral logic was skipped — the deferral
+REASONS were executed as pre-conditions (Phase 4's "chunked, per-chunk
+revert" became 5 commits; C-B's "explicit owner go" trigger fired; Phase 5's
+"owner sign-off on the design decision" was covered by the go covering the
+documented recommendation: new firm-scoped additive tables).
+
+### Phase 4 — property form IA + editing safeguards (brief §5; NO schema)
+
+Five chunks, five commits (e25b6539 → 1d95d179):
+- 4a SIX-JOB SEQUENCE: the form now reads 1 IDENTIFY (Address & Category) →
+  2 CHARGE (Service Charges & Fees — RENAMED from "Minimum Vend / Estate
+  Fees", the name the Phase 5 plan already called it) → 3 LEASE (per unit) →
+  4 AUTOMATE → 5 DOCUMENT → 6 CONTEXT (Dispute/Sale, conditional, last).
+  AccordionSection gains level='property'|'unit' rendering the scope chip
+  ("Property-level" / "Per unit") — the brief's property-vs-unit labels.
+  Pure line move (scripts/phase4a_reorder.py kept for provenance); ids,
+  openSections keys, error-routing keys, the module-level memo and every
+  Phase 1 mobile-accordion fix untouched.
+- 4b CONDITIONAL FIELDS: MV-off state explained instead of silent; the
+  '% of rent' hints on Legal/Agency now also require rentCollecting (no
+  percentage-of-a-rent-the-firm-never-collects).
+- 4c ONE-OFF & REFUNDABLE: legal + agency + caution in ONE group card
+  ("Move-in & One-off Fees", badge 'One-off & refundable') under the
+  Recurring service-charge card — recurring vs one-off money is a hard
+  visual boundary. Inner identities preserved.
+- 4d RIPPLE PREVIEW: the Unit 1 auto-copy rule extracted VERBATIM into
+  propertyPayload.ts (RIPPLE_GENERAL_FIELDS + wouldRippleToSibling — the
+  exact E3 defaults semantics) + computeRipplePreview; while auto-copy is
+  on and Unit 1 is active, a live scope-and-effect preview lists every
+  sibling + field families that would FOLLOW the next edit, BEFORE it
+  applies. Closes the plan's "no scope-and-effect confirmation" gap.
+- 4e EXPLICIT SCOPES: the two-scope caption (new units ALWAYS seed from
+  Unit 1 regardless of the switch; existing units follow edits only while
+  it is ON and only where they still match).
+- Tests: tests/unit/propertyFormIa.test.ts (NEW, 26 pins) — order, rename,
+  chips, memo slice, conditionals, grouping, the ripple brain (exact
+  predicate semantics + preview), preserved contracts (error routing, 7
+  tenancy-locked controls, mobile fixes). leaseConfigRedesign's Task 59
+  category-card pin updated to the group card (dated, same intent).
+
+### C-B — the SoftGate revival (owner go; doc 05 §4 rules bind unchanged)
+
+Commit f5fcc08f. The wall (convex/capacity.ts, NEW) wired into createItem
+(AFTER idempotency — replays never re-enter) and addUnitToProperty:
+- seats (users; portal roles never consume seats — the FirmSettings filter
+  mirrored server-side) 1/5/∞; active matters (by_status count) 10 on Core;
+  the ATRIUM unit ladder (properties rows = units per the tenancy-backfill
+  walk): included 10/25/100, ALLOWED+TRACKED beyond via firms.overageUnits
+  (recomputed, idempotent, UNBILLED — Stage 1; billing waits for Paystack),
+  hard block at forcedUpgradeCap 25/70/400; tenant contacts (category
+  'Tenant' only) 15/40/∞. K-3 via getTierLimitsForFirm — entitled unified
+  firms never gated. Structured errors CAPACITY_LIMIT[code] with honest copy.
+- TRIAL GRACE: trialExpiredAt is now a REAL schema field (was `as any`-cast
+  and read by nothing) + overageUnits joins it; expireTrials writes it
+  plainly; founder payment approval clears it. The 7-day grace: TrialNudgeBanner
+  renders the expired state as a conversation ("Your trial ended — your data
+  is safe… Choose a Plan", days left, dismiss-per-day) instead of the old
+  null; gate errors during grace name the window.
+- The prompt (src/utils/capacityGate.ts, NEW): K-3/trial-aware limit mirror,
+  four capacity views (ok / soft at 80% / overage / blocked), real-tier
+  upgrade targets (VEGA Growth ₦45,000/₦432,000; Komplete annual-only —
+  never a fabricated monthly), CAPACITY_LIMIT parser, session-once soft
+  prompts. Wired: FirmSettings (inline seat note + modal at the wall),
+  MatterForm (80% note + modal on the matter wall), UnitsConsole (blocked
+  aborts, overage prompts once), PropertyForm (mass-creation pre-check —
+  a 12-unit building at the cap stops BEFORE any row is written).
+- Tests: tests/unit/capacityGate.test.ts (NEW, 36 pins) — server gate via
+  fixture ctx, client brain, wiring pins.
+
+### Phase 5 — service charge plans & optional add-ons (schema-bearing; owner-approved design)
+
+Commit 6c698224 (+ f22a68eb gate ride). Design per the documented
+recommendation: NEW firm-scoped additive tables. All additive; no existing
+table rewritten; tenancy ledger untouched; empty plan data = today's
+behaviour.
+- SCHEMA: service_charge_plans / service_charge_addons / unit_addon_selections
+  (by_firm, by_firm_property, by_firm_addon, by_firm_unit_key) + additive
+  stamps on service_charges (planId, snapshotVersion, addonId, addonName,
+  demandEffectiveFrom, componentsSnapshot) + cycle union widened additively
+  with 'Bi-Annually'.
+- PURE BRAIN (convex/planResolution.ts): reconcileComponents (itemised must
+  sum; descriptive never fabricates), resolvePlanStandardAmount (flat +
+  in-window only), resolveAddonDemands (available + active selection, opt-out
+  effective dating, agreedAmount override incl. 0 = exempt, no demand
+  predates the selection, the unit walk, composite-or-bare unitKey),
+  addonDemandExists.
+- CRUD (convex/serviceChargePlans.ts): savePlan (version bump per edit,
+  reconciliation rejection, single-active invariant), saveAddon,
+  setAddonAvailability, setUnitAddonSelection (append-only, consent stamped,
+  back-dating requires the audit note) + 3 firm-scoped queries — the
+  estateOperations auth pattern (requireStaffCaller + estate-in-firm),
+  NOT requireSentryAuth.
+- DEMAND INTEGRATION (5c): the reset cron is the SOLE new writer — an active
+  FLAT Monthly plan supplies the standard amount (stamped with the plan
+  snapshot; unit_override/absent untouched; MV/add-on rows never plan-fed;
+  credit carry applies to the plan amount) + add-on demands as
+  separately-identifiable rows (only while available + selection active).
+  Historical demands NEVER rewritten — a tariff change bumps the version;
+  old rows keep the snapshot they were billed under.
+- CONFIG UI (5b): ServiceChargePlanEditor in the fees section once the
+  property has a stable identity; live reconciliation; catalogue with
+  availability toggles; per-unit opt-ins with consent metadata. Built on
+  ui/ primitives only.
+- PORTAL (5d): LedgerTab splits core vs add-on — add-on rows excluded from
+  the core Service Charge total, labelled with addonName + an 'Add-on' tag,
+  the itemised bundle breakdown rendered when stamped, the add-on total
+  stated separately. Deposits/one-off fees were never in this table.
+- Tests: tests/unit/serviceChargePlan.test.ts (NEW, 32 pins).
+
+### Gates + maintenance
+
+- The matter-visibility static guard flagged the new capacity module: a
+  DOCUMENTED deferral entry added (by_status COUNT, own firm, no row
+  content; filtering would undercount the cap) — 21 direct matters readers,
+  all registered.
+- UI-primitives ratchet: the editor's first draft grew the count +14; the
+  migration to ui/ primitives (Input/Select/Button/ToggleSwitch) landed it
+  back at 2123 — ratchet held.
+- FINAL BATTERY (this tree): vitest 6,439 passed + 1 skipped (341 files,
+  +98 pins: 26 IA + 36 capacity + 32 plans); root tsc 0; convex tsc 0;
+  eslint 0 errors on touched files; design-token gate green (gray=0,
+  rounded-xl 74/74, pulse 85/88); ui-primitives 2123=2123; identity audit
+  PASSED; production build clean.
+- DEPLOYED (same transient-token protocol): push + Tests + PROMOTE follows
+  this entry; live verification appended by the promote entry.
