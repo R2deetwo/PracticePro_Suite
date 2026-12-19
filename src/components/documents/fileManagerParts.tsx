@@ -53,21 +53,14 @@ export const getFileIcon = (fileName: string, mimeType?: string) => {
     return <div className="p-2 bg-slate-100 dark:bg-zinc-700 rounded-lg text-slate-500 dark:text-zinc-400 flex items-center justify-center w-9 h-9"><DocumentIcon className="w-5 h-5" /></div>;
 };
 
+// Folder colour rides on the ICON STROKE ONLY (owner wireframe spec
+// 2026-12-20 — flat outline, no fills/tiles): warm amber-600 for matter
+// folders per the design-token spec — matches the existing --color-amber
+// brand token; General / Unassigned stays neutral slate; custom folders sky.
 const FOLDER_ICON_COLORS: Record<string, string> = {
-    // Warm amber #D97706 (amber-600) for matter folders per the design-token
-    // spec — matches the existing --color-amber brand token; General /
-    // Unassigned stays neutral slate.
     matter: 'text-amber-600',
     general: 'text-slate-400',
     custom: 'text-sky-500',
-};
-
-// Round 41: folder icons sit in a soft rounded tile (the Stitch mockup's
-// icon-in-tile look) so folder rows read with the same rhythm as file rows.
-const FOLDER_TILES: Record<string, string> = {
-    matter: 'bg-amber-100 dark:bg-amber-900/30',
-    general: 'bg-slate-100 dark:bg-zinc-700/60',
-    custom: 'bg-sky-100 dark:bg-sky-900/30',
 };
 
 /** Status badge: court processes carry their litigation lifecycle (DRAFT /
@@ -123,7 +116,6 @@ interface FolderCardProps {
 
 const FolderCard: React.FC<FolderCardProps> = ({ node, isDropTarget, onOpen, onMenu, onDropOnFolder }) => {
     const iconColor = FOLDER_ICON_COLORS[node.kind] || 'text-slate-400';
-    const tile = FOLDER_TILES[node.kind] || 'bg-slate-100 dark:bg-zinc-700/60';
     return (
         <div
             role="button"
@@ -136,9 +128,9 @@ const FolderCard: React.FC<FolderCardProps> = ({ node, isDropTarget, onOpen, onM
             className={`${CARD} p-3 flex flex-col gap-2 cursor-pointer ${isDropTarget ? 'ring-2 ring-primary-400 border-primary-400' : ''}`}
         >
             <div className="flex items-start justify-between gap-1">
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${tile}`}>
-                    <LargeFolderIcon className={`w-6 h-6 ${iconColor}`} />
-                </div>
+                {/* Flat wireframe icon carries the token colour itself — no
+                    tile chip behind it (owner spec: outline only, zero fills). */}
+                <LargeFolderIcon className={`w-7 h-7 ${iconColor} flex-shrink-0`} />
                 <Button variant="bare"  onClick={(e) => { e.stopPropagation(); onMenu(e.currentTarget as HTMLElement); }} className={KEBAB} aria-label="Folder options">
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
