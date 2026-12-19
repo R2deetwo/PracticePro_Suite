@@ -280,3 +280,33 @@ re-contracted to the primitive) · vite build ok · Playwright harness (real bui
 drawer DOM) measured Light / Dark / OLED Black / Army dark / Army light: panel top=0,
 bottom=viewport, right=viewport edge, veil blur(4px) z-4700, panel z-4701, switcher unclipped
 inside the sticky header in every theme; screenshots in scripts/harness-shots/.
+
+## 2026-12-20 — Skill-driven intelligence architecture: Phase 1 audit (no code changes)
+
+Owner brief: evolve the existing intelligence architecture into a skill-driven system —
+audit first, no implementation until the findings and plan are approved. Deliverable:
+
+- **docs/audits/2026-12-20-skill-driven-intelligence-architecture-audit.md** — verified
+  inventory (12-agent registry live/orphan status; monolithic AgencyHub chat assembly with
+  getAgentKnowledge now wired but topicHint-less; 28-tool central registry behind
+  ASSISTANT_ENGINE_ACCESS; the 2026-12-17 agent-system layer: A–F folder taxonomy, 8-level
+  authority, sanitiser, 7-stage pipeline + 6 QC profiles, improvement-proposal regression
+  loop), the seven findings the brief requires (retain / upgrade-into-skills mapping for the
+  whole priority list / 5 duplication clusters / 10 missing-infrastructure gaps / integration
+  seams / security+perf+reliability concerns / smallest plan), the SkillSpec architecture
+  (registry that REFERENCES folders + engines, never copies), progressive disclosure
+  mechanics (catalogue → per-turn topicHint → budget-capped references → version tracking),
+  phases 2–7 with gates, risks, non-goals, and the §16 acceptance-criteria mapping.
+- Headline verdict: the foundation already exists and is deployed — what's missing is the
+  skill as a first-class unit plus wiring (pipeline not DraftPro's production path; client
+  ledger + 8/14 knowledge functions + instruction envelope + hybridSearch all zero-caller;
+  sanitisation asymmetry across channels). Security findings flagged: chat-path delete role
+  parity (top), write-only ai_output_logs, fail-open intent gate, ToS consent-withdrawal
+  claim without a control. Recommend approving Phase 2 (Skill Registry v1) + Phase 3
+  (progressive loading) as the first additive, reversible slice.
+- Also this session: pushed the parked unit-drawer round (rebased to eceab39 over the
+  incoming Phase-3 history; tsc 0, 6,706 vitest green, ratchet 2121, CI Tests/CodeQL/
+  Staging green at audit time) and noted Dependabot's 10 alerts (1 critical) for a separate
+  remediation round.
+- Review copy: download/PracticePro_Skill_Driven_Intelligence_Architecture_Phase1_Audit.docx
+  (+ .pdf) in the session workspace.
