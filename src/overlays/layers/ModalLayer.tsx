@@ -36,6 +36,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { SubscriptionPlan, FileDetails, CalendarEvent } from '../../types';
 import { MODAL_REGISTRY } from '../registry/modalRegistry';
 import { ModalShell } from '../primitives/ModalShell';
+// Phase 3 (form anatomy): the header carries the task title PLUS the record
+// identity line, computed centrally so the registry path and the dock path
+// answer "which record am I editing" identically.
+import { computeRecordSubtitle } from '../recordIdentity';
+// Phase 3 (unsaved-change protection): big forms register a guard while
+// mounted; every shell dismissal path consults it before closing.
+import { runCloseGuard } from '../primitives/closeGuard';
 import { resolveAuthThemeId, AUTH_THEMES } from '../../components/auth/authTheme';
 import { lazyWithReload } from '../../utils/lazyWithReload';
 import { expandRecurringEvents, parseDateString, computeAtriumVirtualEvents } from '../../utils/calendarUtils';
@@ -1118,6 +1125,17 @@ export const ModalLayer: React.FC = () => {
     resolvedTitle = isProperty ? 'Upgrade to Atrium' : 'Upgrade to Vega';
   }
 
+  // ── Phase 3: record identity subtitle ────────────────────────────────
+  const resolvedSubtitle = computeRecordSubtitle(modal, editingId, {
+    matters: matterState.matters,
+    properties: coreState.properties,
+    contacts: matterState.contacts,
+    tasks: executionState.tasks,
+    events: executionState.events,
+    documents: documentState.documents,
+    invoices: financeState.invoices,
+  });
+
   // ─── Render ──────────────────────────────────────────────────────────
   const isFullscreen = meta.presentation === 'fullscreen';
   const authChrome = authThemeId && authThemeId !== 'hub' && AUTH_THEMES[authThemeId].chrome
@@ -1133,6 +1151,8 @@ export const ModalLayer: React.FC = () => {
     isOpen: !!modal,
     onClose: closeModal,
     title: resolvedTitle,
+    subtitle: resolvedSubtitle,
+    confirmClose: runCloseGuard,
     size: meta.size || ('md' as const),
     hideHeader,
     hideAccentBar: meta.hideAccentBar,

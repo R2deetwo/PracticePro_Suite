@@ -21,6 +21,9 @@ import { stampVoxUsedAt } from '../../utils/voxUsageTracking';
 // ROUND 24 (§1.2 no accidental loss): Close/backdrop/Escape open the shared
 // ConfirmDialog while a take is live — never a silent discard.
 import { useConfirm } from '../ui/ConfirmDialog';
+// PHASE 3: scroll-lock adoption (lock-only — see the call site for the
+// designed decision around dictation).
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 // ROUND 24 (§1.4 close semantics): Tab is trapped inside the panel while
 // open; focus returns to the FAB on close (useFocusTrap restores it).
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -227,6 +230,24 @@ const AloaPanel: React.FC = () => {
     // §1.4: Tab trapped inside the panel; focus returns to the FAB on close.
     const panelRef = React.useRef<HTMLDivElement>(null);
     useFocusTrap(panelRef, isPanelOpen);
+
+    // PHASE 3 (designed decision — D9/D10 residual): the panel now locks the
+    // page's body scroll while open, adopting the shared contract via
+    // useOverlayBehavior with trapFocus/closeOnEscape OFF:
+    //   - Trap + Escape stay with the existing implementations — Escape MUST
+    //     route through requestClose so a live take is never silently
+    //     discarded (the confirm flow above), and §1.4 owns trapping.
+    //   - Scroll lock cannot interfere with dictation at all: it freezes the
+    //     PAGE behind the veil, not the panel's own scroll, audio capture,
+    //     or the keyboard. Dictation safety lives entirely in requestClose,
+    //     which already guards every close path.
+    useOverlayBehavior({
+        isOpen: isPanelOpen,
+        onClose: () => { /* escape/trap deliberately owned elsewhere */ },
+        panelRef,
+        closeOnEscape: false,
+        trapFocus: false,
+    });
 
     return (
         <>

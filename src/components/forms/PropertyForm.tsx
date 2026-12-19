@@ -29,6 +29,11 @@ import {
     type UnitRentalInput,
 } from '../../utils/propertyPayload';
 import { useConfirm } from '../ui/ConfirmDialog';
+// PHASE 3 (unsaved-change protection): reuses this form's own formTouched
+// ref + confirm() — the SAME single sources of truth — and registers the
+// guard so the hosting shell's Escape / backdrop / header close all run the
+// "Discard changes?" path instead of silently destroying the session.
+import { useUnsavedFormGuard } from '../../overlays/primitives/useUnsavedFormGuard';
 import { Select, Input, Textarea, Button } from '../ui';
 // C-B SoftGate revival: the mass-creation path is pre-checked against the
 // unit ladder BEFORE any row is written, with SoftGateModal at the wall.
@@ -232,6 +237,11 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
     });
     const [images, setImages] = useState<FileDetails[]>(propertyToEdit?.images || []);
     const formTouched = React.useRef(false);
+
+    // PHASE 3: one guarded close for every dismissal path — the form's own
+    // formTouched ref + confirm() are reused, so there is still exactly one
+    // dirty signal and one ConfirmDialog instance.
+    const { guardedClose } = useUnsavedFormGuard({ onClose, isSubmitting, dirtyRef: formTouched, confirm });
 
     // ─── ROUND E (WAVE E3) — INTELLIGENT FORMS ─────────────────────────
     // Inline field errors (form-level + per-unit). Errors render through
@@ -2817,19 +2827,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
             )}
 
             <div className="sticky -bottom-4 sm:-bottom-5 -mx-3 sm:-mx-6 px-3 sm:px-6 pt-4 pb-4 sm:pb-5 bg-white dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap-reverse sm:justify-end gap-2 sm:gap-3 z-50 mt-4 rounded-b-2xl">
-                <button type="button" onClick={async () => {
-                    if (formTouched.current) {
-                        const ok = await confirm({
-                            title: 'Discard changes?',
-                            message: 'You have unsaved changes. Discard them?',
-                            confirmLabel: 'Discard',
-                            cancelLabel: 'Keep Editing',
-                            danger: true,
-                        });
-                        if (!ok) return;
-                    }
-                    onClose();
-                }} className="flex-1 sm:flex-none px-6 sm:px-10 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 text-xs font-semibold rounded-lg sm:rounded-2xl hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all flex items-center justify-center gap-2">
+                <button type="button" onClick={() => { if (guardedClose()) onClose(); }} className="flex-1 sm:flex-none px-6 sm:px-10 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 text-xs font-semibold rounded-lg sm:rounded-2xl hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all flex items-center justify-center gap-2">
                     <XIcon className="w-4 h-4" /> Cancel
                 </button>
                 <button type="submit" disabled={isSubmitting} className="flex-1 sm:flex-none px-8 sm:px-12 py-2.5 bg-primary-600 text-white text-xs font-semibold rounded-lg sm:rounded-2xl shadow-2xl shadow-primary-500/30 hover:bg-primary-700 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50">

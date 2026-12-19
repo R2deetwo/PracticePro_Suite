@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useUI } from '../../contexts/UIContext';
@@ -12,7 +12,6 @@ import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useIsProperty, useProduct } from '../../contexts/ProductContext';
 import { ModalType } from '../../types';
-import { DismissIcon } from '../../constants';
 import { expandRecurringEvents, parseDateString, computeAtriumVirtualEvents } from '../../utils/calendarUtils';
 import { dismissVirtualEvent } from '../../utils/virtualEventDismissals';
 // Vox provenance round (owner spec 2026-12-03): one-click Create Matter from
@@ -62,8 +61,17 @@ import { StageChecklistForm } from '../forms/StageChecklistForm';
 import ExternalCounselInviteForm from '../forms/ExternalCounselInviteForm';
 import UpgradeModal from './UpgradeModal';
 
-import { Z_CLASS } from '../../overlays/constants';
-import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
+import { Z_TIERS } from '../../overlays/constants';
+// PHASE 3 (DockedModal unification): the dock's chrome — veil, panel, header,
+// scroll owner, focus trap, body lock, stacked Escape, mount animation — is
+// ModalShell position="right" now. One presentation source, one behaviour
+// implementation; the dock keeps its governed `docked` rung via zTier and its
+// exact 480px surface recipe via cardClass. The hand-rolled chrome below
+// (plus its own standalone behaviour-hook wiring, which would have
+// double-locked the body) is gone.
+import { ModalShell } from '../../overlays/primitives/ModalShell';
+import { runCloseGuard } from '../../overlays/primitives/closeGuard';
+import { computeRecordSubtitle } from '../../overlays/recordIdentity';
 export const DockedModal: React.FC = () => {
   const { dockedModalType, modalContext, editingId, closeModal, getModalTitle, navigateTo, openModal, setHighlightTarget, addToast } = useUI();
   const { matterState } = useMatterState();
@@ -114,38 +122,28 @@ export const DockedModal: React.FC = () => {
     }
   };
   
-  const [isVisible, setIsVisible] = useState(false);
-  const [shouldRender, setShouldRender] = useState(false);
   // Track selected contact for PropertyForm (which requires a contact first)
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
 
   useEffect(() => {
     if (dockedModalType) {
-      setShouldRender(true);
       setSelectedContactId(null); // Reset on modal open
-      requestAnimationFrame(() => {
-        setIsVisible(true);
-      });
-    } else {
-      setIsVisible(false);
-      const timer = setTimeout(() => {
-        setShouldRender(false);
-      }, 300);
-      return () => clearTimeout(timer);
     }
+    // PHASE 3: mount/unmount and the slide-in animation are ModalShell's job
+    // now (isOpen drives its internal isMounted/isAnimatingIn pair). The old
+    // isVisible/shouldRender animation pair never actually animated the exit
+    // (a null dockedModalType returned null before those classes could
+    // render), so dropping it changes nothing visually — the entrance slide,
+    // which ModalShell owns, is unchanged.
   }, [dockedModalType]);
 
-  // ─── Esc key handler ─────────────────────────────────────────────────
-  // Close the docked modal when Escape is pressed — VIA THE SHARED ESCAPE
-  // STACK (interaction audit D3/D9/D10), so a nested gate/receipt above the
-  // dock closes by itself and this handler stays inert until it is topmost.
-  // The docked panel is ALSO under the shared behaviour contract now: body
-  // scroll lock (the page used to scroll behind the drawer on touch) and a
-  // focus trap (Tab used to escape into the dimmed page).
-  const dockedPanelRef = useRef<HTMLDivElement>(null);
-  useOverlayBehavior({ isOpen: !!dockedModalType, onClose: () => closeModal(), panelRef: dockedPanelRef });
+  // PHASE 3: the docked panel is under ModalShell's behaviour contract —
+  // body scroll lock, focus trap, and stacked Escape (a nested gate/receipt
+  // above the dock closes by itself; this dock's Escape is inert while
+  // anything is open above it). The old standalone behaviour hook would
+  // have double-locked the body next to ModalShell's own lock.
 
-  if (!shouldRender) return null;
+  if (!dockedModalType) return null;
   
   let content: React.ReactNode = null;
   let title = dockedModalType ? getModalTitle(dockedModalType as ModalType) : '';
@@ -791,35 +789,34 @@ export const DockedModal: React.FC = () => {
     }
   }
 
-  // Always render as side drawer when there's a docked modal type
+  // Always render as a right-docked ModalShell when there's a docked modal
+  // type — PHASE 3 unification: shared chrome and behaviour contract, with
+  // the dock's own governed `docked` rung (zTier) and its exact 480px
+  // surface recipe (cardClass replaces the right-position default surface).
   if (dockedModalType) {
     return (
-      <>
-        <div 
-          className={`fixed inset-0 bg-black/20 sm:backdrop-blur-sm ${Z_CLASS.dockedVeil} transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} 
-          onClick={() => closeModal()}
-        />
-        <div
-          ref={dockedPanelRef}
-          className={`
-            fixed top-0 right-0 h-full w-[480px] max-w-[90vw] ${Z_CLASS.docked} flex flex-col 
-            bg-white dark:bg-zinc-900/95 sm:backdrop-blur-xl shadow-2xl 
-            border-l border-slate-200 dark:border-zinc-700 
-            transition-transform duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]
-            ${isVisible ? 'translate-x-0' : 'translate-x-full'}
-          `}
-        >
-          <header className="flex-shrink-0 flex justify-between items-center px-4 sm:px-6 h-14 sm:h-16 border-b border-slate-200 dark:border-zinc-700/50 bg-slate-50 dark:bg-zinc-900/80">
-            <div className="text-base font-bold text-slate-800 dark:text-zinc-100 truncate max-w-xs min-w-0">{title}</div>
-            <button onClick={() => closeModal()} className="active-press touch-target p-2 rounded-full text-slate-400 hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors flex-shrink-0">
-              <DismissIcon className="w-5 h-5" />
-            </button>
-          </header>
-          <main className="flex-grow overflow-y-auto custom-scrollbar overscroll-contain relative">
-            {content}
-          </main>
-        </div>
-      </>
+      <ModalShell
+        isOpen={!!dockedModalType}
+        onClose={() => closeModal()}
+        title={title}
+        subtitle={computeRecordSubtitle(dockedModalType, editingId, {
+          matters: matterState.matters,
+          properties: coreState.properties,
+          contacts: matterState.contacts,
+          tasks: executionState.tasks,
+          events: executionState.events,
+          documents: documentState.documents,
+          invoices: financeState.invoices,
+        })}
+        position="right"
+        size="xl"
+        hideAccentBar
+        zTier={Z_TIERS.docked}
+        confirmClose={runCloseGuard}
+        cardClass="relative bg-white/95 dark:bg-zinc-900/95 sm:backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden h-full w-[480px] max-w-[90vw] border-l border-slate-200 dark:border-zinc-700"
+      >
+        {content}
+      </ModalShell>
     );
   }
 

@@ -1,9 +1,15 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
 import { useHapticFeedback } from '../../hooks/useHapticFeedback';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 import { Z_CLASS } from '../../overlays/constants';
+// PHASE 3: Escape goes through the shared escape stack — a confirm opened
+// above a modal/dock closes BY ITSELF, never together with its parent
+// (the raw window listener used to fire alongside the parent's stacked
+// handler, so one Escape raced both).
+import { pushEscapeHandler } from '../../overlays/primitives/escapeStack';
 /**
  * ConfirmDialog — reusable in-app confirmation modal.
  *
@@ -152,22 +158,20 @@ export const ConfirmDialogComponent: React.FC<{
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, open);
 
-  // Close on Escape key
+  // Close on Escape key — VIA THE SHARED ESCAPE STACK (Phase 3). Only the
+  // topmost overlay's handler fires, so this confirm never races its parent.
   useEffect(() => {
     if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    return pushEscapeHandler(() => onCancel());
   }, [open, onCancel]);
 
   if (!open) return null;
 
-  return (
+  // PHASE 3: portal to body — a confirm rendered inside a transformed,
+  // overflow-hidden modal card used to clip to the card (same containment
+  // physics the D1/D2 gate fixes addressed). Portaled + systemAlert tier it
+  // always paints above whatever asked for the confirmation.
+  return createPortal(
     <div
       ref={dialogRef}
       className={`fixed inset-0 ${Z_CLASS.systemAlert} flex items-center justify-center p-4 animate-fade-in`}
@@ -240,7 +244,8 @@ export const ConfirmDialogComponent: React.FC<{
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

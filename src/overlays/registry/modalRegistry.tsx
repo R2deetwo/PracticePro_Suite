@@ -9,7 +9,7 @@
  *   component    — The React component to render
  *   title        — Static string OR a function (ctx) => string for dynamic titles
  *   size         — sm | md | lg | xl | full
- *   presentation — 'center' (default) | 'docked' (right-side slide-in) | 'fullscreen'
+ *   presentation — 'center' (default) | 'fullscreen'
  *   hideHeader   — For bare-bones overlays (confirmations, splash)
  *   hideAccentBar — Skip the gradient accent bar
  *
@@ -106,7 +106,11 @@ const MergeContactModal = lazy(() => import('../../components/modals/MergeContac
 const AIConsentModal = lazy(() => import('../../components/modals/AIConsentModal').then(m => ({ default: m.default })));
 
 // ─── Registry types ──────────────────────────────────────────────────────
-export type ModalPresentation = 'center' | 'docked' | 'fullscreen';
+// PHASE 3 (D18 — delete decision): 'docked' is removed from the union. No
+// registry entry ever declared it and ModalLayer never implemented a branch
+// for it (right-side docking is DockedModal's job, now rendered through
+// ModalShell position="right") — a dead enum path only invited misuse.
+export type ModalPresentation = 'center' | 'fullscreen';
 
 export interface ModalMeta {
   /** The lazy-loaded component. Receives { closeModal, editingId, modalContext } as props. */
@@ -115,7 +119,7 @@ export interface ModalMeta {
   title?: string | ((ctx: any) => string);
   /** Modal width class. Defaults to 'md'. */
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
-  /** Layout style. 'center' = standard modal, 'docked' = right-side slide-in, 'fullscreen' = full viewport. */
+  /** Layout style. 'center' = standard modal, 'fullscreen' = full viewport. */
   presentation?: ModalPresentation;
   /** Hide the header bar (title + close button). */
   hideHeader?: boolean;

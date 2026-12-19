@@ -22,6 +22,14 @@ import { Z_TIERS } from '../constants';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { pushEscapeHandler } from './escapeStack';
 
+// PHASE 3 (interaction polish round): overlays that host long forms can
+// register an unsaved-change guard — ModalShell routes EVERY dismissal path
+// (Escape, backdrop, header close) through it. Returning false cancels the
+// close; the guard is expected to surface its own confirmation. The default
+// guard (ModalLayer / DockedModal pass runCloseGuard) consults the shared
+// closeGuard registry that the mounted form controls.
+import { runCloseGuard } from './closeGuard';
+
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 export type ModalPosition = 'center' | 'right' | 'left';
 
@@ -29,6 +37,10 @@ interface ModalShellProps {
   isOpen: boolean;
   onClose: () => void;
   title?: string;
+  /** PHASE 3 (form anatomy): context line rendered under the title — the
+   *  record identity ("20 Westsyde Drive · Owner: C. Obi") or the task's
+   *  scope. One muted line, never wraps the header into two rows on mobile. */
+  subtitle?: React.ReactNode;
   size?: ModalSize;
   hideHeader?: boolean;
   position?: ModalPosition;
@@ -37,6 +49,14 @@ interface ModalShellProps {
   /** Render without the gradient accent bar at the top. */
   hideAccentBar?: boolean;
   children: React.ReactNode;
+  /** PHASE 3 (DockedModal unification): explicit z rung override for shells
+   *  that MUST keep their governed ladder position (the ALOA dock stays at
+   *  `docked` 2101). Defaults to Z_TIERS.modal — nothing else changes. */
+  zTier?: number;
+  /** PHASE 3 (unsaved-change protection): every dismissal path (Escape via
+   *  the stack, backdrop click, header close) runs this first — return false
+   *  to cancel the close (the guard shows its own confirmation). */
+  confirmClose?: () => boolean;
   /** Optional element to render in the header's right side (next to the close button). */
   headerActions?: React.ReactNode;
   /** UX-01: chrome overrides ported from the legacy Modal so the themed
@@ -59,12 +79,15 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   isOpen,
   onClose,
   title,
+  subtitle,
   size = 'md',
   hideHeader = false,
   position = 'center',
   fullscreen = false,
   hideAccentBar = false,
   children,
+  zTier,
+  confirmClose,
   headerActions,
   overlayClass,
   cardClass,
@@ -93,6 +116,16 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     };
   }, [isOpen]);
 
+  // PHASE 3: one guarded dismissal path for Escape, backdrop and header
+  // close. confirmClose (default: the shared closeGuard registry) may cancel
+  // the close — e.g. when a form holds unsaved edits it shows its own
+  // "Discard changes?" prompt instead of silently destroying them.
+  const requestClose = useCallback(() => {
+    const guard = confirmClose ?? runCloseGuard;
+    if (!guard()) return;
+    onClose();
+  }, [confirmClose, onClose]);
+
   // ESC key closes — VIA THE SHARED ESCAPE STACK (overlay-audit D3).
   // The old window-level listener stayed live while nested overlays (soft
   // gate, receipt drawer, document preview) sat above the modal, so one
@@ -101,8 +134,8 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   // modal's Escape is inert while anything registered later is still open.
   useEffect(() => {
     if (!isOpen) return;
-    return pushEscapeHandler(() => onClose());
-  }, [isOpen, onClose]);
+    return pushEscapeHandler(requestClose);
+  }, [isOpen, requestClose]);
 
   // Mount/unmount with animation
   useEffect(() => {
@@ -225,18 +258,30 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         ? 'fixed inset-0 flex items-stretch justify-end'
         : 'fixed inset-0 flex items-stretch justify-start';
 
+  // PHASE 3 (DockedModal unification): right/left surfaces are REPLACED by
+  // cardClass when one is supplied — the dock needs its exact 480px surface
+  // recipe (blur + 95% opacity) and a width override; a composed max-w-md
+  // would fight the override at the CSS layer. Center keeps the auth-theme
+  // replace semantics it already had.
+  const dockedSurface =
+    position === 'right'
+      ? 'relative bg-white dark:bg-zinc-900 shadow-xl flex flex-col overflow-hidden h-full w-full max-w-md border-l border-slate-200 dark:border-zinc-700'
+      : 'relative bg-white dark:bg-zinc-900 shadow-xl flex flex-col overflow-hidden h-full w-full max-w-md border-r border-slate-200 dark:border-zinc-700';
+
   // UX-01: cardClass overrides the surface colour/border chunk (mirrors
   // the legacy Modal's override semantics — themed auth skins supply
   // their own card look; everything else keeps the default card).
   const cardClasses = cardClass
     ? (fullscreen
         ? `w-full h-full flex flex-col overflow-hidden ${cardClass}`
-        : `relative rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden w-full ${cardClass} ${SIZE_CLASSES[size]} h-full sm:h-auto sm:max-h-[90vh]`)
+        : position === 'center'
+          ? `relative rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden w-full ${cardClass} ${SIZE_CLASSES[size]} h-full sm:h-auto sm:max-h-[90vh]`
+          : dockedSurface.replace('max-w-md', '').replace(/\s+/g, ' ') + ' ' + cardClass)
     : fullscreen
     ? 'w-full h-full bg-white dark:bg-zinc-900 flex flex-col overflow-hidden'
     : position === 'center'
       ? `relative bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden border border-slate-200 dark:border-zinc-700 w-full ${SIZE_CLASSES[size]} h-full sm:h-auto sm:max-h-[90vh]`
-      : `relative bg-white dark:bg-zinc-900 shadow-xl flex flex-col overflow-hidden h-full w-full max-w-md border-l border-slate-200 dark:border-zinc-700`;
+      : dockedSurface;
 
   const enterAnim =
     position === 'center' && !fullscreen
@@ -261,7 +306,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   return (
     <div
       className={wrapperClasses}
-      style={{ zIndex: Z_TIERS.modal }}
+      style={{ zIndex: zTier ?? Z_TIERS.modal }}
       // V7 (E: accessible naming): hideHeader modals (confirmations, themed
       // auth) never render the #modal-title element, so aria-labelledby
       // would dangle. Fall back to an aria-label built from the same title
@@ -277,7 +322,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             isAnimatingIn ? 'opacity-100' : 'opacity-0'
           }`}
           aria-hidden="true"
-          onClick={onClose}
+          onClick={requestClose}
         />
       )}
 
@@ -314,11 +359,16 @@ export const ModalShell: React.FC<ModalShellProps> = ({
                   {title}
                 </h2>
               )}
+              {subtitle && (
+                <p className="text-xs text-slate-500 dark:text-zinc-400 leading-snug truncate pr-4 mt-0.5">
+                  {subtitle}
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
               {headerActions}
               <button
-                onClick={onClose}
+                onClick={requestClose}
                 className="active-press touch-target group flex items-center justify-center w-9 h-9 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all flex-shrink-0"
                 aria-label="Close modal"
               >

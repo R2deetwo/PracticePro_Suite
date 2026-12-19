@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-18T05:37:41.402Z",
+  "generatedAt": "2026-12-19T16:18:14.466Z",
   "totals": {
-    "button": 1525,
+    "button": 1524,
     "input": 397,
     "select": 141,
     "textarea": 59
   },
-  "total": 2122,
+  "total": 2121,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -715,7 +715,7 @@
       "button": 3
     },
     "src/components/modals/DockedModal.tsx": {
-      "button": 6
+      "button": 5
     },
     "src/components/modals/DocumentComparisonModal.tsx": {
       "button": 1

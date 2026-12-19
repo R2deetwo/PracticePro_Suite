@@ -46,6 +46,11 @@ import {
 import EmptyState from './EmptyState';
 
 import { Z_CLASS } from '../overlays/constants';
+// PHASE 3 (D12 remnant + contract): the outbox detail drawer now sits on the
+// governed `modalStack` rung (it used `toastSub` 9998 — ABOVE toasts, a
+// drift leftover) and adopts the shared behaviour contract (trap, scroll
+// lock, stacked Escape).
+import { useOverlayBehavior } from '../overlays/primitives/useOverlayBehavior';
 import { Skeleton } from './ui/Skeleton';
 type OutboxEntry = {
     _id: string;
@@ -610,13 +615,19 @@ const OutboxDetailDrawer: React.FC<{
     const meta = STATE_META[entry.state] || STATE_META.Staged;
     const canEdit = entry.state === 'Staged' || entry.state === 'Paused';
 
+    // PHASE 3: behaviour contract — focus trap + body scroll lock + Escape
+    // via the shared stack (Escape used to do nothing here; the page behind
+    // scrolled on touch).
+    const panelRef = React.useRef<HTMLDivElement>(null);
+    useOverlayBehavior({ isOpen: true, onClose, panelRef });
+
     return (
-        <div className={`fixed inset-0 ${Z_CLASS.toastSub} flex items-end sm:items-center justify-center`}>
+        <div className={`fixed inset-0 ${Z_CLASS.modalStack} flex items-end sm:items-center justify-center`}>
             {/* Backdrop */}
             <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} />
 
             {/* Drawer */}
-            <div className="relative w-full sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-zinc-800 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-zinc-700 animate-in slide-in-from-bottom-4 duration-300">
+            <div ref={panelRef} className="relative w-full sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-zinc-800 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-zinc-700 animate-in slide-in-from-bottom-4 duration-300">
                 {/* Header */}
                 <div className="sticky top-0 bg-white dark:bg-zinc-800 border-b border-slate-200 dark:border-zinc-700 px-5 py-4 flex items-center justify-between">
                     <div className="flex items-center gap-2">
