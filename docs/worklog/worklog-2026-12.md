@@ -394,3 +394,19 @@ at 2121 · design-token gate green · all six writer/visibility allowlists green
 351 files / 6,752 passed (1 skipped) · agent-system-check 74/74 · production vite build
 ok (32s). Convex schema changes are additive only (`skills` table; two optional fields) —
 the promote is a no-op for existing rows.
+
+### Promote (2026-12-20) — Phases 2–3 live and verified
+
+- Promote run **50524840840** (Deploy to Production, pinned `sha=6b9c2619b436…` = Phases 2–3 +
+  the version bump): **success** — quality gate on the pinned commit green (typechecks ×2,
+  identity audit, ratchet 2121, unit suite), Vercel prod + Convex prod deployed, live-verify
+  probe green. Direct post-promote probes: `practice-pro-vega.vercel.app/version.json` →
+  **sha 6b9c2619, healthy**; Convex production backend answered a live query (the
+  skillDirectory / getSkillContext functions are live with it).
+- Operator note: an earlier promote dispatch (run 50524681584) passed a SHORT sha and failed at
+  checkout ("a branch or tag with the name could not be found") — the dispatch input must be
+  the full 40-char sha (or blank for latest main). Re-dispatched with the full sha.
+- Pre-existing observation (not from this round): the Cloudflare mirror
+  (practice-pro-vega.prototypechigo.workers.dev) still serves build-1019's version.json — it
+  has been stale across several successful promotes. Flagged for its own remediation round;
+  Vercel + Convex remain the verified production targets.
