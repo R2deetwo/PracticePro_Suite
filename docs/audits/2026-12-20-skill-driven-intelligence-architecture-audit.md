@@ -3,6 +3,11 @@
 
 **Date:** 2026-12-20 · **Repo:** `R2deetwo/PracticePro_Suite` @ `eceab39` (main, CI green) · **Status:** AUDIT ONLY — no implementation has begun, per the brief's non-negotiable instruction.
 
+> **Implementation status (2026-12-20, same day):** owner approved Phases 2–3; both are
+> implemented and gated — Phase 2 = Skill Registry v1 (commit `663ce264`), Phase 3 =
+> progressive loading + chat orchestration (see `docs/worklog/worklog-2026-12.md`).
+> Phases 4–7 remain per the sequence below, gate-by-gate. This document is unchanged.
+
 ---
 
 ## 0. Executive summary

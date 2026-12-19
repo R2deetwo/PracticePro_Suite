@@ -367,6 +367,11 @@ export const runDraftingPipeline = action({
 
 // ─── Ledger for client-run executions (DraftPro / streamDraft) ─────────────
 
+// NOTE (Phase 3): client streamDraft runs now record themselves here via the
+// optional context.executionLedger callbacks (see geminiService.streamDraft) —
+// "thin, non-UI" wiring so every chat-originated draft lands in the ledger.
+// Phase 4 moves the DraftPro paths onto the pipeline and QC-gates live paths.
+
 export const startExecution = mutation({
   args: {
     agentKey: v.string(),
@@ -374,6 +379,7 @@ export const startExecution = mutation({
     documentCategory: v.optional(v.string()),
     model: v.optional(v.string()),
     input: v.optional(v.any()),
+    skillVersions: v.optional(v.any()),
     matterId: v.optional(v.id("matters")),
     userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
@@ -388,6 +394,7 @@ export const startExecution = mutation({
       documentCategory: args.documentCategory,
       model: args.model,
       input: args.input,
+      skillVersions: args.skillVersions,
       stages: [],
       matterId: args.matterId,
       startedAt: Date.now(),
@@ -404,6 +411,7 @@ export const completeExecution = mutation({
     documentCategory: v.optional(v.string()),
     model: v.optional(v.string()),
     knowledgeItemIds: v.optional(v.array(v.id("knowledgeItems"))),
+    skillVersions: v.optional(v.any()),
     evaluation: v.optional(v.any()),
     errorMessage: v.optional(v.string()),
     userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
@@ -435,6 +443,7 @@ export const completeExecution = mutation({
       documentCategory: args.documentCategory ?? execution.documentCategory,
       model: args.model ?? execution.model,
       knowledgeItemIds: args.knowledgeItemIds ?? execution.knowledgeItemIds,
+      skillVersions: args.skillVersions ?? execution.skillVersions,
       evaluationId,
       errorMessage: args.errorMessage,
       finishedAt: Date.now(),

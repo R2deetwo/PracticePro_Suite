@@ -75,6 +75,30 @@ export interface KnowledgeSelection {
 export const DEFAULT_MAX_ITEMS = 12;
 export const DEFAULT_MAX_CHARS = 24000;
 
+/**
+ * Per-turn topical re-ranking (progressive disclosure, Phase 3): prefer items
+ * whose title/topicKey overlap the PII-stripped last user message, without
+ * dropping the rest. Deterministic and stable — the same normalisation the
+ * chat retrieval channels already use.
+ */
+export function rankByTopicHint<T extends { title: string; topicKey?: string | null; authorityRank: number }>(
+  selected: readonly T[],
+  topicHint: string | null | undefined,
+): T[] {
+  if (!topicHint) return [...selected];
+  const normalise = (input: string | null | undefined): string =>
+    String(input || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const words = normalise(topicHint).split(' ').filter((w) => w.length > 3);
+  if (!words.length) return [...selected];
+  const score = (item: T): number =>
+    words.reduce((n, w) => n + (normalise(`${item.title} ${item.topicKey ?? ''}`).includes(w) ? 1 : 0), 0);
+  return [...selected].sort((a, b) => score(b) - score(a) || a.authorityRank - b.authorityRank);
+}
+
 export function selectKnowledge(
   candidates: readonly (KnowledgeCandidate & { folderId?: string | null })[],
   options: SelectionOptions,

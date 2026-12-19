@@ -4,6 +4,7 @@ import { getIdentityGuardrail } from '../constants/identityGuardrails';
 import { renderFormProtocol, renderAloaIdentity } from '../constants/loadPrompts';
 import { getAtriumSystemInstruction } from './PropertyManagementAgent';
 import { buildJurisdictionContextBlock } from '../utils/jurisdictionConfig';
+import { sanitiseReferenceData } from '../agent-system/knowledgeContext';
 
 export const getSystemInstruction = (
     appState: AppState,
@@ -24,7 +25,13 @@ export const getSystemInstruction = (
     // on, what plan they pay for (trial state), and which Getting Started
     // steps remain — so the assistant can concretely help with onboarding
     // and never recommends features the plan doesn't include.
-    accountContext?: string
+    accountContext?: string,
+    // SKILL-DRIVEN ARCHITECTURE (Phase 3) — the always-present tiny skill
+    // catalogue block (renderSkillCatalogueBlock output from AloaChat via
+    // skillDirectory.getSkillCatalogue). Instruction content: it describes
+    // what the assistant CAN do and when, so it rides with the protocol
+    // blocks, inside the agent_instructions envelope applied downstream.
+    skillCatalogue?: string | null
 ): string => {
     // Determine the active agent mode early to avoid hoisting issues
     const isAtriumMode = currentUser.product === 'property' || 
@@ -73,10 +80,13 @@ export const getSystemInstruction = (
 
     let libraryPrompt = "";
     if (aloaXLibrary && aloaXLibrary.length > 0) {
+        // Phase 3 — close the sanitisation asymmetry: library TITLES are
+        // user-controlled file names, so they are neutralised like every
+        // other reference channel before they reach the prompt.
         libraryPrompt = `
         **ALOA-X LEGAL KNOWLEDGE BASE (OFFLINE LIBRARY):**
         The user has the following indexed legal documents (Acts, Rules, Judgments) in their personal library:
-        ${aloaXLibrary.map(d => `- [${d.documentType}] ${d.fileName} (${d.totalPages} pages)`).join('\n')}
+        ${aloaXLibrary.map(d => `- [${d.documentType}] ${sanitiseReferenceData(String(d.fileName || '')).text} (${d.totalPages} pages)`).join('\n')}
         You can provide insights from these documents.
         `;
     }
@@ -380,6 +390,15 @@ ${accountContext}
 `;
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // SKILL-DRIVEN ARCHITECTURE (Phase 3) — the always-present skill
+    // catalogue: registered capabilities + activation triggers, so the
+    // assistant knows what it can do and says so honestly. Tiny by budget
+    // (<= 2600 chars, pinned by tests). Per-turn procedures arrive via
+    // context.skillContext in geminiService (inside the envelope).
+    // ─────────────────────────────────────────────────────────────────────
+    const skillCatalogueBlock = skillCatalogue ? `\n${skillCatalogue}\n` : "";
+
     // Inject the base universal context AFTER identity lock
     const universalContext = `
     ${identityLockStr}
@@ -395,6 +414,7 @@ ${accountContext}
     ${conversationMemoryBlock}
     ${firmRAGPrompt}
     ${legalAuthorityPrompt}
+    ${skillCatalogueBlock}
     ${localDocsPrompt}
     ${libraryPrompt}
     ${dashboardContext}

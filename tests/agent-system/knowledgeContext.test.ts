@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  rankByTopicHint,
   renderInstructionEnvelope,
   renderKnowledgeContext,
   sanitiseReferenceData,
@@ -156,4 +157,37 @@ test('instruction envelope marks the only authoritative block', () => {
   assert.ok(env.startsWith('<agent_instructions>'));
   assert.ok(env.includes('Be precise.'));
   assert.ok(env.includes('ALOA'));
+});
+
+// ─── SKILL-DRIVEN ARCHITECTURE (Phase 3): hint-based re-ranking ─────────────
+
+const hintItems = [
+  { id: '1', title: 'Lagos Tenancy Law 2011', topicKey: 'tenancy lagos', authorityRank: 1, content: 'a' },
+  { id: '2', title: 'Federal High Court (Civil Procedure) Rules', topicKey: 'court rules', authorityRank: 3, content: 'b' },
+  { id: '3', title: 'Evidence Act', topicKey: 'evidence', authorityRank: 1, content: 'c' },
+];
+
+test('rankByTopicHint prefers topically overlapping items without dropping the rest', () => {
+  const ranked = rankByTopicHint(hintItems, 'What does the Evidence Act say about affidavits?');
+  assert.equal(ranked[0].id, '3'); // "evidence" + "act" overlap
+  assert.equal(ranked.length, 3); // nothing dropped
+});
+
+test('rankByTopicHint falls back to authority order when no word overlaps (or no hint)', () => {
+  const ranked = rankByTopicHint(hintItems, 'zzzz qqqq');
+  assert.deepEqual(ranked.map((i) => i.id).sort(), ['1', '2', '3']); // stable set
+  const noHint = rankByTopicHint(hintItems, null);
+  assert.equal(noHint.length, 3);
+  // a hint of only short words (>3-char filter) behaves like no hint
+  const shortWords = rankByTopicHint(hintItems, 'an of to');
+  assert.equal(shortWords.length, 3);
+});
+
+test('rankByTopicHint ties break on authority rank (stronger authority first)', () => {
+  const tieItems = [
+    { id: 'weak', title: 'Tenancy commentary', topicKey: 'tenancy', authorityRank: 6, content: '' },
+    { id: 'strong', title: 'Tenancy statute', topicKey: 'tenancy', authorityRank: 1, content: '' },
+  ];
+  const ranked = rankByTopicHint(tieItems, 'tenancy');
+  assert.equal(ranked[0].id, 'strong');
 });

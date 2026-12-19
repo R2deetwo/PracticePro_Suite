@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useConvex, useMutation, useAction, useQuery } from 'convex/react';
 import { AloaMessage, ModalType, AppState, AloaHint, InteractiveFormSchema } from '../../types';
@@ -38,7 +38,9 @@ import {
     buildAiAuditPayload,
 } from '../../utils/aiTrust';
 import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCitationLegend } from './TrustSignals';
-import { AI_CONFIG } from '../../utils/aiUtils';
+import { AI_CONFIG, stripPII } from '../../utils/aiUtils';
+import { renderSkillCatalogueBlock, inferTaskTypeFromText } from '../../agent-system/skillCatalogue';
+import type { ChatSkillContext } from '../../services/geminiService';
 import { draftSessionKey, loadDraftSession, saveDraftSession } from '../../utils/draftSession';
 import { setPendingDraft } from '../../utils/draftContentStore';
 import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
@@ -286,6 +288,69 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             : 'skip'
     );
     const knowledgeContext = (knowledgeQuery as any)?.rendered ?? null;
+
+    // ─── SKILL-DRIVEN ARCHITECTURE (Phase 3): always-present catalogue ────
+    // Tiny (<= 2600 chars, renderSkillCatalogueBlock) and static per
+    // agent+product — it teaches the assistant what it CAN do and when.
+    // The PER-TURN selection (matched procedures + budget-capped folder
+    // references) is fetched at send time via getSkillContext with the
+    // PII-stripped last user message as the topic hint.
+    const skillCatalogueQuery = useQuery(
+        api.skillDirectory.getSkillCatalogue,
+        firmId && bearerToken
+            ? {
+                agentKey: agentKeyForKnowledge,
+                product: isAtrium ? 'atrium' : 'vega',
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser?.email ?? undefined,
+            }
+            : 'skip'
+    );
+    const skillCatalogueBlock = useMemo(
+        () => (skillCatalogueQuery && skillCatalogueQuery.length ? renderSkillCatalogueBlock(skillCatalogueQuery as any) : null),
+        [skillCatalogueQuery],
+    );
+
+    // ─── PHASE 3: execution-ledger wiring for chat-originated drafts ────
+    // Thin + non-UI: packet pre-drafts (streamDraft runs) record themselves
+    // in the firm's execution ledger so quality becomes trackable over time
+    // (the audit's zero-caller finding). A failed start returns null and
+    // disables the ledger for that run; complete/fail failures are
+    // swallowed — the ledger must never break drafting.
+    const draftExecutionLedger = useMemo(() => ({
+        start: async (input: { instructions: string; product: string }): Promise<string | null> => {
+            try {
+                return (await convex.mutation(api.agentExecution.startExecution, {
+                    agentKey: 'drafting',
+                    executionType: 'client_stream_draft',
+                    input,
+                    sessionToken: (bearerToken ?? undefined) || undefined,
+                })) as string | null;
+            } catch (e) {
+                console.warn('[DraftLedger] start failed (drafting proceeds unledgered):', e);
+                return null;
+            }
+        },
+        complete: async (executionId: string, output: string): Promise<void> => {
+            try {
+                await convex.mutation(api.agentExecution.completeExecution, {
+                    executionId: executionId as any,
+                    status: 'completed',
+                    output: output.slice(0, 100000),
+                    sessionToken: (bearerToken ?? undefined) || undefined,
+                });
+            } catch (e) { console.warn('[DraftLedger] complete failed:', e); }
+        },
+        fail: async (executionId: string, errorMessage: string): Promise<void> => {
+            try {
+                await convex.mutation(api.agentExecution.failExecution, {
+                    executionId: executionId as any,
+                    errorMessage: errorMessage.slice(0, 2000),
+                    sessionToken: (bearerToken ?? undefined) || undefined,
+                });
+            } catch (e) { console.warn('[DraftLedger] fail failed:', e); }
+        },
+    }), [convex, bearerToken]);
 
     // ─── TASK 64 — ACCOUNT / TIER / ONBOARDING AWARENESS ─────────────────
     // The user asked ALOA for help with Getting Started and got nothing
@@ -974,7 +1039,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             let buffer = '';
             await aiService.streamDraft(
                 [{ role: 'user', content: prompt }],
-                { appState: appStateForDraft, currentUser: currentUser! },
+                { appState: appStateForDraft, currentUser: currentUser!, executionLedger: draftExecutionLedger },
                 (chunk) => { buffer += chunk; },
             );
             // Shared deterministic pipeline — the same cleanup + [PLACEHOLDER]
@@ -2353,6 +2418,14 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             // WORKFLOW INTELLIGENCE (2026-12-17): the firm's approved agent
             // knowledge rides into every chat turn (see the query above).
             knowledgeContext,
+            // SKILL-DRIVEN ARCHITECTURE (Phase 3): the per-turn skill context
+            // (procedures inside the instruction envelope + budget-capped
+            // references outside it + skill versions for tracking). Assigned
+            // inside execute after the per-turn fetch; null = degrade to
+            // plain chat (the static knowledge block stays the fallback).
+            skillContext: null as ChatSkillContext | null,
+            // The always-present tiny catalogue block (static query above).
+            skillCatalogue: skillCatalogueBlock,
             // TASK 64 — account/tier/onboarding awareness (see the builder
             // above): the assistant knows the product, plan, trial state and
             // the exact remaining Getting Started steps, and can offer to
@@ -2380,6 +2453,11 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             id: streamMsgId,
             execute: async (signal: AbortSignal) => {
                 let currentConvId = capturedActiveConvId;
+                // SKILL-DRIVEN ARCHITECTURE (Phase 3): populated after the
+                // per-turn skill fetch below and recorded on the turn's
+                // aloaMessages row (metadata.skills) — which skill versions
+                // were active for THIS turn.
+                let skillVersionsForTurn: { skillKey: string; version: number }[] | null = null;
                 isGeneratingRef.current = true; // Prevent history-load from overwriting optimistic UI
                 setIsLoading(true); // Show loading state immediately for ALL message types
                 try {
@@ -2526,6 +2604,10 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             unverifiedCitations: (modelMsg as any).unverifiedCitations,
                             interactiveForm: (modelMsg as any).interactiveForm,
                             turnId,
+                            // SKILL-DRIVEN ARCHITECTURE (Phase 3): turn-level
+                            // skill provenance ("track which skills were
+                            // used"); undefined when no skill matched.
+                            metadata: skillVersionsForTurn && skillVersionsForTurn.length ? { skills: skillVersionsForTurn } : undefined,
                         });
                         void (async () => {
                             try {
@@ -2658,6 +2740,38 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                             return "[RULES & FORMS ENGINE: unavailable right now. Tell the user plainly that the rules & forms corpus could not be reached, and that they must verify against the primary source.]";
                         }
                     };
+
+                    // ─── SKILL-DRIVEN ARCHITECTURE (Phase 3): per-turn ────
+                    // skill selection (progressive loading). The PII-stripped
+                    // message is the topic hint (the same signal BRAIN and
+                    // Rules & Forms already use); the server matches skills
+                    // against the catalogue (pure, deterministic) and returns
+                    // the matched procedures (instruction content — rides
+                    // INSIDE the envelope via geminiService) plus budget-
+                    // capped folder references (sanitised server-side,
+                    // OUTSIDE the envelope). Failures degrade to plain chat.
+                    try {
+                        const contextKeys: string[] = [
+                            ...(injectedContext ? [injectedContext.entityType] : []),
+                            ...(currentHistoryEntry.view === 'matterDetail' || currentHistoryEntry.view === 'matters' ? ['matter'] : []),
+                            ...(currentHistoryEntry.view === 'properties' || currentHistoryEntry.view === 'propertyDetail' ? ['portfolio'] : []),
+                        ];
+                        const perTurnSkillContext = await convex.query(api.knowledgeSystem.getSkillContext, {
+                            agentKey: agentKeyForKnowledge,
+                            product: isAtrium ? 'atrium' : 'vega',
+                            topicHint: stripPII(content).slice(0, 600),
+                            taskType: inferTaskTypeFromText(content),
+                            contextKeys,
+                            sessionToken: (bearerToken ?? undefined) || undefined,
+                            userEmail: currentUser?.email ?? undefined,
+                        });
+                        capturedAiContext.skillContext = perTurnSkillContext as ChatSkillContext | null;
+                        skillVersionsForTurn = (perTurnSkillContext as any)?.skillVersions ?? null;
+                    } catch (e) {
+                        console.warn('[SkillContext] selection skipped — degrading to plain chat:', e);
+                        capturedAiContext.skillContext = null;
+                        skillVersionsForTurn = null;
+                    }
 
                     // Determine the effective model (needed for auto web search below)
                     // ── ROUND 55 (owner report: "each mode behaves as intended

@@ -66,12 +66,19 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
   const agents = useQuery(api.agentDirectory.listAgents, sessionArgs);
   const knowledge = useQuery(api.knowledgeSystem.getKnowledgeDashboard, sessionArgs);
   const proposals = useQuery(api.agentImprovement.listProposals, sessionArgs);
+  // SKILL-DRIVEN ARCHITECTURE (Phase 3): the skill registry surfaces in the
+  // existing admin panel (no new navigation, no skill pickers anywhere else).
+  const skills = useQuery(api.skillDirectory.listSkills, sessionArgs);
   // PHASE A (ALOA audit §10 — population path): the firm's folders, so an
   // admin can file new knowledge where the agents actually read it.
   const folders = useQuery(api.knowledgeSystem.listFolders, sessionArgs);
 
   const seedDirectory = useMutation(api.agentDirectory.seedAgentDirectory);
   const setAgentStatus = useMutation(api.agentDirectory.setAgentStatusForFirm);
+  // Skill registry: seed (idempotent, admin-only) + per-firm enable/disable,
+  // mirroring the agent directory controls exactly.
+  const seedSkills = useMutation(api.skillDirectory.seedSkillDirectory);
+  const setSkillStatus = useMutation(api.skillDirectory.setSkillStatusForFirm);
   const approveItem = useMutation(api.knowledgeSystem.approveKnowledgeItem);
   // PHASE A population path: create mutations (admin-only panel; the server
   // still validates authority/jurisdiction/product against the folder).
@@ -128,6 +135,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
   };
 
   const needsSeed = agents !== undefined && agents.length === 0;
+  const needsSkillSeed = skills !== undefined && skills.length === 0;
 
   return (
     <div className="space-y-4">
@@ -186,6 +194,66 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               </li>
             ))}
           </ul>
+        )}
+      </Card>
+
+      <Card
+        title="Skill registry"
+        actions={(
+          <Button
+            type="button"
+            variant="secondary"
+            loading={busy === 'seed-skills'}
+            onClick={() => guard('seed-skills', async () => {
+              const result = await seedSkills({ ...sessionArgs });
+              setNotice(`Skill registry ${needsSkillSeed ? 'initialised' : 'refreshed'}: ${result?.skillsUpserted ?? 0} skill(s) upserted${result?.skillsRetired ? `, ${result.skillsRetired} retired` : ''}.`);
+            })}
+          >
+            {needsSkillSeed ? 'Initialise skill registry' : 'Refresh skill registry'}
+          </Button>
+        )}
+      >
+        {skills === undefined ? (
+          <p className="text-sm text-muted-foreground">Loading skills…</p>
+        ) : skills.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            The skill registry has not been initialised yet. Click “Initialise skill registry” to register the skills this build ships with (drafting, compliance, citation verification, matter intelligence). Chat works normally without it.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Registered capabilities your assistants may activate per turn — procedures load only when the conversation matches (experimental skills never load in chat; disable any skill for this firm to stop it activating).
+            </p>
+            <ul className="divide-y divide-border">
+              {skills.map((skill) => (
+                <li key={skill.skillKey} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">
+                      {skill.name}{' '}
+                      <span className="ml-1 text-xs text-muted-foreground">({skill.skillKey} · v{skill.version} · {skill.lifecycleStatus})</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">{skill.description}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {skill.domain} · {skill.product} · {skill.jurisdiction} · bound to: {skill.agents?.length ? skill.agents.join(', ') : 'no agent'}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Activates on: {skill.activation?.triggers?.length ? skill.activation.triggers.slice(0, 5).join(', ') : 'task type only'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={busy === `skill-${skill.skillKey}`}
+                    onClick={() => guard(`skill-${skill.skillKey}`, async () => {
+                      await setSkillStatus({ skillKey: skill.skillKey, status: skill.firmStatus === 'disabled' ? 'active' : 'disabled', ...sessionArgs });
+                    }, skill.firmStatus === 'disabled' ? `${skill.name} enabled for this firm.` : `${skill.name} disabled for this firm.`)}
+                  >
+                    {skill.firmStatus === 'disabled' ? 'Enable' : 'Disable'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </Card>
 

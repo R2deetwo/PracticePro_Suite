@@ -310,3 +310,87 @@ audit first, no implementation until the findings and plan are approved. Deliver
   remediation round.
 - Review copy: download/PracticePro_Skill_Driven_Intelligence_Architecture_Phase1_Audit.docx
   (+ .pdf) in the session workspace.
+
+## 2026-12-20 — Skill-driven architecture: Phases 2–3 (owner go — registry v1 + progressive loading)
+
+Owner approved Phase 2 (Skill Registry v1) + Phase 3 (progressive loading) as the first
+additive, reversible slice. Both shipped as separate gated commits.
+
+### Phase 2 — Skill Registry v1 (commit 663ce264)
+
+- NEW `src/agent-system/skillCatalogue.ts` (pure, zero imports, Node-runner tested): the
+  SkillSpec shape (activation triggers/taskTypes/requiredContext, domain, jurisdiction,
+  product, procedure, folder-KEY references/templates, tool keys, outputContract with
+  qcProfiles key, requires/conflictsWith, lifecycle status + version + changelog) and the
+  first 8 skills — court_rules_compliance, authority_verification, pleading_drafting,
+  affidavit_drafting, legal_opinion, document_qa (experimental: the QC gate is not on live
+  paths until Phase 4 — honestly disclosed in the procedure), matter_intelligence,
+  tenancy_compliance (ARIA). Selection is pure + deterministic: matchSkills enforces
+  status/product/agent-binding/trigger/taskType/requiredContext, `requires` dependencies,
+  and conflicts from EITHER side of a pair (earlier catalogue entry wins — a test caught
+  the one-sided-check bug before it shipped). inferTaskTypeFromText reuses the existing
+  intent signals (no new router). renderSkillCatalogueBlock is budget-capped (≤ 2600
+  chars, prompt-size gate); renderSkillProcedures is instruction content that never
+  spoofs the envelope/reference tags (tested).
+- NEW `ai/skills/<key>/SKILL.md` × 8 — markdown-portable copies, drift-pinned by the Node
+  suite (parse(render(spec)) === spec AND the file on disk parses to the spec). The broad
+  `skills/` .gitignore pattern was anchored to `/skills/` so the seed registry can be
+  tracked (root-level sandbox-artifact intent preserved).
+- NEW `convex/skillDirectory.ts` — seedSkillDirectory (admin-only, idempotent by skillKey,
+  retires removed entries), listSkills (catalogue order + per-firm overrides + the agents
+  each skill is bound to), getSkillCatalogue (production lifecycle gate — tested/approved
+  only; product + agent-binding + per-firm-disable filters), setSkillStatusForFirm —
+  mirroring agentDirectory exactly. Schema: additive Layer 6 `skills` table
+  (by_skillKey/by_firm/by_firm_status).
+- registry.ts: skills bindings on aloa/aria/drafting/research/aldia — least privilege;
+  unlisted agents (the four pending retirement per the audit) activate nothing.
+- agent-system-check extended: no-phantom-skills (SKILL.md existence + binding resolution
+  + seed idempotency), and the auth rule now understands Convex internals
+  (client-unreachable by construction) and auth-delegating actions (first internal
+  ctx.run call) — the three false positives that shipped with main are gone.
+- Exit criterion held: skills registered, versioned, lifecycle-statused; the catalogue had
+  zero consumers at this commit.
+
+### Phase 3 — Progressive loading + chat orchestration (this commit)
+
+- Per-turn selection: NEW `knowledgeSystem.getSkillContext` — the PII-stripped last user
+  message is the topicHint (the same signal BRAIN/Rules & Forms already use); the query
+  runs the pure matchSkills over the seeded registry and returns (a) matched procedures
+  (instruction content) and (b) folder knowledge ranked by the EXISTING selectKnowledge
+  under a folderIds allow-list derived from the matched skills ∩ the agent's folder
+  assignments (skills inherit reference channels from folder assignments — no new join
+  tables). Budget: 6 items / 12k chars per turn (tighter than the static block).
+- Chat wiring: AloaChat fetches the always-present catalogue
+  (skillDirectory.getSkillCatalogue → renderSkillCatalogueBlock) and the per-turn
+  getSkillContext inside the queue's execute; failures degrade to plain chat (the static
+  knowledge block remains the fallback — the Phase A payload guarantee is preserved).
+- Instruction/data separation: renderInstructionEnvelope (built+tested 2026-12-17, unwired
+  until now) wraps the assembled instructions in BOTH chat paths; matched-skill procedures
+  ride inside the envelope; reference knowledge (per-turn or static) rides after it. The
+  three outgoing payload lines are byte-identical in shape (stripPII(systemInstructionWithKnowledge
+  + researchSuffix) ×3 — pinned by roundV1DPrivacy + aloaPhaseAKnowledge).
+- Sanitisation asymmetry closed: BRAIN snippets, Rules & Forms text (both chat paths) and
+  ALOA-X library titles now pass sanitiseReferenceData like folder knowledge always did.
+- Tracking: aloaMessages gains additive `metadata` (server ALLOWED set extended) and the
+  finalizer records { skills: [{skillKey, version}] } per turn; agentExecutions gains
+  additive `skillVersions` (startExecution/completeExecution accept it).
+- Execution ledger (thin, non-UI): streamDraft accepts optional executionLedger callbacks;
+  chat-originated packet pre-drafts record startExecution('client_stream_draft') →
+  complete/fail via the guarded draftExecutionLedger in AloaChat — a failed start disables
+  the ledger for that run and ledger errors NEVER break drafting. DraftProEditor/
+  DocumentForm ride the pipeline in Phase 4.
+- AgentSystemPanel: a "Skill registry" card in the EXISTING admin panel — seed
+  (initialise/refresh, seeded-state observable per the audit's §10 note), per-firm
+  enable/disable, lifecycle status + bound agents + triggers shown. No new navigation, no
+  skill pickers anywhere (non-goals §8).
+- Tests: Node suite 85/85 (matchSkills lifecycle/product/binding/dependency/conflict/
+  requiredContext, task-type inference order, catalogue budget, SKILL.md drift pins,
+  rankByTopicHint); NEW vitest suite skillDrivenRound.test.ts (9 wiring pins);
+  aloaPhaseAKnowledge Phase-A pin evolved to the envelope contract; knowledgeContext Node
+  suite extended for hint-based re-ranking.
+
+Verification: root tsc 0 · convex tsc 0 · eslint 0 (full battery) · ADR-0004 ratchet held
+at 2121 · design-token gate green · all six writer/visibility allowlists green · vitest
+351 files / 6,752 passed (1 skipped) · agent-system-check 74/74 · production vite build
+ok (32s). Convex schema changes are additive only (`skills` table; two optional fields) —
+the promote is a no-op for existing rows.

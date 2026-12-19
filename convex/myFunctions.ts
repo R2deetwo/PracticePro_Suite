@@ -8900,6 +8900,9 @@ export const updateAloaMessage = mutation({
       "content", "status", "isError", "errorDetails", "retryPrompt",
       "modelUsed", "modelRequested", "citations", "aiConfidence",
       "unverifiedCitations", "interactiveForm", "turnId",
+      // Skill-driven architecture (Phase 3): turn-level skill provenance,
+      // e.g. { skills: [{ skillKey, version }] } from getSkillContext.
+      "metadata",
     ]);
     const patch: Record<string, any> = { statusUpdatedAt: Date.now() };
     const supplied = (args.patch && typeof args.patch === "object") ? args.patch as Record<string, any> : {};

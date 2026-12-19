@@ -3,7 +3,16 @@ import { v } from "convex/values";
 import { requireAdmin } from "./authHelpers";
 import { FOLDER_CLASSES, resolveFolderMetadata, validateItemAgainstFolder, type FolderLike } from "../src/agent-system/folders.ts";
 import { authorityRank, detectConflicts, normaliseJurisdiction } from "../src/agent-system/authority.ts";
-import { renderKnowledgeContext, selectKnowledge } from "../src/agent-system/knowledgeContext.ts";
+import { renderKnowledgeContext, rankByTopicHint, selectKnowledge } from "../src/agent-system/knowledgeContext.ts";
+import {
+  SKILL_CATALOGUE,
+  inferTaskTypeFromText,
+  matchSkills,
+  renderSkillProcedures,
+  skillVersionsOf,
+  type SkillSpec,
+} from "../src/agent-system/skillCatalogue.ts";
+import { skillKeysForAgent } from "./skillDirectory";
 import {
   SYSTEM_FIRM_ID,
   loadAssignedFolderIds,
@@ -453,18 +462,156 @@ export const getAgentKnowledge = query({
       authorityFloor: args.authorityFloor ?? null,
       maxItems: args.maxItems ?? 12,
     });
-    // Topic hint: prefer items whose title/topic contains the hint words, without dropping the rest.
-    if (args.topicHint) {
-      const words = normaliseTopic(args.topicHint).split(" ").filter((w) => w.length > 3);
-      const score = (i: any) => words.reduce((n, w) => n + (normaliseTopic(`${i.title} ${i.topicKey ?? ""}`).includes(w) ? 1 : 0), 0);
-      selection.selected.sort((a, b) => score(b) - score(a) || a.authorityRank - b.authorityRank);
-    }
+    // Topic hint: prefer items whose title/topic overlaps the hint, without
+    // dropping the rest (shared pure helper — unit-tested in knowledgeContext).
+    const rankedSelection = {
+      ...selection,
+      selected: rankByTopicHint(selection.selected, args.topicHint),
+    };
     return {
-      selected: selection.selected,
+      selected: rankedSelection.selected,
       excluded: selection.excluded,
       conflicts: selection.conflicts,
       truncated: selection.truncated,
-      rendered: renderKnowledgeContext(selection),
+      rendered: renderKnowledgeContext(rankedSelection),
+    };
+  },
+});
+
+/** Skills-table row → SkillSpec shape for the pure selection functions. */
+function rowToSkillSpec(row: any): SkillSpec {
+  return {
+    skillKey: row.skillKey,
+    name: row.name,
+    description: row.description,
+    activation: {
+      triggers: row.activation?.triggers ?? [],
+      taskTypes: row.activation?.taskTypes ?? [],
+      requiredContext: row.activation?.requiredContext ?? [],
+    },
+    domain: row.domain,
+    jurisdiction: row.jurisdiction,
+    product: row.product,
+    procedure: row.procedure,
+    references: row.referenceFolderKeys ?? [],
+    templates: row.templateFolderKeys ?? [],
+    tools: row.tools ?? [],
+    outputContract: {
+      shape: row.outputContract?.shape ?? "",
+      qualityProfile: row.outputContract?.qualityProfile ?? null,
+      limitations: row.outputContract?.limitations ?? [],
+      humanReviewRequired: !!row.outputContract?.humanReviewRequired,
+    },
+    requires: row.requires ?? [],
+    conflictsWith: row.conflictsWith ?? [],
+    status: row.status,
+    version: row.version ?? 1,
+    changelog: row.changelog ?? "",
+  };
+}
+
+/**
+ * SKILL-DRIVEN ARCHITECTURE — Phase 3: per-turn progressive loading.
+ *
+ * Catalogue (always present, tiny) is fetched separately via
+ * skillDirectory.getSkillCatalogue. THIS query is the per-turn selection:
+ * given the PII-stripped last user message (topicHint — the same signal the
+ * BRAIN and Rules & Forms channels already use) and the inferred task type,
+ * it returns (a) the matched skills' procedure blocks (instruction content,
+ * rides inside the agent_instructions envelope) and (b) folder knowledge
+ * ranked by the existing selectKnowledge with a folderIds allow-list derived
+ * from the matched skills — INTERSECTED with the agent's folder assignments
+ * (skills inherit their reference channels from folder assignments; a skill
+ * whose folders are not assigned to the agent contributes no knowledge).
+ *
+ * Degrade-to-plain-chat contract: failures upstream surface as empty results;
+ * the chat falls back to today's static knowledge block.
+ */
+export const getSkillContext = query({
+  args: {
+    agentKey: v.string(),
+    product: v.string(),
+    topicHint: v.optional(v.string()),
+    taskType: v.optional(v.string()),
+    contextKeys: v.optional(v.array(v.string())),
+    maxItems: v.optional(v.number()),
+    maxChars: v.optional(v.number()),
+    userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+
+    // 1. The registry (system scope) + per-firm disables, in catalogue order.
+    const bound = new Set(skillKeysForAgent(args.agentKey));
+    if (!bound.size) {
+      return { matched: [], rejected: [], procedures: null, references: null, knowledgeItemIds: [], skillVersions: [] };
+    }
+    const firmOverrides = await ctx.db
+      .query("skills")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .collect();
+    const disabled = new Set(firmOverrides.filter((s: any) => s.status === "disabled").map((s: any) => s.skillKey));
+    const systemSkills = await ctx.db
+      .query("skills")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", SYSTEM_FIRM_ID))
+      .collect();
+    const catalogueOrder = new Map(SKILL_CATALOGUE.map((s, i) => [s.skillKey, i]));
+    const specs = systemSkills
+      .filter((s: any) => bound.has(s.skillKey) && !disabled.has(s.skillKey))
+      .map(rowToSkillSpec)
+      .sort((a: SkillSpec, b: SkillSpec) => (catalogueOrder.get(a.skillKey) ?? 999) - (catalogueOrder.get(b.skillKey) ?? 999));
+
+    // 2. Pure, deterministic matching (lifecycle gate inside: experimental never loads).
+    const taskType = args.taskType ?? inferTaskTypeFromText(args.topicHint ?? "");
+    const match = matchSkills(specs, {
+      product: args.product,
+      taskType,
+      topicHint: args.topicHint,
+      contextKeys: args.contextKeys ?? [],
+      allowedSkillKeys: [...bound],
+    });
+    if (!match.matched.length) {
+      return { matched: [], rejected: match.rejected, procedures: null, references: null, knowledgeItemIds: [], skillVersions: [] };
+    }
+
+    // 3. Reference channels: matched skills' folder keys ∩ the agent's assigned folders.
+    const folders = await loadFoldersForFirm(ctx, firmId);
+    const assigned = new Set(await loadAssignedFolderIds(ctx, firmId, args.agentKey));
+    const skillFolderIds = Array.from(
+      new Set(
+        match.matched
+          .flatMap((s) => [...s.references, ...s.templates])
+          .map((key) => folders.find((f: any) => f.key === key)?._id)
+          .filter((id): id is string => !!id && assigned.has(id)),
+      ),
+    );
+
+    // 4. Budget-capped selection under the existing authority/jurisdiction rules.
+    let references: string | null = null;
+    let knowledgeItemIds: string[] = [];
+    if (skillFolderIds.length) {
+      const byId = new Map(folders.map((f: any) => [f._id, f]));
+      const candidates = await loadCandidatesInFolders(ctx, firmId, skillFolderIds, byId);
+      const firmJurisdictions = await resolveFirmJurisdictions(ctx, firmId);
+      const selection = selectKnowledge(candidates, {
+        firmJurisdictions,
+        product: args.product,
+        allowedFolderIds: skillFolderIds,
+        maxItems: args.maxItems ?? 6,
+        maxChars: args.maxChars ?? 12000,
+      });
+      const ranked = rankByTopicHint(selection.selected, args.topicHint);
+      references = renderKnowledgeContext({ ...selection, selected: ranked });
+      knowledgeItemIds = ranked.map((i: any) => i.id);
+    }
+
+    return {
+      matched: match.matched.map((s) => ({ skillKey: s.skillKey, name: s.name, version: s.version })),
+      rejected: match.rejected,
+      procedures: renderSkillProcedures(match.matched),
+      references,
+      knowledgeItemIds,
+      skillVersions: skillVersionsOf(match.matched),
     };
   },
 });

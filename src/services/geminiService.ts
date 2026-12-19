@@ -20,6 +20,7 @@ import { SignerContext } from '../contexts/ProductContext';
 import { AI_CONFIG, stripPII, getGeminiApiKey } from '../utils/aiUtils';
 import { resolveProvider, resolveModelLadder, providerGenerateContent, providerStreamGenerateContent, isGeminiProvider, type ProviderConfig } from './aiProvider';
 import { getSystemInstruction } from '../agents/AgencyHub';
+import { renderInstructionEnvelope, sanitiseReferenceData } from '../agent-system/knowledgeContext';
 import { ALOA_PRECISION_PROTOCOL, DRAFTPRO_HTML_FORMATTING_RULES, DRAFT_QUALITY_BAR, getAloaProtocol } from '../constants/aloaPrompts';
 import { validateAIResponse } from '../constants/identityGuardrails';
 import { ConvexHttpClient } from "convex/browser";
@@ -532,6 +533,31 @@ import { ASSISTANT_ENGINE_ACCESS } from '../constants/loadPrompts';
 
 // getSystemInstruction is now imported from AgencyHub;
 
+/**
+ * SKILL-DRIVEN ARCHITECTURE (Phase 3) — the per-turn skill payload from
+ * convex/knowledgeSystem.getSkillContext (fetched in AloaChat with the
+ * PII-stripped last user message as the topic hint). `procedures` is
+ * instruction content and rides INSIDE the agent_instructions envelope;
+ * `references` is already-sanitised reference_knowledge and stays OUTSIDE it.
+ */
+export interface ChatSkillContext {
+    procedures?: string | null;
+    references?: string | null;
+    skillVersions?: { skillKey: string; version: number }[] | null;
+}
+
+/**
+ * Phase 3 — thin, non-UI execution-ledger callbacks for client streamDraft
+ * runs (agentExecution.startExecution/completeExecution/failExecution).
+ * Ledger failures must NEVER break drafting: every callback is guarded at
+ * the call site and `start` returning null disables the rest.
+ */
+export interface ExecutionLedger {
+    start: (input: { instructions: string; product: string }) => Promise<string | null>;
+    complete: (executionId: string, output: string) => Promise<void>;
+    fail: (executionId: string, errorMessage: string) => Promise<void>;
+}
+
 export const sendMessage = async (
     history: AloaMessage[],
     context: {
@@ -557,6 +583,12 @@ export const sendMessage = async (
         // system instruction. Until now only the server drafting pipeline
         // read the knowledge system — chat ignored it entirely.
         knowledgeContext?: string | null;
+        // Skill-driven architecture (Phase 3): the per-turn skill context
+        // (procedures + budget-capped references + skill versions).
+        skillContext?: ChatSkillContext | null;
+        // Phase 3 — the always-present tiny skill catalogue block (rendered
+        // by renderSkillCatalogueBlock in AloaChat; instruction content).
+        skillCatalogue?: string | null;
     },
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
     signal?: AbortSignal
@@ -583,7 +615,9 @@ export const sendMessage = async (
         try {
             const lastUserMsg = history.filter(m => m.role === 'user').pop()?.content;
             if (typeof lastUserMsg === 'string' && context.searchBrain) {
-                semanticContext = await context.searchBrain(stripPII(lastUserMsg));
+                // Phase 3 — close the sanitisation asymmetry: EVERY injected
+                // channel is neutralised, not only folder knowledge.
+                semanticContext = sanitiseReferenceData(await context.searchBrain(stripPII(lastUserMsg))).text || undefined;
             }
         } catch (e) {
             console.warn('[Brain] Search skipped:', e);
@@ -595,12 +629,13 @@ export const sendMessage = async (
     // knowledge (rules of court, forms, statutes), not firm-scoped data.
     // V1-D: same redaction rule as the Brain query (embeddings transit to
     // the provider; the query is derived from the user's message).
+    // Phase 3: sanitised like every other reference channel.
     let legalKnowledgeContext: string | undefined;
     if (context.searchLegalRepo) {
         try {
             const lastUserMsg = history.filter(m => m.role === 'user').pop()?.content;
             if (typeof lastUserMsg === 'string') {
-                legalKnowledgeContext = await context.searchLegalRepo(stripPII(lastUserMsg));
+                legalKnowledgeContext = sanitiseReferenceData(await context.searchLegalRepo(stripPII(lastUserMsg))).text || undefined;
             }
         } catch (e) {
             console.warn('[LegalRepo] Search skipped:', e);
@@ -620,16 +655,30 @@ export const sendMessage = async (
         context.conversationMemoryContext,
         context.proactiveInsights,
         legalKnowledgeContext,
-        context.accountContext ?? undefined
+        context.accountContext ?? undefined,
+        context.skillCatalogue ?? undefined
     ); 
 
     // Workflow Intelligence: approved firm knowledge (authority-ranked,
     // sanitised server-side) rides AFTER the persona/protocol blocks so it
     // cannot displace the identity guardrail.
     const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
-    const systemInstructionWithKnowledge = context.knowledgeContext
-        ? `${systemInstructionBase}\n\n${context.knowledgeContext}`
-        : systemInstructionBase;
+    // SKILL-DRIVEN ARCHITECTURE (Phase 3) — instruction/data separation:
+    // matched-skill procedures are instruction content and ride inside the
+    // agent_instructions envelope; reference knowledge stays outside it as
+    // explicitly-marked reference data. Per-turn skill references take
+    // precedence; the static knowledge block remains the fallback so the
+    // degrade-to-plain-chat contract is preserved end to end.
+    const skillProcedures = context.skillContext?.procedures ?? null;
+    const envelopeAgentName = (currentUser as any)?.product === 'property' || ['properties', 'propertyDetail'].includes((currentHistoryEntry as any)?.view || '') ? 'ARIA' : 'ALOA';
+    const envelopedInstruction = renderInstructionEnvelope(
+        skillProcedures ? `${systemInstructionBase}\n\n${skillProcedures}` : systemInstructionBase,
+        envelopeAgentName,
+    );
+    const knowledgeBlock = context.skillContext?.references ?? context.knowledgeContext ?? null;
+    const systemInstructionWithKnowledge = knowledgeBlock
+        ? `${envelopedInstruction}\n\n${knowledgeBlock}`
+        : envelopedInstruction;
 
     // Inject research-mode protocol if applicable
     const researchSuffix = modelPreference === 'research'
@@ -960,7 +1009,14 @@ export const streamMessage = async (
         // renderKnowledgeContext), fetched in AloaChat and injected into the
         // system instruction. Until now only the server drafting pipeline
         // read the knowledge system — chat ignored it entirely.
+        // Workflow Intelligence (2026-12-17): approved firm knowledge rides
+        // into every chat turn (see the query above).
         knowledgeContext?: string | null;
+        // Skill-driven architecture (Phase 3): the per-turn skill context
+        // (procedures + budget-capped references + skill versions).
+        skillContext?: ChatSkillContext | null;
+        // Phase 3 — the always-present tiny skill catalogue block.
+        skillCatalogue?: string | null;
     },
     onChunk: (text: string) => void,
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
@@ -978,7 +1034,8 @@ export const streamMessage = async (
         try {
             const lastUserMsg = history.filter(m => m.role === 'user').pop()?.content;
             if (typeof lastUserMsg === 'string' && context.searchBrain) {
-                semanticContext = await context.searchBrain(stripPII(lastUserMsg));
+                // Phase 3 — close the sanitisation asymmetry (same as sendMessage).
+                semanticContext = sanitiseReferenceData(await context.searchBrain(stripPII(lastUserMsg))).text || undefined;
             }
         } catch (e) {
             console.warn('[Brain] Search skipped:', e);
@@ -987,12 +1044,13 @@ export const streamMessage = async (
 
     // --- RULES & FORMS ENGINE (Task 51) — same contract as sendMessage ---
     // V1-D: same redaction rule as the Brain query (see sendMessage).
+    // Phase 3: sanitised like every other reference channel.
     let legalKnowledgeContext: string | undefined;
     if (context.searchLegalRepo) {
         try {
             const lastUserMsg = history.filter(m => m.role === 'user').pop()?.content;
             if (typeof lastUserMsg === 'string') {
-                legalKnowledgeContext = await context.searchLegalRepo(stripPII(lastUserMsg));
+                legalKnowledgeContext = sanitiseReferenceData(await context.searchLegalRepo(stripPII(lastUserMsg))).text || undefined;
             }
         } catch (e) {
             console.warn('[LegalRepo] Search skipped:', e);
@@ -1012,16 +1070,28 @@ export const streamMessage = async (
         context.conversationMemoryContext,
         context.proactiveInsights,
         legalKnowledgeContext,
-        context.accountContext ?? undefined
+        context.accountContext ?? undefined,
+        context.skillCatalogue ?? undefined
     ); 
 
     // Workflow Intelligence: approved firm knowledge (authority-ranked,
     // sanitised server-side) rides AFTER the persona/protocol blocks so it
     // cannot displace the identity guardrail.
     const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
-    const systemInstructionWithKnowledge = context.knowledgeContext
-        ? `${systemInstructionBase}\n\n${context.knowledgeContext}`
-        : systemInstructionBase;
+    // SKILL-DRIVEN ARCHITECTURE (Phase 3) — instruction/data separation
+    // (same contract as sendMessage): procedures inside the envelope,
+    // reference knowledge outside; per-turn skill references take
+    // precedence with the static block as fallback.
+    const skillProcedures = context.skillContext?.procedures ?? null;
+    const envelopeAgentName = (currentUser as any)?.product === 'property' || ['properties', 'propertyDetail'].includes((currentHistoryEntry as any)?.view || '') ? 'ARIA' : 'ALOA';
+    const envelopedInstruction = renderInstructionEnvelope(
+        skillProcedures ? `${systemInstructionBase}\n\n${skillProcedures}` : systemInstructionBase,
+        envelopeAgentName,
+    );
+    const knowledgeBlock = context.skillContext?.references ?? context.knowledgeContext ?? null;
+    const systemInstructionWithKnowledge = knowledgeBlock
+        ? `${envelopedInstruction}\n\n${knowledgeBlock}`
+        : envelopedInstruction;
 
     // Inject research-mode protocol (same as sendMessage)
     const researchSuffix = modelPreference === 'research'
@@ -1252,7 +1322,7 @@ You are operating in RESEARCH MODE. Apply these rules:
 
 export const streamDraft = async (
     history: { role: string, content: string }[],
-    context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; },
+    context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; executionLedger?: ExecutionLedger | null; },
     onChunk: (text: string) => void,
     signal?: AbortSignal
 ) => {
@@ -1368,6 +1438,32 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
         throw new Error("No AI provider key found. Get a free Gemini key at https://aistudio.google.com/app/apikey and paste it in Settings → AI Settings → API Key Configuration — or ask your admin to connect the firm’s own provider.");
     }
 
+    // ─── PHASE 3 — EXECUTION LEDGER (thin, non-UI) ─────────────────────
+    // Chat-originated streamDraft runs record themselves in the firm's
+    // execution ledger (agentExecution.startExecution/completeExecution/
+    // failExecution) so quality becomes trackable over time (the audit's
+    // zero-caller finding). The ledger must NEVER break drafting: a start
+    // failure disables the ledger for this run; complete/fail failures are
+    // swallowed. Phase 4 moves the DraftPro paths onto the pipeline.
+    let ledgerExecutionId: string | null = null;
+    const finishLedger = async (ok: boolean, output: string, errorMessage?: string) => {
+        if (!ledgerExecutionId || !context.executionLedger) return;
+        try {
+            if (ok) await context.executionLedger.complete(ledgerExecutionId, output);
+            else await context.executionLedger.fail(ledgerExecutionId, errorMessage || 'streamDraft failed');
+        } catch { /* never break drafting on ledger errors */ }
+    };
+    if (context.executionLedger) {
+        try {
+            ledgerExecutionId = (await context.executionLedger.start({
+                instructions: String(history[0]?.content || '').slice(0, 2000),
+                product: String(firmProduct || ''),
+            })) || null;
+        } catch { ledgerExecutionId = null; }
+    }
+    let ledgerOutput = '';
+    const trackChunk = (text: string) => { ledgerOutput += text; onChunk(text); };
+
     // ─── DIAGNOSTIC LOG ──────────────────────────────────────────────
     // Helps trace why drafts fail. Logs the key source + length (not the
     // key itself), the models being tried, and the prompt size. If a draft
@@ -1435,7 +1531,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                             if (chunkCount === 0) {
                                 firstChunkTime = Date.now();
                             }
-                            onChunk(text);
+                            trackChunk(text);
                             chunkCount++;
                         }
                     } catch (_) { /* skip malformed chunks */ }
@@ -1451,16 +1547,20 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                         try {
                             const data = JSON.parse(dataStr);
                             const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-                            if (text) { onChunk(text); chunkCount++; }
+                            if (text) { trackChunk(text); chunkCount++; }
                         } catch (_) {}
                     }
                 }
             }
 
+            await finishLedger(true, ledgerOutput);
             return; // ✅ Success
 
         } catch (err: any) {
-            if (err.name === 'AbortError' || signal?.aborted) throw err; // user cancelled
+            if (err.name === 'AbortError' || signal?.aborted) {
+                await finishLedger(false, ledgerOutput, 'aborted by the user');
+                throw err; // user cancelled
+            }
             lastError = err;
             console.warn(`[Draft Stream] ${modelToTest} failed:`, err.message);
         }
@@ -1509,7 +1609,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                                 try {
                                     const data = JSON.parse(dataStr);
                                     const chunkText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-                                    if (chunkText) onChunk(chunkText);
+                                    if (chunkText) trackChunk(chunkText);
                                 } catch (e) {}
                             }
                         }
@@ -1528,20 +1628,25 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                         try {
                             const data = JSON.parse(dataStr);
                             const chunkText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-                            if (chunkText) onChunk(chunkText);
+                            if (chunkText) trackChunk(chunkText);
                         } catch (e) {}
                     }
                 }
             }
+            await finishLedger(true, ledgerOutput);
             return; // Success
         } catch (error: any) {
             lastError = error;
             // R32: key-invalid fails every model — fail fast with the clear error.
-            if (String(error?.message || '').includes('API key not valid')) throw error;
+            if (String(error?.message || '').includes('API key not valid')) {
+                await finishLedger(false, ledgerOutput, error?.message || 'invalid API key');
+                throw error;
+            }
             console.warn(`[Drafting Proxy] Model ${modelToTest} failed via Convex:`, error.message);
         }
     }
 
+    await finishLedger(false, ledgerOutput, (lastError as any)?.message || 'all drafting models failed');
     throw lastError || new Error("Drafting failed to initialize via proxy.");
 };
 

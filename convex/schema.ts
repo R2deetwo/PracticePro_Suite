@@ -1717,6 +1717,11 @@ export default defineSchema({
     // Links the user turn and its assistant response rows; retries reuse the
     // same turnId so a retry can never append a duplicate question.
     turnId: v.optional(v.string()),
+    // Skill-driven architecture (Phase 3): turn-level provenance — which
+    // skills (keys + versions) were active for this turn, e.g.
+    // { skills: [{ skillKey, version }] }. Additive; rows from before this
+    // field have metadata === undefined (readers treat as "no skills recorded").
+    metadata: v.optional(v.any()),
   }).index("by_conversation", ["conversationId"]).index("by_firm", ["firmId"]),
 
   analytics_events: defineTable({
@@ -5005,6 +5010,10 @@ export default defineSchema({
     stages: v.optional(v.array(v.any())),     // [{ stage, status, startedAt, finishedAt, detail }]
     output: v.optional(v.any()),
     knowledgeItemIds: v.optional(v.array(v.id("knowledgeItems"))),
+    // Skill-driven architecture (Phase 3): which skill keys + versions were
+    // ACTIVE for this run — [{ skillKey, version }] from matchSkills. Additive;
+    // chat turns record the same on the aloaMessages row's metadata.
+    skillVersions: v.optional(v.any()),
     evaluationId: v.optional(v.id("agentEvaluations")),
     errorMessage: v.optional(v.string()),
     matterId: v.optional(v.id("matters")),

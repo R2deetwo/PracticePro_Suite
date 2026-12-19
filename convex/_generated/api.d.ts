@@ -131,6 +131,7 @@ import type * as sentryWebhook from "../sentryWebhook.js";
 import type * as serviceChargePlans from "../serviceChargePlans.js";
 import type * as sessions from "../sessions.js";
 import type * as sha256 from "../sha256.js";
+import type * as skillDirectory from "../skillDirectory.js";
 import type * as taxCompliance from "../taxCompliance.js";
 import type * as taxComplianceEngine from "../taxComplianceEngine.js";
 import type * as tenancyLifecycle from "../tenancyLifecycle.js";
@@ -285,6 +286,7 @@ declare const fullApi: ApiFromModules<{
   sentryWebhook: typeof sentryWebhook;
   sessions: typeof sessions;
   sha256: typeof sha256;
+  skillDirectory: typeof skillDirectory;
   taxCompliance: typeof taxCompliance;
   taxComplianceEngine: typeof taxComplianceEngine;
   tenancyLifecycle: typeof tenancyLifecycle;

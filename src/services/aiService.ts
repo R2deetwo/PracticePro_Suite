@@ -25,7 +25,7 @@ export const streamMessage = async (
 
 export const streamDraft = async (
     history: { role: string, content: string }[],
-    context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; },
+    context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; executionLedger?: import('./geminiService').ExecutionLedger | null; },
     onChunk: (text: string) => void,
     signal?: AbortSignal
 ) => {

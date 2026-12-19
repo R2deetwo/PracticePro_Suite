@@ -35,7 +35,12 @@ describe('Phase A — the knowledge injection is live in EVERY payload path', ()
   it('the built instruction includes the knowledge block and the chat still supplies it', () => {
     const svc = read('src/services/geminiService.ts');
     expect(svc).toContain('context.knowledgeContext');
-    expect(svc).toContain('`${systemInstructionBase}\\n\\n${context.knowledgeContext}`');
+    // SKILL-DRIVEN ARCHITECTURE (Phase 3): the knowledge block now rides
+    // OUTSIDE the instruction envelope; the per-turn skill references take
+    // precedence over the static block, which remains the fallback (the
+    // Phase A guarantee — knowledge in every payload — is preserved).
+    expect(svc).toContain('const knowledgeBlock = context.skillContext?.references ?? context.knowledgeContext ?? null;');
+    expect(svc).toContain('`${envelopedInstruction}\\n\\n${knowledgeBlock}`');
     const chat = read('src/components/aloa/AloaChat.tsx');
     expect(chat).toContain('api.knowledgeSystem.getAgentKnowledge');
     expect(chat).toContain('knowledgeContext,');
