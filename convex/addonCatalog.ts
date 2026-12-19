@@ -82,6 +82,29 @@ export const ADDON_CATALOG: AddonDef[] = [
     icon: '🔌',
     popular: true,
   },
+
+  // ─── SENTRY ACCESS (2026-12-20) ─────────────────────────────────────
+  // The self-serve paid path for the visitor/gate-management add-on. The
+  // 3-layer entitlement gate (visitorManagement.assertVmsEntitlementCore)
+  // requires this add-on on every plan — Komplete and Enterprise included
+  // (owner rule 2026-11-22) — so 'legal'/'vega' are excluded and every
+  // property-capable product can purchase. Activation flips BOTH the
+  // catalog row (insertPaidAddonActivation) and the firm's inline
+  // `subscriptionAddons.vms` blob the gate reads, and grants the
+  // `vmsEnabled` capability — no founder round-trip. 30-day period, then
+  // the gate's period-expiry arm (7-day grace) lapses it.
+  {
+    id: 'vms',
+    name: 'Sentry Access — Visitor & Gate Management',
+    description: 'Visitor passes with WhatsApp delivery, gatehouse verification, the /sentry CSO portal with rotating shift credentials, gate logs, reports and CSV estate onboarding. Billed per workspace monthly.',
+    category: 'integration',
+    billingInterval: 'monthly',
+    amount: 7500,
+    unitLabel: 'per month',
+    applicableProducts: ['property', 'atrium', 'unified', 'komplete'],
+    icon: '🛡️',
+    popular: true,
+  },
 ];
 
 /** Server-side lookup used by the paid activation path. */

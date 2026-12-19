@@ -537,18 +537,24 @@ describe('roundSentry §5/§7.10 — denied entries & audit history (acceptance 
   it('the security report counts denied entries, rejected pass attempts and vms throttles (7-day window)', async () => {
     const tables = baseTables();
     tables.securityEvents = [
-      { _id: 'se_1', eventType: 'sentry_denied_entry', details: JSON.stringify({ propertyId: 'prop_1', reason: 'No pass', visitorName: 'X' }), timestamp: NOW - 3600 },
-      { _id: 'se_2', eventType: 'sentry_pass_attempt_rejected', details: JSON.stringify({ propertyId: 'prop_1', stage: 'checkin_expired_pass' }), timestamp: NOW - 2 * 3600 },
-      { _id: 'se_3', eventType: 'rate_limit_exceeded', details: 'Key: vms-verify:prop_1, Count: 31, Limit: 30', timestamp: NOW - 3 * 3600 },
+      // SENTRY ACCESS (2026-12-20, H-3): gate-surface events are firm-stamped
+      // at write time; the report filters swept rows by the caller's firm, so
+      // the fixture mirrors the stamped shape the writes now produce.
+      { _id: 'se_1', firmId: 'firm-1', eventType: 'sentry_denied_entry', details: JSON.stringify({ propertyId: 'prop_1', reason: 'No pass', visitorName: 'X' }), timestamp: NOW - 3600 },
+      { _id: 'se_2', firmId: 'firm-1', eventType: 'sentry_pass_attempt_rejected', details: JSON.stringify({ propertyId: 'prop_1', stage: 'checkin_expired_pass' }), timestamp: NOW - 2 * 3600 },
+      { _id: 'se_3', firmId: 'firm-1', eventType: 'rate_limit_exceeded', details: 'Key: vms-verify:prop_1, Count: 31, Limit: 30', timestamp: NOW - 3 * 3600 },
       { _id: 'se_4', eventType: 'rate_limit_exceeded', details: 'Key: login:ip:1.2.3.4, Count: 9', timestamp: NOW - 3600 }, // not Sentry — excluded
       { _id: 'se_5', eventType: 'sentry_denied_entry', details: JSON.stringify({ propertyId: 'prop_1', reason: 'Old one' }), timestamp: NOW - 9 * DAY }, // outside window
+      // H-3 isolation: ANOTHER firm's denied entry must never surface here.
+      { _id: 'se_6', firmId: 'firm-other', eventType: 'sentry_denied_entry', details: JSON.stringify({ propertyId: 'prop_other', reason: 'Not ours', tokenCode: '999999' }), timestamp: NOW - 4 * 3600 },
     ];
     const { ctx } = makeCtx(tables);
     const out = await h(getSentrySecurityReport)(ctx, { from: NOW - 7 * DAY, to: NOW + 1000, userEmail: 'admin@atrium.ng', sessionToken: SESSION_PLAIN_ADMIN });
     expect(out.counts.denied).toBe(1);
     expect(out.counts.rejectedPassAttempts).toBe(1);
     expect(out.counts.throttled).toBe(1);
-    expect(out.events.length).toBe(3); // excludes the login throttle + the 9-day-old denial
+    expect(out.events.length).toBe(3); // excludes the login throttle + the 9-day-old denial + the other firm's denial
+    expect(out.events.some((e: any) => e.detail?.tokenCode === '999999')).toBe(false);
   });
 });
 

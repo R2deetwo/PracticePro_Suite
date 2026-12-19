@@ -1,7 +1,8 @@
 import React from 'react';
 
 /**
- * SENTRY landing sections — /visitormanagement (audit remediation 2026-12-18).
+ * SENTRY ACCESS landing sections — /visitormanagement (audit remediation
+ * 2026-12-18; honesty round 2026-12-20).
  *
  * The third public PracticePro product (owner decisions D-S1/D-S3), built
  * ENTIRELY from verified, shipped behaviour — every claim below names
@@ -9,12 +10,17 @@ import React from 'react';
  *
  *   - visitor pre-authorisation and expected-visitor search
  *     (convex/visitorManagement.ts — searchExpectedVisitors)
- *   - 6-digit access codes + QR passes (generateVisitorToken, qrPayload)
- *   - gatehouse verification via PIN or QR scan (/gatehouse terminal,
+ *   - 6-digit access codes + 12-character pass IDs (generateVisitorToken;
+ *     NO QR passes exist — the third-party QR renderer was removed for
+ *     privacy in the Unified Pass round, so the copy below claims none)
+ *   - gatehouse verification via typed PIN / pass ID (/gatehouse terminal,
  *     GatekeeperInterface)
  *   - entry/exit records with timestamps (checkInVisitor / checkOutVisitor)
  *   - audit history (every run writes audit_logs)
- *   - offline-first verification with the 100-visitor cache (audit-verified)
+ *   - offline LOOKUP fallback with the 100-visitor cache — read-only, gate
+ *     terminal only; NOTHING "syncs back" and check-in/out stamps need a
+ *     connection. The copy below says exactly that (the previous
+ *     "every action syncs back" claim was false and is retired).
  *   - denied-entry records (recordDeniedEntry)
  *   - staff passes and attendance (issueStaffPass / getStaffAttendance)
  *   - resident arrival notifications (sendResidentArrivalWhatsApp)
@@ -57,13 +63,13 @@ export const SentryHowItWorks: React.FC = () => (
                     },
                     {
                         n: '02',
-                        title: 'Codes and QR passes',
-                        body: 'Every approved visit gets a 6-digit access code and a QR pass the visitor can show at the gate — no printing, no phone calls ahead.',
+                        title: 'Codes and pass IDs',
+                        body: 'Every approved visit gets a 6-digit access code — and a 12-character pass ID that works at the gate too — delivered straight to the visitor, usually over WhatsApp. No printing, no phone calls ahead.',
                     },
                     {
                         n: '03',
                         title: 'Gatehouse verification',
-                        body: 'The gatekeeper verifies the pass at the security terminal — by PIN entry or QR scan — on the tablets and PCs the estate already runs.',
+                        body: 'The gatekeeper types the code (or pass ID) into the security terminal on the tablets and PCs the estate already runs — a six-digit check takes seconds.',
                     },
                     {
                         n: '04',
@@ -93,10 +99,12 @@ export const SentryRealGates: React.FC = () => (
                         Built for gates where the internet drops.
                     </h2>
                     <p className="text-base md:text-lg leading-[1.7] text-slate-600 mb-8">
-                        Nigerian gates run on Nigerian connectivity. Sentry keeps working when
-                        the estate&rsquo;s link does not: verification continues offline, and
-                        every action syncs back when the connection returns — it never fails
-                        silently.
+                        Nigerian gates run on Nigerian connectivity. When the estate&rsquo;s
+                        link drops, the gate terminal can still verify visitors it has seen
+                        recently — from its offline cache — and it tells you plainly when
+                        it is offline. Anything not in the cache fails safely until the
+                        connection returns; a check-in or exit stamp always needs the
+                        connection, so the record never splits in two.
                     </p>
                     <div className="grid grid-cols-2 gap-6">
                         <div>
@@ -104,8 +112,8 @@ export const SentryRealGates: React.FC = () => (
                             <p className="text-sm text-slate-600 mt-1">visitors cached offline at the terminal</p>
                         </div>
                         <div>
-                            <p className="font-mono nums-tabular text-3xl font-bold text-slate-900">PIN + QR</p>
-                            <p className="text-sm text-slate-600 mt-1">two verification paths at the gate</p>
+                            <p className="font-mono nums-tabular text-3xl font-bold text-slate-900">PIN or ID</p>
+                            <p className="text-sm text-slate-600 mt-1">two typed verification paths at the gate</p>
                         </div>
                     </div>
                 </div>
@@ -224,9 +232,9 @@ export const SentryPaths: React.FC<{ onEnquire: () => void }> = ({ onEnquire }) 
                         enquiry is the fastest path.
                     </p>
                     <ul className="space-y-2.5 text-sm text-slate-600 mb-8">
-                        <li>Visitor pre-authorisation, codes and QR passes</li>
+                        <li>Visitor pre-authorisation, 6-digit codes and pass IDs</li>
                         <li>Gatehouse verification and the full gate log</li>
-                        <li>Offline-first verification at the terminal</li>
+                        <li>Offline lookup cache at the terminal (fails safe when offline)</li>
                         <li>The SentryPass portal for your security team</li>
                     </ul>
                     <button
@@ -268,7 +276,7 @@ export const SentryPaths: React.FC<{ onEnquire: () => void }> = ({ onEnquire }) 
 const SENTRY_FAQS = [
     {
         q: 'What is Sentry?',
-        a: 'Sentry is PracticePro\u2019s visitor management and access control product. Visitors are pre-authorised, receive 6-digit access codes and QR passes, and the gatehouse verifies each visit at a secure web terminal — with entry and exit records and a full audit history behind every pass.',
+        a: 'Sentry (marketed as Sentry Access) is PracticePro\u2019s visitor management and access control product. Visitors are pre-authorised, receive a 6-digit access code (plus a 12-character pass ID), and the gatehouse verifies each visit at a secure web terminal — with entry and exit records and a full audit history behind every pass.',
     },
     {
         q: 'Can I buy Sentry without Atrium?',
@@ -276,15 +284,15 @@ const SENTRY_FAQS = [
     },
     {
         q: 'I already run Atrium. How do I add Sentry?',
-        a: 'Sentry is available as an Atrium add-on: \u20A67,500/month after a 30-day free trial, available to every Atrium plan. Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote). You can start the trial from inside your Atrium workspace.',
+        a: 'Sentry is available as an Atrium add-on: \u20A67,500/month after a 30-day free trial, available to every Atrium plan. You can start the trial from inside your Atrium workspace.',
     },
     {
         q: 'What happens when the estate\u2019s internet drops?',
-        a: 'Verification keeps working. The gate terminal caches recent passes offline — 100 visitors — so the gate keeps moving, and every action taken offline syncs back when the connection returns. The app tells you plainly when it is offline; it never fails silently.',
+        a: 'The gate terminal caches recent passes offline — 100 visitors — so the gatekeeper can still verify a visitor the terminal has seen recently. Anything not in the cache fails safely until the connection returns, and check-in/exit stamps always need the connection — the app tells you plainly when it is offline.',
     },
     {
         q: 'How do visitors actually get in?',
-        a: 'A pre-authorised visitor receives a 6-digit code and a QR pass. At the gate, the gatekeeper verifies it — typed as a PIN or scanned as a QR — on the terminal. Check-in and check-out are recorded with timestamps, and the resident is notified on arrival.',
+        a: 'A pre-authorised visitor receives a 6-digit code (or the 12-character pass ID). At the gate, the gatekeeper types it into the terminal. Check-in and check-out are recorded with timestamps, and the resident is notified on arrival.',
     },
     {
         q: 'Who uses the SentryPass portal?',

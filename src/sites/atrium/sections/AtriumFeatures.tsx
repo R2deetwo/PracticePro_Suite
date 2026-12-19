@@ -79,7 +79,7 @@ const ATRIUM_OUTCOME_BANDS: OutcomeBand[] = [
         intro: 'The gate, on the record — as a standalone product or as part of your Atrium estate.',
         Icon: ShieldCheckIcon,
         items: [
-            { title: 'Sentry — Visitor Management', desc: 'Visitor pre-authorisation, 6-digit access codes and QR passes, gatehouse verification, and a full audit trail with check-in/check-out timestamps — offline-first, for gates where the internet drops. Sentry is available standalone — estates can run it without Atrium — and Atrium subscribers add it as an add-on: ₦7,500/month after a 30-day trial, activation after a brief setup review, up to 50 units.' },
+            { title: 'Sentry — Visitor Management', desc: 'Visitor pre-authorisation, 6-digit access codes, gatehouse verification, and a full audit trail with check-in/check-out timestamps — with an offline lookup cache for gates where the internet drops. Sentry is available standalone — estates can run it without Atrium — and Atrium subscribers add it as an add-on: ₦7,500/month after a 30-day trial, activation after a brief setup review, up to 50 units.' },
         ],
     },
 ];

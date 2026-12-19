@@ -410,3 +410,104 @@ the promote is a no-op for existing rows.
   (practice-pro-vega.prototypechigo.workers.dev) still serves build-1019's version.json — it
   has been stale across several successful promotes. Flagged for its own remediation round;
   Vercel + Convex remain the verified production targets.
+
+## 2026-12-20 — Sentry Access product independence: audit matrix + security isolation + standalone self-serve (owner go — "get Sentry Access working as an independent product right away")
+
+Owner authorization landed with a standing gate ("audit first, no new tables before approval") and
+then the go-ahead in the same session. The audit matrix was produced first (code = source of
+truth), published, and implementation ran in the same round with cross-tenant security FIRST.
+
+### Audit (commit in this round, docs/audits/2026-12-20-sentry-access-independence-audit.md)
+
+- Full Sentry-domain audit via three deep passes (frontend surface, Convex backend,
+  security/commercial/integration). Matrix in five categories: already-working (pass lifecycle,
+  /sentry portal 3-door auth + rotation, station lock-flip, CSV roster, HMAC sync core,
+  3-layer entitlement, retention crons, test floor), incomplete (no Sentry-owned estate
+  creation; no self-serve billing — vms absent from ADDON_CATALOG; no subscription period;
+  single-use-only passes; false marketing claims), needs security-reliability fixes (8 holes
+  + SSRF + signing gap), not implemented (offline sync-back, QR, Sentry PWA manifest, erasure
+  endpoint — all disclosed, none claimed), N/A (red lines: no rent/service-charge/maintenance).
+- Naming: the standalone product is **Sentry Access**; one engine, two modes (standalone flag /
+  Atrium add-on). `convex/sentry.ts` is Atrium estate FINANCE (legacy name collision) — untouched.
+
+### Phase 1 — cross-tenant security (H-1..H-8, S-1, S-2) — shipped FIRST, per the standing instruction
+
+- **H-1** generateVisitorToken: property ↔ firm binding + no-firm callers rejected + unit
+  binding when the resident has tenancies at the estate (a firm-1 resident could previously
+  mint passes that verified at firm-2's gate).
+- **H-2** syncExternalUnitStatus admin door: property ↔ firm binding (any staff session could
+  previously flip another firm's tenancy accessStatus).
+- **H-3** gate-surface security events (check-in rejections, denied entries, verify-invalids)
+  now stamp the estate's firmId; getSentrySecurityReport filters swept rows by the caller's
+  firm — other estates' attempted codes no longer leak into any firm's report.
+- **H-4** /sentry/sync webhook: per-estate inbound secrets (`sentry_estate_settings.
+  inboundSyncSecret`, 256-bit, generated/rotated/revealed/revoked via admin mutations, each
+  audited WITHOUT the secret material); `X-Sentry-Estate` + `X-Sentry-Sync-Timestamp`
+  (±5-min replay window) required on the estate path; body/header estate mismatch → 403;
+  optional `eventId` dedupe ledger (`sentry_sync_events`, new additive table);
+  30/min per-estate rate limit. The global env secret remains ONLY as a documented legacy
+  fallback (flagged in the audit row actor). No single secret is a multi-tenant boundary any more.
+- **H-5** roster import contact matching is firm-scoped (same phone under another firm no
+  longer links resident PII across customers).
+- **H-6** sendShiftCredentialsToEmail admin branch: estate ↔ firm binding (any staff session
+  could previously exfiltrate any estate's shift credentials + quick-login link to an
+  arbitrary email).
+- **H-7** CSO security alerts require a propertyId match — unattributed platform-wide events
+  no longer reach every CSO's view.
+- **H-8** isFounderFirm: the user-controlled `firm.name.includes('practicepro')` entitlement
+  bypass is dead (email/id anchors only).
+- **S-1** outbound webhook SSRF guard (`sentrySyncSecurity.ts`, pure): localhost/private/
+  link-local/CGNAT/metadata hosts + embedded-credentials URLs refused at SAVE (saveSentry-
+  EstateSettings) and re-checked at DISPATCH (defense in depth; refusal audit-logged).
+- **S-2** outbound gate events sign with the estate's own `outboundWebhookSecret` when set,
+  else the legacy global, else unsigned-but-FLAGGED in the audit row (never silently trusted).
+- New `properties.name` field (additive): the estate display name finally exists — readers
+  have read `property.name` all along while the schema never had it.
+- Tests: tests/unit/sentryAccessSecurity.test.ts (25 tests incl. a real signed-webhook run
+  with replay/dedupe/rate-limit/legacy paths) + the roundSentry report fixture updated to the
+  stamped shape (the deliberate contract change).
+
+### Phase 2 — standalone self-serve + estate journey
+
+- **Self-serve billing**: `vms` added to ADDON_CATALOG (Sentry Access — Visitor & Gate
+  Management, ₦7,500/mo, applicable to property/unified/atrium/komplete, NEVER legal/vega).
+  insertPaidAddonActivation (client + webhook paths) now lands BOTH the catalog row and the
+  firm's inline `subscriptionAddons.vms` blob with `periodEndsAt` (+30d) AND grants
+  `vmsEnabled` — no founder round-trip. startVmsAddonTrial grants the capability too.
+  The entitlement gate gains the period-expiry arm (7-day grace → auto-expire;
+  founder-managed rows without periodEndsAt unchanged). No new billing code paths beyond
+  wiring into the existing Paystack-verified machinery.
+- **createSentryEstate** (sentryOnboarding): the Sentry-owned estate entry point — one call
+  creates the estate row (name/address/status; NO rent/lease/service-charge fields) + the
+  sentry_estate_settings row (CSO portal/rotation/gate-log ready) + audit; same-name
+  double-submit returns the SAME estate; firm-bound + entitlement-gated. The full journey
+  (create → settings → CSV roster → passes live) is tested with zero Atrium flows.
+- **UI**: SentryCsoPanel gained (a) the first-estate creator card (shown when the workspace
+  has no estates), (b) the external-integration card (generate/rotate/reveal/revoke the
+  estate sync secret, shown once, audited), (c) the outbound webhook URL field wired into
+  the save (server-side SSRF guard). VisitorPortal gained the multi-entry pass toggle
+  (ToggleSwitch primitive; ratchet held).
+
+### Phase 3 — reusable passes + honest copy
+
+- `visitor_tokens.reusable` (additive): multi-entry passes return to 'active' at check-out
+  and re-verify until expiry (stale exit stamp cleared on re-entry); single-use semantics
+  byte-identical. UI toggle + tests pin both lifecycles.
+- Copy honesty round: QR claims scrubbed everywhere (the feature was removed in the Unified
+  Pass round — landing/SEO/Atrium bands/FAQ now claim only code + pass ID); the FALSE
+  "every action syncs back offline" claim replaced with the real behaviour (100-pass read
+  cache, fails safe, stamps need a connection); VMS_GATEHOUSE_SOPS stale facts fixed
+  (30-day trial, ₦7,500 self-serve, crypto-secure codes, retention purge, offline reality);
+  test-pinned disclosures (brief setup review / up to 50 units / ₦7,500 / 30-day trial) all
+  preserved. docs/SENTRY_ACCESS.md documents standalone vs add-on, the journey, the
+  integration contract (headers/HMAC/timestamp/eventId/rate limits) and the honesty ledger.
+- .env.example: SENTRY_SYNC_WEBHOOK_SECRET documented as the legacy fallback only.
+
+### Verification (all green)
+
+- `npx tsc -p convex --noEmit` 0 · `tsc --noEmit` (root) 0 · eslint 0 errors, UI-primitives
+  ratchet held at 2121 · `npm run build` success (32.9s) · identity audit PASSED ·
+  vitest 6,821 passed / 0 failed (+37 new tests in 2 files; roundSentry fixture updated for
+  the H-3 contract). Pre-existing failures: NONE.
+- Deferred (documented, not claimed): offline check-in/out sync-back queue, QR passes,
+  Sentry-brand PWA manifest, automated monthly re-charge, NDPA per-subject erasure endpoint.

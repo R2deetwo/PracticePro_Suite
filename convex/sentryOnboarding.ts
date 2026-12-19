@@ -26,6 +26,9 @@ import { mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { normaliseNgPhone } from "./ngPhone";
+// Sentry Access (2026-12-20): standalone estates are entitlement-gated the
+// same as every other Sentry surface.
+import { assertVmsEntitlement } from "./visitorManagement";
 
 // ─── Pure CSV parsing (unit-tested) ────────────────────────────────────────
 
@@ -167,10 +170,19 @@ async function importRows(
 
   for (const row of rows) {
     // 1. Find-or-create the resident CONTACT by phone (never duplicates).
-    let contact: any = await ctx.db
+    //    H-5 FIX (Sentry Access, 2026-12-20): the phone match is scoped to
+    //    THIS firm — previously the by_phone lookup matched ANY firm's
+    //    contact, silently linking another customer's resident row into
+    //    this estate's tenancy (cross-tenant PII). A same-phone contact
+    //    under a different firm no longer matches; this firm gets its own
+    //    contact row (roster re-import stays idempotent per firm).
+    const phoneMatches: any[] = await ctx.db
       .query("contacts")
       .withIndex("by_phone", (q: any) => q.eq("phone", row.phone))
-      .first();
+      .collect();
+    let contact: any = phoneMatches.find(
+      (c) => String(c.firmId ?? "") === String(firmId),
+    ) ?? null;
     if (!contact) {
       const contactId = await ctx.db.insert("contacts", {
         firmId,
@@ -355,5 +367,105 @@ export const quickAddResident = mutation({
       });
     } catch { /* best-effort audit */ }
     return { success: counts.errors.length === 0, ...counts };
+  },
+});
+
+// ─── SENTRY ACCESS (2026-12-20): the standalone estate journey ────────────
+// Before this mutation, an estate could ONLY come into existence through
+// the Atrium property pipeline (myFunctions.createItem) — a standalone
+// Sentry customer had no way to create their first estate without walking
+// an Atrium flow. createSentryEstate is the Sentry-owned entry point: a
+// firm with the Sentry entitlement can stand up an estate in one call.
+//
+// WHAT IT WRITES (the minimum — nothing else):
+//   • one `properties` row (the shared estate table — NO duplicated
+//     schema): name, optional address, status 'active', category 'Estate'.
+//     NO rent, NO service charge, NO ownership/lease fields.
+//   • one `sentry_estate_settings` row (estateName + slug) so the CSO
+//     portal, rotation sweep and gate logs work immediately.
+// Units/residents follow via importEstateRoster / quickAddResident.
+export const createSentryEstate = mutation({
+  args: {
+    firmId: v.string(),
+    estateName: v.string(),
+    address: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ propertyId: string; estateName: string }> => {
+    const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (user.firmId && user.firmId !== args.firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
+    // Every other Sentry surface requires the entitlement — so does the
+    // one that creates estates (a firm without Sentry cannot mint estates).
+    await assertVmsEntitlement(ctx, args.firmId);
+
+    const estateName = args.estateName.trim().slice(0, 100);
+    if (estateName.length < 2) {
+      throw new Error("Give the estate a name (at least 2 characters).");
+    }
+    const address = args.address?.trim().slice(0, 300) || undefined;
+    const slug =
+      estateName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "estate";
+
+    // One settings row per estate is the engine's invariant (unique by
+    // propertyId) — guard against double-submit creating two estates for
+    // the same firm + name (best-effort: names are not globally unique,
+    // but an exact firm+name pair is a double-click, not a portfolio).
+    const existingRows: any[] = await ctx.db
+      .query("sentry_estate_settings")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+      .collect();
+    const duplicate = existingRows.find(
+      (r) => String(r.estateName ?? "").toLowerCase() === estateName.toLowerCase(),
+    );
+    if (duplicate) {
+      return { propertyId: String(duplicate.propertyId), estateName };
+    }
+
+    const now = Date.now();
+    const propertyId = await ctx.db.insert("properties", {
+      firmId: args.firmId,
+      name: estateName,
+      address,
+      // Estate display copy rides `description` too (the long-standing
+      // convention where estate names lived before the name field existed).
+      description: estateName,
+      category: "Estate",
+      propertyType: "gated_estate",
+      status: "active",
+      // The Sentry estate envelope: no rentalDetails, no units array, no
+      // owner/landlord/tenant links, no money fields.
+      rentalDetails: undefined,
+      numberOfUnits: null,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+    } as any);
+
+    await ctx.db.insert("sentry_estate_settings", {
+      firmId: args.firmId,
+      propertyId,
+      estateName,
+      estateSlug: slug,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "create",
+        resource: "sentry_estate_create",
+        resourceId: propertyId,
+        metadata: { propertyId, estateName, address: address ?? null },
+        timestamp: now,
+      });
+    } catch { /* best-effort audit */ }
+
+    return { propertyId, estateName };
   },
 });

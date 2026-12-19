@@ -1514,6 +1514,12 @@ export default defineSchema({
     tenantId: nullableString,
     currentTenantId: nullableString,
     matterId: nullableString,
+    // SENTRY ACCESS (2026-12-20): the estate display name. The schema never
+    // had a `name` field, yet Sentry readers have always read
+    // `property.name` — display names silently fell back to the address.
+    // Additive + optional: existing rows are untouched; Sentry estates
+    // created via createSentryEstate set it.
+    name: nullableString,
     address: nullableString,
     category: nullableString,
     ownershipType: nullableString,
@@ -3425,6 +3431,11 @@ export default defineSchema({
     // Visitor details
     visitorName: v.string(),
     visitorPhone: v.string(),         // required for portal-API delivery
+    // SENTRY ACCESS (2026-12-20): multi-entry passes. When true the pass
+    // returns to 'active' at check-out and can be verified again until it
+    // expires (guest coming and going through the day). Absent/false keeps
+    // the strict single-cycle semantics (verify → in → out → used).
+    reusable: v.optional(v.boolean()),
     // ROUND SENTRY 1: expected arrival time ("HH:MM", optional) + optional
     // short gate note from the resident. Both are display-only — they never
     // extend the validity window (expiry semantics unchanged, per the
@@ -3654,10 +3665,20 @@ export default defineSchema({
     // Outbound gate-event webhook (check-in / check-out): when set, every
     // check-in/out POSTs the event payload (with externalUnitId /
     // externalResidentId when the tenancy carries them) to this URL,
-    // signed X-Sentry-Sync-Signature-256 (HMAC-SHA256 of the raw body with
-    // SENTRY_SYNC_WEBHOOK_SECRET). Best-effort delivery — never blocks the
-    // gate transaction.
+    // signed X-Sentry-Sync-Signature-256. Best-effort delivery — never
+    // blocks the gate transaction.
     outboundWebhookUrl: v.optional(v.string()),
+    // ── PER-ESTATE INTEGRATION SECRETS (Sentry Access, 2026-12-20) ──────
+    // H-4 fix: ONE global env secret was the only boundary between
+    // customers on the /sentry/sync webhook. Each estate now carries its
+    // OWN 256-bit inbound secret (admin-generated via
+    // rotateSentrySyncSecret, shown once, rotatable, revocable by
+    // clearing). The global SENTRY_SYNC_WEBHOOK_SECRET stays ONLY as the
+    // legacy fallback for pre-existing integrations. outboundWebhookSecret
+    // signs THIS estate's outbound events when set (else the global secret
+    // if set; unsigned + flagged only when neither exists).
+    inboundSyncSecret: v.optional(v.string()),   // 64-hex; plaintext by necessity (HMAC signing key)
+    outboundWebhookSecret: v.optional(v.string()),
     // ── GATE LOG RETENTION (2026-12-15, PM/FM cadence brief) ────────────
     // CSO/gatehouse security-log retention window in days. Absent = 90
     // (the default; NDPA 2023 storage-limitation posture). The daily cron
@@ -3835,6 +3856,22 @@ export default defineSchema({
     .index("by_token",    ["tokenHash"])
     .index("by_property", ["propertyId"])
     .index("by_shift",    ["shiftId"]),
+
+  // ─── SENTRY SYNC EVENT DEDUPE (Sentry Access, 2026-12-20) ────────────
+  // Idempotency ledger for the /sentry/sync webhook: when the external
+  // PMS sends an eventId, the first application is recorded here and any
+  // replay of the same (estateId, eventId) is answered {duplicate:true}
+  // WITHOUT re-applying. Rows are audit-state, not visitor data.
+  sentry_sync_events: defineTable({
+    estateId: v.string(),
+    eventId: v.string(),
+    accessStatus: v.string(),          // 'active' | 'suspended'
+    tenancies: v.number(),             // rows patched by the first application
+    contacts: v.number(),
+    source: v.optional(v.string()),    // 'webhook' (always, today)
+    receivedAt: v.number(),
+  })
+    .index("by_estate_event", ["estateId", "eventId"]),
 
   // ─── TRUST ACCOUNT TRANSACTIONS ────────────────────────────────────────
   // Trust accounting for legal firms that have it enabled. Tracks client

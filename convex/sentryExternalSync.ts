@@ -30,12 +30,17 @@
  * auth/crypto/slug helpers + sentryPortalCore — never Atrium financial or
  * legal modules. Pinned by tests/unit/sentryPortal.test.ts.
  */
-import { internalAction, internalMutation, mutation } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { requireFirmUser } from "./authHelpers";
 import { checkRateLimit } from "./securityHelpers";
 import { getSentryEstateSettingsRow } from "./sentryPortalCore";
+import {
+  assertSafeOutboundWebhookUrl,
+  isFreshSyncTimestamp,
+  looksLikeSyncSecret,
+} from "./sentrySyncSecurity";
 
 // ─── Pure: the outbound gate-event payload builder (unit-tested) ───────────
 
@@ -200,7 +205,13 @@ export const syncExternalUnitStatusInternal = internalMutation({
   },
 });
 
-/** Admin door (firm session) — CSV import / manual sync. */
+/**
+ * Admin door (firm session) — CSV import / manual sync.
+ * H-2 FIX (Sentry Access, 2026-12-20): the door previously verified only
+ * the caller's firm — a staff user could pass ANOTHER firm's propertyId
+ * and flip its tenancies' accessStatus. The estate must belong to the
+ * caller's firm (the exact check roster import already performs).
+ */
 export const syncExternalUnitStatus = mutation({
   args: {
     firmId: v.string(),
@@ -220,6 +231,12 @@ export const syncExternalUnitStatus = mutation({
     const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     if (user.firmId && user.firmId !== args.firmId) {
       throw new Error("Not authorized: firm mismatch.");
+    }
+    // H-2: the estate MUST belong to the caller's firm before any tenancy
+    // match runs (previously only the firmId argument was checked).
+    const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+    if (!property || String(property.firmId) !== String(args.firmId)) {
+      throw new Error("Estate not found in this firm — pick one of your estates.");
     }
     const allowed = await checkRateLimit(ctx, `sentry-sync:${args.firmId}`, 120, 60_000);
     if (!allowed) throw new Error("Too many sync calls — wait a moment.");
@@ -243,8 +260,13 @@ export const syncExternalUnitStatus = mutation({
  * Scheduled by visitorManagement on every check-in/check-out. Delivery is
  * best-effort: a failure logs to the audit trail and never surfaces at the
  * gate. The payload is signed X-Sentry-Sync-Signature-256 (HMAC-SHA256 of
- * the RAW body with SENTRY_SYNC_WEBHOOK_SECRET) when that secret is set —
- * unsigned-but-delivered when not (the estate opted into a plain webhook).
+ * the RAW body):
+ *   1. with the ESTATE's own outboundWebhookSecret when set (S-2, per-estate
+ *      credential), else
+ *   2. with the global SENTRY_SYNC_WEBHOOK_SECRET when set, else
+ *   3. delivered unsigned and FLAGGED in the audit row (receiver can only
+ *      trust it if it secured the endpoint itself).
+ * S-1: the URL re-passes the SSRF guard here (defense in depth).
  */
 export const dispatchGateEventWebhook = internalAction({
   args: {
@@ -253,20 +275,39 @@ export const dispatchGateEventWebhook = internalAction({
   },
   handler: async (ctx, args) => {
     let url: string | null = null;
+    let estateSecret: string | null = null;
+    let firmId = "";
     try {
       const settings: any = await getSentryEstateSettingsRow(ctx, args.propertyId);
       url = settings?.outboundWebhookUrl || null;
+      estateSecret = looksLikeSyncSecret(settings?.outboundWebhookSecret) ? settings.outboundWebhookSecret : null;
+      firmId = String(settings?.firmId ?? "");
     } catch {
       return; // settings unreadable — nothing to send
     }
     if (!url || !/^https?:\/\//i.test(url)) return;
+    // S-1 at dispatch time: refuse private/local/metadata targets (the
+    // save-time guard may have been bypassed by a hand-written row).
+    try {
+      assertSafeOutboundWebhookUrl(url);
+    } catch {
+      await ctx.runMutation(internal.sentryExternalSync.noteWebhookDelivery, {
+        propertyId: args.propertyId,
+        url: "[blocked by outbound safety guard]",
+        firmId,
+        status: "refused_unsafe_url",
+        event: String((args.payload as any)?.event ?? ""),
+      });
+      return;
+    }
 
     const body = JSON.stringify(args.payload);
     const headers: Record<string, string> = {
       "content-type": "application/json",
       "x-sentry-event": String((args.payload as any)?.event ?? ""),
     };
-    const secret = process.env.SENTRY_SYNC_WEBHOOK_SECRET;
+    const secret = estateSecret || process.env.SENTRY_SYNC_WEBHOOK_SECRET || null;
+    let signedWith = estateSecret ? "estate" : process.env.SENTRY_SYNC_WEBHOOK_SECRET ? "global" : "none";
     if (secret) {
       // Same Web Crypto HMAC the Chakra inbound webhook uses (proven in
       // production) — inline here so this action has no import cycle.
@@ -294,14 +335,16 @@ export const dispatchGateEventWebhook = internalAction({
       await ctx.runMutation(internal.sentryExternalSync.noteWebhookDelivery, {
         propertyId: args.propertyId,
         url,
-        status: `delivered (${res.status})`,
+        firmId,
+        status: `delivered (${res.status}, signed: ${signedWith})`,
         event: String((args.payload as any)?.event ?? ""),
       });
     } catch (err: any) {
       await ctx.runMutation(internal.sentryExternalSync.noteWebhookDelivery, {
         propertyId: args.propertyId,
         url,
-        status: `failed: ${String(err?.message || err).slice(0, 120)}`,
+        firmId,
+        status: `failed: ${String(err?.message || err).slice(0, 120)} (signed: ${signedWith})`,
         event: String((args.payload as any)?.event ?? ""),
       });
     }
@@ -310,11 +353,11 @@ export const dispatchGateEventWebhook = internalAction({
 
 /** Delivery diagnostics (audit trail only — never a new readable surface). */
 export const noteWebhookDelivery = internalMutation({
-  args: { propertyId: v.string(), url: v.string(), status: v.string(), event: v.string() },
+  args: { propertyId: v.string(), url: v.string(), status: v.string(), event: v.string(), firmId: v.optional(v.string()) },
   handler: async (ctx, args) => {
     try {
       await ctx.db.insert("audit_logs", {
-        firmId: "",
+        firmId: args.firmId ?? "",
         actorName: "Sentry external sync (system)",
         actorRole: "system",
         action: "update",
@@ -336,20 +379,32 @@ import { computeChakraSignature, stripSignaturePrefix, timingSafeEqualStr } from
 
 /**
  * POST /sentry/sync — the external PMS's push door. Fail-closed exactly like
- * the Chakra webhook: secret unset → 503, header missing → 400, bad HMAC →
- * 401. The HMAC IS the auth (no admin session on this path).
+ * the Chakra webhook. The HMAC authenticates the CALLER to ONE estate.
  *
- * Body: { estateId, externalUnitId?, unitId?, externalResidentId?,
+ * SENTRY ACCESS (2026-12-20, H-4 fix) — per-estate credentials:
+ *   • The request names the estate up-front via the `X-Sentry-Estate`
+ *     header (untrusted — used ONLY to pick which secret verifies the
+ *     signature; the body's estateId must then MATCH it).
+ *   • The signature is verified with the ESTATE's own
+ *     `sentry_estate_settings.inboundSyncSecret`. Only if the estate has
+ *     no estate secret does the global SENTRY_SYNC_WEBHOOK_SECRET still
+ *     authenticate it (LEGACY fallback for pre-existing integrations —
+ *     documented as deprecated; new integrations get estate secrets).
+ *   • Replay protection: `X-Sentry-Sync-Timestamp` (epoch ms) must be
+ *     within ±5 minutes on the per-estate path; the legacy path is
+ *     grandfathered without it (and tagged legacy in the audit row).
+ *   • Idempotency: an optional `eventId` in the body dedupes replays of
+ *     the same (estateId, eventId) via the `sentry_sync_events` ledger —
+ *     duplicates answer 200 {duplicate:true} and re-apply nothing.
+ *   • Rate limit: 30/min per estate key.
+ *
+ * Body: { estateId, eventId?, externalUnitId?, unitId?, externalResidentId?,
  *         accessStatus: 'active' | 'suspended' }
  */
 export const handleSentrySyncWebhook = httpAction(async (ctx, request) => {
-  const secret = process.env.SENTRY_SYNC_WEBHOOK_SECRET;
-  if (!secret) {
-    return new Response(
-      "SENTRY_SYNC_WEBHOOK_SECRET not configured — sync webhook rejected. Set it in the Convex dashboard.",
-      { status: 503 }
-    );
-  }
+  const globalSecret = process.env.SENTRY_SYNC_WEBHOOK_SECRET || null;
+  const headerEstate = request.headers.get("X-Sentry-Estate");
+
   let rawBody: string;
   try {
     rawBody = await request.text();
@@ -360,9 +415,58 @@ export const handleSentrySyncWebhook = httpAction(async (ctx, request) => {
   if (!provided) {
     return new Response("Missing X-Sentry-Sync-Signature-256 header", { status: 400 });
   }
-  const expected = await computeChakraSignature(secret, rawBody);
+
+  // ── Pick the secret: the estate's own credential, or the global legacy
+  //    fallback. With no header AND no global secret there is nothing to
+  //    verify against — fail closed.
+  let verifySecret: string | null = null;
+  let authMode: "estate" | "legacy_global" = "estate";
+  if (headerEstate) {
+    let estateSecret: string | null = null;
+    try {
+      const settings: any = await ctx.runQuery(internal.sentryPortal.lookupEstateSettingsQuery, {
+        propertyId: String(headerEstate),
+      });
+      if (looksLikeSyncSecret(settings?.inboundSyncSecret)) estateSecret = settings.inboundSyncSecret;
+    } catch { /* unknown estate — falls through to the no-secret branch */ }
+    if (estateSecret) {
+      verifySecret = estateSecret;
+      authMode = "estate";
+    } else if (globalSecret) {
+      // Estate named but not provisioned yet — the global secret keeps
+      // pre-existing integrations working; flagged in the audit row below.
+      verifySecret = globalSecret;
+      authMode = "legacy_global";
+    } else {
+      return new Response(
+        "This estate has no inbound sync secret provisioned. Rotate one from Settings → Security & Access.",
+        { status: 503 },
+      );
+    }
+  } else if (globalSecret) {
+    verifySecret = globalSecret;
+    authMode = "legacy_global";
+  } else {
+    return new Response(
+      "SENTRY_SYNC_WEBHOOK_SECRET not configured and no X-Sentry-Estate header — sync webhook rejected.",
+      { status: 503 },
+    );
+  }
+
+  const expected = await computeChakraSignature(verifySecret, rawBody);
   if (!timingSafeEqualStr(stripSignaturePrefix(provided).toLowerCase(), expected)) {
     return new Response("Invalid signature", { status: 401 });
+  }
+
+  // ── Replay window (per-estate contract only; legacy is grandfathered).
+  if (authMode === "estate") {
+    const stamp = request.headers.get("X-Sentry-Sync-Timestamp");
+    if (!isFreshSyncTimestamp(stamp, Date.now())) {
+      return new Response(
+        "Missing or stale X-Sentry-Sync-Timestamp (epoch ms, ±5 min tolerance) — possible replay, rejected.",
+        { status: 401 },
+      );
+    }
   }
 
   let body: any;
@@ -376,6 +480,37 @@ export const handleSentrySyncWebhook = httpAction(async (ctx, request) => {
   const accessStatus = body?.accessStatus;
   if (!estateId || (accessStatus !== "active" && accessStatus !== "suspended")) {
     return new Response("Body must carry estateId and accessStatus ('active'|'suspended')", { status: 400 });
+  }
+
+  // ── The signed caller may only act on the estate it authenticated FOR.
+  if (headerEstate && String(headerEstate) !== estateId) {
+    return new Response("X-Sentry-Estate does not match the body's estateId", { status: 403 });
+  }
+
+  // ── Rate limit (per estate; legacy callers share the same key shape).
+  const rlAllowed = await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
+    key: `sentry-sync-webhook:${estateId}`,
+    maxRequests: 30,
+    windowMs: 60_000,
+  });
+  if (!rlAllowed) {
+    return new Response("Too many sync events for this estate — slow down.", { status: 429 });
+  }
+
+  // ── Idempotency: optional eventId — replays answer 200/duplicate and
+  //    re-apply NOTHING (the ledger row is the receipt).
+  const eventId = body?.eventId ? String(body.eventId).slice(0, 120) : "";
+  if (eventId) {
+    const dup = await ctx.runQuery(internal.sentryExternalSync.lookupSyncEventQuery, {
+      estateId,
+      eventId,
+    });
+    if (dup) {
+      return new Response(
+        JSON.stringify({ duplicate: true, ...dup, accessStatus: dup.accessStatus }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
   }
 
   // Resolve the estate's firm for the contact-level lookup (best-effort —
@@ -394,10 +529,58 @@ export const handleSentrySyncWebhook = httpAction(async (ctx, request) => {
     externalResidentId: body?.externalResidentId ? String(body.externalResidentId) : undefined,
     accessStatus,
     source: "webhook",
-    actorName: "External PMS (webhook)",
+    actorName: authMode === "estate" ? "External PMS (webhook, estate credential)" : "External PMS (webhook, legacy global secret)",
   });
-  return new Response(JSON.stringify(out), {
+
+  if (eventId) {
+    await ctx.runMutation(internal.sentryExternalSync.recordSyncEvent, {
+      estateId,
+      eventId,
+      accessStatus,
+      tenancies: out.tenancies,
+      contacts: out.contacts,
+    });
+  }
+  return new Response(JSON.stringify({ duplicate: false, ...out, authMode }), {
     status: 200,
     headers: { "content-type": "application/json" },
   });
+});
+
+/** The dedupe ledger lookup (action-safe). */
+export const lookupSyncEventQuery = internalQuery({
+  args: { estateId: v.string(), eventId: v.string() },
+  handler: async (ctx, args) => {
+    const row: any = await ctx.db
+      .query("sentry_sync_events")
+      .withIndex("by_estate_event", (q: any) =>
+        q.eq("estateId", args.estateId).eq("eventId", args.eventId))
+      .first();
+    return row ? { tenancies: row.tenancies, contacts: row.contacts, accessStatus: row.accessStatus } : null;
+  },
+});
+
+/** The dedupe ledger write (fire-and-forget; a lost row just means the
+ *  next replay re-applies an idempotent status flip — fail-safe). */
+export const recordSyncEvent = internalMutation({
+  args: {
+    estateId: v.string(),
+    eventId: v.string(),
+    accessStatus: v.string(),
+    tenancies: v.number(),
+    contacts: v.number(),
+  },
+  handler: async (ctx, args) => {
+    try {
+      await ctx.db.insert("sentry_sync_events", {
+        estateId: args.estateId,
+        eventId: args.eventId,
+        accessStatus: args.accessStatus,
+        tenancies: args.tenancies,
+        contacts: args.contacts,
+        source: "webhook",
+        receivedAt: Date.now(),
+      });
+    } catch { /* best-effort */ }
+  },
 });

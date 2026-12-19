@@ -145,13 +145,18 @@ export async function resolveVmsFirm(ctx: any, firmId: string): Promise<any | nu
 }
 
 /** The platform founder's own firm — pre-dates the capability flags
- *  (testing + dogfooding path); deliberately preserved. */
+ *  (testing + dogfooding path); deliberately preserved.
+ *  H-8 FIX (Sentry Access, 2026-12-20): the user-controlled
+ *  `firm.name.includes("practicepro")` heuristic is GONE — a customer
+ *  naming their firm "PracticePro Estates Ltd" could bypass BOTH the
+ *  capability gate and the paid add-on gate. Only server-trusted anchors
+ *  remain: the firm's registered e-mail domain / exact address, and the
+ *  reserved firm id. */
 function isFounderFirm(firm: any): boolean {
   const founderEmail = (firm.email || '').toLowerCase();
   return founderEmail.endsWith('@practicepro.ng')
     || founderEmail === 'practiceprosystems@gmail.com'
-    || firm.id === 'practicepro'
-    || (firm.name || '').toLowerCase().includes('practicepro');
+    || firm.id === 'practicepro';
 }
 
 /** VEGA WORKSPACES — VMS is not applicable to legal-only products. */
@@ -208,8 +213,29 @@ async function assertVmsEntitlementCore(
       });
     }
     throw new Error("VMS_TRIAL_EXPIRED: Your 30-day VMS trial has ended. Please subscribe to the VMS add-on in Settings → Subscription → Add-ons to continue generating visitor codes.");
+  } else if (
+    // SENTRY ACCESS (2026-12-20): paid self-serve subscriptions carry a
+    // `periodEndsAt` (a 30-day window set by the purchase path). After a
+    // 7-day grace the add-on auto-expires exactly like a lapsed trial —
+    // self-serve subscriptions that lapse stop generating codes instead of
+    // running forever. Rows WITHOUT periodEndsAt (founder-activated
+    // legacy/renewal-managed rows) keep today's behaviour.
+    vmsAddon.status === 'active'
+    && typeof vmsAddon.periodEndsAt === 'number'
+    && vmsAddon.periodEndsAt < Date.now() - VMS_PERIOD_GRACE_MS
+  ) {
+    if (allowWrites) {
+      vmsAddon.status = 'expired';
+      await ctx.db.patch(firm._id, {
+        subscriptionAddons: { ...(firm.subscriptionAddons as any || {}), vms: vmsAddon },
+      });
+    }
+    throw new Error("VMS_SUBSCRIPTION_EXPIRED: The Sentry add-on subscription has lapsed. Renew it in Settings → Subscription → Add-ons to continue.");
   }
 }
+
+/** Grace window before a lapsed self-serve VMS period auto-expires. */
+export const VMS_PERIOD_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Mutation-safe entitlement gate (performs the trial-expiry transition). */
 export async function assertVmsEntitlement(ctx: any, firmId: string): Promise<void> {
@@ -248,6 +274,18 @@ async function assertVmsEntitlementForProperty(
   const property: any = await ctx.db.get(propertyId as any).catch(() => null);
   if (!property?.firmId) return; // unknown property — the token lookups below fail safely
   await assertVmsEntitlementCore(ctx, String(property.firmId), allowWrites);
+}
+
+/** Resolve the firm that owns an estate (H-3 firm-attribution stamping).
+ *  Returns undefined for unknown/unlinked estates — event writes simply
+ *  stay unattributed, exactly as before, but never misattributed. */
+async function resolvePropertyFirmId(ctx: any, propertyId: string): Promise<string | undefined> {
+  try {
+    const property: any = await ctx.db.get(propertyId as any);
+    return property?.firmId ? String(property.firmId) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // ─── Token Code Generation ───────────────────────────────────────────────
@@ -362,6 +400,10 @@ export const generateVisitorToken = mutation({
     // configurable via portal_settings.vmsBusinessExpiryHours, default 2h)
     // and the gate terminal badges them Business / Delivery.
     visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
+    // SENTRY ACCESS (2026-12-20): multi-entry passes — when true the pass
+    // survives check-out (returns to 'active') until it expires. Default
+    // false = today's single-cycle semantics.
+    reusable: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     // ─── CALLER IDENTITY (R16 strict cutover) ───────────────────────────
@@ -388,6 +430,23 @@ export const generateVisitorToken = mutation({
     // shared gate for every VMS mutation/query in this module. The old
     // inline copy lives on verbatim inside assertVmsEntitlementCore.
     await assertVmsEntitlement(ctx, args.firmId);
+
+    // ─── TENANT ISOLATION (H-1 fix, Sentry Access 2026-12-20) ──────
+    // The property was fetched for gate display but NEVER checked against
+    // the caller's firm — a resident of estate A could mint a pass whose
+    // propertyId pointed at estate B of another customer, and the pass
+    // verified at B's gate. The estate MUST belong to the firm on the
+    // mint (the same check staff-pass issuance and roster import make).
+    const property: any = await ctx.db.get(args.propertyId as any);
+    if (!property) throw new Error("Property not found");
+    if (String(property.firmId) !== String(args.firmId)) {
+      throw new Error("Property not found in this firm — pick one of your estates.");
+    }
+    if (!caller.firmId) {
+      // A session with no firm never mints (the firm binding above would
+      // otherwise be unenforceable for firm-less callers).
+      throw new Error("Not authorized: your account is not linked to a workspace.");
+    }
 
     // ─── SENTRY PORTAL (CSO brief, Chunk 5.1): per-resident creation rate
     //    limits — pass minting is a signed-in-resident action, so the caps
@@ -416,11 +475,8 @@ export const generateVisitorToken = mutation({
       );
     }
 
-    // Fetch property details (for denormalized gate display)
-    const property: any = await ctx.db.get(args.propertyId as any);
-    if (!property) throw new Error("Property not found");
-
     // ── SENTRY EXTERNAL SYNC (standalone plan Phase 1, the Gemini spec) ──
+    // (the estate row was already fetched + firm-bound above — H-1)
     // When the estate turns on enforceActiveUnitStatus, a unit whose synced
     // accessStatus is 'suspended' (pushed by the external PMS via
     // syncExternalUnitStatus) blocks NEW pass creation for its resident.
@@ -450,11 +506,30 @@ export const generateVisitorToken = mutation({
     const residentName = resident?.name || resident?.email || "Resident";
     const residentPhone = resident?.phone || resident?.phoneNumber || "";
 
-    // Fetch unit if provided
+    // Fetch unit if provided. SENTRY ACCESS: when the resident has active
+    // tenancies at THIS estate, the requested unit must be one of theirs —
+    // residents mint passes for their own address, not a neighbour's.
     let unitName: string | undefined;
     if (args.unitId) {
       const unit: any = await ctx.db.get(args.unitId as any);
       if (unit) unitName = unit.name || unit.unitName;
+    }
+    const myTenancies: any[] = await ctx.db
+      .query("tenancies")
+      .withIndex("by_tenant_user", (q: any) => q.eq("tenantUserId", args.residentId))
+      .collect();
+    const myTenanciesHere = myTenancies.filter(
+      (t) => String(t.propertyId) === String(args.propertyId) && t.status === "active",
+    );
+    if (args.unitId && myTenanciesHere.length > 0) {
+      const owned = myTenanciesHere.some((t) =>
+        [t.unitId, t.unitKey, t.unitName].some(
+          (id: any) => id != null && String(id) === String(args.unitId),
+        ),
+      );
+      if (!owned) {
+        throw new Error("Not authorized: that unit is not one of your units at this estate.");
+      }
     }
 
     // Generate unique 6-digit code + non-guessable passRef (ROUND SENTRY 4).
@@ -560,6 +635,7 @@ export const generateVisitorToken = mutation({
       passRef,
       deliveryMethod: args.deliveryMethod,
       status: "active",
+      reusable: args.reusable === true,
       visitDate: args.visitDate,
       expiresAt,
       expiryWindowHours: windowHours,
@@ -744,6 +820,8 @@ async function noteInvalidAttempt<T>(
 ): Promise<T> {
   await recordSecurityEvent(ctx, "sentry_verify_invalid", {
     propertyId: args.propertyId,
+    // H-3: firm-attributed so estate-scoped reports/alerts can trust it.
+    firmId: await resolvePropertyFirmId(ctx, args.propertyId),
     stage: "invalid_lookup",
   });
   const stillAllowed = await checkRateLimit(ctx, `sentry-invalid:${args.propertyId}`, 10, 10 * 60 * 1000);
@@ -782,6 +860,7 @@ export const verifyToken = mutation({
       if (!portalSession || String(portalSession.propertyId) !== String(args.propertyId)) {
         await recordSecurityEvent(ctx, "sentry_verify_invalid", {
           propertyId: args.propertyId,
+          firmId: await resolvePropertyFirmId(ctx, args.propertyId),
           stage: "cross_estate_portal_session",
           code: args.tokenCode ?? null,
           passRef: args.passRef ?? null,
@@ -986,10 +1065,14 @@ export const checkInVisitor = mutation({
     await requireGatehouseAccess(ctx, args.propertyId, args.stationToken, args.portalToken);
     const ref = args.passRef?.trim().toUpperCase() || undefined;
     const code = args.tokenCode?.trim() || undefined;
+    const propertyFirmId = await resolvePropertyFirmId(ctx, args.propertyId);
     const failAudit = async (eventType: string, stage: string, extra?: Record<string, any>) => {
       try {
         await ctx.db.insert("securityEvents", {
-          firmId: undefined,
+          // H-3 (Sentry Access, 2026-12-20): every gate-surface event carries
+          // the estate's firm so the security report can scope swept rows to
+          // the caller's firm instead of leaking other estates' attempts.
+          firmId: propertyFirmId,
           eventType,
           details: JSON.stringify({ propertyId: args.propertyId, code: code ?? null, passRef: ref ?? null, stage, gatekeeper: args.gatekeeperName || args.gatekeeperId || null, ...extra }),
           timestamp: Date.now(),
@@ -1040,6 +1123,10 @@ export const checkInVisitor = mutation({
     await ctx.db.patch(token._id, {
       status: "used",
       checkedInAt: now,
+      // RE-ENTRY (Sentry Access 2026-12-20): a reusable pass returning to
+      // the gate carries the PREVIOUS cycle's exit stamp — clear it so the
+      // row describes exactly one in-estate presence.
+      checkedOutAt: undefined,
       checkedInBy: shiftLabel || args.gatekeeperName || args.gatekeeperId || "Gatekeeper device",
       // SENTRY PORTAL: which rotating shift credential admitted this
       // visitor — the CSO/PM audit trail ("Shift #14 · gatehouse.<…>").
@@ -1224,6 +1311,10 @@ export const checkOutVisitor = mutation({
     const now = Date.now();
     await ctx.db.patch(token._id, {
       checkedOutAt: now,
+      // SENTRY ACCESS (2026-12-20): REUSABLE passes return to 'active' at
+      // check-out — the guest can come and go until the pass expires.
+      // Single-use passes flip to 'used' exactly as before.
+      status: token.reusable === true ? "active" : "used",
       // SENTRY PORTAL: a portal-session check-out carries the shift tag
       // too (the arrival row already holds the admitting shift).
       checkedInBy: token.checkedInBy ?? (portalSession?.shiftLabel ?? undefined),
@@ -1639,6 +1730,9 @@ export const recordDeniedEntry = mutation({
     }
 
     await ctx.db.insert("securityEvents", {
+      // H-3: denied entries are firm-attributed (the security report
+      // filters swept rows by firm — unattributed rows leak elsewhere).
+      firmId: await resolvePropertyFirmId(ctx, args.propertyId),
       eventType: "sentry_denied_entry",
       details: JSON.stringify({
         propertyId: args.propertyId,
@@ -1908,11 +2002,14 @@ export const getSentrySecurityReport = mutation({
       .query("securityEvents")
       .withIndex("by_firm", (q: any) => q.eq("firmId", user.firmId))
       .collect();
-    // by_firm only covers rows written WITH a firmId (denied/attempt rows
-    // are firm-agnostic by design) — sweep the type indexes too and merge.
-    // ROUND SENTRY fix: throttle rows (rate_limit_exceeded) carry no firmId
-    // either, so they need their OWN type sweep or the "throttled" count
-    // silently reads zero in production.
+    // by_firm only covers rows written WITH a firmId. The type-index sweep
+    // below widens the net for rows whose firm was unknown at write time —
+    // H-3 FIX (Sentry Access, 2026-12-20): every swept row must ALSO carry
+    // THIS firm's id. Previously rows written without a firmId (denied
+    // entries, throttles, gate rejections) were returned to ANY entitled
+    // firm — including other estates' attempted codes in their details.
+    // Rows still missing a firmId (all pre-fix rows) are dropped here and
+    // fade out as the post-fix writes age in.
     const globalish: any[] = (await ctx.db
       .query("securityEvents")
       .withIndex("by_type", (q: any) => q.eq("eventType", "sentry_denied_entry"))
@@ -1924,7 +2021,7 @@ export const getSentrySecurityReport = mutation({
       await ctx.db.query("securityEvents")
         .withIndex("by_type", (q: any) => q.eq("eventType", "rate_limit_exceeded"))
         .collect(),
-    );
+    ).filter((e: any) => String(e.firmId ?? "") === String(user.firmId));
 
     const seen = new Set<string>();
     const all = [...events, ...globalish].filter((e: any) => {

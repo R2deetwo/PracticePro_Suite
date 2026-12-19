@@ -11094,6 +11094,47 @@ export const insertPaidAddonActivation = internalMutation({
       updatedAt: now,
     });
 
+    // ─── SENTRY ACCESS (2026-12-20): self-serve VMS activation ─────────
+    // The vms add-on lives as the firm's INLINE `subscriptionAddons.vms`
+    // blob (what the 3-layer entitlement gate reads), not only as the
+    // catalog row above. A paid purchase must land BOTH — and must grant
+    // the `vmsEnabled` capability itself, or self-serve dead-ends at the
+    // founder round-trip (audit 2026-12-20 §1.2). Period: 30 days from
+    // activation; the gate's period-expiry arm (+7-day grace) lapses it.
+    if (addon.id === 'vms') {
+      try {
+        let firm: any = await ctx.db
+          .query("firms")
+          .filter((q: any) => q.eq(q.field("id"), args.firmId))
+          .first();
+        if (!firm) {
+          try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a Convex id */ }
+        }
+        if (firm) {
+          const existingVms = (firm.subscriptionAddons as any)?.vms ?? {};
+          await ctx.db.patch(firm._id, {
+            subscriptionAddons: {
+              ...(firm.subscriptionAddons as any || {}),
+              vms: {
+                ...existingVms,
+                status: 'active',
+                activatedAt: now,
+                activatedBy: `self-serve:${args.reviewedBy}`,
+                periodEndsAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+                paymentReference: args.paymentReference,
+                trialStartsAt: existingVms.trialStartsAt,
+                trialEndsAt: existingVms.trialEndsAt,
+              },
+            },
+            vmsEnabled: true,
+            updatedAt: now,
+          });
+        }
+      } catch (err) {
+        console.error("[Sentry Access] vms self-serve activation stamping failed:", err);
+      }
+    }
+
     // Money movement audit trail (Round B convention — every paid activation
     // is observable, attribution included).
     try {
@@ -11599,6 +11640,13 @@ export const startVmsAddonTrial = mutation({
 
     await ctx.db.patch(firm._id, {
       subscriptionAddons: updatedAddons,
+      // SENTRY ACCESS (2026-12-20): the trial IS the capability grant.
+      // Self-serve previously dead-ended at the founder round-trip: the
+      // gate demands firms.vmsEnabled but ONLY a founder could set it, so
+      // a firm that started its own 30-day trial still hit VMS_NOT_ENABLED.
+      // The trial start grants the capability; expiry of the trial re-closes
+      // it through the add-on gate (trial → VMS_TRIAL_EXPIRED).
+      vmsEnabled: true,
       updatedAt: new Date().toISOString(),
     });
 

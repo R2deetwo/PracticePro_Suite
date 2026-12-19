@@ -45,7 +45,7 @@ const ATRIUM_FAQS = [
     },
     {
         q: "How does Sentry Pass (visitor management) work?",
-        a: "Residents generate 6-digit access codes and QR passes for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The system works offline with a 100-visitor cache. Includes a 30-day free trial, then ₦7,500/month as an add-on — available to every plan. Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote). Sentry is also available standalone — visit the Sentry page to run visitor management without Atrium.",
+        a: "Residents generate 6-digit access codes (plus a pass ID that works at the gate) for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The terminal keeps an offline cache of the last 100 verifications — anything outside it fails safe until the connection returns. Includes a 30-day free trial, then ₦7,500/month as an add-on — available to every plan. Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote). Sentry is also available standalone — visit the Sentry page to run visitor management without Atrium.",
     },
     {
         q: "What happens if a resident doesn't pay?",

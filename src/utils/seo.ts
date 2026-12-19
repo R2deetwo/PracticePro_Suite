@@ -69,7 +69,7 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     path: '/visitormanagement',
     title: 'Sentry — Visitor Management & Access Control | PracticePro',
     description:
-      'Sentry handles every gate visit: visitor pre-authorisation, 6-digit access codes and QR passes, gatehouse verification, entry and exit records, and offline-first verification. Standalone, with an optional Atrium integration.',
+      'Sentry Access handles every gate visit: visitor pre-authorisation, 6-digit access codes and pass IDs, gatehouse verification, entry and exit records, and an offline lookup cache at the gate terminal. Standalone, with an optional Atrium integration.',
     indexable: true,
   },
   {
