@@ -82,21 +82,48 @@ jobs:
           set -euo pipefail
           echo "No firm id supplied — listing firms on production (read-only)."
           npx convex data firms --limit 100 --order asc > "$RUNNER_TEMP/firms.jsonl"
+          echo "raw bytes: $(wc -c < "$RUNNER_TEMP/firms.jsonl")"
+          echo "--- raw head ---"
+          head -c 600 "$RUNNER_TEMP/firms.jsonl" || true
+          echo ""
+          echo "--- parsed ---"
           python3 - <<'PY'
           import json, os
           path = os.path.join(os.environ["RUNNER_TEMP"], "firms.jsonl")
+          raw = open(path).read().strip()
           rows = []
-          for line in open(path):
-              line = line.strip()
-              if not line:
-                  continue
+          if raw:
+              # Case 1: one JSON document per line (JSONL).
               try:
-                  rows.append(json.loads(line))
+                  rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
               except json.JSONDecodeError:
-                  pass
+                  rows = []
+              # Case 2: one whole JSON document (array or pretty-printed).
+              if not rows:
+                  try:
+                      data = json.loads(raw)
+                      rows = data if isinstance(data, list) else [data]
+                  except json.JSONDecodeError:
+                      # Case 3: concatenated / pretty-printed JSON objects.
+                      dec = json.JSONDecoder()
+                      idx = 0
+                      while idx < len(raw):
+                          while idx < len(raw) and raw[idx] in " \t\r\n":
+                              idx += 1
+                          if idx >= len(raw):
+                              break
+                          try:
+                              obj, end = dec.raw_decode(raw, idx)
+                              rows.append(obj)
+                              idx = end
+                          except json.JSONDecodeError:
+                              break
           print(f"Firms on production: {len(rows)}")
           for r in rows:
-              print(f"- id={r.get('_id')}  name={r.get('name')!r}  createdBy={r.get('createdBy')!r}")
+              if isinstance(r, dict):
+                  print(f"- id={r.get('_id')}  name={r.get('name')!r}  createdBy={r.get('createdBy')!r}")
+              else:
+                  print(f"- {r!r}")
           PY
           {
             echo "## Convex tenancy reconciliation — discovery"
