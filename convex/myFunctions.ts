@@ -450,7 +450,24 @@ export const repairAccountConnection = mutation({
       const firm = await ctx.db.get(args.targetFirmId as any) as any;
       if (!firm) return { success: false, message: "Target firm does not exist." };
 
-      const joinedIds = user.joinedFirmIds || [];
+      // SECURITY (workspace switcher parity, 2026-12-20): the caller may
+      // only switch into a workspace they are already entitled to — one
+      // they created, previously joined, or currently belong to. The
+      // pre-hardening mutation patched firmId for ANY existing firm id, so a
+      // hand-crafted request could join a stranger's workspace. This is the
+      // same entitlement rule diagnoseConnectivity uses to build the list.
+      const joinedIds: string[] = user.joinedFirmIds || [];
+      const entitled =
+        user.firmId === args.targetFirmId ||
+        joinedIds.includes(args.targetFirmId) ||
+        firm.createdBy === user._id ||
+        firm.createdBy === (user as any).tokenIdentifier ||
+        String(firm.settings?.creatorEmail || "").toLowerCase().trim() === emailInput;
+
+      if (!entitled) {
+        return { success: false, code: 'NOT_AUTHORIZED', message: "You are not authorised to switch to that workspace." };
+      }
+
       const updatedJoinedIds = joinedIds.includes(args.targetFirmId) ? joinedIds : [...joinedIds, args.targetFirmId];
 
       await ctx.db.patch(user._id, { 

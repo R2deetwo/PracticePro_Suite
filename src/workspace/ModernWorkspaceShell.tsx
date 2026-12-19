@@ -27,10 +27,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, ChevronDown } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
-import { useCoreState } from '../contexts/CoreContext';
-import { useProduct } from '../contexts/ProductContext';
 import type { View } from '../types';
-import { formatFirmLegalName } from '../utils/professionalIdentity';
+import { WorkspaceSwitcher } from '../components/workspace/WorkspaceSwitcher';
 import {
   appForView,
   ResolvedWorkspaceApp,
@@ -74,8 +72,6 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, describeRecord, header,
 }) => {
   const { openModal } = useUI();
-  const { coreState } = useCoreState();
-  const { isProperty } = useProduct();
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<WorkspaceAppId[]>(() => loadPinnedApps(currentUser?.id));
   const [recentIds, setRecentIds] = useState<WorkspaceAppId[]>(() => loadRecentApps(currentUser?.id));
@@ -181,22 +177,18 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     });
   };
 
-  const firmName = formatFirmLegalName({
-    name: coreState.firmDetails.name || (isProperty ? 'My Agency' : 'My Firm'),
-    legalEntityType: (coreState.firmDetails as any).legalEntityType,
-    legalEntityCustom: (coreState.firmDetails as any).legalEntityCustom,
-  });
-  const firmInitials = (coreState.firmDetails.name || 'F').substring(0, 2).toUpperCase();
-  const logoUrl = coreState.firmDetails.logoUrl;
   const pinnedApps = pinnedIds
     .map((id) => visibleApps.find((app) => app.id === id))
     .filter((app): app is ResolvedWorkspaceApp => app != null && !app.locked);
   const activeAppId = activeApp?.id ?? null;
 
   // ROUND 6: the phone app bar's slots — pinned first, then recent, then
-  // the remaining visible apps, capped at four. Locked apps stay OUT of the
-  // bar (the launcher owns the upgrade affordance); hidden apps never get
-  // this far (visibleApps is already filtered).
+  // the remaining visible apps, capped at three so the bar stays five
+  // slots wide (workspace + Apps + three apps) on a 360px viewport. The
+  // workspace switcher takes the slot the fourth app used to occupy —
+  // parity with Classic, where the sidebar header is always reachable.
+  // Locked apps stay OUT of the bar (the launcher owns the upgrade
+  // affordance); hidden apps never get this far (visibleApps is filtered).
   const barApps = useMemo<ResolvedWorkspaceApp[]>(() => {
     const recentApps = recentIds
       .map((id) => visibleApps.find((app) => app.id === id))
@@ -207,7 +199,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
       if (seen.has(app.id)) continue;
       seen.add(app.id);
       out.push(app);
-      if (out.length >= 4) break;
+      if (out.length >= 3) break;
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pinnedApps derives from pinnedIds + visibleApps, both listed
@@ -217,13 +209,12 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     <div className="flex h-full w-full min-w-0">
       {/* ── Icon rail ─────────────────────────────────────────────── */}
       <aside className="hidden md:flex w-14 shrink-0 flex-col items-center border-r border-slate-200/60 dark:border-zinc-800/70 bg-white/80 dark:bg-zinc-950/60 backdrop-blur-sm py-3 gap-2">
-        <div
-          className="mb-1 flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-primary-600 text-xs font-bold text-white shadow-sm"
-          title={firmName}
-          aria-label={firmName}
-        >
-          {logoUrl ? <img src={logoUrl} alt="Logo" className="h-full w-full object-cover" /> : firmInitials}
-        </div>
+        {/* Workspace identity — the same switcher the Classic Sidebar
+            renders (workspace/WorkspaceSwitcher), in its compact rail
+            variant: monogram + dropdown indicator, menu opens to the
+            right, Escape and click-outside close it. Previously this was a
+            STATIC div, so Modern users had no way to switch workspace. */}
+        <WorkspaceSwitcher variant="rail" currentUser={currentUser} />
 
         <button
           type="button"
@@ -318,6 +309,11 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
         aria-label="Workspace app bar"
         className={`fixed bottom-0 left-0 right-0 md:hidden flex items-stretch ${Z_CLASS.bottomNav} bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-700 pb-safe pt-1`}
       >
+        {/* Workspace switcher — mobile counterpart of the rail monogram.
+            Reuses the SAME component (mobile variant: menu opens upward)
+            so switching is reachable on phones without a second mechanism. */}
+        <WorkspaceSwitcher variant="mobile" currentUser={currentUser} />
+
         <button
           type="button"
           onClick={() => setLauncherOpen(true)}

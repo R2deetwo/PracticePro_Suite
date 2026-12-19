@@ -185,11 +185,23 @@ describe('Pass 2 §4 — Portal Access & Firm Configuration', () => {
 // ─── §5 — Workspace switcher, sync pill, Join Workspace modal ───────────────
 
 describe('Pass 2 §5 — Workspace switcher & sync status', () => {
-    it('the sidebar switcher authenticates its diagnose call (R16 bearer session)', () => {
-        const s = read('src/components/Sidebar.tsx');
+    it('the workspace switcher authenticates its diagnose and switch calls (R16 bearer session)', () => {
+        // 2026-12-20: the switcher moved OUT of Sidebar into the shared
+        // workspace/WorkspaceSwitcher component, so the Classic Sidebar and
+        // the Modern rail render the same control. The bearer session still
+        // rides along on BOTH the retrieval and the switching mutation — the
+        // old Classic switch call omitted it and failed under strict identity.
+        const s = read('src/components/workspace/WorkspaceSwitcher.tsx');
         expect(s).toMatch(/sessionToken: bearerToken \?\? undefined/);
         expect(s).toContain('Active');
         expect(s).toContain('Connect New Workspace');
+        expect(s).toContain('repairAccountConnection');
+        // Both shells render the shared control rather than a private copy.
+        const sidebar = read('src/components/Sidebar.tsx');
+        expect(sidebar).toContain('<WorkspaceSwitcher');
+        expect(sidebar).not.toMatch(/useMutation\(api\.myFunctions\.diagnoseConnectivity/);
+        const shell = read('src/workspace/ModernWorkspaceShell.tsx');
+        expect(shell).toContain('<WorkspaceSwitcher');
     });
 
     it('the top-bar pill reports real connection + offline-queue sync state', () => {

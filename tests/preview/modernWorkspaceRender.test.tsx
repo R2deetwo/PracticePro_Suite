@@ -30,6 +30,12 @@ vi.mock('../../src/contexts/ProductContext', () => ({
     useProduct: () => ({ isUnified: true, isProperty: false, isLegal: true, hasPropertyFeatures: true }),
 }));
 
+// The shell now renders the shared WorkspaceSwitcher, which reads the bearer
+// session and owns two Convex mutations. Neither runs during a static render,
+// so plain stubs keep this harness backend-free.
+vi.mock('../../src/contexts/AuthContext', () => ({ useAuth: () => ({ bearerToken: null }) }));
+vi.mock('convex/react', () => ({ useMutation: () => vi.fn() }));
+
 import { ModernWorkspaceShell } from '../../src/workspace/ModernWorkspaceShell';
 import { AppLauncher } from '../../src/workspace/AppLauncher';
 import { RecordSummaryPane, type RecordSummary } from '../../src/workspace/SplitViewPane';

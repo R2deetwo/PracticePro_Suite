@@ -158,9 +158,11 @@ describe('R52 wiring — one application point, no per-view skinning', () => {
         expect(display).toContain('Accent Colour (Product Theme)');
     });
 
-    it('the sidebar workspace row reads the primary ramp, not a hardcoded green', () => {
-        const sidebar = read('src', 'components', 'Sidebar.tsx');
-        expect(sidebar).not.toContain('bg-green-50 text-green-700');
-        expect(sidebar).toContain('bg-primary-50 text-primary-700');
+    it('the workspace row reads the primary ramp, not a hardcoded green', () => {
+        // 2026-12-20: the workspace row moved into the shared switcher that the
+        // Classic Sidebar and the Modern rail both render.
+        const switcher = read('src', 'components', 'workspace', 'WorkspaceSwitcher.tsx');
+        expect(switcher).not.toContain('bg-green-50 text-green-700');
+        expect(switcher).toContain('bg-primary-50 text-primary-700');
     });
 });

@@ -179,7 +179,9 @@ describe('Phase 1 — UX-41: the contact Properties tab is the bridge entry poin
 });
 
 describe('Phase 1 — UX-49: the workspace switcher surfaces failure', () => {
-    const src = read('src/components/Sidebar.tsx');
+    // 2026-12-20: the switcher (and its error surfacing) moved into the
+    // shared workspace/WorkspaceSwitcher component used by both shells.
+    const src = read('src/components/workspace/WorkspaceSwitcher.tsx');
 
     it('no silent catch remains', () => {
         expect(src).not.toContain('// Error handled silently');

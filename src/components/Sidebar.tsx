@@ -6,12 +6,10 @@ import { useCoreState } from '../contexts/CoreContext';
 import { useUI } from '../contexts/UIContext';
 import { UserRole } from '../types';
 import { useProduct } from '../contexts/ProductContext';
-import { useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
 import {
     DashboardIcon, MattersIcon, TasksIcon, DocumentsIcon, CalendarIcon,
     ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
-    ResearchIcon, OfficeBuildingIcon, ChevronDownIcon, CheckCircleIcon, PlusIcon,
+    ResearchIcon, OfficeBuildingIcon,
     ShieldCheckIcon, LockClosedIcon, ReportingIcon as DashboardChartIcon,
     ArchiveIcon, HelpIcon
 } from '../constants';
@@ -20,10 +18,11 @@ import { lazyWithReload } from '../utils/lazyWithReload';
 import { useMessagesBadge } from '../hooks/useMessagesBadge';
 import { useAloa } from '../contexts/AloaProvider';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
-// PASS 2 §5: the workspace switcher's diagnose call needs the bearer —
-// R16 strict identity rejects email-only calls, which is why the dropdown
-// always fell back to "No other workspaces found.".
-import { useAuth } from '../contexts/AuthContext';
+// The workspace switcher (diagnoseConnectivity + repairAccountConnection) is
+// extracted into workspace/WorkspaceSwitcher so the Classic Sidebar and the
+// Modern shell render the SAME control. It carries the bearer session for the
+// R16 strict identity gate.
+import { WorkspaceSwitcher } from './workspace/WorkspaceSwitcher';
 
 // V7 (A: initial payload): the onboarding checklist (~40 KB source) rode
 // the eager entry chunk via Sidebar's static import though it only renders
@@ -48,7 +47,6 @@ const IndexerIcon: React.FC<{ className?: string }> = ({ className }) => (
 import { View, SubscriptionPlan } from '../types';
 import { useFeatures } from '../hooks/useFeatures';
 import { usePermissions } from '../hooks/usePermissions';
-import { formatFirmLegalName } from '../utils/professionalIdentity';
 
 import { Skeleton } from './ui/Skeleton';
 interface SidebarProps {
@@ -157,16 +155,8 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const { matterState } = useMatterState();
     const { executionState } = useExecutionState();
     const { coreState, isDataLoaded } = useCoreState();
-    const { isSidebarRetracted, openModal, addToast } = useUI();
-    const { isLegal, isProperty, isUnified, product, hasPropertyFeatures, terminology } = useProduct();
-    const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
-    const { bearerToken } = useAuth();
-
-    // Data fetching for workspaces
-    const diagnoseMutation = useMutation(api.myFunctions.diagnoseConnectivity);
-    const repairMutation = useMutation(api.myFunctions.repairAccountConnection);
-    const [availableWorkspaces, setAvailableWorkspaces] = useState<any[]>([]);
-    const [isLoadingWorkspaces, setIsLoadingWorkspaces] = useState(false);
+    const { isSidebarRetracted, openModal } = useUI();
+    const { isLegal, isProperty, product, hasPropertyFeatures, terminology } = useProduct();
 
     // Fetch inbound resident messages for unified badge count.
     // UX-43: the Messages badge itself moved to useMessagesBadge — the ONE
@@ -193,8 +183,6 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     // K-2 (nav parity): the same role+product permission BottomNav applies
     // to the Financials/Analytics items — one rule across both surfaces.
     const permissions = usePermissions();
-    // Allow all users to access the firm switcher to find their other offices or switch back to original offices 
-    const canUseMultiFirm = true;
 
     // Sidebar ARIA-X Toggle Visibility
     const [showAloaX, setShowAloaX] = useState(() => localStorage.getItem('aloax_sidebar_enabled') === 'true');
@@ -204,72 +192,6 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
         return () => window.removeEventListener('aloa_x_toggled', handleToggle);
     }, []);
 
-    // Logo / Initials Logic — the name at the top of the page carries the
-    // firm's legal form ("Atrium Estates Ltd", "The Estate of X") once set.
-    const firmName = formatFirmLegalName({
-        name: coreState.firmDetails.name || (isProperty ? 'My Agency' : 'My Firm'),
-        legalEntityType: (coreState.firmDetails as any).legalEntityType,
-        legalEntityCustom: (coreState.firmDetails as any).legalEntityCustom,
-    });
-    const firmInitials = (coreState.firmDetails.name || 'F').substring(0, 2).toUpperCase();
-    const logoUrl = coreState.firmDetails.logoUrl;
-
-    // Fetch available workspaces when dropdown opens.
-    // PASS 2 §5 (single source of truth): the call now carries the bearer
-    // session (R16 strict identity) — diagnoseConnectivity previously got
-    // ONLY the email, so resolveCaller threw Unauthenticated, the catch
-    // zeroed the list, and the dropdown showed "No other workspaces
-    // found." for everyone. The server response lists the CURRENT firm
-    // first (status 'Linked') plus every firm the user created, joined or
-    // is linked to — the dropdown therefore shows ALL workspaces with
-    // "Active" on the current one, one-click switching for the rest, and
-    // the empty message only when the user truly has no workspaces.
-    useEffect(() => {
-        if (isWorkspaceOpen && currentUser?.email && canUseMultiFirm) {
-            setIsLoadingWorkspaces(true);
-            diagnoseMutation({
-                email: currentUser.email,
-                sessionToken: bearerToken ?? undefined,
-                userEmail: currentUser.email,
-            })
-                .then((result) => {
-                    if (result.availableFirms) {
-                        // Stable order: the linked (current) firm first, then
-                        // the others oldest-created first — same ordering the
-                        // ConnectionStatus diagnostics list uses.
-                        const sorted = [...result.availableFirms].sort((a: any, b: any) => {
-                            const aLinked = a.status === 'Linked' ? 0 : 1;
-                            const bLinked = b.status === 'Linked' ? 0 : 1;
-                            if (aLinked !== bLinked) return aLinked - bLinked;
-                            return (a.createdAt || 0) - (b.createdAt || 0);
-                        });
-                        setAvailableWorkspaces(sorted);
-                    }
-                })
-                .catch(() => {
-                    setAvailableWorkspaces([]);
-                })
-                .finally(() => setIsLoadingWorkspaces(false));
-        }
-    }, [isWorkspaceOpen, currentUser?.email, diagnoseMutation, canUseMultiFirm, bearerToken]);
-
-    const handleSwitchWorkspace = async (targetFirmId: string) => {
-        if (targetFirmId === coreState.firmDetails.id) return;
-
-        try {
-            await repairMutation({ email: currentUser.email, targetFirmId });
-            window.location.reload();
-        } catch (e: any) {
-            // UX-49 (Phase 1): silent failure made the switcher look broken —
-            // users retried blind with no idea anything had failed. The
-            // error is now surfaced; the user stays on the current workspace
-            // and can retry from the same switcher.
-            addToast(
-                e?.message || 'Could not switch workspace. Please try again — you remain in your current workspace.',
-                { type: 'error', duration: 6000 }
-            );
-        }
-    };
 
     return (
         <aside className={`
@@ -280,103 +202,16 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
             hidden md:flex 
             ${isSidebarRetracted ? 'w-20' : 'w-64'}
         `}>
-            {/* Firm Header with Dropdown */}
-            <div className="relative">
-                <button
-                    onClick={() => !isSidebarRetracted && canUseMultiFirm && setIsWorkspaceOpen(!isWorkspaceOpen)}
-                    className={`
-                        w-full h-16 flex items-center ${isSidebarRetracted ? 'justify-center' : 'px-4'}
-                        border-b border-slate-200 dark:border-zinc-800
-                        ${!isSidebarRetracted && canUseMultiFirm ? 'hover:bg-slate-50 dark:hover:bg-zinc-800/50 cursor-pointer' : 'cursor-default'}
-                        transition-colors focus:outline-none
-                    `}
-                >
-                    {!isSidebarRetracted ? (
-                        <div className="flex-1 min-w-0 flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center text-white font-bold text-xs overflow-hidden flex-shrink-0 shadow-sm">
-                                {logoUrl ? (
-                                    <img src={logoUrl} alt="Logo" className="w-full h-full object-cover" />
-                                ) : (
-                                    firmInitials
-                                )}
-                            </div>
-                            <div className="flex-1 min-w-0 text-left">
-                                <h1 className="font-bold text-sm text-slate-800 dark:text-zinc-100 truncate leading-tight flex items-center gap-1.5">
-                                    <span className="truncate">{firmName}</span>
-                                    {canUseMultiFirm && (
-                                        <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-slate-400 dark:text-zinc-500 transition-transform duration-200 ${isWorkspaceOpen ? 'rotate-180' : ''}`} />
-                                    )}
-                                </h1>
-                                <p className="text-2xs text-slate-500 dark:text-zinc-500 font-medium uppercase tracking-wider mt-0.5">{isUnified ? 'Komplete ● Unified' : isProperty ? 'Atrium OS' : 'Vega OS'}</p>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="mx-auto w-9 h-9 bg-primary-600 rounded-lg flex items-center justify-center text-white font-bold overflow-hidden shadow-sm">
-                            {logoUrl ? (
-                                <img src={logoUrl} alt="Logo" className="w-full h-full object-cover" />
-                            ) : (
-                                firmInitials
-                            )}
-                        </div>
-                    )}
-                </button>
 
-                {/* Workspace Dropdown */}
-                {isWorkspaceOpen && !isSidebarRetracted && canUseMultiFirm && (
-                    <div className="absolute top-full left-2 right-2 mt-1 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-xl rounded-lg z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
-                        <div className="p-1 space-y-0.5 max-h-[60vh] overflow-y-auto custom-scrollbar">
-                            <p className="px-3 py-2 text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Switch Workspace</p>
-
-                            {isLoadingWorkspaces ? (
-                                <div className="px-3 py-2 text-xs text-slate-500 dark:text-zinc-400">Loading...</div>
-                            ) : availableWorkspaces.length === 0 ? (
-                                <p className="px-3 py-2 text-xs text-slate-500 dark:text-zinc-400">No other workspaces found.</p>
-                            ) : (
-                                availableWorkspaces.map((firm: any) => {
-                                    const isActive = firm.id === coreState.firmDetails.id;
-                                    return (
-                                        <button
-                                            key={firm.id}
-                                            onClick={() => handleSwitchWorkspace(firm.id)}
-                                            disabled={isActive}
-                                            title={isActive ? 'This is your current workspace' : `Switch to ${firm.name}`}
-                                            className={`
-                                                w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm transition-colors 
-                                                ${isActive
-                                                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/30 dark:text-primary-400 cursor-default'
-                                                    : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-700'
-                                                }
-                                            `}
-                                        >
-                                            <span className="truncate">{firm.name}</span>
-                                            {isActive ? (
-                                                <span className="flex shrink-0 items-center gap-1 text-2xs font-bold text-primary-600 dark:text-primary-400">
-                                                    <CheckCircleIcon className="w-3.5 h-3.5" /> Active
-                                                </span>
-                                            ) : (
-                                                <span className="shrink-0 text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
-                                                    Switch
-                                                </span>
-                                            )}
-                                        </button>
-                                    );
-                                })
-                            )}
-
-                            <div className="h-px bg-slate-100 dark:bg-zinc-700 my-1 mx-2"></div>
-
-                            {canUseMultiFirm && (
-                                <button
-                                    onClick={() => { setIsWorkspaceOpen(false); openModal('joinFirm'); }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-zinc-700 rounded-lg transition-colors"
-                                >
-                                    <PlusIcon className="w-3.5 h-3.5" /> Connect New Workspace
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                )}
-            </div>
+            {/* Workspace identity — the ONE switcher shared with the Modern
+                shell (workspace/WorkspaceSwitcher). It owns its bearer-
+                session diagnosis and switching logic, so the Classic header
+                and the Modern monogram can never drift apart again. */}
+            <WorkspaceSwitcher
+                variant="classic"
+                currentUser={currentUser}
+                retracted={isSidebarRetracted}
+            />
 
             {/* Invite Colleague (2026-11-24 owner directive) — one quiet,
                 understated row under the workspace header: copy the join
