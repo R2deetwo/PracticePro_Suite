@@ -511,3 +511,40 @@ truth), published, and implementation ran in the same round with cross-tenant se
   the H-3 contract). Pre-existing failures: NONE.
 - Deferred (documented, not claimed): offline check-in/out sync-back queue, QR passes,
   Sentry-brand PWA manifest, automated monthly re-charge, NDPA per-subject erasure endpoint.
+
+## 2026-12-19 — Skills Upgrade Phase 0 (read-only diagnostic + golden fixtures)
+
+Builder prompt (skills upgrade, baseline a6c9272) Phase 0 executed against main
+@ 35b6c2de. Baseline integrity: a6c92728 is an ancestor of HEAD; the skills layer the
+upgrade will touch (src/agent-system/*, ai/skills/*, convex/knowledgeSystem.ts,
+src/services/geminiService.ts, qcProfiles, drafting, tenancyNoticePeriods,
+courtModeUtils, placeholderRegistry, tests/agent-system, nigerian-litigation-drafting)
+is byte-identical to the stated baseline EXCEPT convex/skillDirectory.ts (+128 lines:
+the additive `getSkillUsage` read model landed with the approved 2026-12-19
+Agents & Knowledge round). No baseline substitution was made.
+
+Added (the only Phase 0 file changes, per D1/§9.4):
+- tests/agent-system/fixtures/skillActivation.golden.json — 54 fixtures: G1–G41 (§8.3)
+  + N1–N13 (§8.4, IDs assigned and phases documented in-file; G41's conditional
+  tenancy_compliance expectation is carried as softMatch, reported never gating).
+- scripts/skill-probe.ts — runs the REAL stack (inferTaskTypeFromText +
+  matchSkills + registry bindings from findAgentSpec), prints per fixture the
+  inferred task type(s), matched skills, matcher rejections with reasons, boundary
+  rejections (product/binding/status, never counted as activation failures) and
+  PASS/FAIL/PENDING per the §8.5 phase rule; exit 1 on any FAIL with phase <= --phase N
+  (default 99). Feature-detects inferTaskTypesFromText so the same file runs at
+  baseline and after Phase 1.
+- docs/skills-upgrade/DEFERRED.md — DEF-001..DEF-004 created (document_qa status gate
+  vs G11; dual category vocabularies with no per-AST-type QC profile; no ARIA-only
+  tool gate for the Phase 5 tenancy tool; Lagos-only encoded tenancy statutes).
+
+Baseline recorded for Phase 5 comparison: full vitest 6,870 passed / 1 skipped (358 files);
+tsc --noEmit 0 errors. Gates at baseline: test:agent-system 85/0; check:agent-system
+75/0 (builder prompt said 74 — the actual committed baseline is 75); skillDrivenRound 9/9;
+design tokens green (roundedXl=74); UI-primitives ratchet held (2121). Probe: 54 pending
+at --phase 0 (Today column reproduced — G1/G3/G6/G10 nothing matched, G9/G12/G15/G23/G26/G27
+false-positive pleading_drafting via the 'motion' trigger, G11 boundary-blocked,
+G21/G35/G36/N12 portfolio questions match nothing); with everything mandatory (default):
+31 FAIL. D2 today: aloa block 1,569 chars, aria block 702 chars (matches §4.2's figures).
+
+No production behaviour changed. Commit: Phase 0 of the skills-upgrade series.
