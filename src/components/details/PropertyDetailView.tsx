@@ -1350,6 +1350,13 @@ const PropertyDetailViewContent: React.FC = () => {
                         selectedUnit={selectedUnit}
                         onSelectUnit={setSelectedUnit}
                         deepLinkFilter={deepLinkUnitsFilter}
+                        // Owner brief §3 (2026-12-19): while the unit-scoped New Message
+                        // composer is open as a DRAWER over the unit detail surface, the
+                        // Unit Detail header switcher locks — a draft targets THIS unit's
+                        // tenancy-resolved resident and must not silently change target
+                        // mid-compose. (Centre-presentation compose sits above everything
+                        // anyway; only the drawer mode needs the explicit lock.)
+                        composeDrawerOpen={!!composePrefill && composePresentation === 'drawer'}
                         onCollectRent={(unit, d) => openModal('collectRent', property.id, { unitName: d.name, tenantName: d.tenantName, rentAmount: d.rentAmount, unitId: unit.id })}
                         onCompose={(unit, d, opts) => {
                             // ── CHUNK 3: the recipient is resolved from the

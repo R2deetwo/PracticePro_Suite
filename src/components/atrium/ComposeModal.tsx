@@ -25,6 +25,11 @@ import { PenLine, Calendar, AlertTriangle, Receipt, Zap, Lock, Wallet, Clipboard
 
 import { Z_CLASS } from '../../overlays/constants';
 import { pushEscapeHandler } from '../../overlays/primitives/escapeStack';
+// 2026-12-19 (unit-drawer uniformity round, owner brief §1): the DRAWER
+// presentation is the canonical SubDrawer — the exact surface, motion, veil
+// and stacked-Escape behaviour the Quick Payment tray now shares. One
+// primitive, one interaction model; the centre presentation keeps its own
+// ModalShell-style shell below.
 // ── VOX (owner brief 2026-12-16 §2): the New Message composer dictates with
 // Aloa Vox — the streaming two-stage engine (live words while speaking, then
 // the Wispr-Flow refinement pass) with the standard Reformat / Raw controls
@@ -32,6 +37,7 @@ import { pushEscapeHandler } from '../../overlays/primitives/escapeStack';
 // "AI DRAFT / AI draft assistant" control.
 import { useStreamingVox } from '../../hooks/useStreamingVox';
 import { VoxTrigger } from '../vox/VoxTrigger';
+import SubDrawer from '../../overlays/primitives/SubDrawer';
 // ── Icons ─────────────────────────────────────────────────────────────────
 const SendIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
@@ -1077,9 +1083,15 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
   // topmost surface — the composer — and never its parent. While a send is
   // in flight, Escape is inert (in-progress work is protected; the explicit
   // Cancel/Done buttons still work).
+  // DRAWER presentation: the SubDrawer primitive owns the stacked Escape for
+  // that surface (one handler per overlay — double registration would put
+  // two handlers on the same rung), so the composer only registers its own
+  // Escape in the centre presentation.
+  const isDrawer = presentation === 'drawer';
   useEffect(() => {
+    if (isDrawer) return;
     return pushEscapeHandler(() => { if (!loading) onClose(); });
-  }, [loading, onClose]);
+  }, [loading, onClose, isDrawer]);
 
   // ── Render ───────────────────────────────────────────────────────────
   // Render through a React portal to document.body.
@@ -1101,16 +1113,10 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
   //   The screenshot defect — composer BEHIND the unit drawer (3000 vs
   //   4501) — is structurally impossible in this mode, the parent drawer
   //   stays visible for context, and it restores exactly on close.
-  const isDrawer = presentation === 'drawer';
-  const wrapperClass = isDrawer
-    ? `fixed inset-0 ${Z_CLASS.nestedDrawerVeil} bg-black/50 backdrop-blur-sm`
-    : `fixed inset-0 ${Z_CLASS.modal} flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4`;
-  const cardClass = isDrawer
-    ? `absolute right-0 top-0 bottom-0 w-full sm:max-w-md bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-700 shadow-2xl flex flex-col text-slate-900 dark:text-white animate-in slide-in-from-right duration-300`
-    : `bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-t-2xl sm:rounded-2xl w-full max-w-xl shadow-2xl flex flex-col max-h-[92dvh] text-slate-900 dark:text-white`;
-  return createPortal(
-    <div className={wrapperClass} onClick={loading ? undefined : onClose}>
-      <div className={cardClass} role="dialog" aria-modal="true" aria-label="New Message" onClick={(e) => e.stopPropagation()}>
+  const wrapperClass = `fixed inset-0 ${Z_CLASS.modal} flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4`;
+  const cardClass = `bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-t-2xl sm:rounded-2xl w-full max-w-xl shadow-2xl flex flex-col max-h-[92dvh] text-slate-900 dark:text-white`;
+  const panelContent = (
+        <>
         {/* ── Header ─────────────────────────────────────────────────── */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-zinc-700 flex-shrink-0">
           <div>
@@ -1906,6 +1912,31 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
             <button onClick={onClose} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Done</button>
           </>)}
         </div>
+        </>
+  );
+
+  if (isDrawer) {
+    // CANONICAL SUB-DRAWER (owner brief §1): the drawer presentation rides
+    // the shared SubDrawer primitive — the exact edge-to-edge surface,
+    // top-aligned slide, dimmed+blurred veil, click-outside dismiss and
+    // stacked Escape the Quick Payment tray uses. One primitive, one
+    // interaction model; no inline `fixed` panel to be re-contained.
+    return (
+      <SubDrawer
+        onClose={onClose}
+        label="New Message"
+        tier="nestedDrawer"
+        closeOnBackdropClick={!loading}
+      >
+        {panelContent}
+      </SubDrawer>
+    );
+  }
+
+  return createPortal(
+    <div className={wrapperClass} onClick={loading ? undefined : onClose}>
+      <div className={cardClass} role="dialog" aria-modal="true" aria-label="New Message" onClick={(e) => e.stopPropagation()}>
+        {panelContent}
       </div>
     </div>,
     document.body,

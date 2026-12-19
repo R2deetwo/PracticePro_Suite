@@ -1343,6 +1343,18 @@ html.font-size-lg .line-clamp-2 {
   }
 }
 
+/* Sub-drawer (2026-12-19 unit-drawer uniformity round): the canonical
+ * SubDrawer panel slides in via tailwindcss-animate's `animate-in
+ * slide-in-from-right`; under reduced motion it resolves instantly — same
+ * discipline as .animate-fade-in above. The custom class (declared after
+ * the utilities layer) wins the equal-specificity cascade over
+ * `.animate-in`. */
+@media (prefers-reduced-motion: reduce) {
+  .sub-drawer-panel {
+    animation: none;
+  }
+}
+
 .animate-slide-up {
   animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

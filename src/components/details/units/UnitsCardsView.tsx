@@ -13,7 +13,10 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Z_CLASS } from '../../../overlays/constants';
 import { useOverlayBehavior } from '../../../overlays/primitives/useOverlayBehavior';
-import { Button, Card } from '../../ui';
+import { ChevronLeftIcon, ChevronRightIcon } from '../../../constants';
+// ADR-0004: new controls ride the ui/ primitives — the switcher is no
+// exception (raw form-element growth is gated by the ratchet).
+import { Button, Card, Select } from '../../ui';
 import UnitHealthBadge from './UnitHealthBadge';
 import UnitDetailBand from './UnitDetailBand';
 import { STATUS_CLASS, TENANCY_LABEL, TENANCY_CLASS, TENANCY_HINT } from './statusClasses';
@@ -33,6 +36,14 @@ interface UnitsCardsViewProps {
     expandedId: string | null;
     onOpen: (entry: UnitEntry) => void;
     onClose: () => void;
+    /** Owner brief §3 (2026-12-19): true while the unit-scoped New Message
+     *  composer is open over this drawer — the header unit switcher locks so
+     *  a draft message can never silently change its target resident
+     *  mid-compose. The locked recipient is resolved from THIS unit's
+     *  tenancy record; switching units under an open draft would re-target
+     *  it. (The veil already blocks pointer contact; this locks keyboard and
+     *  assistive-tech paths too.) */
+    composeDrawerOpen?: boolean;
 }
 
 /** The single most important fact about a unit, one line — Phase 2: driven
@@ -91,9 +102,24 @@ const PrimaryFix: React.FC<{ entry: UnitEntry; actions: UnitsActions; onOpen: (e
 };
 
 const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
-    entries, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, expandedId, onOpen, onClose,
+    entries, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, expandedId, onOpen, onClose, composeDrawerOpen = false,
 }) => {
     const drawerEntry = entries.find(e => String(e.unit.id) === String(expandedId));
+    // ── Unit switcher (owner brief §3, 2026-12-19) ──────────────────────────
+    // Property managers skim across units during service-charge and fee
+    // reconciliations without returning to the property list. Prev/Next wrap;
+    // the dropdown jumps directly. LOCKED while the unit-scoped New Message
+    // composer is open: a draft targets THIS unit's tenancy-resolved
+    // resident — switching mid-compose would silently re-target it.
+    const switcherIdx = entries.findIndex(e => String(e.unit.id) === String(expandedId));
+    const switcherReady = entries.length > 1 && switcherIdx >= 0;
+    const switchLocked = composeDrawerOpen;
+    const switchLockHint = 'Unit switching is locked while the message draft is open — finish or close the message first.';
+    const stepUnit = (delta: number) => {
+        if (!switcherReady || switchLocked) return;
+        const next = entries[(switcherIdx + delta + entries.length) % entries.length];
+        onOpen(next);
+    };
     // OVERLAY-AUDIT D9/D10 (2026-12-19): the unit drawer previously had no
     // focus trap, no body scroll lock and no Escape of its own — Tab escaped
     // into the dimmed page, the page scrolled behind the drawer on touch,
@@ -121,6 +147,14 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
         // PropertyDetailView mount.
         onCompose: (unit, d) => actions.onCompose(unit, d, { fromDrawer: true }),
     };
+    // Unit switch (owner brief §3): the newly selected unit opens from the
+    // TOP — switching mid-scroll would drop the manager into the middle of
+    // an unrelated unit's sections. Also remounts the detail band per unit
+    // (key below), so a Quick Payment tray or partial-amount draft never
+    // survives a switch showing the previous unit's period.
+    React.useEffect(() => {
+        if (drawerPanelRef.current) drawerPanelRef.current.scrollTop = 0;
+    }, [expandedId]);
     return (
         <>
             {/* CHUNK P: auto-fill minmax keeps every card ≥180px wide — unit
@@ -185,14 +219,66 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                     <div className="absolute inset-0 bg-black/30 dark:bg-black/50" onClick={onClose} />
                     <div ref={drawerPanelRef} className="absolute right-0 top-0 bottom-0 w-full sm:max-w-xl bg-slate-50 dark:bg-zinc-900 shadow-2xl overflow-y-auto animate-fade-in">
                         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3 bg-white/95 dark:bg-zinc-800/95 backdrop-blur border-b border-slate-200 dark:border-zinc-700">
-                            <div className="min-w-0">
-                                <p className="text-3xs font-bold text-primary-500 uppercase tracking-widest">Unit Detail</p>
-                                <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">{drawerEntry.display.name}</h4>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-3xs font-bold text-primary-500 uppercase tracking-widest">
+                                    Unit Detail
+                                    {switcherReady && (
+                                        <span className="text-slate-400 dark:text-zinc-500"> · {switcherIdx + 1} of {entries.length}</span>
+                                    )}
+                                </p>
+                                {/* Owner brief §3: compact unit switcher — Prev/Next wrap across
+                                    the property's units, the dropdown jumps directly. LOCKED while
+                                    the New Message draft is open (see composeDrawerOpen). */}
+                                <div className="flex items-center gap-1 mt-1">
+                                    <Button
+                                        variant="bare"
+                                        size="sm"
+                                        iconOnly
+                                        icon={ChevronLeftIcon}
+                                        aria-label="Previous unit"
+                                        disabled={!switcherReady || switchLocked}
+                                        title={!switcherReady ? 'Only one unit in view' : switchLocked ? switchLockHint : `Previous unit (${entries[(switcherIdx - 1 + entries.length) % entries.length]?.display.name || ''})`}
+                                        onClick={() => stepUnit(-1)}
+                                        className="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 transition-colors"
+                                    />
+                                    <Select
+                                        aria-label="Switch unit"
+                                        value={String(expandedId ?? '')}
+                                        disabled={!switcherReady || switchLocked}
+                                        title={switchLocked ? switchLockHint : 'Jump to another unit'}
+                                        onChange={(e) => {
+                                            const target = entries.find(en => String(en.unit.id) === e.target.value);
+                                            if (target) onOpen(target);
+                                        }}
+                                        styleVariant="bare"
+                                        containerClassName="!w-auto min-w-0 flex-1 sm:flex-none"
+                                        selectClassName="h-7 w-full sm:w-auto max-w-full sm:max-w-[14rem] truncate rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm font-bold text-slate-900 dark:text-white px-2 disabled:opacity-40 disabled:cursor-not-allowed outline-none focus:ring-2 focus:ring-primary-500/30"
+                                    >
+                                        {entries.map(en => (
+                                            <option key={String(en.unit.id)} value={String(en.unit.id)}>{en.display.name}</option>
+                                        ))}
+                                    </Select>
+                                    <Button
+                                        variant="bare"
+                                        size="sm"
+                                        iconOnly
+                                        icon={ChevronRightIcon}
+                                        aria-label="Next unit"
+                                        disabled={!switcherReady || switchLocked}
+                                        title={!switcherReady ? 'Only one unit in view' : switchLocked ? switchLockHint : `Next unit (${entries[(switcherIdx + 1) % entries.length]?.display.name || ''})`}
+                                        onClick={() => stepUnit(1)}
+                                        className="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 transition-colors"
+                                    />
+                                    {switchLocked && (
+                                        <span className="text-3xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wide ml-0.5" title={switchLockHint}>Locked</span>
+                                    )}
+                                </div>
                             </div>
                             <Button size="sm" variant="secondary" onClick={onClose} aria-label="Close drawer">Close</Button>
                         </div>
                         <div className="p-3">
                             <UnitDetailBand
+                                key={String(drawerEntry.unit.id)}
                                 entry={drawerEntry}
                                 actions={actionsWithDrawerAwareEdit}
                                 property={property}

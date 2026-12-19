@@ -82,12 +82,17 @@ interface UnitsConsoleProps {
     onInitializeMatter: (unit?: any) => void;
     onUpdateEvictionTracker: (unit: any, updates: any) => void;
     canUseEviction: boolean;
+    /** Owner brief §3 (2026-12-19): the unit-scoped New Message composer is
+     *  open in DRAWER presentation over the cards view — the Unit Detail
+     *  header switcher must lock so a draft can't silently change target
+     *  residents mid-compose. See UnitsCardsView.composeDrawerOpen. */
+    composeDrawerOpen?: boolean;
 }
 
 const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     property, owner, allUnits, archivedUnits, tenancyUnits, tenancyStatus,
     ticketsByUnit, contacts, firmId, highlightTarget, selectedUnit, onSelectUnit,
-    deepLinkFilter,
+    deepLinkFilter, composeDrawerOpen = false,
     onCollectRent, onCompose, onEditUnit, onDraftAction, onQuitNoticeDrafted,
     onMarkQuitNoticeServed, onDraftSevenDayNotice, onInitializeMatter,
     onUpdateEvictionTracker, canUseEviction,
@@ -760,6 +765,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                     expandedId={expandedId}
                     onOpen={(entry) => onSelectUnit(entry.unit)}
                     onClose={() => onSelectUnit(null)}
+                    composeDrawerOpen={composeDrawerOpen}
                 />
             )}
 

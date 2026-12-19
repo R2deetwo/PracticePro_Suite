@@ -34,13 +34,15 @@ describe('Phase 1 — shared overlay behaviour', () => {
     it('the drawers that lacked the contract now trap, lock and stack-escape', () => {
         for (const f of [
             'src/components/details/units/UnitsCardsView.tsx',
-            'src/components/details/ServiceChargeBars.tsx',
+            // ServiceChargeBars is covered via the shared SubDrawer primitive
+            // (2026-12-19 unit-drawer uniformity round) — asserted below.
             'src/components/modals/ReceiptModal.tsx',
             'src/components/modals/OnboardUnitLedgerModal.tsx',
         ]) {
             expect(read(f)).toContain('useOverlayBehavior');
         }
     });
+
 
     // PHASE 3 (DockedModal unification): the dock no longer carries its own
     // behaviour wiring — its chrome IS ModalShell now, which provides trap,
@@ -54,6 +56,16 @@ describe('Phase 1 — shared overlay behaviour', () => {
         expect(dock).toContain('zTier={Z_TIERS.docked}');
         expect(dock).toContain('confirmClose={runCloseGuard}');
         expect(dock).not.toContain('useOverlayBehavior');
+    });
+
+
+    it('unit-drawer uniformity (2026-12-19): both sub-drawers ride the shared primitive', () => {
+        const primitive = read('src/overlays/primitives/SubDrawer.tsx');
+        expect(primitive).toContain('useOverlayBehavior');
+        expect(primitive).toContain('createPortal(');
+        // Quick Payment no longer registers the contract itself — SubDrawer owns it.
+        const bars = read('src/components/details/ServiceChargeBars.tsx');
+        expect(bars).toContain('SubDrawer');
     });
 
     it('gates that opened FROM a modal are portaled and raised (D1/D2)', () => {
@@ -121,11 +133,15 @@ describe('Phase 1 — shared overlay behaviour', () => {
 });
 
 describe('Chunk 3 — ATRIUM unit messaging', () => {
-    it('the composer has a drawer presentation on the nestedDrawer rung', () => {
+    it('the composer has a drawer presentation on the nestedDrawer rung (via the shared SubDrawer primitive)', () => {
         const compose = read('src/components/atrium/ComposeModal.tsx');
         expect(compose).toContain("presentation = 'center'");
-        expect(compose).toContain('Z_CLASS.nestedDrawerVeil');
-        expect(compose).toContain('Z_CLASS.nestedDrawer');
+        // The rungs moved into the primitive; the composer selects them by tier.
+        expect(compose).toContain('<SubDrawer');
+        expect(compose).toContain('tier="nestedDrawer"');
+        const primitive = read('src/overlays/primitives/SubDrawer.tsx');
+        expect(primitive).toContain('Z_CLASS.nestedDrawerVeil');
+        expect(primitive).toContain('Z_CLASS.nestedDrawer');
     });
 
     it('unit-scoped compose locks the recipient — no search, no Add more', () => {
@@ -214,10 +230,13 @@ describe('Chunk 4 — payment inspection tray', () => {
         expect(bars).toContain('applyCorrection');
     });
 
-    it('the tray takes the nestedDrawer rung when hosted in the unit drawer (D13)', () => {
+    it('the tray takes the nestedDrawer rung when hosted in the unit drawer (D13, via the shared SubDrawer primitive)', () => {
         expect(bars).toContain("tier?: 'drawer' | 'nestedDrawer'");
         expect(bars).toContain("tier={nestedInDrawer ? 'nestedDrawer' : 'drawer'}");
-        expect(bars).toContain('Z_CLASS.nestedDrawerVeil');
+        expect(bars).toContain('<SubDrawer');
+        expect(bars).toContain('tier={tier}');
+        const primitive = read('src/overlays/primitives/SubDrawer.tsx');
+        expect(primitive).toContain('Z_CLASS.nestedDrawerVeil');
         const band = read('src/components/details/units/UnitDetailBand.tsx');
         expect(band).toContain('nestedInDrawer={nestedInDrawer}');
         const cards = read('src/components/details/units/UnitsCardsView.tsx');

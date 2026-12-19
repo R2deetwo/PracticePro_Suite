@@ -227,3 +227,56 @@ product-wide Modal/Drawer/Interaction round: the Phase 3 list from the audit
 - Tests: new `phase3InteractionPolish.test.ts` (22 pins incl. real unit tests
   for closeGuard stack discipline + recordIdentity); the Phase-1 dock pin
   upgraded to the stronger ModalShell contract.
+
+
+## Task 2026-12-19 — "unit drawer uniformity, payment order & header switcher"
+
+Task ID: 2
+Agent: Interactive implementation (owner brief 2026-12-19)
+Task: PracticePro (Atrium / Komplete) — make Quick Payment / Service Charge and New Message
+share one cohesive, non-jarring interaction model while preserving theme tokens and recipient
+safety; reorder the payment drawer; add the unit switcher.
+
+Work Log:
+- §1 Unified sub-drawer surface: NEW src/overlays/primitives/SubDrawer.tsx — the canonical
+  drawer-from-a-drawer primitive (portal to document.body so an ancestor compositing hint can
+  never re-contain a fixed panel into an inset box; absolute right-0 top-0 bottom-0 panel with
+  the New Message motion (animate-in slide-in-from-right duration-300; reduced-motion resolves
+  instantly via .sub-drawer-panel in index.css); dimmed+blurred veil bg-black/50 backdrop-blur-sm
+  with click-outside dismissal (closeOnBackdropClick); named rungs nestedDrawerVeil/nestedDrawer
+  (4700/4701) or drawerVeil/drawer (4500/4501); the behaviour contract (focus trap + scroll lock
+  + stacked Escape) owned by the primitive so callers cannot double-register Escape).
+  QuickPaymentDrawer refactored onto it (tier passthrough unchanged); ComposeModal drawer
+  presentation refactored onto it (tier="nestedDrawer", closeOnBackdropClick={!loading}; its own
+  escape registration is skipped in drawer mode — one handler per overlay). Centre presentation
+  untouched. LOCKED unit recipient state untouched (tenancy-resolved identity card, no
+  search/Select All/Add more).
+- §2 Payment drawer ordering: tray body now runs summary → Record Payment Status (Paid On Time /
+  Paid Late / Record Outstanding, still at the top) → receipt card → Change Status correction →
+  advance note → Payment History (still interactive, onPeriodSelect untouched) → PARTIAL PAYMENT
+  → ADVANCE PAYMENT (directly between Partial and Source Record per owner brief) → SOURCE RECORD
+  → Late Payment Policy. Ordering contract annotated in code + pinned by tests. Receipt
+  issuance/idempotency (receipts.issueReceipt, DUPLICATE_RECEIPT replay, derived-flag stripping,
+  correction audit trail) byte-identical.
+- §3 Unit Detail header switcher: UnitsCardsView drawer header carries Prev/Next (wraps across
+  the property's units) + a quick unit dropdown (ui/Select) + "n of m" hint; LOCKED while the
+  New Message draft is open (composeDrawerOpen: PropertyDetailView !!composePrefill &&
+  composePresentation === 'drawer' → UnitsConsole → UnitsCardsView; controls disabled with the
+  explanation + amber Locked cue). Switching remounts the detail band (key=unit.id) and resets
+  drawer scroll — no stale Quick Payment state across units. Controls ride ui/Button (iconOnly)
+  + ui/Select (ADR-0004; raw-element ratchet held at 2122).
+- Cross-product deliverable (owner: "address the other prompts... not in total isolation"):
+  docs/audits/2026-12-19-cross-product-reconciliation-atrium-vega-komplete.md — the ATRIUM OS
+  programme and VEGA master prompt reconciled into one three-track operating model (shared
+  platform / ATRIUM / VEGA), the KOMPLETE overlap map (Tier 1 inseparable surfaces:
+  registry/nav, tokens/themes, overlay primitives, authz, documents, contacts, messaging rails,
+  tasks/calendar), a deduped P0–P3 risk register, and the interleaved phase plan with the joint
+  regression strategy. Round report: docs/ui-ergonomics/2026-12-19-unit-drawer-uniformity-round.md.
+
+Verification: tsc 0 · eslint 0 + writer guards green · ADR-0004 ratchet held at 2122 (the
++3 raw elements the switcher briefly added were migrated to ui/ primitives) · vitest 348 files
+/ 6684 passed (new: unitSubDrawerRound.test.ts, 13 contracts; overlayInteractionAudit.test.ts
+re-contracted to the primitive) · vite build ok · Playwright harness (real built CSS, exact
+drawer DOM) measured Light / Dark / OLED Black / Army dark / Army light: panel top=0,
+bottom=viewport, right=viewport edge, veil blur(4px) z-4700, panel z-4701, switcher unclipped
+inside the sticky header in every theme; screenshots in scripts/harness-shots/.

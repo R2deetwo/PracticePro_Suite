@@ -84,7 +84,14 @@ import { useUI } from '../../contexts/UIContext';
 import { Button, Textarea } from '../ui';
 
 import { Z_CLASS } from '../../overlays/constants';
-import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
+// 2026-12-19 (unit-drawer uniformity round, owner brief §1): the tray now
+// renders through the SHARED SubDrawer primitive — the canonical New
+// Message pull-out behaviour (portal to body → edge-to-edge, top-aligned
+// slide-in, dimmed+blurred veil, click-outside dismiss, stacked Escape).
+// The old inline `fixed` panel could be silently re-contained by an
+// ancestor compositing hint and end up as an inset box below the unit
+// drawer's sticky header; a portal makes that structurally impossible.
+import SubDrawer from '../../overlays/primitives/SubDrawer';
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const FULL_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -371,11 +378,10 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
     // else); recording a demand on an unmarked cycle stays a direct action.
     const [correctionTarget, setCorrectionTarget] = useState<'paid' | 'late' | 'outstanding' | null>(null);
     const [correctionReason, setCorrectionReason] = useState('');
-    const panelRef = useRef<HTMLDivElement>(null);
-    // Shared overlay-behaviour contract (audit D9/D10/D3): focus trap, body
-    // scroll lock, and Escape that respects the stack — a receipt preview or
-    // compose drawer above this tray closes by itself and never closes the tray.
-    useOverlayBehavior({ isOpen: true, onClose, panelRef });
+    // Behaviour contract (trap + scroll lock + stacked Escape — audit
+    // D9/D10/D3) is owned by the SubDrawer primitive this tray renders in;
+    // a receipt preview or compose drawer above this tray closes by itself
+    // and never closes the tray.
     if (!period) return null;
     const meta = getStatusMeta(period);
 
@@ -405,8 +411,6 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
         period.status === 'paid' || period.status === 'late' ? CORRECTION_TARGETS[period.status] : [];
     const reasonRequired = !!correctionTarget && isRecordedPayment;
     const activeTarget = targets.find(t => t.status === correctionTarget);
-    const tierClass = tier === 'nestedDrawer' ? Z_CLASS.nestedDrawerVeil : Z_CLASS.drawerVeil;
-    const panelTierClass = tier === 'nestedDrawer' ? Z_CLASS.nestedDrawer : Z_CLASS.drawer;
 
     const applyCorrection = () => {
         if (!correctionTarget) return;
@@ -417,25 +421,7 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
     };
 
     return (
-        <>
-            <div
-                className={`fixed inset-0 ${tierClass} bg-black/60 sm:backdrop-blur-sm pointer-events-auto`}
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onClose();
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-hidden="true"
-            />
-            <div
-                ref={panelRef}
-                className={`fixed top-0 right-0 bottom-0 ${panelTierClass} w-full sm:max-w-md bg-white dark:bg-zinc-900 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 pointer-events-auto`}
-                role="dialog"
-                aria-modal="true"
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-            >
+        <SubDrawer onClose={onClose} tier={tier} label="Quick Payment">
                 {/* Header — Phase 3 §9b: the stream is spelled out, not just "SC"/"MV" */}
                 <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-zinc-800 flex-shrink-0">
                     <div>
@@ -689,48 +675,11 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                         </div>
                     )}
 
-                    {/* ── Source record (Phase 3, brief §9d) — the fields that back
-                        this pill, in one place: charge type · demand record ·
-                        demanded · paid · outstanding · due date · payment date ·
-                        receipt. Read-only presentation of the same period the
-                        strip was built from — no new query, no new money. ── */}
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700/60">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                            <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
-                                Source Record
-                            </p>
-                            <span
-                                className={`text-2xs font-black px-2 py-0.5 rounded-full uppercase tracking-wide ${
-                                    period.hasDemandRecord
-                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                                        : 'bg-slate-100 text-slate-500 dark:bg-zinc-700 dark:text-zinc-400'
-                                }`}
-                                title={period.hasDemandRecord
-                                    ? 'A stored demand entry (or a payment matched to this window) backs this period.'
-                                    : 'No stored demand entry — this period is derived from the lease calendar only and is never counted as overdue.'}
-                            >
-                                {period.hasDemandRecord ? 'Demand recorded' : 'No demand record'}
-                            </span>
-                        </div>
-                        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                            <SourceField label="Charge type" value={CHARGE_FULL_NAME[chargeType]} />
-                            <SourceField label="Demand record" value={period.hasDemandRecord ? 'Stored entry' : 'None — calendar-derived'} />
-                            <SourceField label="Demanded" value={formatNairaFull(period.amount)} />
-                            <SourceField label="Due date" value={formatDateShort(period.dueDate) || '—'} />
-                            <SourceField label="Paid" value={period.paidAmount > 0 ? formatNairaFull(period.paidAmount) : '—'} />
-                            <SourceField label="Outstanding" value={remaining > 0 ? formatNairaFull(remaining) : '—'} />
-                            <SourceField label="Payment date" value={period.paidDate ? formatDateShort(period.paidDate) : '—'} />
-                            <SourceField label="Window closes" value={formatDateShort(period.windowEnd)} />
-                            <SourceField label="Receipt" value={period.receiptNumber || 'None issued yet'} />
-                        </dl>
-                        {!period.hasDemandRecord && (
-                            <p className="text-2xs text-slate-400 mt-2 italic">
-                                Recording a payment status above stores a demand record — from then on this period counts toward the balance.
-                            </p>
-                        )}
-                    </div>
-
-                    {/* ── Partial Payment — banked amount + remainder, optional by firm policy ── */}
+                    {/* ── Partial Payment — banked amount + remainder, optional by firm policy ──
+                        ORDERING CONTRACT (owner brief §2, 2026-12-19): inside this tray the
+                        money blocks run Partial Payment → Advance Payment → Source Record —
+                        Advance sits DIRECTLY between the two. Don't reorder without the
+                        round report + the source-contract test (unitSubDrawerRound). */}
                     {allowPartial && remaining > 0 && (
                         <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40">
                             <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider mb-1">
@@ -778,30 +727,6 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                             </div>
                         </div>
                     )}
-
-                    {/* ── Late Payment Policy — the fine for default, surfaced ── */}
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700/60">
-                        <div className="flex items-center justify-between">
-                            <p className="text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
-                                Late Payment Policy
-                            </p>
-                            <span className={`text-2xs font-black px-2 py-0.5 rounded-full ${latePenaltyRate > 0 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-slate-100 text-slate-400 dark:bg-zinc-700 dark:text-zinc-500'}`}>
-                                {latePenaltyRate > 0 ? `${latePenaltyRate}% fine` : 'no fine set'}
-                            </span>
-                        </div>
-                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
-                            {latePenaltyRate > 0 ? (
-                                <>
-                                    {fineableCycles > 0
-                                        ? `${fineableCycles} defaulting cycle${fineableCycles === 1 ? '' : 's'} on this stream — ${formatNairaFull(lateFineTotal)} in fines accrue at ${latePenaltyRate}% per cycle, collected at settlement.`
-                                        : `A ${formatNairaFull(lateFinePerCycle)} fine applies to each cycle that defaults (settled late or left overdue). Nothing accrues yet — this stream is clean.`}
-                                    {' Configure the rate in Automation → Billing Policies.'}
-                                </>
-                            ) : (
-                                'No late fee configured — set a rate in Automation → Billing Policies if persistent late payers should carry the fine for default.'
-                            )}
-                        </p>
-                    </div>
 
                     {/* ── Advance Payment — N cycles from this period, ONE receipt.
                         State-valid (Chunk 4): only for UNSETTLED cycles — an
@@ -860,9 +785,73 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                         </button>
                     </div>
                     )}
+                    {/* ── Source record (Phase 3, brief §9d) — the fields that back
+                        this pill, in one place: charge type · demand record ·
+                        demanded · paid · outstanding · due date · payment date ·
+                        receipt. Read-only presentation of the same period the
+                        strip was built from — no new query, no new money. ── */}
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700/60">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                            <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+                                Source Record
+                            </p>
+                            <span
+                                className={`text-2xs font-black px-2 py-0.5 rounded-full uppercase tracking-wide ${
+                                    period.hasDemandRecord
+                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+                                        : 'bg-slate-100 text-slate-500 dark:bg-zinc-700 dark:text-zinc-400'
+                                }`}
+                                title={period.hasDemandRecord
+                                    ? 'A stored demand entry (or a payment matched to this window) backs this period.'
+                                    : 'No stored demand entry — this period is derived from the lease calendar only and is never counted as overdue.'}
+                            >
+                                {period.hasDemandRecord ? 'Demand recorded' : 'No demand record'}
+                            </span>
+                        </div>
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                            <SourceField label="Charge type" value={CHARGE_FULL_NAME[chargeType]} />
+                            <SourceField label="Demand record" value={period.hasDemandRecord ? 'Stored entry' : 'None — calendar-derived'} />
+                            <SourceField label="Demanded" value={formatNairaFull(period.amount)} />
+                            <SourceField label="Due date" value={formatDateShort(period.dueDate) || '—'} />
+                            <SourceField label="Paid" value={period.paidAmount > 0 ? formatNairaFull(period.paidAmount) : '—'} />
+                            <SourceField label="Outstanding" value={remaining > 0 ? formatNairaFull(remaining) : '—'} />
+                            <SourceField label="Payment date" value={period.paidDate ? formatDateShort(period.paidDate) : '—'} />
+                            <SourceField label="Window closes" value={formatDateShort(period.windowEnd)} />
+                            <SourceField label="Receipt" value={period.receiptNumber || 'None issued yet'} />
+                        </dl>
+                        {!period.hasDemandRecord && (
+                            <p className="text-2xs text-slate-400 mt-2 italic">
+                                Recording a payment status above stores a demand record — from then on this period counts toward the balance.
+                            </p>
+                        )}
+                    </div>
+
+                    {/* ── Late Payment Policy — the fine for default, surfaced ── */}
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700/60">
+                        <div className="flex items-center justify-between">
+                            <p className="text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+                                Late Payment Policy
+                            </p>
+                            <span className={`text-2xs font-black px-2 py-0.5 rounded-full ${latePenaltyRate > 0 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-slate-100 text-slate-400 dark:bg-zinc-700 dark:text-zinc-500'}`}>
+                                {latePenaltyRate > 0 ? `${latePenaltyRate}% fine` : 'no fine set'}
+                            </span>
+                        </div>
+                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                            {latePenaltyRate > 0 ? (
+                                <>
+                                    {fineableCycles > 0
+                                        ? `${fineableCycles} defaulting cycle${fineableCycles === 1 ? '' : 's'} on this stream — ${formatNairaFull(lateFineTotal)} in fines accrue at ${latePenaltyRate}% per cycle, collected at settlement.`
+                                        : `A ${formatNairaFull(lateFinePerCycle)} fine applies to each cycle that defaults (settled late or left overdue). Nothing accrues yet — this stream is clean.`}
+                                    {' Configure the rate in Automation → Billing Policies.'}
+                                </>
+                            ) : (
+                                'No late fee configured — set a rate in Automation → Billing Policies if persistent late payers should carry the fine for default.'
+                            )}
+                        </p>
+                    </div>
+
                 </div>
-            </div>
-        </>
+        </SubDrawer>
     );
 };
 
