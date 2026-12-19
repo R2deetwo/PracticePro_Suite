@@ -548,3 +548,55 @@ G21/G35/G36/N12 portfolio questions match nothing); with everything mandatory (d
 31 FAIL. D2 today: aloa block 1,569 chars, aria block 702 chars (matches §4.2's figures).
 
 No production behaviour changed. Commit: Phase 0 of the skills-upgrade series.
+## 2026-12-20 — Sentry Access LIVE on production (owner: "I WANT IT LIVE ON PRODUCTION") + Vega/Komplete wireframe folder icons (owner spec)
+
+### Production promotion — Sentry Access independence is now LIVE
+
+- Promote run **50535671799** (Deploy to Production, blank sha = latest main `35b6c2dea6…` =
+  the sentry-access-standalone merge + VEGA Chunks 1–2 + agents/workspace/editor rounds):
+  **success** — full quality gate green on the promoted commit, then Vercel prod + Convex
+  prod + Cloudflare mirror inside the pipeline.
+- Direct post-promote probes (standing protocol — never trust the deploy step):
+  `practice-pro-vega.vercel.app/version.json` → **sha 35b6c2de, healthy**. Convex production
+  backend (`gregarious-malamute-537`) answered live calls to the Sentry Access surface:
+  `sentryPortal:getSentryEstateSettingsAdmin` and `sentryPortal:getEstateGateLogs` both
+  returned their CURRENT argument validators (ArgumentValidationError with the hardened
+  `firmId`/`portalToken` shapes) — the functions are deployed and live, not 404s.
+- Known pre-existing issue, NOT from this round: the Cloudflare mirror still serves an older
+  sha (stale across several promotes, already flagged for its own remediation round). Vercel
+  + Convex remain the verified production targets.
+
+### Vega/Komplete — minimal wireframe folder icons (owner spec + reference image)
+
+- Owner complaint: the current folder icons look "tacky"; the wireframe reference's
+  "natural, proportionally balanced" outline is the target (flat outline only — no
+  gradients, no drop shadows, no inner shading, no extra flap/sheet lines).
+- `LargeFolderIcon` (constants.tsx — THE canonical folder icon; `FolderIcon`/`FoldersIcon`
+  alias to it, so every Documents surface updates in one place): replaced the Heroicons
+  path (thin strokeWidth 1, stray bottom bar `M8.25 21h8.25`) with ONE continuous outline —
+  compact top-left tab (~35% width, small shoulder curves) meeting a slightly rounded body
+  (r≈2) on the 24×24 grid, uniform **1.5** stroke, round caps/joins, `stroke="currentColor"`
+  `fill="none"`. No fills/gradients/inner lines. Renders crisp at 16/20/28/48px (preview
+  verified light + dark, amber/slate/sky).
+- Colour continues to ride the EXISTING semantic tokens via `FOLDER_ICON_COLORS`
+  (amber-600 matter per the design-token spec, slate-400 general/unassigned, sky-500
+  custom) — unchanged classes; the icon shape is the change, not the palette.
+- FolderCard dropped the filled icon-in-tile chip (`FOLDER_TILES` deleted) so the flat
+  outline carries its token colour directly — the wireframe reference shows the icon on the
+  card with no chip behind it.
+- Truncation/spacing hygiene verified in place on every folder surface: list rows
+  (`flex-1 min-w-0`, `line-clamp-2 break-words`), search-match rows, Move-dialog rows
+  (`flex-1 min-w-0 truncate`), breadcrumbs; icons all `flex-shrink-0`. No clipping.
+- TenantPortal `FolderOpenIcon` (Atrium resident portal) deliberately untouched — out of the
+  stated Vega/Komplete scope.
+
+### Verification (all green)
+
+- eslint clean on both touched files · design-token gate held (roundedXl 74/74, textPx
+  72/72, gray zero-tolerance) · UI-primitives ratchet held at 2121 · vitest **6,870 passed /
+  0 failed** · `npm run build` success. Pre-existing failures: NONE.
+- Promote run **50536438745 FAILED fast at checkout**: "a branch or tag with the name could
+  not be found" — root cause: the dispatch was given a FABRICATED full sha (abbreviated
+  `56fbe61a` + the tail of the PREVIOUS commit pasted on). The worklog's earlier
+  short-sha pitfall has a second face: never CONSTRUCT a sha — always take
+  `git rev-parse HEAD` verbatim. Re-dispatched with the real `56fbe61a3028…`.
