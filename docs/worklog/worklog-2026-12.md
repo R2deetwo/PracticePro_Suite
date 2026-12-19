@@ -180,3 +180,50 @@ auth-separation wording, the On-Duty/Closed badge, 24/7 toggle,
 Others, the landlord property-association block and the government/
 tenant KYC field labels, main chunk carries "Setting up your office…"
 / "Your office is ready".
+
+## 2026-12-19 — Phase 3 interaction polish (overlay-experience round, part 2)
+
+Commit f7293e15 → merged to main as 9bcdcdcc → promoted (run 50511226968) and
+verified live (version.json sha 9bcdcdcc, healthy, 16:34Z). Second half of the
+product-wide Modal/Drawer/Interaction round: the Phase 3 list from the audit
+(owner-approved) after Phase 1 + ATRIUM chunks 3 & 4 shipped earlier today.
+
+- **DockedModal unification** (the audit's Phase 3 candidate): the ALOA dock's
+  hand-rolled chrome (veil 2100 / panel 2101, own header, own main scroll,
+  own behaviour wiring) is now ONE `<ModalShell position="right">` — shared
+  focus trap, body scroll lock, stacked Escape, mount animation, keyboard-
+  aware mobile sizing, safe-area header. The dock keeps its governed `docked`
+  rung via the new `zTier` prop and its exact 480px/blur surface via cardClass
+  (right/left positions REPLACE via cardClass — no max-w-md fight).
+- **Form anatomy**: ModalShell gains an optional `subtitle` — the record
+  identity line ("20 Westsyde Drive · Managed · Owner: …") rendered under the
+  task title on BOTH hosting paths (registry ModalLayer + dock) via the new
+  shared `src/overlays/recordIdentity.ts` (editMatter/editProperty/newProperty/
+  editContact/editTask/editEvent/editDocument/editInvoice; defensive, never
+  guesses, undefined when the record is unknown).
+- **Unsaved-change protection** (behaviour standard): `closeGuard` registry +
+  `useUnsavedFormGuard` — PropertyForm (reusing its own formTouched + confirm)
+  and MatterForm now guard EVERY dismissal path (Escape via the stack,
+  backdrop, header close, Cancel): dirty → in-product "Discard changes?"
+  confirm; submit in flight → vetoed without a prompt. ConfirmDialogComponent
+  was portal-to-body + escape-stack aligned in the same pass (clip + ESC race).
+- **D12 remnant**: BillingMonitor's outbox detail drawer moved from
+  `toastSub` (9998, ABOVE toasts) to `modalStack` + behaviour contract.
+- **D9/D10 residual — designed decision**: AloaPanel adopts the scroll lock
+  lock-only (trap + Escape keep their dictation-safe owners: requestClose
+  still guards every close; a body scroll lock cannot interfere with capture).
+- **D18 — wire**: BannerLayer is finally mounted in App (its queue has had a
+  live producer since TASK 62 — the offline banner — and the `banner` 9990
+  rung was reserved); offline users now actually SEE the offline banner. The
+  dead OverlayProvider + the dead `presentation:'docked'` enum path deleted.
+- **Next-tier drawers**: TrustDeleteReasonModal (trust ledger, VEGA) portaled
+  + under the behaviour contract, busy-aware ESC, try/finally busy latch, and
+  backdrop can no longer dismiss a required-reason flow.
+- Verification: tsc 0 · vitest 348 files / 6,685 passed · eslint clean ·
+  ui-primitives ratchet TIGHTENED 2122 → 2121 (the dock's hand-rolled close
+  button deleted with its chrome) · vite build ok · main CI 5/5 green (Tests,
+  E2E smoke, Staging, APK, CodeQL) · promote 50511226968 success → live
+  version.json = 9bcdcdcc healthy.
+- Tests: new `phase3InteractionPolish.test.ts` (22 pins incl. real unit tests
+  for closeGuard stack discipline + recordIdentity); the Phase-1 dock pin
+  upgraded to the stronger ModalShell contract.
