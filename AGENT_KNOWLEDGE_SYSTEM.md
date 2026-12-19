@@ -289,3 +289,4 @@ rejects switching into a workspace the caller is not entitled to (creator / join
   usage evidence therefore comes from chat turns until that path is wired.
 - The Legal Knowledge Engine indexing remains manual (no cron) — see AI Settings.
 - `agentDirectory` disable is enforced in the drafting pipeline only, not in chat.
+- `getSkillUsage` follows the existing dashboard pattern (a bounded window over the firm's rows, evaluated in memory). If a firm's message/execution volume grows, replace it with additive counters written next to the turn/ledger records rather than widening the scan.
