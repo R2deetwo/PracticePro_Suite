@@ -26899,3 +26899,78 @@ behaviour.
   scanner cannot reach without executing the app — pinned by source tests
   instead. The SERVER-side CAPACITY_LIMIT marker is correctly absent from
   the client bundle (it lives in convex/capacity.ts).
+
+## 2026-12-19 — DraftPro corrective redesign: the Microsoft Word desktop ribbon (owner brief)
+
+Owner message: the latest DraftPro UI "still feels like a custom-built editor rather than a
+familiar, professional word processor" — the corrective redesign adopts the Microsoft Word
+desktop application as the primary UI/UX reference. Not a rewrite of the editor: TipTap,
+persistence, autosave, pagination, DOCX/PDF export, templates, placeholders, comments, Track
+Changes, redlining, profiles, ALOA and the keyboard shortcuts are untouched.
+
+ROOT CAUSES (found in code, not guessed):
+1. LEFT CLUSTERING: the tab-content row was flex-start with a trailing `flex-1` spacer that
+   absorbed ALL remaining width (DraftProRibbon.tsx:540 old); ToolbarGroups had no grow; and
+   the controls were postage-stamp sized (w-3.5 icons, min-w-[30px]). ~600px of content sat in
+   a ~1400px row — the dead right half the owner screenshotted.
+2. INVISIBLE CONTROLS (new discovery): ToolbarBtn's small branch carried NO padding override —
+   the ui/Button base `px-4 py-2` survived Tailwind v3's LEXICOGRAPHIC cascade (`p-1` sorts
+   before `px-4`, so it loses) → w-7 buttons had a ZERO-width content box → the lucide SVGs
+   flex-shrank to 0px. The old ribbon's small icons were literally invisible. Fixed with
+   important-modifier padding (`!p-1` / `!px-1.5 !py-1`), verified by computed style in-browser.
+3. THE "LARGE COLOURED PANEL": `.dark` (and every custom theme block) overrode `--color-white`,
+   `--color-black` and the whole `--color-dim-*` ramp in COMMA form ("39, 39, 42") while
+   tailwind.config emits `rgb(var(--color-X) / <alpha>)` — mixing legacy commas with modern
+   slash syntax is INVALID CSS, so every `bg-white` / `text-black` / `dim-*` element computed
+   TRANSPARENT in Dark / OLED / Army Green / custom themes. The page sheet (`bg-white
+   dark:bg-white`) vanished into the backdrop. 78 comma-form variables converted to space form
+   across all theme blocks; the page sheet itself is now LITERAL white paper (inline
+   `backgroundColor: '#ffffff'`) — paper is paper in every theme, exactly like Word dark mode.
+
+THE RIBBON (DraftProRibbon.tsx rebuilt; ribbonModel.ts NEW pure model):
+- Tab strip: File | Home | Insert | Layout | References | Review | View | AI Tools — word order,
+  persona-filtered through visibleTabsFor(isProperty): ATRIUM never sees References/AI Tools
+  (and the Insert tab's court/jurat blocks — "Signature & Schedule" replaces "Legal Structure").
+- Home tab = the Word sequence **Clipboard | Font | Paragraph | Styles | Editing**, every group
+  `grow` (flex-1 + min-w-fit — distributes the full width, never shrinks below its controls,
+  never spills past its edge), subtle vertical dividers, fixed-height group captions.
+- Clipboard: real Paste (navigator.clipboard.readText with an honest Ctrl+V toast fallback),
+  Cut/Copy (execCommand) — undo/redo MOVED to the title bar as Word's Quick Access Toolbar.
+- Font: family (grows) + size, B I U S, x₂ x², text colour, highlight, clear formatting.
+- Paragraph: bullets/numbering/indent out-in grid, align LCRJ, a real line-spacing dropdown
+  (1.0/1.15/1.5/2.0, selection-scoped — the old selectAll() shotgun is gone).
+- Styles: a Word-style GALLERY (Normal + Heading 1–6 mini-preview tiles, active state tracked);
+  the schema extends to six levels and the screen + print + sheet CSS now style h4–h6 to match
+  the DOCX exporter's Heading4/5/6 Word styles (fixtures test already pinned those).
+- Editing: Find, Replace (the review panel's find & replace), Select All.
+- Insert: Links | Illustrations | Tables | Text | Pages | persona-aware blocks group.
+- Layout: Page Setup | Page Background (watermark) | Page Numbers | Breaks. Review: Proofing |
+  Tracking | Changes | Comments | Compare | Fields & Format. View: Document Views | Show |
+  Zoom | Shortcuts. File: Actions | Output | Document Assets.
+- Sizing: Word desktop proportions — 28px small buttons (w-4 icons), 46px large buttons with
+  readable text-2xs labels; the strip scrolls horizontally below its min-width instead of
+  crushing controls. Word-scale control sizing satisfied the design-token gate via the
+  compiled scale (text-2xs) after the gate correctly rejected text-[10px].
+
+THE CANVAS: the scroll-area backdrop is now theme-aware (`bg-slate-200 dark:bg-zinc-800` — the
+hardcoded #e2e8f0 stayed light-grey in OLED/Army); the sheet keeps Word-like elevation
+(0 1px 3px + 0 10px 28px) and visible boundaries; 100% zoom keeps the true 794×1123 A4
+proportions; the R80 tight top gap is preserved (the owner rejected the floating gap earlier).
+
+VISUAL VERIFICATION (not trusted from code): a throwaway vite harness rendered the REAL
+DraftProRibbon across light/dark, VEGA/ATRIUM, 1440/1120px with a canvas strip — screenshotted
+and inspected per tab. Caught and fixed THREE defects code review alone missed: the zero-width
+SVG cascade, the comma-form theme vars, and min-w-0 letting the Insert row spill past its edge.
+Harness deleted after verification; never committed.
+
+TESTS: tests/unit/draftpro/ribbonWordModel.test.ts (NEW, 24 pins) — tab order + persona gating,
+Home group sequence, style gallery, spacing ladder, insert-block persona split, the anti-
+clustering contract (grow + no trailing spacer + min-w-fit), control sizing, the theme-engine
+rgb-syntax guard (no comma-form vars), literal-white paper, h4–h6 CSS parity (screen/print/
+sheet), and every clipboard/style/editing command wired to a real implementation.
+
+GATES: vitest 6,499 passed + 1 skipped (344 files, +24 pins); root tsc 0; eslint 0 on touched
+files; design-token gate green (gray=0, textPx held at 72, rounded-xl 74/74, pulse 85/88);
+ui-primitives ratchet HELD at 2122 (all new controls are ui/Button bare + ui/Select + ui/Input);
+production build clean. PROMOTE follows this entry; live verification appended by the promote
+entry.

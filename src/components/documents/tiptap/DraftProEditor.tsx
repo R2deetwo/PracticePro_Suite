@@ -1122,7 +1122,10 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const editor = useEditor({
         extensions: [
             StarterKit.configure({
-                heading: { levels: [1, 2, 3, 4] },
+                // Levels 1-6: the ribbon's Word-style paragraph-style gallery
+                // exposes the full familiar set (Normal + Heading 1-6); the DOCX
+                // exporter already carries Heading4/5/6 Word styles.
+                heading: { levels: [1, 2, 3, 4, 5, 6] },
             }),
             Placeholder.configure({
                 placeholder: 'Enter text here...',
@@ -2761,6 +2764,12 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             Unsaved
                         </div>
                     )}
+
+                    {/* ── Quick-access Undo/Redo (Word puts these in the title bar
+                        Quick Access Toolbar — always visible, one glance away) ── */}
+                    <div className="w-px h-5 bg-slate-200 dark:bg-zinc-800" />
+                    <ToolbarBtn icon={Undo} onClick={() => editor?.chain().focus().undo().run()} disabled={!editor?.can().undo()} size="sm" label="Undo" />
+                    <ToolbarBtn icon={Redo} onClick={() => editor?.chain().focus().redo().run()} disabled={!editor?.can().redo()} size="sm" label="Redo" />
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -2989,6 +2998,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         insertCitationsToFooter: handleInsertCitationsToFooter,
                         voiceEdit: () => void startVoiceEdit(),
                         openHeaderDesigner: () => setIsHeaderDesignerOpen(true),
+                        notify: (message, kind) => addToast(message, { type: kind === 'error' ? 'error' : kind === 'success' ? 'success' : 'info' }),
                         openDraftModal: (modal, prefillInput) => {
                             if (prefillInput !== undefined) setModalInput(prefillInput);
                             setActiveModal(modal);
@@ -3421,8 +3431,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 />
             )}
             <div
-                className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar"
-                style={{ background: '#e2e8f0' }}
+                className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar bg-slate-200 dark:bg-zinc-800"
                 id="draftpro-scroll-area"
                 ref={scrollAreaRef}
                 onTouchStart={handleTouchStart}
@@ -3468,11 +3477,18 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             {Array.from({ length: pageCount }).map((_, i) => (
                                 <div
                                     key={i}
-                                    className="draftpro-page-sheet bg-white dark:bg-white border border-slate-200 dark:border-zinc-700 relative shrink-0 overflow-hidden print:shadow-none"
+                                    /* Paper is paper in EVERY theme — literal white
+                                       (Word dark mode shows white pages). The old
+                                       bg-white utility resolves through the theme
+                                       engine (--color-white flips dark), which
+                                       turned the sheet into a transparent/dark
+                                       slab — the "coloured panel" the owner saw. */
+                                    className="draftpro-page-sheet border border-slate-200 relative shrink-0 overflow-hidden print:shadow-none"
                                     style={{
                                         width: `${PAGE_WIDTH_PX}px`,
                                         height: `${PAGE_HEIGHT_PX}px`,
-                                        boxShadow: '0 4px 20px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.06)',
+                                        backgroundColor: '#ffffff',
+                                        boxShadow: '0 1px 3px rgba(15,23,42,0.12), 0 10px 28px rgba(15,23,42,0.14)',
                                     }}
                                 >
                                     {/* ── Letterhead / Header ── */}
@@ -4513,7 +4529,13 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         .draftpro-editor-content h1 { font-size: 16pt; font-weight: bold; text-transform: uppercase; text-align: center; margin: 1.1em 0 0.5em; break-after: avoid; letter-spacing: 0.02em; }
         .draftpro-editor-content h2 { font-size: 14pt; font-weight: bold; margin: 1em 0 0.45em; break-after: avoid; }
         .draftpro-editor-content h3 { font-size: 12pt; font-weight: bold; margin: 0.9em 0 0.4em; break-after: avoid; }
-        .draftpro-editor-content h1 + p, .draftpro-editor-content h2 + p, .draftpro-editor-content h3 + p { margin-top: 0; }
+        /* Heading 4-6 (style gallery extension): the schema exposes six levels
+           and the DOCX exporter already carries Heading4/5/6 Word styles —
+           the screen now styles them to match. */
+        .draftpro-editor-content h4 { font-size: 11pt; font-weight: bold; margin: 0.9em 0 0.4em; break-after: avoid; }
+        .draftpro-editor-content h5 { font-size: 11pt; font-weight: bold; font-style: italic; margin: 0.85em 0 0.35em; break-after: avoid; }
+        .draftpro-editor-content h6 { font-size: 10pt; font-weight: bold; font-style: italic; letter-spacing: 0.03em; margin: 0.8em 0 0.3em; break-after: avoid; }
+        .draftpro-editor-content h1 + p, .draftpro-editor-content h2 + p, .draftpro-editor-content h3 + p, .draftpro-editor-content h4 + p, .draftpro-editor-content h5 + p, .draftpro-editor-content h6 + p { margin-top: 0; }
         .draftpro-editor-content p  { margin: 0 0 0.7em 0; orphans: 2; widows: 2; }
         .draftpro-editor-content p:first-child { margin-top: 0; }
         .draftpro-editor-content ul, .draftpro-editor-content ol { padding-left: 1.5em; margin: 0 0 0.7em 0; }

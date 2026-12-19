@@ -94,7 +94,10 @@ export const PAGE_CSS_PRINT = `
   h1 { font-size: 16pt; font-weight: bold; margin: 16pt 0 8pt; break-after: avoid; break-inside: avoid; }
   h2 { font-size: 14pt; font-weight: bold; margin: 14pt 0 6pt; break-after: avoid; break-inside: avoid; }
   h3 { font-size: 12pt; font-weight: bold; margin: 12pt 0 4pt; break-after: avoid; break-inside: avoid; }
-  h1 + p, h2 + p, h3 + p { break-before: avoid; }
+  h4 { font-size: 11pt; font-weight: bold; margin: 10pt 0 4pt; break-after: avoid; break-inside: avoid; }
+  h5 { font-size: 11pt; font-weight: bold; font-style: italic; margin: 10pt 0 4pt; break-after: avoid; break-inside: avoid; }
+  h6 { font-size: 10pt; font-weight: bold; font-style: italic; margin: 10pt 0 4pt; break-after: avoid; break-inside: avoid; }
+  h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p { break-before: avoid; }
   p { margin: 0 0 8pt; text-align: justify; orphans: 2; widows: 2; page-break-inside: avoid; }
   ul, ol { margin: 0 0 8pt; padding-left: 20pt; }
   li { margin-bottom: 4pt; }
@@ -145,6 +148,9 @@ export const PAGE_CSS_SHEET = `
   .page-sheet h1 { font-size: 16pt; font-weight: bold; margin: 16pt 0 8pt; }
   .page-sheet h2 { font-size: 14pt; font-weight: bold; margin: 14pt 0 6pt; }
   .page-sheet h3 { font-size: 12pt; font-weight: bold; margin: 12pt 0 4pt; }
+  .page-sheet h4 { font-size: 11pt; font-weight: bold; margin: 10pt 0 4pt; }
+  .page-sheet h5 { font-size: 11pt; font-weight: bold; font-style: italic; margin: 10pt 0 4pt; }
+  .page-sheet h6 { font-size: 10pt; font-weight: bold; font-style: italic; margin: 10pt 0 4pt; }
   .page-sheet p { margin: 0 0 8pt; text-align: justify; }
   .page-sheet ul, .page-sheet ol { margin: 0 0 8pt; padding-left: 20pt; }
   .page-sheet li { margin-bottom: 4pt; }

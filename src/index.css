@@ -537,23 +537,23 @@ body {
 
   /* CRITICAL: Override --color-white so bg-white elements become dark surfaces.
    * Without this, every card/modal/sidebar stays pure white in dark mode. */
-  --color-white: 39, 39, 42;  /* zinc-800 — same as --bg-card */
+  --color-white: 39 39 42;  /* zinc-800 — same as --bg-card */
 
   /* Override --color-black so text-black is visible in dark mode */
-  --color-black: 244, 244, 245;  /* zinc-100 */
+  --color-black: 244 244 245;  /* zinc-100 */
 
   /* Map the dim scale (formerly gray) to the zinc scale so bg-dim-* elements match dark mode */
-  --color-dim-50:  24, 24, 27;
-  --color-dim-100: 39, 39, 42;
-  --color-dim-200: 63, 63, 70;
-  --color-dim-300: 82, 82, 91;
-  --color-dim-400: 113, 113, 122;
-  --color-dim-500: 161, 161, 170;
-  --color-dim-600: 212, 212, 216;
-  --color-dim-700: 228, 228, 231;
-  --color-dim-800: 244, 244, 245;
-  --color-dim-900: 250, 250, 250;
-  --color-dim-950: 250, 250, 250;
+  --color-dim-50:  24 24 27;
+  --color-dim-100: 39 39 42;
+  --color-dim-200: 63 63 70;
+  --color-dim-300: 82 82 91;
+  --color-dim-400: 113 113 122;
+  --color-dim-500: 161 161 170;
+  --color-dim-600: 212 212 216;
+  --color-dim-700: 228 228 231;
+  --color-dim-800: 244 244 245;
+  --color-dim-900: 250 250 250;
+  --color-dim-950: 250 250 250;
 }
 
 /* ─── R48 (owner spec 2026-12-03): ALOA drawer dark-mode semantic tokens ──
@@ -616,19 +616,19 @@ html.theme-midnight {
 
   /* CRITICAL THEME FIX: Override --color-white so bg-white elements render as
    * midnight navy instead of pure white. Same for --color-black and dim scale. */
-  --color-white: 15, 23, 42;  /* navy — matches --bg-card */
-  --color-black: 241, 245, 249;  /* light slate for text */
-  --color-dim-50:  2, 6, 23;
-  --color-dim-100: 15, 23, 42;
-  --color-dim-200: 30, 41, 59;
-  --color-dim-300: 51, 65, 85;
-  --color-dim-400: 71, 85, 105;
-  --color-dim-500: 100, 116, 139;
-  --color-dim-600: 148, 163, 184;
-  --color-dim-700: 203, 213, 225;
-  --color-dim-800: 226, 232, 240;
-  --color-dim-900: 241, 245, 249;
-  --color-dim-950: 248, 250, 252;
+  --color-white: 15 23 42;  /* navy — matches --bg-card */
+  --color-black: 241 245 249;  /* light slate for text */
+  --color-dim-50:  2 6 23;
+  --color-dim-100: 15 23 42;
+  --color-dim-200: 30 41 59;
+  --color-dim-300: 51 65 85;
+  --color-dim-400: 71 85 105;
+  --color-dim-500: 100 116 139;
+  --color-dim-600: 148 163 184;
+  --color-dim-700: 203 213 225;
+  --color-dim-800: 226 232 240;
+  --color-dim-900: 241 245 249;
+  --color-dim-950: 248 250 252;
 }
 
 
@@ -683,19 +683,19 @@ html.theme-army-dark {
 
   /* CRITICAL THEME FIX: Override --color-white so bg-white elements render as
    * army green dark instead of pure white. */
-  --color-white: 15, 20, 15;  /* matches --bg-card */
-  --color-black: 220, 235, 220;  /* light green for text */
-  --color-dim-50:  5, 10, 5;
-  --color-dim-100: 10, 15, 10;
-  --color-dim-200: 20, 30, 20;
-  --color-dim-300: 40, 55, 40;
-  --color-dim-400: 60, 80, 60;
-  --color-dim-500: 90, 115, 90;
-  --color-dim-600: 120, 145, 120;
-  --color-dim-700: 150, 175, 150;
-  --color-dim-800: 185, 205, 185;
-  --color-dim-900: 220, 235, 220;
-  --color-dim-950: 240, 250, 240;
+  --color-white: 15 20 15;  /* matches --bg-card */
+  --color-black: 220 235 220;  /* light green for text */
+  --color-dim-50:  5 10 5;
+  --color-dim-100: 10 15 10;
+  --color-dim-200: 20 30 20;
+  --color-dim-300: 40 55 40;
+  --color-dim-400: 60 80 60;
+  --color-dim-500: 90 115 90;
+  --color-dim-600: 120 145 120;
+  --color-dim-700: 150 175 150;
+  --color-dim-800: 185 205 185;
+  --color-dim-900: 220 235 220;
+  --color-dim-950: 240 250 240;
 }
 
 /* ===== Army Green Light (Soft Sage) ===== */
@@ -810,19 +810,19 @@ html.theme-midnight-emerald {
 
   /* CRITICAL THEME FIX: Override --color-white so bg-white elements render as
    * midnight emerald instead of pure white. */
-  --color-white: 11, 28, 19;  /* matches --bg-card */
-  --color-black: 232, 247, 240;  /* light green for text */
-  --color-dim-50:  5, 13, 9;
-  --color-dim-100: 11, 28, 19;
-  --color-dim-200: 18, 43, 31;
-  --color-dim-300: 31, 71, 52;
-  --color-dim-400: 44, 99, 73;
-  --color-dim-500: 66, 138, 104;
-  --color-dim-600: 105, 178, 143;
-  --color-dim-700: 153, 209, 183;
-  --color-dim-800: 198, 235, 218;
-  --color-dim-900: 232, 247, 240;
-  --color-dim-950: 246, 252, 248;
+  --color-white: 11 28 19;  /* matches --bg-card */
+  --color-black: 232 247 240;  /* light green for text */
+  --color-dim-50:  5 13 9;
+  --color-dim-100: 11 28 19;
+  --color-dim-200: 18 43 31;
+  --color-dim-300: 31 71 52;
+  --color-dim-400: 44 99 73;
+  --color-dim-500: 66 138 104;
+  --color-dim-600: 105 178 143;
+  --color-dim-700: 153 209 183;
+  --color-dim-800: 198 235 218;
+  --color-dim-900: 232 247 240;
+  --color-dim-950: 246 252 248;
 }
 
 /* ===== OLED True Black ===== */
@@ -858,19 +858,19 @@ html.theme-oled {
 
   /* CRITICAL THEME FIX: Override --color-white so bg-white elements render as
    * OLED true black instead of pure white. */
-  --color-white: 17, 17, 17;  /* matches --bg-card */
-  --color-black: 230, 230, 230;  /* light gray for text */
-  --color-dim-50:  0, 0, 0;
-  --color-dim-100: 17, 17, 17;
-  --color-dim-200: 34, 34, 34;
-  --color-dim-300: 50, 50, 50;
-  --color-dim-400: 80, 80, 80;
-  --color-dim-500: 130, 130, 130;
-  --color-dim-600: 170, 170, 170;
-  --color-dim-700: 200, 200, 200;
-  --color-dim-800: 230, 230, 230;
-  --color-dim-900: 245, 245, 245;
-  --color-dim-950: 250, 250, 250;
+  --color-white: 17 17 17;  /* matches --bg-card */
+  --color-black: 230 230 230;  /* light gray for text */
+  --color-dim-50:  0 0 0;
+  --color-dim-100: 17 17 17;
+  --color-dim-200: 34 34 34;
+  --color-dim-300: 50 50 50;
+  --color-dim-400: 80 80 80;
+  --color-dim-500: 130 130 130;
+  --color-dim-600: 170 170 170;
+  --color-dim-700: 200 200 200;
+  --color-dim-800: 230 230 230;
+  --color-dim-900: 245 245 245;
+  --color-dim-950: 250 250 250;
 }
 
 /* ===== Neon Cyber ===== */
@@ -915,19 +915,19 @@ html.theme-neon-cyber {
   /* CRITICAL THEME FIX: Override --color-white so bg-white elements render as
    * neon cyber purple instead of pure white. Previously this was set to
    * 255 255 255 (pure white) which was the bug — all surfaces stayed white. */
-  --color-white: 43, 33, 58;  /* matches --bg-card */
-  --color-black: 236, 230, 245;  /* light purple for text */
-  --color-dim-50:  20, 15, 28;
-  --color-dim-100: 36, 27, 47;
-  --color-dim-200: 43, 33, 58;
-  --color-dim-300: 56, 42, 75;
-  --color-dim-400: 84, 62, 110;
-  --color-dim-500: 104, 77, 138;
-  --color-dim-600: 135, 111, 163;
-  --color-dim-700: 171, 157, 197;
-  --color-dim-800: 206, 195, 222;
-  --color-dim-900: 236, 230, 245;
-  --color-dim-950: 248, 245, 252;
+  --color-white: 43 33 58;  /* matches --bg-card */
+  --color-black: 236 230 245;  /* light purple for text */
+  --color-dim-50:  20 15 28;
+  --color-dim-100: 36 27 47;
+  --color-dim-200: 43 33 58;
+  --color-dim-300: 56 42 75;
+  --color-dim-400: 84 62 110;
+  --color-dim-500: 104 77 138;
+  --color-dim-600: 135 111 163;
+  --color-dim-700: 171 157 197;
+  --color-dim-800: 206 195 222;
+  --color-dim-900: 236 230 245;
+  --color-dim-950: 248 245 252;
 }
 
 /* ===== Sunlight Soft ===== */
