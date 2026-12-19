@@ -1,0 +1,165 @@
+# Runs the one-off duplicate-tenancy reconciliation against the Convex
+# PRODUCTION deployment (gregarious-malamute-537), using the repo's
+# CONVEX_DEPLOY_KEY secret — the same pattern as convex-backfill*.yml.
+#
+# WHY (property-scope round, 2026-12-19): the field report showed two
+# identical ACTIVE lease rows for "No. 20 Westsyde Drive" (27 Oct 2025 →
+# 26 Oct 2026, ₦1,400,000 annually). The reconciler
+# (convex/tenancyReconciliation.ts) ends duplicates with an audit trail and
+# never deletes anything or rewrites a financial record.
+#
+# MODES (all selected via workflow_dispatch inputs):
+#   firm_id blank              → discovery: lists firms (id + name) and
+#                                 stops. Writes nothing.
+#   firm_id set, dry_run=true  → read-only duplicate report for that firm.
+#   firm_id set, dry_run=false → ends duplicates ('duplicate_reconciled'),
+#                                 then re-runs the report to show the result.
+#
+# Guarantees (same as the staff-gated mutation):
+#   - the canonical row is kept (earliest createdAt; allocation-sourced
+#     preferred) and every duplicate is ENDED, never deleted;
+#   - different-resident overlaps are reported as 'conflict' and are NEVER
+#     auto-fixed;
+#   - no rent charge, payment, receipt or balance is altered — the ₦2.8M
+#     statement figure was a projection defect fixed in code, not a ledger
+#     row;
+#   - a property-timeline event records what was ended and why.
+
+name: Convex tenancy reconciliation (duplicates)
+
+on:
+  workflow_dispatch:
+    inputs:
+      firm_id:
+        description: 'Firm id (blank = list firms and stop)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Dry run (report what would be ended, write nothing)'
+        type: boolean
+        default: true
+      note:
+        description: 'Audit note recorded on reconciled rows'
+        required: false
+        default: 'owner-authorized production reconciliation'
+
+concurrency:
+  group: convex-tenancy-reconcile
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reconcile:
+    name: Duplicate-tenancy reconciliation (production Convex)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      FIRM_ID: ${{ inputs.firm_id }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      NOTE: ${{ inputs.note }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820022 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Discover firms (when no firm id is given)
+        if: ${{ inputs.firm_id == '' }}
+        run: |
+          set -euo pipefail
+          echo "No firm id supplied — listing firms on production (read-only)."
+          npx convex data firms --limit 100 --order asc > "$RUNNER_TEMP/firms.jsonl"
+          python3 - <<'PY'
+          import json, os
+          path = os.path.join(os.environ["RUNNER_TEMP"], "firms.jsonl")
+          rows = []
+          for line in open(path):
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  rows.append(json.loads(line))
+              except json.JSONDecodeError:
+                  pass
+          print(f"Firms on production: {len(rows)}")
+          for r in rows:
+              print(f"- id={r.get('_id')}  name={r.get('name')!r}  createdBy={r.get('createdBy')!r}")
+          PY
+          {
+            echo "## Convex tenancy reconciliation — discovery"
+            echo ""
+            echo "No firm id was supplied, so nothing was scanned or written."
+            echo "Re-run this workflow with **firm_id** set to the firm whose tenancies should be scanned."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Read-only duplicate report
+        if: ${{ inputs.firm_id != '' }}
+        run: |
+          set -euo pipefail
+          ARGS=$(jq -n --arg f "$FIRM_ID" '{firmId:$f}')
+          echo "Scanning firm $FIRM_ID for duplicate active tenancies (read-only)…"
+          npx convex run tenancyReconciliation:internalFindDuplicates "$ARGS" | tee "$RUNNER_TEMP/find-before.json"
+
+      - name: Apply reconciliation (dry_run=false only)
+        if: ${{ inputs.firm_id != '' && inputs.dry_run == false }}
+        run: |
+          set -euo pipefail
+          ARGS=$(jq -n --arg f "$FIRM_ID" --arg n "$NOTE" '{firmId:$f, dryRun:false, note:$n}')
+          echo "Applying reconciliation for firm $FIRM_ID (audit note: $NOTE)…"
+          npx convex run tenancyReconciliation:internalReconcileDuplicates "$ARGS" | tee "$RUNNER_TEMP/apply.json"
+
+      - name: Post-reconciliation report (dry_run=false only)
+        if: ${{ inputs.firm_id != '' && inputs.dry_run == false }}
+        run: |
+          set -euo pipefail
+          ARGS=$(jq -n --arg f "$FIRM_ID" '{firmId:$f}')
+          echo "Re-scanning firm $FIRM_ID after the reconciliation…"
+          npx convex run tenancyReconciliation:internalFindDuplicates "$ARGS" | tee "$RUNNER_TEMP/find-after.json"
+
+      - name: Job summary
+        if: ${{ always() && inputs.firm_id != '' }}
+        run: |
+          {
+            echo "## Convex tenancy reconciliation"
+            echo ""
+            echo "- Firm: \`$FIRM_ID\`"
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "- Mode: dry run (nothing was written)"
+            else
+              echo "- Mode: APPLY — duplicates ended as 'duplicate_reconciled' with an audit trail"
+            fi
+            echo ""
+            if [ -f "$RUNNER_TEMP/find-before.json" ]; then
+              echo "### Duplicate report (before)"
+              echo '```json'
+              cat "$RUNNER_TEMP/find-before.json"
+              echo '```'
+              echo ""
+            fi
+            if [ -f "$RUNNER_TEMP/apply.json" ]; then
+              echo "### Reconciliation result"
+              echo '```json'
+              cat "$RUNNER_TEMP/apply.json"
+              echo '```'
+              echo ""
+            fi
+            if [ -f "$RUNNER_TEMP/find-after.json" ]; then
+              echo "### Duplicate report (after)"
+              echo '```json'
+              cat "$RUNNER_TEMP/find-after.json"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
