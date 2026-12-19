@@ -4,6 +4,8 @@
  * 2026-09-14). JSX is verbatim.
  */
 import React from 'react';
+import { Z_CLASS } from '../../../overlays/constants';
+
 import { Receipt as ReceiptIcon, Home as HomeIcon } from 'lucide-react';
 import NairaSymbol from '../../NairaSymbol';
 import { ChatIcon, WrenchIcon, type TabId } from './shared';
@@ -56,7 +58,7 @@ export const PortalBottomNav: React.FC<{
           A fixed bottom nav bar for mobile that provides quick access to the
           most-used tabs. Only visible on small screens (sm:hidden).
           Layout: Home | Ledger | Messages | More */}
-      <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-zinc-900 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-around py-2 pb-safe">
+      <div className={`sm:hidden fixed bottom-0 inset-x-0 ${Z_CLASS.bottomNav} bg-white dark:bg-zinc-900 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-around py-2 pb-safe`}>
         {[
           { id: 'dashboard' as TabId, label: 'Home', icon: <HomeIcon className="w-5 h-5" /> },
           { id: 'ledger' as TabId, label: 'Ledger', icon: <ReceiptIcon className="w-5 h-5" /> },
@@ -96,7 +98,7 @@ export const PortalBottomNav: React.FC<{
 
       {/* ─── More sheet (mobile) ───────────────────────────────────────── */}
       {showMoreSheet && (
-        <div className="sm:hidden fixed inset-0 z-40" role="dialog" aria-modal="true">
+        <div className={`sm:hidden fixed inset-0 ${Z_CLASS.bottomNavSheet}`} role="dialog" aria-modal="true">
           <div className="absolute inset-0 bg-black/40" onClick={() => onCloseMore()} />
           <div className="absolute bottom-0 inset-x-0 bg-white dark:bg-zinc-900 rounded-t-2xl border-t border-slate-200 dark:border-zinc-800 max-h-[70dvh] overflow-y-auto pb-safe animate-fade-in">
             <div className="sticky top-0 bg-white dark:bg-zinc-900 px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">

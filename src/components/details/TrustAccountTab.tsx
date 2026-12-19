@@ -12,6 +12,8 @@
  */
 
 import React, { useState } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -61,7 +63,7 @@ const TrustDeleteReasonModal: React.FC<{
     const isReverse = mode === 'reverse';
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={busy ? undefined : onClose}>
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`} onClick={busy ? undefined : onClose}>
             <div className="bg-white dark:bg-zinc-800 rounded-xl shadow-2xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">{isReverse ? 'Reverse trust transaction?' : 'Delete trust transaction?'}</h3>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed mb-4">

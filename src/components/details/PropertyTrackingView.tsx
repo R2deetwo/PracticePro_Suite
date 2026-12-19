@@ -1,5 +1,7 @@
 
 import React, { useState, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { Property, PropertyEvent, MaintenanceRecord, RentPayment, TaskStatus, TaskPriority } from '../../types';
 import {
     CurrencyDollarIcon,
@@ -718,7 +720,7 @@ const PropertyTrackingViewContent: React.FC<PropertyTrackingViewProps> = ({ prop
 
             {/* Configurable Form Modal */}
             {showAddModal && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+                <div className={`fixed inset-0 bg-black/50 ${Z_CLASS.modal} flex items-center justify-center p-4 backdrop-blur-sm`}>
                     <div className="bg-white dark:bg-zinc-900 rounded-2xl w-full max-w-md p-6 shadow-2xl animate-fade-in-up">
                         <div className="flex justify-between items-center mb-6">
                             <h3 className="text-lg font-bold">

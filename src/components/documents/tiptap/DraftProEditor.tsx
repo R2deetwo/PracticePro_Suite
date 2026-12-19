@@ -4057,7 +4057,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
             {
                 activeModal && (
                     <div
-                        className={`fixed inset-0 ${Z_CLASS.bottomNav} flex items-center justify-center`}
+                        className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center`}
                         onKeyDown={(e) => { if (e.key === 'Escape') setActiveModal(null); }}
                         tabIndex={-1}
                     >

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -80,8 +81,15 @@ const ConflictReviewDialog: React.FC<ConflictReviewDialogProps> = ({
   const panelRef = React.useRef<HTMLDivElement>(null);
   useOverlayBehavior({ isOpen: true, onClose: onBack, panelRef });
 
-  return (
-    <div className={`fixed inset-0 ${Z_CLASS.panelOverlay} flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4`} role="dialog" aria-modal="true" aria-label="Potential conflict of interest">
+  // OVERLAY-AUDIT D1 (2026-12-19): this dialog used to render inline as a
+  // child of the MatterForm/SmartMatterModal card at panelOverlay (100).
+  // A parent card with a rest-state transform + overflow-hidden is the
+  // containing block for fixed descendants — the dialog was CLIPPED to the
+  // card and painted under the bottom nav (1000) and every governed rung.
+  // Portal to document.body and take modalRaised (4000): a surface that
+  // opens FROM a modal must sit strictly above the modal tier.
+  return createPortal(
+    <div className={`fixed inset-0 ${Z_CLASS.modalRaised} flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4`} role="dialog" aria-modal="true" aria-label="Potential conflict of interest">
       <div ref={panelRef} className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700">
         <div className="p-6 space-y-4">
           <div className="flex items-start justify-between gap-3">
@@ -166,7 +174,8 @@ const ConflictReviewDialog: React.FC<ConflictReviewDialogProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

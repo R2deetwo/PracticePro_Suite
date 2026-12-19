@@ -147,8 +147,11 @@ const TeamMessageModal: React.FC<TeamMessageModalProps> = ({ onClose }) => {
             {/* Backdrop */}
             <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
 
-            {/* Modal */}
-            <div ref={panelRef} className="relative bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto flex flex-col border border-slate-200 dark:border-zinc-700">
+            {/* Modal — OVERLAY-AUDIT D11: the card no longer scrolls; the BODY
+                is the single scroll owner so the Send/Cancel footer stays
+                pinned and reachable on small screens (it used to scroll out
+                of view inside the scrolling card). */}
+            <div ref={panelRef} className="relative bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col border border-slate-200 dark:border-zinc-700">
                 {/* Accent bar */}
                 <div className="h-1.5 w-full bg-gradient-to-r from-primary-600 to-primary-600 rounded-t-2xl sm:rounded-t-2xl" />
 
@@ -170,7 +173,7 @@ const TeamMessageModal: React.FC<TeamMessageModalProps> = ({ onClose }) => {
                 </div>
 
                 {/* Body */}
-                <div className="px-4 sm:px-6 py-5 space-y-4">
+                <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4">
                     {/* Recipient selector — multi-select with Select All */}
                     <div>
                         <div className="flex items-center justify-between mb-2">

@@ -283,7 +283,7 @@ export const HeaderDesigner: React.FC<HeaderDesignerProps> = ({ config, onChange
 
     return (
         <div
-            className={`fixed inset-0 ${Z_CLASS.panelOverlay} flex items-center justify-center bg-black/80 backdrop-blur-xl animate-fade-in cursor-default`}
+            className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/80 backdrop-blur-xl animate-fade-in cursor-default`}
             onClick={(e) => {
                 if (e.target === e.currentTarget) onClose();
             }}

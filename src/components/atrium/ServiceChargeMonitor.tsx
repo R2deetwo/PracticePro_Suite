@@ -271,7 +271,7 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
+    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto`}>
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-2xl w-full max-w-lg shadow-2xl my-4 sm:my-0">
         <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-zinc-800">
           <h3 className="font-bold text-slate-900 dark:text-white text-lg">Add Charge</h3>
@@ -452,7 +452,7 @@ const PenaltyModal: React.FC<{ charge: ServiceCharge; firmId: string; onClose: (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
+    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto`}>
       <div className="bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-900/50 rounded-2xl w-full max-w-sm shadow-2xl my-4 sm:my-0">
         <div className="p-6 text-center">
           <div className="w-12 h-12 bg-rose-100 dark:bg-rose-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -1238,7 +1238,7 @@ const ServiceChargeMonitor: React.FC<{
       
       {/* Partial Payment Modal */}
       {partialPaymentCharge && (
-        <div className={`fixed inset-0 ${Z_CLASS.siteOverlay} flex items-center justify-center bg-black/60 backdrop-blur-sm`} onClick={() => setPartialPaymentCharge(null)}>
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 backdrop-blur-sm`}>
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-2xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Record Partial Payment</h3>
             <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">

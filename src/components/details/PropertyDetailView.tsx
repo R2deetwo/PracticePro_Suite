@@ -140,6 +140,11 @@ const PropertyDetailViewContent: React.FC = () => {
     // resident (and their contact info + financials) pre-selected. Set by
     // clicking [Message] on any unit row.
     const [composePrefill, setComposePrefill] = useState<ComposeModalPrefill | undefined>(undefined);
+    // CHUNK 3 (interaction audit 2026-12-19): 'drawer' when the composer was
+    // opened from the units CARDS drawer — it then renders as a nested drawer
+    // ABOVE the unit drawer (nestedDrawer rung 4701 > 4501) instead of a
+    // centre modal that painted behind it. Console-band messaging stays 'center'.
+    const [composePresentation, setComposePresentation] = useState<'center' | 'drawer'>('center');
 
     // ─── Deep-link context handling ───────────────────────────────────
     // When navigated from a notification banner (e.g. "OVERDUE RENT"),
@@ -1346,17 +1351,40 @@ const PropertyDetailViewContent: React.FC = () => {
                         onSelectUnit={setSelectedUnit}
                         deepLinkFilter={deepLinkUnitsFilter}
                         onCollectRent={(unit, d) => openModal('collectRent', property.id, { unitName: d.name, tenantName: d.tenantName, rentAmount: d.rentAmount, unitId: unit.id })}
-                        onCompose={(unit, d) => {
-                            const tenantPhone = (unit as any).rentalDetails?.tenantPhone || (unit as any).tenantPhone || '';
-                            const tenantEmail = (unit as any).rentalDetails?.tenantEmail || (unit as any).tenantEmail || '';
+                        onCompose={(unit, d, opts) => {
+                            // ── CHUNK 3: the recipient is resolved from the
+                            // AUTHORITATIVE unit→resident relationship — the active
+                            // tenancy row in the shared tenancyStatus feed — never
+                            // from the unit label alone. The denormalised snapshot
+                            // remains only as a fallback for units whose tenancy
+                            // predates the ledger. The composer locks to this
+                            // recipient; broadcast stays on the Notice Board.
+                            const u = (unit as any) || {};
+                            const ts = tenancyStatus?.[String(unit.id)];
+                            const active = ts?.active || null;
+                            const tenantPhone = active?.tenantPhone || u.rentalDetails?.tenantPhone || u.tenantPhone || '';
+                            const tenantEmail = active?.tenantEmail || u.rentalDetails?.tenantEmail || u.tenantEmail || '';
+                            const tenantName = active?.tenantName || d.tenantName || 'Resident';
+                            setComposePresentation(opts?.fromDrawer ? 'drawer' : 'center');
                             setComposePrefill({
                                 unitId: unit.id,
                                 unitName: d.name,
-                                tenantName: d.tenantName || 'Resident',
+                                tenantName,
                                 tenantPhone: tenantPhone || undefined,
                                 tenantEmail: tenantEmail || undefined,
                                 rentAmount: d.rentAmount || undefined,
                                 propertyAddress: property.address,
+                                lockedRecipient: {
+                                    name: tenantName,
+                                    phone: tenantPhone || undefined,
+                                    email: tenantEmail || undefined,
+                                    portalUserId: active?.tenantUserId || undefined,
+                                    contactId: active?.tenantContactId || undefined,
+                                    unitId: String(unit.id),
+                                    unitName: d.name,
+                                    propertyId: property.id,
+                                    rentAmount: d.rentAmount || undefined,
+                                },
                             });
                         }}
                         onEditUnit={(unit) => openModal('editProperty', ((property as any)?.units || []).some((lu: any) => lu.id === unit.id) ? property.id : unit.id, { contactId: owner?.id, activeUnitId: unit.id, autoExpandRental: true })}
@@ -1828,6 +1856,7 @@ const PropertyDetailViewContent: React.FC = () => {
                 <ComposeModal
                     firmId={coreState.firmDetails?.id || currentUser?.firmId || ''}
                     prefill={composePrefill}
+                    presentation={composePresentation}
                     onClose={() => setComposePrefill(undefined)}
                     onToast={(msg) => addToast(msg, { type: /error|failed/i.test(msg) ? 'error' : 'success' })}
                 />

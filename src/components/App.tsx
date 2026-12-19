@@ -259,7 +259,7 @@ import { installUsageTelemetryFlushHooks } from '../utils/usageTelemetry';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 
 
-import { Z_CLASS } from '../overlays/constants';
+import { Z_CLASS, SITE_OVERLAY_FOCUS } from '../overlays/constants';
 // Startup-view preference (Settings → Display): where phones land on boot.
 import { getStartupViewPreference } from '../utils/startupViewPreference';
 import LayoutDebugOverlay from './layout/LayoutDebugOverlay';
@@ -1027,7 +1027,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             {/* Skip-to-main link: visually hidden until focused. Lets keyboard
                 + screen-reader users jump straight to the primary content area
                 instead of tabbing through the entire sidebar/header each time. */}
-            <a href="#main-content" className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${Z_CLASS.refreshBanner} focus:px-4 focus:py-2 focus:bg-primary-600 focus:text-white focus:rounded-lg focus:shadow-lg focus:text-sm focus:font-bold`}>Skip to main content</a>
+            <a href="#main-content" className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:bg-primary-600 focus:text-white focus:rounded-lg focus:shadow-lg focus:text-sm focus:font-bold`}>Skip to main content</a>
             {/* Screenshot deterrent overlay — shows a black screen when the
                 window loses focus or PrintScreen is pressed. Best-effort only. */}
             {showScreenshotOverlay && (

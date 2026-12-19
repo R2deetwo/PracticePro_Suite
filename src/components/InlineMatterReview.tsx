@@ -175,7 +175,7 @@ const InlineMatterReview: React.FC<InlineMatterReviewProps> = ({ matter }) => {
         <div
             ref={popoverRef}
             style={menuPos ? { position: 'fixed', top: menuPos.top, left: menuPos.left } : { position: 'fixed', top: -9999, left: -9999 }}
-            className={`w-44 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-xl p-2 animate-fade-in-up ${Z_CLASS.panelOverlay}`}
+            className={`w-44 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg shadow-xl p-2 animate-fade-in-up ${Z_CLASS.systemAlert}`}
             onClick={(e) => e.stopPropagation()}
             role="menu"
             aria-label="Review matter in"

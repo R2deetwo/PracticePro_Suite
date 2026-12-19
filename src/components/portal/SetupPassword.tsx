@@ -12,6 +12,8 @@
  * 5. Redirect to the appropriate portal login page
  */
 import React, { useState, useEffect, useCallback } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { useQuery, useAction } from 'convex/react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
@@ -531,7 +533,7 @@ const SetupPassword: React.FC = () => {
 
                     {/* Portal Terms of Use overlay */}
                     {showTerms && (
-                        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className={`fixed inset-0 ${Z_CLASS.modal} bg-black/60 backdrop-blur-sm flex items-center justify-center p-4`}>
                             <div className="bg-slate-900 border border-white/[0.08] rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6">
                                 <div className="flex items-center justify-between mb-4">
                                     <h3 className="text-lg font-bold text-white">Portal Terms of Use</h3>

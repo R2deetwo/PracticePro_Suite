@@ -20,6 +20,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { XIcon } from '../../constants';
 import { Z_TIERS } from '../constants';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { pushEscapeHandler } from './escapeStack';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 export type ModalPosition = 'center' | 'right' | 'left';
@@ -92,21 +93,16 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     };
   }, [isOpen]);
 
-  // ESC key closes (also handled by useFocusTrap, but this covers the case
-  // where the focus trap hasn't kicked in yet during the animation)
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    },
-    [onClose]
-  );
-
+  // ESC key closes — VIA THE SHARED ESCAPE STACK (overlay-audit D3).
+  // The old window-level listener stayed live while nested overlays (soft
+  // gate, receipt drawer, document preview) sat above the modal, so one
+  // Escape closed the ENTIRE chain including unsaved form state. The stack
+  // invokes only the topmost handler: a child overlay closes alone; this
+  // modal's Escape is inert while anything registered later is still open.
   useEffect(() => {
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleKeyDown]);
+    if (!isOpen) return;
+    return pushEscapeHandler(() => onClose());
+  }, [isOpen, onClose]);
 
   // Mount/unmount with animation
   useEffect(() => {
@@ -216,10 +212,15 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   if (!isMounted) return null;
 
   // ─── Position classes ────────────────────────────────────────────────
+  // CENTER (overlay-audit D15): the wrapper is overflow-hidden — the CARD
+  // BODY is the single scroll owner. The old wrapper overflow-y-auto made
+  // two competing scroll containers whenever content exceeded the card cap
+  // (nested scrollbars, double-scrollbar jump). Mobile keeps items-end:
+  // the card is h-full there, so the wrapper never needs to scroll.
   const wrapperClasses = fullscreen
     ? 'fixed inset-0'
     : position === 'center'
-      ? 'fixed inset-0 flex items-end sm:items-center justify-center sm:p-4 overflow-y-auto overscroll-contain'
+      ? 'fixed inset-0 flex items-end sm:items-center justify-center sm:p-4 overflow-hidden'
       : position === 'right'
         ? 'fixed inset-0 flex items-stretch justify-end'
         : 'fixed inset-0 flex items-stretch justify-start';

@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { useMutation, useQuery, useConvex } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -530,7 +532,7 @@ const AutomationCenter: React.FC = () => {
       {ConfirmDialog}
       
       {showTemplates && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col animate-slide-in-right">
+        <div className={`fixed inset-y-0 right-0 ${Z_CLASS.sidePanel} w-full max-w-md bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col animate-slide-in-right`}>
           <div className="p-5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-lg">Message Templates</h3>
