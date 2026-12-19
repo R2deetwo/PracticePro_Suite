@@ -6,9 +6,9 @@ domain: research
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2).
-triggers: citation, cite, precedent, case law, authority, reported case, nwlr, verify
+version: 2
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers.
+triggers: citation, cite, precedent, case law, authority, reported case, nwlr, verify, citations, authorities
 taskTypes: citation_check, matter_advice, general_question
 requiredContext: 
 references: knowledge-reference

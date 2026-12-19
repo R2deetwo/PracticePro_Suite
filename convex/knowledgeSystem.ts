@@ -7,6 +7,7 @@ import { renderKnowledgeContext, rankByTopicHint, selectKnowledge } from "../src
 import {
   SKILL_CATALOGUE,
   inferTaskTypeFromText,
+  inferTaskTypesFromText,
   matchSkills,
   renderSkillProcedures,
   skillVersionsOf,
@@ -562,10 +563,19 @@ export const getSkillContext = query({
       .sort((a: SkillSpec, b: SkillSpec) => (catalogueOrder.get(a.skillKey) ?? 999) - (catalogueOrder.get(b.skillKey) ?? 999));
 
     // 2. Pure, deterministic matching (lifecycle gate inside: experimental never loads).
+    //    Skills Upgrade Phase 1 (matching engine): the matcher receives the FULL
+    //    multi-label task-type set inferred from the same PII-stripped hint — a
+    //    legal message routinely carries more than one intent. The single label
+    //    stays for explicitly-passed callers; with no hint and no taskType the
+    //    effective set is empty, exactly the pre-Phase-1 behaviour.
     const taskType = args.taskType ?? inferTaskTypeFromText(args.topicHint ?? "");
+    const taskTypes = args.topicHint
+      ? inferTaskTypesFromText(args.topicHint)
+      : (args.taskType ? [args.taskType] : []);
     const match = matchSkills(specs, {
       product: args.product,
       taskType,
+      taskTypes,
       topicHint: args.topicHint,
       contextKeys: args.contextKeys ?? [],
       allowedSkillKeys: [...bound],

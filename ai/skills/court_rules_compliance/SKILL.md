@@ -6,9 +6,9 @@ domain: litigation
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2).
-triggers: court rules, compliance, deadline, limitation, filing, service of process, jurisdiction, out of time, rules of court
+version: 2
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statute-barred limitation trigger.
+triggers: court rules, compliance, deadline, limitation, filing, service of process, jurisdiction, out of time, rules of court, statute barred
 taskTypes: compliance_check, matter_advice, general_question
 requiredContext: 
 references: knowledge-reference, procedures-workflows

@@ -10,6 +10,7 @@ import {
   findSkillSpec,
   matchSkills,
   inferTaskTypeFromText,
+  inferTaskTypesFromText,
   parseSkillMarkdown,
   renderSkillMarkdown,
   renderSkillCatalogueBlock,
@@ -224,6 +225,80 @@ test('inferTaskTypeFromText pins the deterministic intent order', () => {
   assert.equal(inferTaskTypeFromText("what's pending on my matters"), 'matter_advice');
 });
 
+// ─── Phase 1 (matching engine): multi-label inference + set-based gating ────
+
+test('inferTaskTypesFromText returns every supported intent in signal-priority order', () => {
+  assert.deepEqual(
+    inferTaskTypesFromText('draft a statement of claim based on the evidence we have'),
+    ['evidence_review', 'document_production'],
+  );
+  assert.deepEqual(
+    inferTaskTypesFromText('verify the citations and authorities in this draft'),
+    ['citation_check', 'document_production'],
+  );
+  assert.deepEqual(inferTaskTypesFromText('what is the deadline to file the respondent notice'), ['compliance_check']);
+  assert.deepEqual(inferTaskTypesFromText('hello'), ['general_question']);
+  // the single-label function is the priority head of the multi-label set
+  assert.equal(
+    inferTaskTypeFromText('draft a statement of claim based on the evidence we have'),
+    inferTaskTypesFromText('draft a statement of claim based on the evidence we have')[0],
+  );
+});
+
+test('matchSkills: the multi-label task-type set activates multi-intent prompts (golden G1/G6 shape)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const hint = 'draft a statement of claim based on the evidence we have';
+  // single label only (Phase 0 behaviour): pleading_drafting stays rejected
+  const single = matchSkills(catalogue, { product: 'vega', topicHint: hint, taskType: 'evidence_review', allowedSkillKeys: aloaKeys });
+  assert.ok(!single.matched.some((s) => s.skillKey === 'pleading_drafting'));
+  assert.ok(single.rejected.some((r) => r.skillKey === 'pleading_drafting' && r.reason === 'task_type_mismatch'));
+  // multi-label set: pleading_drafting activates on the production half of the intent
+  const multi = matchSkills(catalogue, {
+    product: 'vega', topicHint: hint, taskType: 'evidence_review',
+    taskTypes: ['evidence_review', 'document_production'], allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(multi.matched.some((s) => s.skillKey === 'pleading_drafting'));
+  // taskTypes alone (no legacy taskType field) gates on the same set
+  const setOnly = matchSkills(catalogue, {
+    product: 'vega', topicHint: hint, taskTypes: ['evidence_review', 'document_production'], allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(setOnly.matched.some((s) => s.skillKey === 'pleading_drafting'));
+});
+
+test('matchSkills: an empty effective set never matches declared task types (Phase 0 edge preserved)', () => {
+  const none = matchSkills(catalogue, { product: 'vega', topicHint: 'draft a statement of claim', taskType: null, taskTypes: [] });
+  assert.ok(none.rejected.some((r) => r.skillKey === 'pleading_drafting' && r.reason === 'task_type_mismatch'));
+});
+
+test('matchSkills: plural citation/authority mentions reach verification (golden G10 shape)', () => {
+  const matched = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'check the citations in this document and identify any authorities that need verification',
+    taskType: 'citation_check',
+  });
+  assert.ok(matched.matched.some((s) => s.skillKey === 'authority_verification'));
+  assert.ok(!matched.matched.some((s) => s.skillKey === 'pleading_drafting'));
+});
+
+test('matchSkills: statute-barred limitation questions and defence pleadings activate (golden G3/G6 shape)', () => {
+  const g3 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'is this claim statute-barred, and are we still within time to file?',
+    taskType: 'general_question',
+  });
+  assert.ok(g3.matched.some((s) => s.skillKey === 'court_rules_compliance'));
+  assert.ok(!g3.matched.some((s) => s.skillKey === 'pleading_drafting'));
+
+  const g6 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'draft the statement of defence and identify the issues arising from the evidence',
+    taskType: 'evidence_review',
+    taskTypes: ['evidence_review', 'document_production'],
+  });
+  assert.ok(g6.matched.some((s) => s.skillKey === 'pleading_drafting'));
+  assert.ok(!g6.matched.some((s) => s.skillKey === 'affidavit_drafting'));
+});
+
 // ─── Prompt rendering + budgets ─────────────────────────────────────────────
 
 test('the always-present catalogue block stays tiny (prompt-size budget gate)', () => {
@@ -261,7 +336,7 @@ test('renderSkillProcedures: matched procedures carry contract + honest limits; 
 test('skillVersionsOf records key + version for the turn and execution ledger', () => {
   const matched = matchSkills(catalogue, { product: 'vega', topicHint: 'verify this nwlr citation precedent', taskType: 'citation_check' });
   const versions = skillVersionsOf(matched.matched);
-  assert.ok(versions.some((v) => v.skillKey === 'authority_verification' && v.version === 1));
+  assert.ok(versions.some((v) => v.skillKey === 'authority_verification' && v.version === 2));
 });
 
 // ─── Cross-check with the static gate ───────────────────────────────────────

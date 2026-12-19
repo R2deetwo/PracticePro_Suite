@@ -134,7 +134,7 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     name: 'Court Rules Compliance',
     description: 'Deterministic court-rules, deadline and compliance checks with citations from the live engines.',
     activation: {
-      triggers: ['court rules', 'compliance', 'deadline', 'limitation', 'filing', 'service of process', 'jurisdiction', 'out of time', 'rules of court'],
+      triggers: ['court rules', 'compliance', 'deadline', 'limitation', 'filing', 'service of process', 'jurisdiction', 'out of time', 'rules of court', 'statute barred'],
       taskTypes: ['compliance_check', 'matter_advice', 'general_question'],
       requiredContext: [],
     },
@@ -163,15 +163,15 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2).',
+    version: 2,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statute-barred limitation trigger.',
   },
   {
     skillKey: 'authority_verification',
     name: 'Authority & Citation Verification',
     description: 'Verifies cases, statutes and citations through the deterministic verification stack with honest verdicts.',
     activation: {
-      triggers: ['citation', 'cite', 'precedent', 'case law', 'authority', 'reported case', 'nwlr', 'verify'],
+      triggers: ['citation', 'cite', 'precedent', 'case law', 'authority', 'reported case', 'nwlr', 'verify', 'citations', 'authorities'],
       taskTypes: ['citation_check', 'matter_advice', 'general_question'],
       requiredContext: [],
     },
@@ -199,15 +199,15 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2).',
+    version: 2,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers.',
   },
   {
     skillKey: 'pleading_drafting',
     name: 'Pleading Drafting',
     description: 'Court-process drafting that keeps captions, parties and reliefs on the AST structure with honest placeholders.',
     activation: {
-      triggers: ['pleading', 'statement of claim', 'writ of summons', 'originating process', 'motion', 'court process', 'counterclaim', 'petition'],
+      triggers: ['pleading', 'statement of claim', 'writ of summons', 'originating process', 'motion', 'court process', 'counterclaim', 'petition', 'statement of defence'],
       taskTypes: ['document_production'],
       requiredContext: [],
     },
@@ -235,8 +235,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2).',
+    version: 2,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger.',
   },
   {
     skillKey: 'affidavit_drafting',
@@ -580,6 +580,15 @@ export interface SkillMatchInput {
   product: string;
   /** Inferred from the existing intent signals via inferTaskTypeFromText (no new router). */
   taskType?: string | null;
+  /**
+   * Skills Upgrade Phase 1 (matching engine): the FULL multi-label set inferred
+   * via inferTaskTypesFromText — a legal prompt routinely carries more than one
+   * intent ("draft the defence and identify the issues from the evidence"), and
+   * a skill activates when ANY of its declared task types intersects the set.
+   * When omitted the set is [taskType]: the Phase 0 single-label behaviour,
+   * unchanged for existing callers.
+   */
+  taskTypes?: readonly string[] | null;
   /** Last user message, PII-stripped — the same signal BRAIN / Rules & Forms already use. */
   topicHint?: string | null;
   /** Context keys present this turn ('matter', 'portfolio', 'document', …). */
@@ -599,6 +608,11 @@ export interface SkillMatchResult {
  * Deterministic skill selection. Order is the catalogue order; when two
  * matched skills declare a conflict, the earlier catalogue entry wins and
  * the later is rejected (documented rule, unit-tested).
+ *
+ * Skills Upgrade Phase 1: the task-type gate accepts the multi-label set
+ * (input.taskTypes) alongside the single legacy label (input.taskType) —
+ * the effective set is the union of both, so callers that pass only
+ * taskType behave exactly as they did before Phase 1.
  */
 export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchInput): SkillMatchResult {
   const allowedStatuses = input.allowedStatuses ?? PRODUCTION_SKILL_STATUSES;
@@ -606,6 +620,7 @@ export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchIn
   const contextKeys = new Set(input.contextKeys ?? []);
   const hint = ` ${normaliseForMatch(input.topicHint)} `;
   const taskType = input.taskType ?? null;
+  const taskTypeSet = new Set<string>([...(input.taskTypes ?? []), ...(taskType ? [taskType] : [])]);
 
   const rejected: { skillKey: string; reason: SkillRejectReason }[] = [];
   const candidates: SkillSpec[] = [];
@@ -620,7 +635,7 @@ export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchIn
     if (!triggerMatched) { rejected.push({ skillKey: skill.skillKey, reason: 'no_trigger_match' }); continue; }
 
     const taskTypeOk = skill.activation.taskTypes.length === 0
-      || (taskType !== null && (skill.activation.taskTypes as readonly string[]).includes(taskType));
+      || (taskTypeSet.size > 0 && skill.activation.taskTypes.some((t) => taskTypeSet.has(t)));
     if (!taskTypeOk) { rejected.push({ skillKey: skill.skillKey, reason: 'task_type_mismatch' }); continue; }
 
     const missingContext = (skill.activation.requiredContext ?? []).filter((k) => !contextKeys.has(k));
@@ -656,7 +671,7 @@ export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchIn
 
 /** Infer the task type from the existing intent signals. Deterministic; the order is the contract. */
 const TASK_TYPE_SIGNALS: readonly { type: SkillTaskType; re: RegExp }[] = [
-  { type: 'citation_check', re: /\b(cite|citation|citations|precedent|nwlr|reported case|authority for)\b/i },
+  { type: 'citation_check', re: /\b(cite|cited|citation|citations|precedent|nwlr|reported case|authority for)\b/i },
   { type: 'compliance_check', re: /\b(compliance|comply|deadline|limitation|time[- ]limit|out of time|filing window|service of process|jurisdiction|rules of court)\b/i },
   { type: 'legal_opinion', re: /\blegal opinion\b|\bopinion (?:on|letter)\b/i },
   { type: 'evidence_review', re: /\b(evidence|exhibit|witness statement|burden of proof)\b/i },
@@ -672,6 +687,25 @@ export function inferTaskTypeFromText(text: string): SkillTaskType {
     if (signal.re.test(value)) return signal.type;
   }
   return 'general_question';
+}
+
+/**
+ * Skills Upgrade Phase 1 (matching engine): multi-label task-type inference.
+ * Legal prompts routinely carry more than one intent ("draft the statement of
+ * defence and identify the issues arising from the evidence" = production AND
+ * evidence review), so the engine returns EVERY task type the existing intent
+ * signals support, in the SAME deterministic priority order as
+ * inferTaskTypeFromText (whose first match is the head of this set). No match
+ * falls back to ['general_question']. No new router, no model call — the same
+ * signals, evaluated exhaustively instead of first-match-wins.
+ */
+export function inferTaskTypesFromText(text: string): SkillTaskType[] {
+  const value = String(text || '');
+  const types: SkillTaskType[] = [];
+  for (const signal of TASK_TYPE_SIGNALS) {
+    if (signal.re.test(value) && !types.includes(signal.type)) types.push(signal.type);
+  }
+  return types.length ? types : ['general_question'];
 }
 
 // ─── Prompt rendering ────────────────────────────────────────────────────────

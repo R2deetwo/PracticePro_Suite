@@ -6,9 +6,9 @@ domain: drafting
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2).
-triggers: pleading, statement of claim, writ of summons, originating process, motion, court process, counterclaim, petition
+version: 2
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger.
+triggers: pleading, statement of claim, writ of summons, originating process, motion, court process, counterclaim, petition, statement of defence
 taskTypes: document_production
 requiredContext: 
 references: knowledge-reference

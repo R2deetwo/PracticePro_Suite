@@ -611,3 +611,54 @@ No production behaviour changed. Commit: Phase 0 of the skills-upgrade series.
 - Post-round note: origin/main moved mid-round (owner's parallel skills Phase 0 commit
   e1d2e462); the worklog entry was rebased on top (fa07221b) — no conflicts beyond this file,
   both entries kept in chronological order.
+
+## 2026-12-20 — Skills Upgrade Phase 1 (matching engine): multi-label task inference + activation upgrades
+
+Owner go ("start phase 1 (matching engine)") after the Phase 0 review (baseline decision: proceed from
+current main; D3: the live drafting protocol's single [DATE] and its QC pin stay untouched — addendum
+fallback rule not adopted). Baseline re-verified at kickoff: origin/main had moved 1229365c → 28e7a08c
+(two CI version commits, zero skills-layer files); Phase 1 ran from 28e7a08c.
+
+Matching engine (src/agent-system/skillCatalogue.ts, the only engine file):
+- NEW inferTaskTypesFromText — multi-label task-type inference over the SAME TASK_TYPE_SIGNALS, evaluated
+  exhaustively in the same deterministic priority order (no new router, no model call).
+  inferTaskTypeFromText is unchanged and remains the priority head of the set. A legal prompt routinely
+  carries two intents ("draft the statement of defence and identify the issues arising from the
+  evidence"), which the first-match-wins single label loses.
+- matchSkills takes the full set (input.taskTypes) alongside the single legacy label; the effective set is
+  the UNION of both, so every existing single-label caller behaves exactly as before. A skill activates
+  when ANY of its declared task types intersects the set. An empty effective set keeps the Phase 0 edge
+  (skills declaring task types never match nothing-inferred).
+- citation_check signal learns "cited" ("Verify the cases I cited" was misread as document_production
+  via the noun "draft").
+- Activation triggers (specs v1 → v2 with changelog, SKILL.md copies regenerated through
+  renderSkillMarkdown): court_rules_compliance + 'statute barred' (limitation questions),
+  authority_verification + 'citations'/'authorities' (plural review prompts), pleading_drafting +
+  'statement of defence'. Additions appended AFTER the existing entries so the always-present catalogue
+  block (first-5 triggers shown) is byte-identical: D2 sizes unchanged (aloa 1,569 / aria 702 chars).
+
+Production wiring (convex/knowledgeSystem.ts getSkillContext): the matcher now receives the multi-label
+set inferred from the same PII-stripped topicHint; the single label stays for explicitly-passed callers;
+no hint and no taskType → empty effective set = pre-Phase-1 behaviour. AloaChat untouched (its pinned
+call shape is unchanged). Boundary rejections (product/binding/status) unchanged — document_qa
+(experimental) still never loads in chat.
+
+Probe (54 golden fixtures):
+- --phase 1 (the Phase 1 exit run): 9 pass / 1 fail / 44 pending — G1 G2 G3 G4 G5 G6 G7 G10 N1 PASS.
+  The single FAIL is G11, whose mustMatch document_qa is boundary-blocked (status_not_allowed) exactly
+  as recorded in DEF-001: promotion to `tested` is a FOUNDER decision after the Phase 3 evals — builder
+  work does not include it, and was deliberately not taken here. G11's failure is the register's
+  documented state, not a regression.
+- Full mandatory run (default): 28 pass / 26 fail (Phase 0: 23/31). The 26 remaining failures are
+  exactly the forward-looking set — Phase 3 trigger gaps (G18/G19/G20), Phase 4 catalogue skills
+  (written_address, motions_and_applications, contract_review, judgment_enforcement, legal_research,
+  portfolio_intelligence incl. G21/G22/G35/G36), and DEF-001's G11. Zero regressions: every fixture that
+  passed at Phase 0 still passes, and G12/G16 now pass ahead of their phases.
+
+Gates: test:agent-system 90/90 (85 baseline + 5 new Phase 1 pins: multi-label order, set-based gating,
+the G1/G6/G3/G10 golden shapes, the empty-set edge; the skillVersionsOf pin evolved to
+authority_verification v2) · check:agent-system 75/75 · root tsc 0 · convex tsc 0 · eslint 0 +
+ui-primitives ratchet held + writer allowlists green · design-token gate green (roundedXl 74/74,
+textPx 72/72) · vitest 357 files / 6,870 passed / 1 skipped. No Convex schema change; the seeded rows
+for the three edited skills pick up version/changelog/triggers on the next seedSkillDirectory run
+(idempotent by skillKey).
