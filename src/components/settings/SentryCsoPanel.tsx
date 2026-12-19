@@ -700,7 +700,7 @@ const SentryIntegrationsCard: React.FC<{ firmId: string; propertyId: string; has
                 )}
             </div>
             {secret && (
-                <div className="mt-3 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20 p-3">
+                <div className="mt-3 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20 p-3">
                     <p className="text-3xs font-bold text-emerald-800 dark:text-emerald-300 mb-1">
                         {secret ? 'Estate sync secret — copy now, shown this once' : 'Secret revoked'}
                     </p>
