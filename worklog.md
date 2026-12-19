@@ -26974,3 +26974,19 @@ files; design-token gate green (gray=0, textPx held at 72, rounded-xl 74/74, pul
 ui-primitives ratchet HELD at 2122 (all new controls are ui/Button bare + ui/Select + ui/Input);
 production build clean. PROMOTE follows this entry; live verification appended by the promote
 entry.
+
+- DEPLOYED (transient-token protocol): the round rebased over the parallel
+  session's d0135375 (locate-mode resident linkage) + APK bumps 1.0.1093 /
+  build-1539 (single version.json conflict, resolved to the bot's side);
+  pushed as 278f88ea. Tests run 50493250035 SUCCESS. PROMOTE (dispatch
+  pinned the FULL sha 278f88ea13a77647fa1bf3b99723188834297619) — run
+  50493541033 SUCCESS. Live verification (never trust the deploy step):
+  Vercel version.json sha=278f88ea status=healthy apk=1.0.1093; Convex
+  myFunctions:ping {"ok":true}; the LIVE DraftPro chunk
+  (WordProcessor-YyNUfkjk.js) carries the round's fingerprints ("Signature
+  & Schedule", "Classic Toolbar", "Track Changes", "Legal Structure") —
+  confirmed by direct chunk download after the static scanner's 120-chunk
+  cap skipped the deep-lazy editor chunk (the documented pattern; "Save
+  Template", "Court Caption", "Heading 1" hit within the cap). The ATRIUM
+  tab strip (File|Home|Insert|Layout|Review|View) and the theme-engine
+  comma->space fix ride the same bundle.
