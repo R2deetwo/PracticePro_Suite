@@ -27098,3 +27098,56 @@ corrected rendering). Known pre-existing exception: white-on-yellow-500 badge in
   "portal_receipts" correctly absent from the bundle (backend-only constant).
   Cloudflare mirror still pinned at 04d798b3 (the known stale
   CLOUDFLARE_API_TOKEN — owner rotate pending; truth source is Vercel).
+
+## 2026-12-20 — VEGA Chunk 1: court-order extraction & review (the §7 plan, owner go)
+
+The §7 scoped plan's first chunk ships: an attached court-order document (PDF /
+image scan / DOCX / TXT) can now be read by AI extraction — the order's text
+returned VERBATIM plus the fields the document itself states — and counsel
+explicitly Accepts / Edits the result on a side-by-side review panel BEFORE
+anything saves. Owner routing decision implemented: Gemini FIRST (the
+platform/firm key, same S2 server-side custody as every other AI surface)
+with a strict verbatim-extraction instruction; a dedicated / zero-retention
+endpoint takes EVERY call when COURT_ORDER_EXTRACTION_PROVIDER=endpoint (the
+privacy/compliance fallback — contract documented on the module); Tesseract
+is nowhere in the critical path.
+
+- convex/courtOrderExtraction.ts (NEW, "use node") — the extraction action:
+  session-gated (bearer → lookupUserByTokenHash), rate-limited (20 / 5 min),
+  WRITES NOTHING — it returns the extraction; the record path stays the C1
+  sole-writer family. Text route (pdf text layer via pdfjs / DOCX via JSZip /
+  txt) and file route (scans ride Convex storage → Gemini file-mode vision,
+  the ALDIA supported mime set, 8 MB cap). JSON-schema-constrained output
+  (responseSchema, temperature 0.1), honest failures (safety-block / empty /
+  malformed / oversized = errors, never fake successes), the 20,000-char
+  record cap cuts only with an explicit marker. Key resolution mirrors the
+  S2 proxy (firm key → env key; x-goog-api-key HEADER, never the URL).
+- src/utils/courtOrderExtractionClient.ts (NEW) — the client pipeline:
+  route decision (§7 "PDF text layer first"), honest text→file downgrade
+  when a PDF has no usable text layer (the scan itself rides vision OCR),
+  injected deps so the battery runs without pdfjs or Convex.
+- src/hooks/useCourtOrderExtraction.ts (NEW) — the review state machine:
+  idle → preparing → extracting → review → applied | error.
+- CourtOrdersCard — the review panel inside the record form: side-by-side
+  original (image preview / raw text layer / scan note) vs EDITABLE
+  extracted text + the parsed fields (order type / made on / window /
+  counting) each editable; directives listed for verification; standing
+  notice ("checked against the enrolled order... never a certified copy");
+  provenance line discloses provider + mode; the AI consent gate
+  (practicepro_ai_consent) precedes every call; "Extract with AI" never
+  blocks manual typing/pasting (§7 item 4). Accept prefills the form; the
+  archived document's metadata carries the human-review provenance
+  (ProcessFilingExtraction: provider/model/mode/reviewedAt/reviewedBy/
+  editedAfterExtraction — OCR is never treated as certified).
+- convex/_generated/api.d.ts — courtOrderExtraction registered (the
+  hand-maintained codegen surface; convex tsc verifies it).
+- partiesWriters.allowlist.json — courtOrderExtraction registered as
+  unrelated prose (the word "parties" appears only in the instruction text);
+  partiesMigration.test.ts count pin updated 16→17 with the honest note.
+- tests/unit/courtOrderExtraction.test.ts (NEW, 33 tests) — the verbatim
+  contract, the routes, the S2 header rule, the endpoint fallback contract,
+  normalization ("never a guess"), honest failures, and the guard-truthful
+  source pins (no court-order tables mentioned; the reviewed text reaches
+  the record ONLY as a form prefill).
+- Gates: convex tsc 0 / root tsc 0 / lint green (ratchet held 2121; all
+  seven writer guards green) / vitest 6718 passed / build green.
