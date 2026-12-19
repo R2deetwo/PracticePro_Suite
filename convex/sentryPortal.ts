@@ -52,6 +52,13 @@ import { randomHex, numericCode } from "./secureRandom";
 import { sha256Hex } from "./sha256";
 import { isCodeExpired, normalizeCode, wrongCodeMessage, CODE_TTL_MS } from "./codeVerification";
 import { assertVmsEntitlement } from "./visitorManagement";
+// Sentry Access (2026-12-20): per-estate integration secrets + outbound
+// webhook SSRF guard (pure helpers — no financial/legal imports).
+import {
+  assertSafeOutboundWebhookUrl,
+  generateEstateSyncSecret,
+  looksLikeSyncSecret,
+} from "./sentrySyncSecurity";
 import {
   createWooshInbox,
   listWooshMessages,
@@ -1147,7 +1154,18 @@ export const sendShiftCredentialsToEmail = action({
         throw new Error("Not authorized: only the CSO for this estate can send credentials.");
       }
     } else {
-      await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+      // H-6 FIX (Sentry Access, 2026-12-20): the admin branch resolved the
+      // caller and stopped — args.propertyId was NEVER bound to the firm.
+      // Any staff session could exfiltrate any estate's shift credentials
+      // (sign-in email + password + fresh quick-login link) to an
+      // arbitrary email. Same estate-ownership check the rotate path makes.
+      const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+      const property: any = await ctx.runQuery(internal.sentryPortal.lookupPropertyQuery, {
+        propertyId: args.propertyId,
+      });
+      if (!property || String(property.firmId) !== String(user.firmId)) {
+        throw new Error("Not authorized: this estate does not belong to your workspace.");
+      }
     }
 
     const to = normalizeEmail(args.toEmail);
@@ -1300,7 +1318,12 @@ export const getEstateSecurityAlerts = query({
           email: details.email ?? null,
         };
       })
-      .filter((r) => !r.propertyId || String(r.propertyId) === String(session.propertyId))
+      .filter((r) => r.propertyId && String(r.propertyId) === String(session.propertyId))
+      // H-7 FIX (Sentry Access, 2026-12-20): events with NO propertyId are
+      // unattributable — they must not flow into every CSO's alert view
+      // (previously the `!r.propertyId` arm let every estate's CSO see
+      // e.g. login failures from unknown identities across the platform).
+      // Only events pinned to THIS estate are shown.
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, 50);
   },
@@ -1384,6 +1407,11 @@ export const getSentryEstateSettingsAdmin = query({
         lastRotationAt: r.lastRotationAt ?? null,
         // SENTRY EXTERNAL SYNC (Phase 1): the outbound gate-event webhook URL.
         outboundWebhookUrl: r.outboundWebhookUrl ?? null,
+        // SENTRY ACCESS (2026-12-20): integration-credential presence (the
+        // secrets themselves NEVER ride this projection — reveal is a
+        // separate admin mutation).
+        hasInboundSyncSecret: looksLikeSyncSecret(r.inboundSyncSecret),
+        hasOutboundWebhookSecret: looksLikeSyncSecret(r.outboundWebhookSecret),
         // GATE LOG RETENTION (2026-12-15): days; null = the 90-day default.
         logRetentionDays: r.logRetentionDays ?? null,
         activeShift: shift
@@ -1447,8 +1475,11 @@ export const saveSentryEstateSettings = mutation({
       throw new Error("Rotation schedule must be one of: manual only, every 12 hours, every 24 hours, weekly.");
     }
     const webhookUrl = (args.outboundWebhookUrl || "").trim();
-    if (webhookUrl && !/^https?:\/\//i.test(webhookUrl)) {
-      throw new Error("Outbound webhook URL must start with http:// or https://.");
+    if (webhookUrl) {
+      // S-1 (Sentry Access, 2026-12-20): regex-only validation let estate
+      // admins aim the check-in feed (resident/visitor PII) at localhost,
+      // private ranges or cloud metadata endpoints. Full guard at save.
+      assertSafeOutboundWebhookUrl(webhookUrl);
     }
 
     const retentionDays = args.logRetentionDays == null ? null :
@@ -1505,6 +1536,122 @@ export const saveSentryEstateSettings = mutation({
     } catch { /* best-effort audit */ }
 
     return { success: true, rotationSchedule: schedule, nextRotationAt };
+  },
+});
+
+// ═══ SENTRY ACCESS: PER-ESTATE INTEGRATION SECRETS (2026-12-20) ═════════
+// H-4 fix: ONE global env secret must not be the only boundary between
+// customers on /sentry/sync. Each estate carries its OWN 256-bit inbound
+// secret. Rotation is admin-only, firm-bound, entitlement-gated, audited
+// (WITHOUT the secret itself in the audit row), and returns the plaintext
+// exactly once — the same reveal-once discipline as station PINs.
+
+/** Shared authority check for the secret surfaces. Returns the session
+ *  user + the (already firm-validated) property row. */
+async function assertSyncSecretAuthority(ctx: any, args: { firmId: string; propertyId: string; userEmail?: string; sessionToken?: string }): Promise<{ user: any; property: any }> {
+  const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+  if (user.firmId && user.firmId !== args.firmId) {
+    throw new Error("Not authorized: firm mismatch.");
+  }
+  const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+  if (!property || String(property.firmId) !== String(args.firmId)) {
+    throw new Error("Estate not found in this firm — pick one of your estates.");
+  }
+  await assertVmsEntitlement(ctx, args.firmId);
+  return { user, property };
+}
+
+/**
+ * Rotate (or revoke) the estate's inbound sync secret. The NEW secret is
+ * returned ONCE in this response — configure your PMS with it now; it is
+ * not retrievable again without admin reveal.
+ */
+export const rotateSentrySyncSecret = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    revokeOnly: v.optional(v.boolean()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ secret: string | null; revoked: boolean }> => {
+    const { user, property } = await assertSyncSecretAuthority(ctx, args);
+
+    const secret = args.revokeOnly ? null : generateEstateSyncSecret();
+    const now = Date.now();
+    const existing = await getSentryEstateSettingsRow(ctx, args.propertyId);
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        inboundSyncSecret: secret ?? undefined,
+        updatedAt: now,
+      });
+    } else {
+      // Create the settings row on demand so an estate can integrate
+      // before a CSO/rotation profile exists.
+      await ctx.db.insert("sentry_estate_settings", {
+        firmId: args.firmId,
+        propertyId: args.propertyId,
+        estateName: String(property?.name || property?.address || "estate"),
+        estateSlug: String(property?.name || "estate").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "estate",
+        inboundSyncSecret: secret ?? undefined,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "update",
+        resource: "sentry_sync_secret",
+        resourceId: args.propertyId,
+        metadata: {
+          propertyId: args.propertyId,
+          revoked: args.revokeOnly === true,
+          // Deliberately NO secret material here.
+          action: args.revokeOnly ? "revoke" : "rotate",
+        },
+        timestamp: now,
+      });
+    } catch { /* best-effort audit */ }
+
+    return { secret, revoked: args.revokeOnly === true };
+  },
+});
+
+/**
+ * Reveal the estate's current inbound sync secret (admin). This is an
+ * explicit credential surface: the caller already passes the firm +
+ * estate authority check, and every reveal is audited.
+ */
+export const revealSentrySyncSecret = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ secret: string | null }> => {
+    const { user } = await assertSyncSecretAuthority(ctx, args);
+    const settings: any = await getSentryEstateSettingsRow(ctx, args.propertyId);
+    const secret = looksLikeSyncSecret(settings?.inboundSyncSecret) ? settings.inboundSyncSecret : null;
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "read",
+        resource: "sentry_sync_secret",
+        resourceId: args.propertyId,
+        metadata: { propertyId: args.propertyId, action: "reveal", hadSecret: !!secret },
+        timestamp: Date.now(),
+      });
+    } catch { /* best-effort audit */ }
+    return { secret };
   },
 });
 

@@ -79,6 +79,9 @@ export const SentryCsoPanel: React.FC = () => {
     // GATE LOG RETENTION (2026-12-15, PM/FM cadence brief): per-estate
     // window in days, clamped 30–180 server-side; 90 is the default.
     const [retentionDays, setRetentionDays] = useState<number>(90);
+    // SENTRY ACCESS (2026-12-20): the estate's outbound gate-event webhook
+    // (saved with the same form; validated server-side by the SSRF guard).
+    const [webhookUrl, setWebhookUrl] = useState('');
     const [busy, setBusy] = useState<string | null>(null);
     const [revealed, setRevealed] = useState<RevealedCredentials | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
@@ -105,6 +108,7 @@ export const SentryCsoPanel: React.FC = () => {
                 ? Math.min(180, Math.max(30, Math.round(current.logRetentionDays)))
                 : 90,
         );
+        setWebhookUrl(current.outboundWebhookUrl ?? '');
         setRevealed(null);
     }, [propertyId]);
 
@@ -128,10 +132,13 @@ export const SentryCsoPanel: React.FC = () => {
                 csoPhone: csoPhone.trim() || undefined,
                 rotationSchedule: schedule,
                 logRetentionDays: retentionDays,
+                // SENTRY ACCESS: the outbound gate-event webhook rides the
+                // same save (server-side SSRF guard validates the URL).
+                outboundWebhookUrl: webhookUrl.trim() || undefined,
                 userEmail,
                 sessionToken,
             });
-            addToast('CSO, schedule and gate-log retention updated for this estate.', { type: 'success' });
+            addToast('CSO, schedule, retention and webhook updated for this estate.', { type: 'success' });
         } catch (err: any) {
             addToast(err?.message || 'Could not save — try again.', { type: 'error' });
         } finally {
@@ -226,6 +233,14 @@ export const SentryCsoPanel: React.FC = () => {
                     placeholder="e.g. Adewale Johnson"
                 />
                 <Input
+                    label="Outbound gate-event webhook (optional)"
+                    type="url"
+                    value={webhookUrl}
+                    onChange={(e) => setWebhookUrl(e.target.value)}
+                    placeholder="https://pms.example.com/hooks/sentry"
+                    hint="Your PMS receives a signed POST on every check-in/check-out (X-Sentry-Sync-Signature-256). Local, private or metadata addresses are rejected."
+                />
+                <Input
                     label="CSO email (OTP + rotation notices)"
                     type="email"
                     value={csoEmail}
@@ -261,10 +276,30 @@ export const SentryCsoPanel: React.FC = () => {
                 </div>
             </div>
 
+            {/* ── SENTRY ACCESS: the standalone estate journey — when this
+                workspace has no estates yet (a fresh Sentry Access signup),
+                the first estate is created HERE, no Atrium flow needed. */}
+            {properties !== null && properties.length === 0 && (
+                <SentryEstateCreator
+                    firmId={firmId}
+                    onCreated={(pid) => setPropertyId(pid)}
+                />
+            )}
+
             {/* ── Standalone plan Phase 3: estate onboarding (CSV / quick add) ──
                 Onboarding completes in minutes and ends with passes live — no
                 rent ledger, no service charge, no lease workflow touched. */}
             {propertyId && <SentryOnboardingCard firmId={firmId} propertyId={propertyId} />}
+
+            {/* ── SENTRY ACCESS: per-estate integration credentials (inbound
+                sync secret rotate/reveal/revoke) for the /sentry/sync webhook. */}
+            {propertyId && (
+                <SentryIntegrationsCard
+                    firmId={firmId}
+                    propertyId={propertyId}
+                    hasSecret={row?.hasInboundSyncSecret === true}
+                />
+            )}
 
             {/* Active shift summary */}
             {row?.activeShift && (
@@ -490,6 +525,201 @@ const SentryOnboardingCard: React.FC<{ firmId: string; propertyId: string }> = (
                         <li key={i}>Line {e.line}: {e.reason}</li>
                     ))}
                 </ul>
+            )}
+        </div>
+    );
+};
+
+// ─── SENTRY ACCESS (2026-12-20): the standalone estate creator ─────────────
+/**
+ * A Sentry Access workspace with NO estates yet starts here: name the
+ * estate (+ optional address) and the engine stands it up — no Atrium
+ * property flow, no rent fields, no lease. The estate lands in the picker
+ * immediately and roster import is the next step.
+ */
+const SentryEstateCreator: React.FC<{ firmId: string; onCreated: (propertyId: string) => void }> = ({ firmId, onCreated }) => {
+    const { currentUser, bearerToken } = useAuth();
+    const { addToast } = useUI();
+    const sessionToken = bearerToken ?? undefined;
+    const userEmail = currentUser?.email;
+    const createEstate = useMutationHook(api.sentryOnboarding.createSentryEstate);
+
+    const [open, setOpen] = useState(true);
+    const [estateName, setEstateName] = useState('');
+    const [estateAddress, setEstateAddress] = useState('');
+    const [busy, setBusy] = useState(false);
+
+    const doCreate = async () => {
+        setBusy(true);
+        try {
+            const r: any = await createEstate({
+                firmId,
+                estateName: estateName.trim(),
+                address: estateAddress.trim() || undefined,
+                userEmail,
+                sessionToken,
+            });
+            addToast(`${r.estateName} is live — pick it above and onboard the roster.`, { type: 'success', duration: 7000 });
+            setEstateName(''); setEstateAddress('');
+            setOpen(false);
+            onCreated(String(r.propertyId));
+        } catch (err: any) {
+            addToast(err?.message || 'Could not create the estate — try again.', { type: 'error' });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="mt-5 rounded-2xl border-2 border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-900/10 p-4" data-testid="sentry-estate-creator">
+            {open ? (
+                <>
+                    <p className="text-3xs uppercase tracking-widest text-emerald-700 dark:text-emerald-400 mb-2 font-bold">
+                        First estate — create it here
+                    </p>
+                    <p className="text-2xs text-slate-600 dark:text-zinc-400 mb-3 leading-relaxed">
+                        Sentry Access works standalone: name your estate, onboard the roster,
+                        assign the CSO — no Atrium workspace or property record required.
+                    </p>
+                    <form
+                        className="grid gap-3 sm:grid-cols-3 items-end"
+                        onSubmit={(e) => { e.preventDefault(); if (estateName.trim().length >= 2) doCreate(); }}
+                    >
+                        <Input
+                            label="Estate name"
+                            value={estateName}
+                            onChange={(e) => setEstateName(e.target.value)}
+                            placeholder="e.g. Palm Grove Court"
+                        />
+                        <Input
+                            label="Address (optional)"
+                            value={estateAddress}
+                            onChange={(e) => setEstateAddress(e.target.value)}
+                            placeholder="e.g. 24 Assembly Way, Lekki"
+                        />
+                        <div>
+                            <Button type="submit" disabled={estateName.trim().length < 2 || busy} loading={busy} className="w-full">
+                                Create estate
+                            </Button>
+                        </div>
+                    </form>
+                </>
+            ) : (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setOpen(true)}
+                    className="!text-3xs !font-bold !uppercase !tracking-widest !text-emerald-700 dark:!text-emerald-400"
+                >
+                    + Add another estate
+                </Button>
+            )}
+        </div>
+    );
+};
+
+// ─── SENTRY ACCESS (2026-12-20): per-estate integration credentials ────────
+/**
+ * The /sentry/sync webhook is authenticated with THIS estate's own secret
+ * (not one global key). Rotate produces a fresh 256-bit secret shown ONCE,
+ * reveal shows the current one (audited), revoke closes the door entirely.
+ */
+const SentryIntegrationsCard: React.FC<{ firmId: string; propertyId: string; hasSecret: boolean }> = ({ firmId, propertyId, hasSecret }) => {
+    const { currentUser, bearerToken } = useAuth();
+    const { addToast } = useUI();
+    const sessionToken = bearerToken ?? undefined;
+    const userEmail = currentUser?.email;
+    const rotateSecret = useMutationHook(api.sentryPortal.rotateSentrySyncSecret);
+    const revealSecret = useMutationHook(api.sentryPortal.revealSentrySyncSecret);
+
+    const [busy, setBusy] = useState<string | null>(null);
+    const [secret, setSecret] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
+
+    const auth = { firmId, propertyId, userEmail, sessionToken };
+
+    const doRotate = async (revokeOnly: boolean) => {
+        if (!revokeOnly && !window.confirm(
+            revokeOnly ? 'Revoke the estate sync secret?' : 'Rotate the estate sync secret? The previous secret stops working immediately.',
+        )) return;
+        setBusy(revokeOnly ? 'revoke' : 'rotate');
+        try {
+            const r: any = await rotateSecret({ ...auth, revokeOnly });
+            setSecret(r.secret ?? null);
+            setCopied(false);
+            if (revokeOnly) {
+                addToast('Sync secret revoked — the external system can no longer push status updates.', { type: 'success' });
+            } else {
+                addToast('New sync secret generated — copy it now, it is shown once.', { type: 'success', duration: 8000 });
+            }
+        } catch (err: any) {
+            addToast(err?.message || 'Could not rotate the secret — try again.', { type: 'error' });
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const doReveal = async () => {
+        setBusy('reveal');
+        try {
+            const r: any = await revealSecret(auth);
+            setSecret(r.secret ?? null);
+            setCopied(false);
+            if (!r.secret) addToast('No sync secret is provisioned for this estate yet — rotate one first.', { type: 'info' });
+        } catch (err: any) {
+            addToast(err?.message || 'Could not reveal the secret — try again.', { type: 'error' });
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    return (
+        <div className="mt-5 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/40 p-4" data-testid="sentry-integrations">
+            <p className="text-3xs uppercase tracking-widest text-slate-500 dark:text-zinc-500 mb-2">
+                External system integration — inbound sync
+            </p>
+            <p className="text-2xs text-slate-600 dark:text-zinc-400 leading-relaxed mb-3">
+                Your PMS pushes resident access status to <span className="font-mono">POST /sentry/sync</span> with the
+                headers <span className="font-mono">X-Sentry-Estate</span>,{' '}
+                <span className="font-mono">X-Sentry-Sync-Signature-256</span> (HMAC-SHA256 of the raw body with this
+                secret) and <span className="font-mono">X-Sentry-Sync-Timestamp</span> (epoch ms). Every estate has its
+                own secret — rotation kills the old one instantly.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => doRotate(false)} loading={busy === 'rotate'}>
+                    <KeyIcon className="w-4 h-4" aria-hidden="true" />
+                    {hasSecret || secret ? 'Rotate sync secret' : 'Generate sync secret'}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={doReveal} loading={busy === 'reveal'}>
+                    Reveal current
+                </Button>
+                {(hasSecret || secret) && (
+                    <Button variant="ghost" size="sm" onClick={() => doRotate(true)} loading={busy === 'revoke'}>
+                        Revoke
+                    </Button>
+                )}
+            </div>
+            {secret && (
+                <div className="mt-3 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20 p-3">
+                    <p className="text-3xs font-bold text-emerald-800 dark:text-emerald-300 mb-1">
+                        {secret ? 'Estate sync secret — copy now, shown this once' : 'Secret revoked'}
+                    </p>
+                    {secret && (
+                        <div className="flex items-center gap-2">
+                            <code className="font-mono text-xs text-slate-900 dark:text-zinc-100 break-all" data-testid="revealed-sync-secret">{secret}</code>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Copy secret"
+                                onClick={() => {
+                                    try { void navigator.clipboard.writeText(secret); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* webview */ }
+                                }}
+                            >
+                                {copied ? 'Copied' : 'Copy'}
+                            </Button>
+                        </div>
+                    )}
+                </div>
             )}
         </div>
     );

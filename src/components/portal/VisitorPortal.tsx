@@ -18,7 +18,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
-import { Button, Input, Textarea } from '../ui';
+import { Button, Input, Textarea, ToggleSwitch } from '../ui';
 import { VisitorIcon, CheckIcon, ClockIcon, SendIcon, ShareIcon, MapPinIcon } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
@@ -133,6 +133,9 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
     // section + a 60s tick that keeps the Active-codes countdown honest
     // without waiting on the 15-minute server cron.
     const [visitType, setVisitType] = useState<'personal' | 'business'>('personal');
+    // SENTRY ACCESS (2026-12-20): multi-entry passes — the guest can come
+    // and go until the pass expires (check-out returns it to 'active').
+    const [reusable, setReusable] = useState(false);
     const [showMoreOptions, setShowMoreOptions] = useState(false);
     const [nowTick, setNowTick] = useState(Date.now());
     const [pickingContact, setPickingContact] = useState(false);
@@ -269,6 +272,7 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                 expectedArrival: expectedArrival.trim() || undefined,
                 accessNote: accessNote.trim() || undefined,
                 visitType,
+                reusable: reusable || undefined,
             });
 
             if ((result as any).reused) {
@@ -523,6 +527,22 @@ export const VisitorPortal: React.FC<VisitorPortalProps> = ({
                                 <p className="text-2xs text-slate-400 mt-1">Business / Delivery — tight window, badged at the gate.</p>
                             )}
                         </div>
+                    </div>
+
+                    {/* SENTRY ACCESS: multi-entry pass toggle — one pass for a
+                        guest who will come and go (driver, carer, family
+                        helper). The pass re-opens at every check-out until
+                        it expires; revoke still works at any time. */}
+                    <div className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900">
+                        <ToggleSwitch
+                            checked={reusable}
+                            onChange={setReusable}
+                            label="Multi-entry pass"
+                        />
+                        <span className="block">
+                            <span className="block text-xs font-bold text-slate-700 dark:text-zinc-200">Multi-entry pass</span>
+                            <span className="block text-2xs text-slate-500 dark:text-zinc-400">The same code works for every arrival until it expires — for a guest coming and going through the day. Leave it off for a single visit.</span>
+                        </span>
                     </div>
 
                     {/* Delivery Mode Selector — WhatsApp-first (Unified Pass):

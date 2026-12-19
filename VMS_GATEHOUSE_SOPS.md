@@ -26,14 +26,14 @@ The VMS lets residents generate 6-digit visitor access codes from their resident
 1. Sign in to PracticePro as a firm admin.
 2. Navigate to **Settings → Subscription → Add-ons**.
 3. Find the **Visitor Management System** card.
-4. Click **Start 14-Day Free Trial**.
+4. Click **Start 30-Day Free Trial**.
 5. Confirm. The trial is active for 30 days — no payment required.
 
 To convert to a paid subscription after the trial:
 
-1. Email `founder@practicepro.ng` with your firm name and request to subscribe.
-2. Arrange payment (₦15,000/month).
-3. The founder activates the add-on from the admin dashboard — your VMS panel will show "Active" within minutes.
+1. Subscribe self-serve: **Settings → Subscription → Add-ons → Visitor Management System** — the Paystack charge is ₦7,500/month, verified server-side against the add-on catalog; activation (and the workspace capability) lands automatically on payment.
+2. Enquiry-led buying remains available for estates that prefer a setup walkthrough.
+3. A subscription lapses after its 30-day period plus a 7-day grace window; the add-on then auto-expires until renewed.
 
 ### Step 2 — Enable VMS in Portal Access Settings
 
@@ -117,8 +117,8 @@ The guard sees a single input field: "Enter 6-digit code". After entry:
 If the gatehouse terminal loses internet connection:
 
 1. The terminal caches the last 100 verified codes locally (localStorage).
-2. The guard can still verify codes that were checked in the last 24 hours.
-3. New code verifications are queued and synced when connection returns.
+2. The guard can still verify a code the terminal has seen recently — from that cache.
+3. A code that is NOT in the cache fails safe (the gate cannot confirm it offline) until the connection returns. Offline check-in/out stamps are NOT queued or replayed — an offline lookup is read-only, and the terminal states this plainly.
 4. A yellow "OFFLINE" indicator appears in the top-right corner.
 
 ### Audit Log
@@ -175,13 +175,13 @@ Every VMS lifecycle event is logged with a timestamp in the `visitor_tokens` tab
 - `revokedAt` — resident revocation
 - `expiresAt` — natural expiry
 
-These logs are never deleted. They are available to firm admins for security investigations and dispute resolution.
+Concluded records are purged daily once older than the estate's gate-log retention window (Settings → Security & Access; 30–180 days, default 90) — each purge batch is audit-logged (NDPA 2023 storage-limitation posture). Records inside the window are available to firm admins for security investigations and dispute resolution.
 
 ### Code Generation Security
 
-- 6-digit codes are generated server-side using `Math.random()` + collision detection (queries existing tokens for the property within the validity window).
+- 6-digit codes are generated server-side from crypto-secure entropy (`convex/secureRandom.ts`, rejection sampling over `crypto.randomUUID`) + per-estate 24-hour collision detection.
 - The probability of collision is ~1 in 1,000,000 per attempt; collision detection ensures uniqueness even in the rare case of a match.
-- Codes are not predictable (no sequential numbering).
+- Codes are not predictable (no sequential numbering). Passes additionally carry a 12-character pass ID (~59.5 bits) usable at the gate.
 
 ---
 

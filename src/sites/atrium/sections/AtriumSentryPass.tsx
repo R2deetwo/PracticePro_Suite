@@ -80,10 +80,12 @@ export const AtriumSentryPass: React.FC = () => {
                             Every visitor, <span className="at-ruled">expected</span>.
                         </h2>
                         <p className="text-base md:text-lg leading-[1.7] text-slate-600 mb-6">
-                            Generate 6-digit visitor access codes for guests, contractors, and delivery
-                            personnel. Gatekeepers verify codes at the security terminal via PIN or QR
-                            code scan. Full audit trail with check-in/check-out timestamps. Includes
-                            offline fallback for unreliable gatehouse connectivity.
+                            Generate 6-digit visitor access codes (plus a pass ID that works at
+                            the gate) for guests, contractors, and delivery personnel.
+                            Gatekeepers verify codes at the security terminal. Full audit trail
+                            with check-in/check-out timestamps, and an offline lookup cache
+                            (last 100) for unreliable gatehouse connectivity — anything outside
+                            the cache fails safe until the connection returns.
                         </p>
                         <p className="text-sm leading-relaxed text-slate-500 mb-4">
                             <strong className="text-slate-700">Sentry is also available standalone</strong> — an
