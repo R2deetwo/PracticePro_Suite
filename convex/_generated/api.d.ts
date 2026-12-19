@@ -106,6 +106,7 @@ import type * as pushNotificationsNode from "../pushNotificationsNode.js";
 import type * as pushReplyAuth from "../pushReplyAuth.js";
 import type * as queryMetrics from "../queryMetrics.js";
 import type * as reconciliationWorkflow from "../reconciliationWorkflow.js";
+import type * as receipts from "../receipts.js";
 import type * as refunds from "../refunds.js";
 import type * as reminderChannels from "../reminderChannels.js";
 import type * as reminderUtils from "../reminderUtils.js";
@@ -258,6 +259,7 @@ declare const fullApi: ApiFromModules<{
   pushReplyAuth: typeof pushReplyAuth;
   queryMetrics: typeof queryMetrics;
   reconciliationWorkflow: typeof reconciliationWorkflow;
+  receipts: typeof receipts;
   refunds: typeof refunds;
   reminderChannels: typeof reminderChannels;
   reminderUtils: typeof reminderUtils;

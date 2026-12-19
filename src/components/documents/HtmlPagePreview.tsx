@@ -578,7 +578,7 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
                     {onRequestClose && !bare && (
                         <button
                             onClick={onRequestClose}
-                            className="h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors flex-shrink-0"
+                            className="h-7 px-2.5 rounded-lg text-2xs font-bold flex items-center gap-1 bg-slate-900 text-white hover:bg-slate-800 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors flex-shrink-0"
                             title="Close viewer (Esc)"
                             aria-label="Close document viewer"
                         >

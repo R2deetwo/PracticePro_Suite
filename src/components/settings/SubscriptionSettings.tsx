@@ -1206,7 +1206,7 @@ const AddOnsSection: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                                 </p>
                             </div>
                             <div className="flex items-center gap-2 flex-shrink-0">
-                                <span className="px-2 py-0.5 bg-amber-500 text-white text-2xs font-black uppercase rounded-full animate-pulse">Pending</span>
+                                <span className="px-2 py-0.5 bg-amber-500 text-white dark:text-zinc-900 text-2xs font-black uppercase rounded-full animate-pulse">Pending</span>
                                 {/* Cancel Request — immediately deletes from DB + clears UI */}
                                 <button
                                     onClick={async () => {
@@ -1275,7 +1275,7 @@ const AddOnsSection: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                                                             <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{addon.name}</p>
                                                             {addon.popular && <span className="px-1.5 py-0.5 bg-primary-600 text-white text-3xs font-black uppercase rounded-full flex-shrink-0">Popular</span>}
                                                             {isActive && <span className="px-1.5 py-0.5 bg-emerald-600 text-white text-3xs font-black uppercase rounded-full flex-shrink-0">Active</span>}
-                                                            {isPending && <span className="px-1.5 py-0.5 bg-amber-500 text-white text-3xs font-black uppercase rounded-full flex-shrink-0">Pending</span>}
+                                                            {isPending && <span className="px-1.5 py-0.5 bg-amber-500 text-white dark:text-zinc-900 text-3xs font-black uppercase rounded-full flex-shrink-0">Pending</span>}
                                                         </div>
                                                     </div>
                                                     <div className="text-right flex-shrink-0">

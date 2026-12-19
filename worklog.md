@@ -26990,3 +26990,92 @@ entry.
   Template", "Court Caption", "Heading 1" hit within the cap). The ATRIUM
   tab strip (File|Home|Insert|Layout|Review|View) and the theme-engine
   comma->space fix ride the same bundle.
+
+## 2026-12-19 — P0 round: dark-theme contrast regression (root-cause + systemic fix) AND financial integrity (receipt idempotency + notification dedup)
+
+Two P0 briefs executed in one round. Commit: 6aee5e75; promote run appended by the
+promote entry.
+
+### A. P0 dark-on-dark contrast regression — the systemic correction
+
+ROOT CAUSE (exact chain): Tailwind generates text-white/bg-white/border-white from ONE config
+key (white -> var(--color-white)); every dark theme remaps --color-white to the dark card
+surface (bg-white cards depend on it). That remap existed long before but was MASKED by the
+comma-form variable syntax (rgb(39, 39, 42 / 1) = INVALID -> declaration dropped -> text
+inherited a readable color). 278f88ea (DraftPro round) fixed the 78 comma-form vars —
+correctly — and thereby SURFACED the latent foreground defect: every dark:text-white now
+genuinely resolves to the dark surface (zinc-800 on zinc-800/900). The reported surfaces
+(Overview heading, KPI numbers, Firm Tasks, unread notification titles, conversation names)
+all paint text-slate-900 dark:text-white — dark-on-dark at ~1.1:1.
+
+FIX (design-system level, zero component churn):
+- :root gains --color-fg-white (255, light in EVERY theme), --color-fg-black (0 -> theme-flipped
+  light in dark themes, per-theme tints preserved), --color-surface-black (0, true black scrims
+  — the old --color-black flip made bg-black modal veils render near-white).
+- src/styles/foreground-overrides.css (NEW) re-points the text-white family (18 shapes incl.
+  dark:/hover:/focus:/group-*/placeholder/opacity), text-black and the bg-black family to the
+  dedicated variables. WHY A SEPARATE FILE: Tailwind emits generated utilities — including
+  dark: variants — at the END of the compiled stylesheet, AFTER everything in index.css; a
+  same-specificity override inside index.css LOSES the cascade (verified in the first build).
+  The file is imported AFTER index.css in src/main.tsx + src/admin/main.tsx (order pinned by
+  a test). Same-specificity, source-order-later — no !important.
+- bg-white/border-white/ring-white UNTOUCHED — the dark-surface behaviour is load-bearing.
+- Batch 7 dark semantic role layer lands in .dark (strong=zinc-100, body=zinc-300,
+  muted/subtle=zinc-400, bg-surface=zinc-900, bg-surface-2=zinc-800, borders=zinc-700/600):
+  text-strong/body/subtle now resolve correctly in dark themes (the ALOA drawer's scoped R48
+  fix generalized app-wide; each theme's own zinc re-authoring applies automatically).
+- Light-accent family (26 sites: amber/yellow/orange-500 badges + inverted CTAs): explicit
+  dark:text-zinc-900 added where white-on-amber would have been ~2.2:1 in dark themes (they
+  had been accidentally readable as dark-on-amber); dark:bg-white inverted CTAs (6 sites)
+  switched to literal dark:bg-zinc-50 (readable in every dark theme); 3 duplicate-class
+  accident buttons cleaned.
+- docs/design/TOKENS.md §5 documents the split.
+
+### B. P0 financial integrity — authoritative receipt issuance + notification dedup
+
+ROOT CAUSE (Peter Furlong, two MV receipts RC-520152-4 + RC-537025-4 for January 2026,
+₦40,000 each): ServiceChargeBars.handleStatusChange -> autoIssueReceipt minted
+RC-{Date.now():last6}-{idx} CLIENT-side, delivered sendPortalMessage FIRST and persisted
+afterwards; the only duplicate guard (!updated.receiptNumber) read a stale React snapshot;
+no in-flight lock; ReceiptModal re-minted per mount; sendPortalMessage notified EVERY firm
+admin unconditionally (doubled sender prefix) — hence duplicated notifications.
+
+FIX (one authoritative backend operation):
+- convex/receipts.ts (NEW): issueReceipt = ONE transaction — staff auth (requireStaffCaller),
+  property resolution, deterministic idempotency key (receipt:{firm}:{property}:{rail}:{idx}
+  / :advance:{first}-{last}:{n} / clientRequestId), exact-replay returns the ORIGINAL receipt,
+  active-receipt guard refuses plain duplicates (DUPLICATE_RECEIPT) with authorised supersede /
+  linked-additional escape hatches, server-side numbering from financial_counters scope
+  'portal_receipts' (RC-{seq:6}-{idx}), receipts table row, in-transaction portal message
+  (thread keyed on the resident), period-row stamping, ONE clean "Receipt issued" notification
+  per admin except issuer (brief §8 copy), fire-and-forget FCM, financial_audit_log +
+  automation_logs rows. voidReceipt (ISSUED->VOID, reason required, audit, optional resident
+  notice that explicitly does not imply refund). auditDuplicateReceiptIssues = read-only
+  forensic scan (duplicateDeliveries / deliveredButNotPersisted / stampedButNeverDelivered).
+- schema.ts: receipts table (+ by_idempotency / by_receipt_number / by_firm_property_charge).
+- src/utils/receiptIdentity.ts (NEW, pure): key derivation, decideIssuance, lifecycle guards,
+  notification copy — shared by backend, frontend and tests.
+- ServiceChargeBars: autoIssueReceipt replaced by issueReceiptFor (backend-minted number,
+  local-state sync only, best-effort email after commit, DUPLICATE_RECEIPT handled as info);
+  drawer controls lock in flight; re-selecting an active status with a receipt is idempotent.
+- ReceiptModal: no minting, view mode for issued periods, issues via the backend.
+- portals.sendPortalMessage: notifyFirmAdmins gated to resident-origin messages; sender-prefix
+  removed from the body.
+- docs/financial/RECEIPT_DUPLICATION_REMEDIATION.md (NEW): the proposed remediation report —
+  R1..R5, evidence capture steps, explicit "no destructive correction without authorised
+  review".
+
+GATES: vitest 6,636 passed + 1 skipped (346 files, +137 pins incl.
+tests/unit/theme/foregroundSurfaceTokens.test.ts 68 pins + tests/unit/receipts/receiptIdentity.test.ts
+35 pins); root tsc 0; convex tsc 0; eslint 0 on touched files; production build clean;
+scripts/check_fg_surface_css.py verifies the BUILT cascade (last rule of every overridden
+shape reads the dedicated variable; bg-white still reads the surface var; .dark remap intact).
+
+VISUAL VERIFICATION (production CSS, real computed styles, scripts/visual-check harness):
+Light 17.9:1, Dark 14.9:1, OLED 18.9:1, Army Green 17.1:1, Midnight 14.6:1, Neon Cyber 15.2:1,
+Midnight Emerald 15.1:1 on every probe (Overview heading, KPI card, Firm Tasks, unread/read
+notification rows, conversation name, inverted CTA, amber badges, bg-black scrim); dark +
+app-skin-vega/atrium/komplete all pass; mobile 390px passes. Before/after screenshots captured
+(BEFORE-dark.png faithfully reproduces the invisible-text regression; AFTER-dark.png shows the
+corrected rendering). Known pre-existing exception: white-on-yellow-500 badge in LIGHT themes
+(1.92:1) — unchanged by this round (dark side corrected to zinc-900 on amber ~8-10:1).

@@ -82,7 +82,7 @@ export const SalesPipeline: React.FC = () => {
                     </div>
                     {/* Unread badge */}
                     {unreadCount && unreadCount > 0 ? (
-                        <span className="px-3 py-1.5 bg-amber-500 text-white text-sm font-black rounded-full shadow-lg flex items-center gap-1.5">
+                        <span className="px-3 py-1.5 bg-amber-500 text-white dark:text-zinc-900 text-sm font-black rounded-full shadow-lg flex items-center gap-1.5">
                             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.928 6.327L20 8.18l-5 4.876L16.18 20 10 16.586 3.82 20 5 13.056 0 8.18l7.072-.853L10 1z"/></svg>
                             {unreadCount} New
                         </span>

@@ -218,7 +218,7 @@ const TierAccessBanner: React.FC<{ plan: SubscriptionPlan, onUpgrade: () => void
         </div>
         <button
             onClick={onUpgrade}
-            className="active-press touch-target whitespace-nowrap px-4 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold rounded-lg flex-shrink-0"
+            className="active-press touch-target whitespace-nowrap px-4 py-2 bg-slate-900 dark:bg-zinc-50 text-white dark:text-slate-900 text-xs font-bold rounded-lg flex-shrink-0"
         >
             Restore Access
         </button>

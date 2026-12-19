@@ -263,7 +263,7 @@ const SetupPassword: React.FC = () => {
                                     const isClient = effectivePortalType === 'client';
                                     navigate(isClient ? '/portal/client/login' : '/portal/tenant/login');
                                 }}
-                                className="ml-3 px-6 py-3 rounded-lg bg-amber-500 text-white text-sm font-bold hover:bg-amber-400 transition-all"
+                                className="ml-3 px-6 py-3 rounded-lg bg-amber-500 text-white dark:text-zinc-900 text-sm font-bold hover:bg-amber-400 transition-all"
                             >
                                 Sign In
                             </button>
@@ -598,7 +598,7 @@ const SetupPassword: React.FC = () => {
                                     </a>
                                     <button
                                         onClick={() => { setShowTerms(false); setAgreedToTerms(true); setTermsError(''); }}
-                                        className="px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-bold hover:bg-amber-400 transition-colors"
+                                        className="px-4 py-2 bg-amber-500 text-white dark:text-zinc-900 rounded-lg text-sm font-bold hover:bg-amber-400 transition-colors"
                                     >
                                         I Agree
                                     </button>

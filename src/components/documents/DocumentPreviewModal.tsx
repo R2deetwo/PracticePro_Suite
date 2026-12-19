@@ -216,7 +216,7 @@ const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                     onClick={onClose}
                     aria-label="Exit expanded view"
                     title="Exit expanded view (Esc)"
-                    className="h-8 px-3 rounded-md inline-flex items-center gap-1.5 text-xs font-semibold flex-shrink-0 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                    className="h-8 px-3 rounded-md inline-flex items-center gap-1.5 text-xs font-semibold flex-shrink-0 bg-slate-900 text-white hover:bg-slate-800 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                     <X className="w-4 h-4" />
                     <span className="hidden sm:inline">Close</span>

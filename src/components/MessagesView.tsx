@@ -1546,7 +1546,7 @@ const MessagesView: React.FC = () => {
                         <BellIcon className="w-4 h-4" />
                         <span className="hidden sm:inline">Notices</span>
                         {activeNoticesCount > 0 && (
-                            <span className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
+                            <span className="min-w-[18px] h-[18px] bg-amber-500 text-white dark:text-zinc-900 text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {activeNoticesCount > 9 ? '9+' : activeNoticesCount}
                             </span>
                         )}
@@ -1565,7 +1565,7 @@ const MessagesView: React.FC = () => {
                         <ClockIcon className="w-4 h-4" />
                         <span className="hidden sm:inline">Scheduled</span>
                         {pendingScheduled > 0 && (
-                            <span className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
+                            <span className="min-w-[18px] h-[18px] bg-amber-500 text-white dark:text-zinc-900 text-2xs font-bold rounded-full flex items-center justify-center shadow-sm">
                                 {pendingScheduled > 9 ? '9+' : pendingScheduled}
                             </span>
                         )}
@@ -1594,7 +1594,7 @@ const MessagesView: React.FC = () => {
                         {automationDigestUnread > 0 && (
                             <span
                                 title={`${automationDigestUnread} new automation update${automationDigestUnread === 1 ? '' : 's'} — delivery history is in this tab.`}
-                                className="min-w-[18px] h-[18px] bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center shadow-sm"
+                                className="min-w-[18px] h-[18px] bg-amber-500 text-white dark:text-zinc-900 text-2xs font-bold rounded-full flex items-center justify-center shadow-sm"
                             >
                                 {automationDigestUnread > 9 ? '9+' : automationDigestUnread}
                             </span>

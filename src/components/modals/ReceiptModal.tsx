@@ -1,26 +1,21 @@
 /**
  * ReceiptModal — Receipt preview + issuance modal.
  *
- * Opens when the user clicks [Generate & Issue Receipt] on a paid period
- * in the Quick Payment Drawer. Shows a receipt preview with:
- *   - Receipt # (generated: RC-<timestamp>-<periodIndex>)
- *   - Resident Name
- *   - Unit #
- *   - Amount Paid (e.g. ₦120,000)
- *   - Charge Type (Service Charge / Minimum Vend)
- *   - Payment Date
- *   - Settlement Method
+ * P0 financial-integrity round (2026-12-19): this modal used to MINT the
+ * receipt number client-side (`RC-{timestamp}-{idx}`), deliver the portal
+ * message first and persist afterwards — reopening the modal for the same
+ * period minted a NEW number every time. Issuance now goes through the one
+ * authoritative backend operation (receipts.issueReceipt): the number is
+ * minted server-side from the firm's financial counter, duplicates are
+ * refused/replayed, and the receipt + portal delivery + audit commit in a
+ * single transaction. This modal only renders the returned number.
  *
- * Actions:
- *   [Download PDF] — generates and downloads a PDF receipt via reportGenerator
- *   [Issue to Resident Portal] — pushes the receipt to the resident's portal
- *     documents + writes an activity log entry + updates ledger status.
- *
- * If a receipt has already been issued for a period, the parent component
- * shows [View Issued Receipt] instead of [Generate Receipt].
+ * If a receipt has already been issued for a period, the modal opens in
+ * VIEW mode showing the existing number — a second document requires an
+ * authorised supersede (not a re-click).
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -28,7 +23,6 @@ import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { XIcon, DownloadIcon, CheckCircleIcon, SendIcon } from '../../constants';
 import { formatNairaFull, formatDateShort } from '../../utils/formatting';
-import { buildReceiptLogArgs, buildReceiptContent } from '../../utils/receiptDelivery';
 import { buildReceiptEmailHtml, buildReceiptEmailSubject, buildReceiptPdfBase64, receiptPdfFileName, buildTenantPortalLoginUrl } from '../../utils/emailDelivery';
 import { formatFirmLegalName, formatSignerBlock } from '../../utils/professionalIdentity';
 import { ServiceChargePeriod } from '../../types';
@@ -55,18 +49,19 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     const { coreState } = useCoreState();
     const { currentUser, bearerToken } = useAuth();
     const { addToast } = useUI();
-    const sendPortalMessage = useMutation(api.portals.sendPortalMessage);
-    const logAutomation = useMutation(api.sentry.logAutomation);
+    const issueReceipt = useMutation(api.receipts.issueReceipt);
     const sendEmail = useAction(api.communications.sendEmail);
 
+    // The period's ALREADY-ISSUED number (view mode) — the authoritative
+    // document. A period with an active receipt NEVER gets a second one here.
+    const existingNumber = typeof (period as any)?.receiptNumber === 'string' && (period as any).receiptNumber.startsWith('RC-')
+        ? (period as any).receiptNumber as string
+        : null;
+    const [issuedNumber, setIssuedNumber] = useState<string | null>(null);
+    const [hasIssued, setHasIssued] = useState<boolean>(!!existingNumber);
     const [isIssuing, setIsIssuing] = useState(false);
-    const [hasIssued, setHasIssued] = useState(false);
-
-    // Generate a stable receipt number: RC-<timestamp>-<periodIndex>
-    const receiptNumber = useMemo(() => {
-        const ts = Date.now().toString().slice(-6);
-        return `RC-${ts}-${period.index}`;
-    }, [period.index]);
+    // Before issuance the number simply does not exist yet — no client minting.
+    const displayNumber = existingNumber || issuedNumber;
 
     const chargeTypeLabel = chargeType === 'SC' ? 'Service Charge' : 'Minimum Vend';
     const amountPaid = period.amount;
@@ -95,10 +90,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     });
 
     const handleDownloadPdf = () => {
+        if (!displayNumber) {
+            addToast('Issue the receipt first — the server assigns the receipt number.', { type: 'info' });
+            return;
+        }
         // Generate an inline printable receipt (HTML → print dialog → save as PDF).
         // This avoids the heavy jsPDF dependency for a simple receipt.
         const receiptHtml = `
-<!DOCTYPE html><html><head><title>Receipt ${receiptNumber}</title>
+<!DOCTYPE html><html><head><title>Receipt ${displayNumber}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; color: #1e293b; }
   .header { text-align: center; border-bottom: 2px solid #10b981; padding-bottom: 16px; margin-bottom: 24px; }
@@ -118,7 +117,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   <div class="header">
     <div class="firm-name">${firmName}</div>
     <div class="receipt-title">Official Payment Receipt</div>
-    <div class="receipt-no">Receipt No: ${receiptNumber}</div>
+    <div class="receipt-no">Receipt No: ${displayNumber}</div>
   </div>
   <div class="details">
     <div class="row"><span class="label">Resident Name</span><span class="value">${tenantName}</span></div>
@@ -154,50 +153,46 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         setIsIssuing(true);
         try {
             const firmId = coreState?.firmDetails?.id || currentUser?.firmId || '';
-            // 1. Push receipt to the resident's portal — the PRIMARY delivery.
-            //    (Persist + log happen only after this succeeds.)
-            await sendPortalMessage({
+            // ONE authoritative backend issuance: number minted server-side,
+            // duplicate-guarded, stamped, delivered and audited in one txn.
+            const result: any = await issueReceipt({
                 firmId,
-                senderId: currentUser?.id || '',
-                senderName: currentUser?.name || 'Property Manager',
-                senderRole: 'admin',
                 sessionToken: bearerToken ?? undefined,
-                subject: `Receipt ${receiptNumber} — ${chargeTypeLabel} (${billingPeriod})`,
-                content: buildReceiptContent({
-                    receiptNumber,
-                    chargeTypeLabel,
-                    billingPeriod: coverageNote || billingPeriod,
-                    amountPaid,
-                    paymentDate,
-                    settlementMethod,
-                    coverageNote,
-                }),
+                userEmail: currentUser?.email,
+                propertyId: propertyId || unitId || '',
                 unitId: unitId,
-                propertyId: propertyId,
-            } as any);
-
-            // 2. Persist the receipt number — immediately after successful
-            //    delivery, BEFORE the log write (a log failure must never
-            //    orphan a delivered receipt — the 2026-09-12 failure).
+                unitName,
+                chargeType,
+                periodIndexes: [period.index],
+                anchorIndex: period.index,
+                amount: amountPaid,
+                billingPeriod: coverageNote || billingPeriod,
+                settlementMethod,
+                paymentDate,
+                tenantName,
+                tenantEmail: (tenantEmail || '').trim() || undefined,
+                channel: 'manual',
+            });
+            const serverNumber: string = result.receiptNumber;
+            setIssuedNumber(serverNumber);
             setHasIssued(true);
-            onIssued?.(receiptNumber);
+            onIssued?.(serverNumber);
 
-            // 2b. Email the receipt — BEST-EFFORT, secondary to the portal.
-            //     The receipt rides as a real PDF attachment (the same
-            //     document shape as the portal copy) so there is never any
-            //     confusion about whether the email itself is the receipt.
+            // Best-effort resident email — SECONDARY, never affects receipt
+            // state. The receipt rides as a real PDF attachment (the same
+            // document shape as the portal copy).
             let emailedTo: string | null = null;
             const to = (tenantEmail || '').trim();
             if (to) {
                 let attachment: { name: string; contentBase64: string } | undefined;
                 try {
                     attachment = {
-                        name: receiptPdfFileName(receiptNumber),
+                        name: receiptPdfFileName(serverNumber),
                         contentBase64: buildReceiptPdfBase64({
                             firmName,
                             firmLegalName,
                             signerBlock,
-                            receiptNumber,
+                            receiptNumber: serverNumber,
                             tenantName,
                             unitName,
                             chargeTypeLabel,
@@ -216,12 +211,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                         to,
                         toName: tenantName,
                         sessionToken: bearerToken ?? undefined,
-                        subject: buildReceiptEmailSubject({ receiptNumber, chargeTypeLabel, billingPeriod: coverageNote || billingPeriod }),
+                        subject: buildReceiptEmailSubject({ receiptNumber: serverNumber, chargeTypeLabel, billingPeriod: coverageNote || billingPeriod }),
                         htmlContent: buildReceiptEmailHtml({
                             firmName,
                             firmLegalName,
                             signerBlock,
-                            receiptNumber,
+                            receiptNumber: serverNumber,
                             tenantName,
                             unitName,
                             chargeTypeLabel,
@@ -241,40 +236,24 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     if (emailResult?.success && !emailResult?.simulated) emailedTo = to;
                     else console.warn('Receipt email not delivered:', emailResult?.error);
                 } catch (emailErr: any) {
-                    console.warn('Receipt email send failed (receipt was delivered to portal):', emailErr);
+                    console.warn('Receipt email send failed (receipt was issued):', emailErr);
                 }
             }
 
-            addToast(`Receipt ${receiptNumber} issued to ${tenantName}'s portal${emailedTo ? ` + emailed to ${emailedTo}` : ''}.`, { type: 'success' });
-
-            // 3. Activity log — BEST-EFFORT. messageType is built by the
-            //    shared helper with the literal the validator actually
-            //    accepts ('receipt_issued' used to be rejected here).
-            try {
-                const logArgs = buildReceiptLogArgs({
-                    receiptNumber,
-                    chargeTypeLabel,
-                    billingPeriod,
-                    tenantName,
-                    amountPaid,
-                    settlementMethod,
-                    firmId,
-                    unitId,
-                    senderName: currentUser?.name || 'Property Manager',
-                    senderId: currentUser?.id,
-                    userEmail: currentUser?.email,
-                    sessionToken: (bearerToken ?? undefined),
-                });
-                if (emailedTo) {
-                    logArgs.messageContent = `${logArgs.messageContent} Also emailed to ${emailedTo}.`;
-                }
-                await logAutomation(logArgs as any);
-            } catch (logErr: any) {
-                console.warn('Receipt activity-log write failed (receipt was delivered):', logErr);
-            }
+            addToast(
+                result.duplicate
+                    ? `Receipt ${serverNumber} already covers this period — no duplicate created.`
+                    : `Receipt ${serverNumber} issued to ${tenantName}'s portal${emailedTo ? ` + emailed to ${emailedTo}` : ''}.`,
+                { type: 'success' },
+            );
         } catch (err: any) {
-            // Only portal-delivery failures land here now.
-            addToast(err.message || 'Failed to issue receipt to portal.', { type: 'error' });
+            const msg = String(err?.message || err || '');
+            const existing = msg.match(/RC-\d{1,10}-\d+/)?.[0];
+            if (msg.includes('DUPLICATE_RECEIPT')) {
+                addToast(`Receipt ${existing || ''} already covers this period — use "View Issued Receipt"; corrections require an authorised supersede.`.replace('  ', ' '), { type: 'info' });
+            } else {
+                addToast(msg || 'Failed to issue receipt. A retry can never create a duplicate.', { type: 'error' });
+            }
         } finally {
             setIsIssuing(false);
         }
@@ -297,11 +276,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-zinc-800 flex-shrink-0">
                     <div>
                         <p className="text-2xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">
-                            {hasIssued ? 'Receipt Issued' : 'Receipt Preview'}
+                            {chargeTypeLabel} · {coverageNote || billingPeriod}
                         </p>
                         <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                            {receiptNumber}
+                            {existingNumber ? 'Issued Receipt' : hasIssued ? 'Receipt Issued' : 'Receipt Preview'}
                         </h2>
+                        <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 mt-0.5">{displayNumber || 'Number assigned when issued'}</p>
                     </div>
                     <button
                         onClick={onClose}
@@ -323,7 +303,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <div className="space-y-2">
                         <div className="flex justify-between py-1.5 border-b border-slate-50 dark:border-zinc-800/50">
                             <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400">Receipt No</span>
-                            <span className="text-xs font-bold text-slate-900 dark:text-white">{receiptNumber}</span>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">{displayNumber || 'Assigned when issued'}</span>
                         </div>
                         <div className="flex justify-between py-1.5 border-b border-slate-50 dark:border-zinc-800/50">
                             <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400">Resident</span>

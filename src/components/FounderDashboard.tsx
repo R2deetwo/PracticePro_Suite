@@ -198,7 +198,7 @@ export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateTo
                 {(pendingSubCount > 0 || trialsEndingToday > 0) && (
                     <div className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border-2 border-amber-200 dark:border-amber-800 rounded-2xl p-4 animate-fade-in">
                         <div className="flex items-center gap-2 mb-3">
-                            <div className="w-7 h-7 bg-amber-500 rounded-full flex items-center justify-center text-white">
+                            <div className="w-7 h-7 bg-amber-500 rounded-full flex items-center justify-center text-white dark:text-zinc-900">
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
                                 </svg>

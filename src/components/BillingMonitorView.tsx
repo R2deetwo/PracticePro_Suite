@@ -330,7 +330,7 @@ const BillingMonitorInner: React.FC = () => {
                             onClick={() => setActiveTab(tab.id)}
                             className={`shrink-0 px-3 py-1.5 rounded-full text-2xs font-bold transition-all flex items-center gap-1.5 ${
                                 isActive
-                                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                    ? 'bg-slate-900 text-white dark:bg-zinc-50 dark:text-slate-900'
                                     : 'bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-700'
                             }`}
                         >
@@ -576,7 +576,7 @@ const ActionButton: React.FC<{
         primary: 'bg-emerald-600 text-white hover:bg-emerald-700',
         neutral:
             'bg-white dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-600 border border-slate-200 dark:border-zinc-600',
-        warning: 'bg-amber-500 text-white hover:bg-amber-600',
+        warning: 'bg-amber-500 text-white dark:text-zinc-900 hover:bg-amber-600',
     };
     return (
         <button
@@ -848,7 +848,7 @@ const OutboxDetailDrawer: React.FC<{
                             <button
                                 onClick={() => onAction('retry', entry._id)}
                                 disabled={isLoading}
-                                className="flex items-center gap-1.5 px-4 py-2 text-2xs font-bold uppercase tracking-wider rounded-lg bg-amber-500 text-white hover:bg-amber-600 transition-all disabled:opacity-50"
+                                className="flex items-center gap-1.5 px-4 py-2 text-2xs font-bold uppercase tracking-wider rounded-lg bg-amber-500 text-white dark:text-zinc-900 hover:bg-amber-600 transition-all disabled:opacity-50"
                             >
                                 <ArrowPathIcon className="w-3 h-3" />
                                 Retry Send

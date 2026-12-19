@@ -5471,40 +5471,54 @@ export const sendPortalMessage = mutation({
     // createMaintenanceTicket / createClientServiceRequest, so we don't
     // double-notify here. sendPortalMessage is only called for free-form
     // chat messages from the portal.)
-    try {
-      const isSentryRequest = args.requestActionType === "sentry_pass_enable";
-      const unitBadge = args.requestUnitName ? ` (Unit ${args.requestUnitName})` : '';
-      const propSuffix = args.requestPropertyName ? ` at ${args.requestPropertyName}` : '';
-      await notifyFirmAdmins(ctx, {
-        firmId: args.firmId,
-        title: isSentryRequest
-          ? `Sentry Pass Request from ${args.senderName || 'Resident'}${unitBadge}`
-          : `New portal message from ${args.senderName || 'portal user'}`,
-        message: isSentryRequest
-          ? `${args.senderName || 'A resident'} requested Sentry Pass activation${args.requestUnitName ? ` for Unit ${args.requestUnitName}` : ''}${propSuffix}.`
-          : `${args.senderName || 'A portal user'} sent: ${args.content.substring(0, 120)}${args.content.length > 120 ? '...' : ''}`,
-        type: "portal_new_message",
-        // Deep-link straight to the client_tenant conversation in MessagesView
-        // (selectedInboxType: "conversation") without triggering team-DM routing.
-        link: {
-          view: "messaging",
-          initialTab: "inbox",
-          id: String(conversationId),
-          context: {
-            initialTab: "inbox",
-            selectedInboxId: String(conversationId),
-            selectedInboxType: "conversation",
-            ...(isSentryRequest ? {
-              requestActionType: "sentry_pass_enable",
-              settingsTargetId: "portal-access",
-            } : {}),
-          },
-        },
-        actorName: args.senderName,
-        actorEmail: args.senderEmail,
-      });
-    } catch (err) {
-      console.warn("[sendPortalMessage] Failed to notify admins:", (err as any)?.message);
+    //
+    // P0 notification-dedup fix (2026-12-19, brief §8): this used to fire
+    // UNCONDITIONALLY — every STAFF-originated message (receipt issuance,
+    // manual replies) spammed EVERY admin's bell + FCM with
+    // "New portal message from {sender}: {sender} sent: …" — the sender
+    // prefix doubled into the body and the receipt body was quoted into
+    // the bell. Staff-origin sends no longer self-notify; resident-origin
+    // messages keep notifying. Receipt issuance notifications now come
+    // exclusively from receipts.issueReceipt (one clean "Receipt issued"
+    // event, deduped by construction).
+    if (!isAdminMessage) {
+        try {
+            const isSentryRequest = args.requestActionType === "sentry_pass_enable";
+            const unitBadge = args.requestUnitName ? ` (Unit ${args.requestUnitName})` : '';
+            const propSuffix = args.requestPropertyName ? ` at ${args.requestPropertyName}` : '';
+            await notifyFirmAdmins(ctx, {
+                firmId: args.firmId,
+                title: isSentryRequest
+                    ? `Sentry Pass Request from ${args.senderName || 'Resident'}${unitBadge}`
+                    : `New portal message from ${args.senderName || 'portal user'}`,
+                // Redundant sender prefix removed (brief §8): the title already
+                // names the sender — the body carries only the content.
+                message: isSentryRequest
+                    ? `${args.senderName || 'A resident'} requested Sentry Pass activation${args.requestUnitName ? ` for Unit ${args.requestUnitName}` : ''}${propSuffix}.`
+                    : `${args.content.substring(0, 140)}${args.content.length > 140 ? '...' : ''}`,
+                type: "portal_new_message",
+                // Deep-link straight to the client_tenant conversation in MessagesView
+                // (selectedInboxType: "conversation") without triggering team-DM routing.
+                link: {
+                    view: "messaging",
+                    initialTab: "inbox",
+                    id: String(conversationId),
+                    context: {
+                        initialTab: "inbox",
+                        selectedInboxId: String(conversationId),
+                        selectedInboxType: "conversation",
+                        ...(isSentryRequest ? {
+                            requestActionType: "sentry_pass_enable",
+                            settingsTargetId: "portal-access",
+                        } : {}),
+                    },
+                },
+                actorName: args.senderName,
+                actorEmail: args.senderEmail,
+            });
+        } catch (err) {
+            console.warn("[sendPortalMessage] Failed to notify admins:", (err as any)?.message);
+        }
     }
 
     return { messageId, conversationId };

@@ -39,7 +39,7 @@ const typeConfig: Record<SearchResultType, { icon: React.FC<any>; color: string;
     Property: { icon: OfficeBuildingIcon, color: 'bg-indigo-500 text-white', headerColor: 'text-indigo-600 dark:text-indigo-400' },
     Contact: { icon: ContactsIcon, color: 'bg-blue-500 text-white', headerColor: 'text-blue-600 dark:text-blue-400' },
     Document: { icon: DocumentsIcon, color: 'bg-teal-500 text-white', headerColor: 'text-teal-600 dark:text-teal-400' },
-    Task: { icon: TasksIcon, color: 'bg-amber-500 text-white', headerColor: 'text-amber-600 dark:text-amber-400' },
+    Task: { icon: TasksIcon, color: 'bg-amber-500 text-white dark:text-zinc-900', headerColor: 'text-amber-600 dark:text-amber-400' },
     // D4.4 (owner decision 2026-12-18): notes joined global search — they
     // surface only for legal-capable firms (the server omits the category
     // for everyone else).

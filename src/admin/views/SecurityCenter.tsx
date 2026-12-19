@@ -328,7 +328,7 @@ const SecurityCenter: React.FC = () => {
                         <button
                             onClick={() => handleSuspendUser(suspendEmailInput.trim(), suspendReasonInput)}
                             disabled={!suspendEmailInput.trim() || busy === `suspend:${suspendEmailInput.trim()}`}
-                            className="px-3 py-1.5 text-2xs font-black uppercase rounded-lg bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-40"
+                            className="px-3 py-1.5 text-2xs font-black uppercase rounded-lg bg-amber-500 text-white dark:text-zinc-900 hover:bg-amber-600 transition-colors disabled:opacity-40"
                         >
                             Suspend User
                         </button>

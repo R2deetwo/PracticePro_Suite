@@ -354,7 +354,7 @@ export const RefundRequestsCenter: React.FC = () => {
                             onClick={() => setStatusFilter(f.id)}
                             className={`flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
                                 statusFilter === f.id
-                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-zinc-900'
+                                    ? 'bg-slate-900 dark:bg-zinc-50 text-white dark:text-zinc-900'
                                     : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700 hover:border-slate-300'
                             }`}
                         >

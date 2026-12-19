@@ -281,6 +281,30 @@
   --color-white: 255 255 255;
   --color-black: 0 0 0;
 
+  /* ── P0 contrast fix (2026-12-19): FOREGROUND vs SURFACE decoupling ──
+   * --color-white is remapped to the dark card value by every dark theme
+   * so bg-white components render as dark surfaces (cards, modals,
+   * sidebars — dozens depend on it; do NOT remove that remap). Tailwind
+   * generates text-white from the SAME variable, so every dark:text-white
+   * resolved to dark surface paint — the dark-on-dark regression on
+   * Overview headings, KPI numbers, unread notifications, conversation
+   * names and btn-primary. Text utilities therefore read dedicated
+   * FOREGROUND variables that never follow the surface remap:
+   *   --color-fg-white      the text face of "white" — light in EVERY theme
+   *                         (re-pointed per utility in the override block
+   *                         below; bg-white/border-white keep --color-white)
+   *   --color-fg-black      the text face of "black" — flips light in dark
+   *                         themes exactly like --color-black always did
+   *   --color-surface-black the surface face of "black" — bg-black scrims
+   *                         and overlays stay TRUE black in dark themes
+   *                         (the old --color-black flip made modal veils
+   *                         render near-white)
+   * Final principle: background tokens control surfaces, foreground
+   * tokens control text — never let one compromise the other. */
+  --color-fg-white: 255 255 255;
+  --color-fg-black: 0 0 0;
+  --color-surface-black: 0 0 0;
+
   /* Primary (Green) — THE PracticePro corporate brand colour, restored
      2026-11-22 (owner: "blue is not the brand color for Practice Pro,
      it's the green… revert it back to how it was"). #16A34A = the
@@ -542,6 +566,33 @@ body {
   /* Override --color-black so text-black is visible in dark mode */
   --color-black: 244 244 245;  /* zinc-100 */
 
+  /* P0 decoupling: the FOREGROUND face of black flips light (text-black
+   * stays readable on dark themes) while the SURFACE face stays true
+   * black (bg-black overlays/scrims keep darkening instead of rendering
+   * as light veils). --color-fg-white is deliberately NOT remapped: the
+   * text face of white stays light under every dark theme. */
+  --color-fg-black: 244 244 245;  /* zinc-100 — mirrors the --color-black flip */
+  --color-surface-black: 0 0 0;   /* true black — scrims never lighten */
+
+  /* ── P0: dark-role layer for the P4 semantic tokens (TOKENS.md batch 7) ──
+   * In :root the semantic tokens alias the slate ramp, which .dark never
+   * remaps — so text-strong resolved to slate-900 (near-black) on dark card
+   * surfaces and text-subtle to slate-500. The ALOA drawer hit exactly this
+   * and got a scoped fix (R48, .dark .aloa-drawer below); every dark theme
+   * now carries the same overrides app-wide. They alias the ZINC ramp, which
+   * each dark theme block below re-authors (oled/midnight/army/emerald/
+   * neon-cyber), so the roles resolve to each theme's own light neutrals.
+   * Custom properties substitute at the declaring element (html), so this
+   * single .dark block tracks every theme's zinc remap automatically. */
+  --text-strong:   var(--color-zinc-100);  /* headings, emphasized text   */
+  --text-body:     var(--color-zinc-300);  /* body copy                   */
+  --text-muted:    var(--color-zinc-400);  /* secondary text, captions    */
+  --text-subtle:   var(--color-zinc-400);  /* placeholders, timestamps    */
+  --bg-surface:    var(--color-zinc-900);  /* page/inset backgrounds      */
+  --bg-surface-2:  var(--color-zinc-800);  /* nested surfaces, hover fill */
+  --border-subtle: var(--color-zinc-700);  /* default borders, dividers   */
+  --border-strong: var(--color-zinc-600);  /* emphasized borders          */
+
   /* Map the dim scale (formerly gray) to the zinc scale so bg-dim-* elements match dark mode */
   --color-dim-50:  24 24 27;
   --color-dim-100: 39 39 42;
@@ -618,6 +669,7 @@ html.theme-midnight {
    * midnight navy instead of pure white. Same for --color-black and dim scale. */
   --color-white: 15 23 42;  /* navy — matches --bg-card */
   --color-black: 241 245 249;  /* light slate for text */
+  --color-fg-black: 241 245 249;  /* P0: text-black face flips light */
   --color-dim-50:  2 6 23;
   --color-dim-100: 15 23 42;
   --color-dim-200: 30 41 59;
@@ -685,6 +737,7 @@ html.theme-army-dark {
    * army green dark instead of pure white. */
   --color-white: 15 20 15;  /* matches --bg-card */
   --color-black: 220 235 220;  /* light green for text */
+  --color-fg-black: 220 235 220;  /* P0: text-black face flips light (green tint) */
   --color-dim-50:  5 10 5;
   --color-dim-100: 10 15 10;
   --color-dim-200: 20 30 20;
@@ -812,6 +865,7 @@ html.theme-midnight-emerald {
    * midnight emerald instead of pure white. */
   --color-white: 11 28 19;  /* matches --bg-card */
   --color-black: 232 247 240;  /* light green for text */
+  --color-fg-black: 232 247 240;  /* P0: text-black face flips light (green tint) */
   --color-dim-50:  5 13 9;
   --color-dim-100: 11 28 19;
   --color-dim-200: 18 43 31;
@@ -860,6 +914,7 @@ html.theme-oled {
    * OLED true black instead of pure white. */
   --color-white: 17 17 17;  /* matches --bg-card */
   --color-black: 230 230 230;  /* light gray for text */
+  --color-fg-black: 230 230 230;  /* P0: text-black face flips light */
   --color-dim-50:  0 0 0;
   --color-dim-100: 17 17 17;
   --color-dim-200: 34 34 34;
@@ -917,6 +972,7 @@ html.theme-neon-cyber {
    * 255 255 255 (pure white) which was the bug — all surfaces stayed white. */
   --color-white: 43 33 58;  /* matches --bg-card */
   --color-black: 236 230 245;  /* light purple for text */
+  --color-fg-black: 236 230 245;  /* P0: text-black face flips light (purple tint) */
   --color-dim-50:  20 15 28;
   --color-dim-100: 36 27 47;
   --color-dim-200: 43 33 58;
@@ -1029,6 +1085,14 @@ html.theme-city-lights {
   
   --color-white: 245 246 251;
 }
+
+/* ── P0 CONTRAST FIX: the text-white / text-black / bg-black utility
+   overrides now live in src/styles/foreground-overrides.css — imported
+   AFTER index.css in src/main.tsx + src/admin/main.tsx, because Tailwind
+   emits its generated utilities (incl. the dark: variants) at the END of
+   the compiled stylesheet, and a same-specificity override written here
+   would LOSE the cascade. The fg/surface variables above are the tokens;
+   the utility re-pointings are in that file. */
 
 body {
   margin: 0;
@@ -1168,12 +1232,17 @@ html.font-size-lg .line-clamp-2 {
     @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold transition-all duration-200 active:scale-95 shadow-lg;
   }
 
+  /* P0 contrast fix: the dark branch used dark:bg-white (→ the dark card
+     surface via the --color-white remap) paired with dark:text-slate-900 —
+     dark-on-dark primary CTAs. The inverted-CTA intent (light surface +
+     dark text) is kept with literal light zinc shades, which .dark never
+     remaps, so they read correctly under every dark theme. */
   .btn-primary {
-    @apply btn-premium bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-zinc-200;
+    @apply btn-premium bg-slate-900 dark:bg-zinc-50 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-zinc-200;
   }
 
   .btn-secondary {
-    @apply btn-premium bg-white dark:bg-zinc-800 text-slate-900 dark:text-white border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700;
+    @apply btn-premium bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700;
   }
 
   .card-premium {

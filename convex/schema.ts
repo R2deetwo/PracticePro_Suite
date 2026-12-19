@@ -2097,6 +2097,64 @@ export default defineSchema({
   })
     .index("by_firm_scope", ["firmId", "scope"]),
 
+  // ─── Receipts (P0 financial-integrity round, 2026-12-19) ─────────────────
+  // THE authoritative receipt registry for SC/MV portal receipts. Before this
+  // table a "receipt" was only a client-minted string (`RC-{epoch6}-{index}`)
+  // stamped into properties.rentalDetails JSON — no uniqueness, no lifecycle,
+  // no dedup, and the Quick Payment Drawer could mint a second number for the
+  // same payment with a second click (the Peter Furlong incident:
+  // RC-520152-4 + RC-537025-4, both January 2026, ₦40,000 each).
+  //
+  // Every issuance (auto + manual) now goes through receipts.issueReceipt:
+  // one transaction mints the number from financial_counters scope
+  // 'portal_receipts', checks the idempotency key + active-receipt guards,
+  // persists THIS row, stamps the period rows, writes the portal message and
+  // the audit trail. Same operation replayed → the original receipt row is
+  // returned, never a second document.
+  //
+  // Lifecycle (brief §6): ISSUED → VOID (reason + audit) / SUPERSEDED
+  // (reissue) / REVERSED (payment reversal). Nothing is ever deleted.
+  receipts: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),                  // properties row (custom id)
+    unitId: v.optional(v.string()),          // portal unit id (conversation routing)
+    unitName: v.optional(v.string()),
+    // 'SC' | 'MV' — the billing rail this receipt documents.
+    chargeType: v.string(),
+    chargeTypeLabel: v.string(),             // "Service Charge" | "Minimum Vend"
+    billingPeriod: v.string(),               // "January 2026" (display)
+    /** Billing-period indexes covered (advance receipts cover N indexes). */
+    periodIndexes: v.array(v.number()),
+    anchorIndex: v.number(),
+    amount: v.number(),
+    settlementMethod: v.string(),            // "Paid On Time" | "Paid Late" | "Advance Payment (…)" | "Manual"
+    paymentDate: v.string(),                 // ISO date
+    receiptNumber: v.string(),
+    /** The stable operation identity — see deriveReceiptIdempotencyKey. */
+    idempotencyKey: v.string(),
+    /** Explicit client request id (uuid) for retry-safe additional receipts. */
+    clientRequestId: v.optional(v.string()),
+    status: v.union(v.literal("ISSUED"), v.literal("VOID"), v.literal("SUPERSEDED"), v.literal("REVERSED")),
+    issuedBy: v.optional(v.string()),        // staff name
+    issuedByEmail: v.optional(v.string()),   // staff email
+    channel: v.optional(v.string()),         // 'auto' | 'manual'
+    portalMessageId: v.optional(v.string()), // portal_messages row delivered to the resident
+    conversationId: v.optional(v.string()),
+    // Lifecycle forensics — never overwritten, only appended via new states.
+    voidReason: v.optional(v.string()),
+    voidedAt: v.optional(v.number()),
+    voidedByEmail: v.optional(v.string()),
+    replacesReceiptId: v.optional(v.string()),   // SUPERSEDED/REISSUE link
+    replacedByReceiptId: v.optional(v.string()),
+    linkedPaymentRef: v.optional(v.string()),    // what this receipt documents
+    additionalReason: v.optional(v.string()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_property", ["propertyId"])
+    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_receipt_number", ["receiptNumber"])
+    .index("by_firm_property_charge", ["firmId", "propertyId", "chargeType"]),
+
   // ─── Financial Reconciliation Reports (ROUND B — the reconciliation cron) ──
   // One row per run of financialIntegrity.runFinancialReconciliation (daily
   // cron + on-demand). The checker joins ledger_entries ↔ service_charges ↔

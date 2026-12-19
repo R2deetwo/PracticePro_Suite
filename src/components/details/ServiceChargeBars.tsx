@@ -70,7 +70,12 @@ import {
     type TimelineSummary,
 } from '../../utils/leaseTimeline';
 import ReceiptModal from '../modals/ReceiptModal';
-import { buildReceiptLogArgs, buildReceiptContent, upsertReceiptNumber } from '../../utils/receiptDelivery';
+// P0 financial-integrity round: receipt numbers are SERVER-MINTED via
+// receipts.issueReceipt — the frontend never generates an authoritative
+// number, never delivers the receipt itself, and never persists unilaterally.
+// upsertReceiptNumber stays purely as LOCAL-STATE sync of the number the
+// backend already persisted (immediate UI, zero divergence).
+import { upsertReceiptNumber } from '../../utils/receiptDelivery';
 import { buildReceiptEmailHtml, buildReceiptEmailSubject, buildReceiptPdfBase64, receiptPdfFileName, buildTenantPortalLoginUrl } from '../../utils/emailDelivery';
 import { formatFirmLegalName, formatSignerBlock } from '../../utils/professionalIdentity';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -325,11 +330,14 @@ interface QuickPaymentDrawerProps {
     allowPartial: boolean;
     /** Firm late-payment fine rate, % per defaulting cycle (displayed, non-destructive). */
     latePenaltyRate: number;
+    /** True while receipts.issueReceipt is in flight — controls lock (the
+     *  backend remains the authoritative duplicate guard). */
+    issuing?: boolean;
 }
 
 const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
     period, chargeType, unitName, allPeriods, onClose, onStatusChange, onGenerateReceipt, onPeriodSelect,
-    onAdvancePayment, onPartialPayment, cadenceMonths, perPeriodAmount, allowPartial, latePenaltyRate,
+    onAdvancePayment, onPartialPayment, cadenceMonths, perPeriodAmount, allowPartial, latePenaltyRate, issuing = false,
 }) => {
     const [advanceCycles, setAdvanceCycles] = useState(1);
     const [partialAmount, setPartialAmount] = useState('');
@@ -527,7 +535,7 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                                         setPartialAmount('');
                                     }}
                                     disabled={!Number(partialAmount) || Number(partialAmount) <= 0}
-                                    className="mt-4 px-4 py-2.5 h-9 text-white text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                                    className="mt-4 px-4 py-2.5 h-9 text-white dark:text-zinc-900 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                     Bank {formatNairaCompact(Math.min(Number(partialAmount) || 0, remaining) || 0)}
                                 </button>
@@ -580,7 +588,9 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                                     <button
                                         key={s}
                                         onClick={() => onStatusChange(s)}
-                                        className={`px-3 py-3 rounded-lg text-xs font-black uppercase tracking-wider transition-all border-2 ${
+                                        disabled={issuing}
+                                        title={issuing ? 'Issuing receipt — one moment…' : isActive ? 'Already recorded — selecting again is safe (no new receipt).' : undefined}
+                                        className={`px-3 py-3 rounded-lg text-xs font-black uppercase tracking-wider transition-all border-2 disabled:opacity-60 disabled:cursor-wait ${
                                             isActive
                                                 ? `${colorClass} text-white border-transparent shadow-md`
                                                 : `bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600`
@@ -643,10 +653,11 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                         </div>
                         <button
                             onClick={() => onAdvancePayment(advanceCycles)}
-                            className="w-full px-4 py-2.5 text-white text-xs font-bold rounded-lg bg-blue-500 hover:bg-blue-600 shadow-sm transition-colors flex items-center justify-center gap-2"
+                            disabled={issuing}
+                            className="w-full px-4 py-2.5 text-white text-xs font-bold rounded-lg bg-blue-500 hover:bg-blue-600 shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-wait"
                         >
                             <span className="w-1.5 h-1.5 rounded-full bg-blue-200" />
-                            Log Advance Payment · {advanceCycles} {cadenceMonths === 1 ? (advanceCycles === 1 ? 'month' : 'months') : (advanceCycles === 1 ? 'cycle' : 'cycles')}
+                            {issuing ? 'Issuing receipt — one moment…' : `Log Advance Payment · ${advanceCycles} ${cadenceMonths === 1 ? (advanceCycles === 1 ? 'month' : 'months') : (advanceCycles === 1 ? 'cycle' : 'cycles')}`}
                         </button>
                     </div>
 
@@ -852,13 +863,20 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
     const [selectedChargeType, setSelectedChargeType] = useState<'SC' | 'MV'>('SC');
     const [receiptModalOpen, setReceiptModalOpen] = useState(false);
 
-    // Convex mutations + context for zero-touch receipt automation
+    // Convex mutations + context for zero-touch receipt automation.
+    // P0 (2026-12-19): ONE authoritative backend issuance — receipts.issueReceipt
+    // mints the number server-side, checks idempotency + active-receipt guards,
+    // stamps the period rows, delivers the portal message and writes the audit
+    // trail in ONE transaction. Email stays a best-effort client step.
     const { coreState } = useCoreState();
     const { currentUser, bearerToken } = useAuth();
     const { addToast } = useUI();
-    const sendPortalMessage = useMutation(api.portals.sendPortalMessage);
-    const logAutomation = useMutation(api.sentry.logAutomation);
+    const issueReceipt = useMutation(api.receipts.issueReceipt);
     const sendEmail = useAction(api.communications.sendEmail);
+    // Double-click / rapid-tap lock: the backend is the authoritative guard;
+    // this only avoids the confusing second toast while the first is in flight.
+    const issuingRef = useRef(false);
+    const [receiptIssuing, setReceiptIssuing] = useState(false);
 
     const rental = (unit.rentalDetails || unit) as Property['rentalDetails'];
     const leaseStart = rental?.leaseStart || '';
@@ -926,24 +944,27 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         setDrawerOpen(true);
     }, []);
 
-    // ── Zero-Touch Receipt Automation ──
-    // 2026-09-12 fix: this used to pass messageType:'receipt_issued' — a
-    // literal the logAutomation validator REJECTS — so the log write threw
-    // AFTER the portal delivery succeeded, the receipt number was never
-    // saved, and the UI reported failure. It also read the STALE `rental`
-    // closure when persisting (reverting the manual mark the same tick).
-    // Now: portal → persist (on the base ledger that already carries the
-    // mark) → log (best-effort, never orphans a delivered receipt).
-    const autoIssueReceipt = useCallback(async (
+    // ── Zero-Touch Receipt Automation — ONE authoritative backend issuance ──
+    // P0 financial-integrity round (2026-12-19): the previous pipeline minted
+    // `RC-{Date.now()}-idx` client-side, delivered the portal message FIRST
+    // and persisted afterwards — a second click (or stale state, or a slow
+    // network) minted a SECOND number and delivered a second receipt (the
+    // Peter Furlong incident: RC-520152-4 + RC-537025-4, both January 2026).
+    // Now: receipts.issueReceipt mints the number from a per-firm financial
+    // counter, refuses/replays duplicates, stamps the periods, delivers the
+    // portal message and audits — all in ONE transaction. This wrapper only
+    // renders the returned number, syncs it into local state and runs the
+    // best-effort resident email.
+    const issueReceiptFor = useCallback(async (
         period: TimelinePeriod,
         chargeType: 'SC' | 'MV',
         periodsKey: 'scPeriods' | 'mvPeriods',
         baseRental: Property['rentalDetails'],
         coverage?: { cycles: number; label: string; unit: string; indexes: number[] },
     ) => {
-        const firmId = coreState?.firmDetails?.id || currentUser?.firmId || '';
-        const tenantName = rental?.tenantName || 'Resident';
-        const unitName = rental?.unitName || unit.description || 'Unit';
+        if (issuingRef.current) return; // in-flight lock (backend remains the authority)
+        issuingRef.current = true;
+        setReceiptIssuing(true);
         const chargeTypeLabel = chargeType === 'SC' ? 'Service Charge' : 'Minimum Vend';
         const billingPeriod = coverage
             ? coverage.label
@@ -951,80 +972,65 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
                 try { return new Date(period.dueDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); }
                 catch { return `Period ${period.index}`; }
             })();
-        const receiptNumber = `RC-${Date.now().toString().slice(-6)}-${period.index}`;
-        const settlementMethod = period.paidOnTime === false ? 'Paid Late' :
-                                  coverage ? `Advance Payment (${coverage.cycles} ${coverage.unit})` :
-                                  period.isAdvance ? 'Advance Payment' : 'Paid On Time';
-        const paymentDate = period.paidDate || lagosToday();
-
-        // Correspondence identity — legal form + professional title
-        // (2026-09-12): "Atrium Estates Ltd", "Ada Obi — Property Manager".
-        const firmLegalName = formatFirmLegalName({
-            name: coreState?.firmDetails?.name,
-            legalEntityType: (coreState?.firmDetails as any)?.legalEntityType,
-            legalEntityCustom: (coreState?.firmDetails as any)?.legalEntityCustom,
-        });
-        const signerBlock = formatSignerBlock({
-            userName: currentUser?.name,
-            professionalTitle: (currentUser as any)?.professionalTitle,
-            titleCustom: (currentUser as any)?.titleCustom,
-            firmLegalName,
-        });
-
-        // 1. Publish receipt to resident's portal — the PRIMARY delivery.
-        //    If this fails the receipt is NOT issued (no number persisted).
+        const tenantName = rental?.tenantName || 'Resident';
         try {
-            await sendPortalMessage({
+            const firmId = coreState?.firmDetails?.id || currentUser?.firmId || '';
+            const settlementMethod = period.paidOnTime === false ? 'Paid Late' :
+                                      coverage ? `Advance Payment (${coverage.cycles} ${coverage.unit})` :
+                                      period.isAdvance ? 'Advance Payment' : 'Paid On Time';
+            const paymentDate = period.paidDate || lagosToday();
+            const result: any = await issueReceipt({
                 firmId,
-                senderId: currentUser?.id || '',
-                senderName: currentUser?.name || 'Property Manager',
-                senderRole: 'admin',
                 sessionToken: bearerToken ?? undefined,
-                subject: `Receipt ${receiptNumber} — ${chargeTypeLabel} (${billingPeriod})`,
-                content: buildReceiptContent({
-                    receiptNumber,
-                    chargeTypeLabel,
-                    billingPeriod,
-                    amountPaid: period.amount,
-                    paymentDate,
-                    settlementMethod,
-                    coverageNote: coverage?.label,
-                    autoGenerated: true,
-                }),
+                userEmail: currentUser?.email,
+                propertyId: unit.id,
                 unitId: unit.id,
-            } as any);
-        } catch (err: any) {
-            console.warn('Auto-receipt portal delivery failed:', err);
-            addToast('Payment logged, but the receipt could not be delivered to the resident\'s portal. Click "Generate Receipt" to retry.', { type: 'warning', duration: 8000 });
-            return;
-        }
+                unitName: rental?.unitName || unit.description || 'Unit',
+                chargeType,
+                periodIndexes: coverage ? coverage.indexes : [period.index],
+                anchorIndex: period.index,
+                amount: period.amount,
+                billingPeriod,
+                settlementMethod,
+                paymentDate,
+                tenantName,
+                tenantEmail: (rental?.tenantEmail || '').trim() || undefined,
+                channel: 'auto',
+            });
+            const receiptNumber: string = result.receiptNumber;
 
-        // 2. Persist the receipt number — on the ledger that already carries
-        //    this tick's mark + aggregates (baseRental), NOT the stale
-        //    `rental` closure (which previously reverted the manual mark).
-        //    An ADVANCE receipt stamps every covered cycle's row.
-        const currentPeriods = ((baseRental as any)?.[periodsKey] as any[]) || [];
-        let updatedPeriods = currentPeriods;
-        if (coverage) {
-            for (const idx of coverage.indexes) {
-                updatedPeriods = upsertReceiptNumber(updatedPeriods, idx, receiptNumber);
+            // Local-state sync of the SERVER-RETURNED number (immediate UI;
+            // the backend already stamped the stored rows). An ADVANCE receipt
+            // stamps every covered cycle's row.
+            const currentPeriods = ((baseRental as any)?.[periodsKey] as any[]) || [];
+            let updatedPeriods = currentPeriods;
+            if (coverage) {
+                for (const idx of coverage.indexes) {
+                    updatedPeriods = upsertReceiptNumber(updatedPeriods, idx, receiptNumber);
+                }
+            } else {
+                updatedPeriods = upsertReceiptNumber(currentPeriods, period.index, receiptNumber);
             }
-        } else {
-            updatedPeriods = upsertReceiptNumber(currentPeriods, period.index, receiptNumber);
-        }
-        onUpdate({ ...baseRental!, [periodsKey]: updatedPeriods } as Property['rentalDetails']);
+            onUpdate({ ...baseRental!, [periodsKey]: updatedPeriods } as Property['rentalDetails']);
+            setSelectedPeriod(prev => (prev && prev.index === period.index ? { ...prev, receiptNumber } : prev));
 
-        // 2b. Email the receipt — BEST-EFFORT, secondary to the portal.
-        //     While WhatsApp is paused this is the resident's inbox channel
-        //     (Brevo, via communications.sendEmail). A failure here never
-        //     touches the receipt status.
-        let emailedTo: string | null = null;
-        const tenantEmail = (rental?.tenantEmail || '').trim();
-        if (tenantEmail) {
-            // The receipt rides as a real PDF attachment — the inbox copy
-            // is the document (same shape as the portal copy), not an email
-            // that merely looks like a receipt. PDF failure degrades to the
-            // plain email; it never blocks delivery.
+            // Best-effort resident email — SECONDARY, never affects receipt
+            // state. PDF failure degrades to a plain email; email failure
+            // never blocks the (already committed) receipt.
+            let emailedTo: string | null = null;
+            const tenantEmail = (rental?.tenantEmail || '').trim();
+            if (tenantEmail) {
+                const firmLegalName = formatFirmLegalName({
+                    name: coreState?.firmDetails?.name,
+                    legalEntityType: (coreState?.firmDetails as any)?.legalEntityType,
+                    legalEntityCustom: (coreState?.firmDetails as any)?.legalEntityCustom,
+                });
+                const signerBlock = formatSignerBlock({
+                    userName: currentUser?.name,
+                    professionalTitle: (currentUser as any)?.professionalTitle,
+                    titleCustom: (currentUser as any)?.titleCustom,
+                    firmLegalName,
+                });
                 let attachment: { name: string; contentBase64: string } | undefined;
                 try {
                     attachment = {
@@ -1035,7 +1041,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
                             signerBlock,
                             receiptNumber,
                             tenantName,
-                            unitName,
+                            unitName: rental?.unitName || unit.description || 'Unit',
                             chargeTypeLabel,
                             billingPeriod,
                             amountPaid: period.amount,
@@ -1047,69 +1053,61 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
                 } catch (pdfErr: any) {
                     console.warn('Receipt PDF generation failed — emailing without attachment:', pdfErr);
                 }
-            try {
-                const emailResult = await sendEmail({
-                    to: tenantEmail,
-                    toName: tenantName,
-                    sessionToken: bearerToken ?? undefined,
-                    subject: buildReceiptEmailSubject({ receiptNumber, chargeTypeLabel, billingPeriod }),
-                    htmlContent: buildReceiptEmailHtml({
-                        firmName: coreState?.firmDetails?.name || 'PracticePro',
-                        firmLegalName,
-                        signerBlock,
-                        receiptNumber,
-                        tenantName,
-                        unitName,
-                        chargeTypeLabel,
-                        billingPeriod,
-                        amountPaid: period.amount,
-                        paymentDate,
-                        settlementMethod,
-                        coverageNote: coverage?.label,
-                        pdfAttached: !!attachment,
-                        portalUrl: buildTenantPortalLoginUrl(tenantEmail),
-                    }),
-                    firmId,
-                    senderName: coreState?.firmDetails?.name || 'PracticePro',
-                    ...(attachment ? { attachment } : {}),
-                } as any);
-                if (emailResult?.success && !emailResult?.simulated) emailedTo = tenantEmail;
-                else console.warn('Receipt email not delivered:', emailResult?.error);
-            } catch (emailErr: any) {
-                console.warn('Receipt email send failed (receipt was delivered to portal):', emailErr);
+                try {
+                    const emailResult = await sendEmail({
+                        to: tenantEmail,
+                        toName: tenantName,
+                        sessionToken: bearerToken ?? undefined,
+                        subject: buildReceiptEmailSubject({ receiptNumber, chargeTypeLabel, billingPeriod }),
+                        htmlContent: buildReceiptEmailHtml({
+                            firmName: coreState?.firmDetails?.name || 'PracticePro',
+                            firmLegalName,
+                            signerBlock,
+                            receiptNumber,
+                            tenantName,
+                            unitName: rental?.unitName || unit.description || 'Unit',
+                            chargeTypeLabel,
+                            billingPeriod,
+                            amountPaid: period.amount,
+                            paymentDate,
+                            settlementMethod,
+                            coverageNote: coverage?.label,
+                            pdfAttached: !!attachment,
+                            portalUrl: buildTenantPortalLoginUrl(tenantEmail),
+                        }),
+                        firmId,
+                        senderName: coreState?.firmDetails?.name || 'PracticePro',
+                        ...(attachment ? { attachment } : {}),
+                    } as any);
+                    if (emailResult?.success && !emailResult?.simulated) emailedTo = tenantEmail;
+                    else console.warn('Receipt email not delivered:', emailResult?.error);
+                } catch (emailErr: any) {
+                    console.warn('Receipt email send failed (receipt was issued):', emailErr);
+                }
             }
-        }
 
-        // 3. Activity log — BEST-EFFORT: a log failure must never orphan a
-        //    delivered receipt again (the 2026-09-12 failure was exactly
-        //    this: portal delivered, log rejected, UI said it failed).
-        try {
-            const logArgs = buildReceiptLogArgs({
-                receiptNumber,
-                chargeTypeLabel,
-                billingPeriod,
-                tenantName,
-                amountPaid: period.amount,
-                settlementMethod,
-                firmId,
-                unitId: unit.id,
-                senderName: currentUser?.name || 'Property Manager',
-                senderId: currentUser?.id,
-                userEmail: currentUser?.email,
-                sessionToken: (bearerToken ?? undefined),
-            });
-            if (emailedTo) {
-                logArgs.messageContent = `${logArgs.messageContent} Also emailed to ${emailedTo}.`;
+            addToast(
+                result.duplicate
+                    ? `Receipt ${receiptNumber} was already issued for ${billingPeriod} — no duplicate created.`
+                    : `Receipt ${receiptNumber} issued to ${tenantName}'s portal${emailedTo ? ` + emailed to ${emailedTo}` : ''}.`,
+                { type: 'success' },
+            );
+        } catch (err: any) {
+            const msg = String(err?.message || err || '');
+            const existing = msg.match(/RC-\d{1,10}-\d+/)?.[0];
+            if (msg.includes('DUPLICATE_RECEIPT')) {
+                // Another issuance already covered this payment — that is the
+                // guard working, not a failure. No new document was created.
+                addToast(`Receipt ${existing || ''} already covers ${billingPeriod} — no duplicate was created.`.replace('  ', ' '), { type: 'info' });
+            } else {
+                console.warn('Receipt issuance failed:', err);
+                addToast('Payment logged, but the receipt could not be issued. Use "Generate Receipt" to retry — a retry can never create a duplicate.', { type: 'warning', duration: 8000 });
             }
-            await logAutomation(logArgs as any);
-        } catch (logErr: any) {
-            console.warn('Receipt activity-log write failed (receipt was delivered):', logErr);
-            addToast(`Receipt ${receiptNumber} issued to ${tenantName}'s portal — the activity log could not be written.`, { type: 'success', duration: 6000 });
-            return;
+        } finally {
+            issuingRef.current = false;
+            setReceiptIssuing(false);
         }
-
-        addToast(`Receipt ${receiptNumber} issued to ${tenantName}'s portal${emailedTo ? ` + emailed to ${emailedTo}` : ''}.`, { type: 'success' });
-    }, [coreState, currentUser, rental, unit, sendPortalMessage, sendEmail, logAutomation, onUpdate, addToast, bearerToken]);
+    }, [coreState, currentUser, rental, unit, issueReceipt, sendEmail, onUpdate, addToast, bearerToken]);
 
     const handleStatusChange = useCallback((newStatus: 'paid' | 'late' | 'outstanding' | 'advance_paid') => {
         if (!selectedPeriod) return;
@@ -1172,12 +1170,18 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         setSelectedPeriod(updated);
 
         // ── ZERO-TOUCH RECEIPT AUTOMATION ──
-        // baseRental carries this tick's mark + derived aggregates — the
-        // receipt persists on TOP of it, never on a stale snapshot.
+        // baseRental carries this tick's mark + derived aggregates. The
+        // backend is the duplicate authority: a repeated 'Paid' click with no
+        // receipt number re-enters issuance and the idempotency key returns
+        // the original receipt (or refuses) — never a second document.
         if ((newStatus === 'paid' || newStatus === 'late' || newStatus === 'advance_paid') && !updated.receiptNumber) {
-            autoIssueReceipt(updated, selectedChargeType, periodsKey, updatedRental);
+            issueReceiptFor(updated, selectedChargeType, periodsKey, updatedRental);
+        } else if ((newStatus === 'paid' || newStatus === 'late' || newStatus === 'advance_paid') && updated.receiptNumber) {
+            // IDEMPOTENT RE-SELECT (brief §5): the status is already active
+            // AND its receipt exists — say so instead of re-issuing anything.
+            addToast(`Already recorded — receipt ${updated.receiptNumber} remains the document for this period.`, { type: 'info' });
         }
-    }, [selectedPeriod, selectedChargeType, rental, unit, onUpdate, autoIssueReceipt, scPeriods]);
+    }, [selectedPeriod, selectedChargeType, rental, unit, onUpdate, issueReceiptFor, addToast, scPeriods]);
 
     const handleGenerateReceipt = useCallback(() => {
         if (!selectedPeriod) return;
@@ -1245,14 +1249,14 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         const unitWord = cadence.months === 1
             ? (cycles === 1 ? 'month' : 'months')
             : (cycles === 1 ? 'cycle' : 'cycles');
-        autoIssueReceipt(
+        issueReceiptFor(
             { ...selectedPeriod, status: 'advance_paid' as const, isAdvance: true, paidOnTime: true, paidDate: todayIso, amount: cadence.perPeriodAmount * cycles },
             selectedChargeType,
             periodsKey,
             updatedRental,
             { cycles, label: cov.label, unit: unitWord, indexes: rows.map(r => r.index) },
         );
-    }, [selectedPeriod, selectedChargeType, rental, unit, scCadence, mvAmount, onUpdate, autoIssueReceipt]);
+    }, [selectedPeriod, selectedChargeType, rental, unit, scCadence, mvAmount, onUpdate, issueReceiptFor]);
 
     // ── PARTIAL PAYMENT — "ensure there is the possibility of partial payment" ──
     // Banked amount accumulates on the stored row (status 'partial',
@@ -1324,14 +1328,15 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
 
         if (completed) {
             addToast(`Cycle completed — ${formatNairaFull(newBanked)} banked in total. Issuing receipt…`, { type: 'success' });
-            // Same zero-touch automation as a full manual settle.
+            // Same zero-touch automation as a full manual settle — backend
+            // guards make a repeat completion a replay, not a new receipt.
             if (!updatedRow.receiptNumber) {
-                autoIssueReceipt(updatedSelected, selectedChargeType, periodsKey, updatedRental);
+                issueReceiptFor(updatedSelected, selectedChargeType, periodsKey, updatedRental);
             }
         } else {
             addToast(`Partial payment banked — ${formatNairaFull(newBanked)} of ${formatNairaFull(selectedPeriod.amount)} (${formatNairaFull(nowRemaining)} remaining).`, { type: 'success' });
         }
-    }, [selectedPeriod, selectedChargeType, rental, unit, onUpdate, autoIssueReceipt, scPeriods, addToast]);
+    }, [selectedPeriod, selectedChargeType, rental, unit, onUpdate, issueReceiptFor, scPeriods, addToast]);
 
     // Persist a receipt number to the stored period (button toggles to
     // [View Issued Receipt]). Upsert — a mark that hasn't been persisted
@@ -1457,6 +1462,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
                     perPeriodAmount={selectedChargeType === 'SC' ? scCadence.perPeriodAmount : mvAmount}
                     allowPartial={allowPartialPayments}
                     latePenaltyRate={firmLatePenaltyRate}
+                    issuing={receiptIssuing}
                 />
             )}
 

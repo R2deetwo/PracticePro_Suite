@@ -233,7 +233,7 @@ const AloaFAB: React.FC = () => {
 
                     {/* §1.5(b): the amber lock badge (locked state) stays. */}
                     {!isAiActive && (
-                        <div className="absolute -top-1 -right-1 bg-amber-500 text-white rounded-full p-1 shadow-sm border border-white z-20">
+                        <div className="absolute -top-1 -right-1 bg-amber-500 text-white dark:text-zinc-900 rounded-full p-1 shadow-sm border border-white z-20">
                             <LockClosedIcon className="w-3 h-3" />
                         </div>
                     )}

@@ -450,7 +450,7 @@ const AutomationSettings: React.FC<AutomationSettingsProps> = ({ rules, workflow
                         <div className="flex justify-end">
                             <button
                                 onClick={() => setView('builder')}
-                                className="flex items-center gap-2 px-4 py-2 bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-900 rounded-lg font-bold text-sm shadow-sm hover:opacity-90"
+                                className="flex items-center gap-2 px-4 py-2 bg-slate-900 dark:bg-zinc-900 text-white rounded-lg font-bold text-sm shadow-sm hover:opacity-90"
                             >
                                 <PlusIcon className="w-4 h-4" /> Create Custom Rule
                             </button>

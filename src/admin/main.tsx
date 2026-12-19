@@ -15,6 +15,8 @@ import { ConvexProvider, ConvexReactClient } from 'convex/react';
 import { BrowserRouter } from 'react-router-dom';
 import { AdminApp } from './AdminApp';
 import '../index.css';
+// P0 contrast fix — MUST come after index.css (see src/main.tsx).
+import '../styles/foreground-overrides.css';
 
 const CONVEX_URL = import.meta.env.VITE_CONVEX_URL || "https://gregarious-malamute-537.convex.cloud";
 // unsavedChangesWarning: false — Task-74 sign-out "Leave site?" fix (2026-11-22) (see

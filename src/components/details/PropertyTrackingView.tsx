@@ -652,7 +652,7 @@ const PropertyTrackingViewContent: React.FC<PropertyTrackingViewProps> = ({ prop
                                                         <div className="flex justify-between items-start mb-2">
                                                             <div className={`px-1.5 py-0.5 rounded text-3xs font-black uppercase tracking-tight ${
                                                                 record.priority === 'emergency' ? 'bg-red-500 text-white' :
-                                                                record.priority === 'high' ? 'bg-orange-500 text-white' :
+                                                                record.priority === 'high' ? 'bg-orange-500 text-white dark:text-zinc-900' :
                                                                 record.priority === 'medium' ? 'bg-blue-500 text-white' :
                                                                 'bg-slate-500 text-white'
                                                             }`}>

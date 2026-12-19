@@ -586,7 +586,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
         <div className={`relative flex flex-col h-full animate-fade-in bg-white dark:bg-zinc-950`}>
             
             {!window.isSecureContext && window.location.hostname !== 'localhost' && viewMode === 'compose' && (
-                <div className={`absolute top-0 left-0 right-0 ${Z_CLASS.panelRaise} bg-amber-500 text-white text-2xs font-bold text-center py-2 px-4 shadow-sm animate-fade-in`}>
+                <div className={`absolute top-0 left-0 right-0 ${Z_CLASS.panelRaise} bg-amber-500 text-white dark:text-zinc-900 text-2xs font-bold text-center py-2 px-4 shadow-sm animate-fade-in`}>
                     <WarningIcon className="w-4 h-4 inline-block -mt-1" /> VOICE DISABLED: Microphone requires HTTPS (Secure Connection)
                 </div>
             )}
@@ -630,7 +630,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                         {/* Voice Activity Feedback */}
                         {isRecording && (
                             <div className="absolute bottom-6 left-6 right-6 flex items-center justify-center pointer-events-none z-20">
-                                <div className={`flex items-center gap-3 px-5 py-2.5 rounded-full text-xs font-semibold shadow-2xl border transition-all duration-300 animate-fade-up ${transcriptionStatus === 'listening' ? 'bg-primary-600 text-white border-primary-500' : transcriptionStatus === 'processing' ? 'bg-amber-500 text-white border-amber-400 animate-pulse' : 'bg-slate-800 text-slate-300 border-slate-700'}`}>
+                                <div className={`flex items-center gap-3 px-5 py-2.5 rounded-full text-xs font-semibold shadow-2xl border transition-all duration-300 animate-fade-up ${transcriptionStatus === 'listening' ? 'bg-primary-600 text-white border-primary-500' : transcriptionStatus === 'processing' ? 'bg-amber-500 text-white dark:text-zinc-900 border-amber-400 animate-pulse' : 'bg-slate-800 text-slate-300 border-slate-700'}`}>
                                     <div className="flex gap-1 items-end h-3">
                                         {[...Array(5)].map((_, i) => (
                                             <div 
@@ -679,7 +679,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
                                     <button
                                         type="button"
                                         onClick={handleToggleRecording}
-                                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-950 hover:scale-105'}`}
+                                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 shadow-sm relative ${isRecording ? 'bg-red-500 text-white ring-4 ring-red-500/20' : 'bg-slate-900 dark:bg-zinc-900 text-white hover:scale-105'}`}
                                     >
                                         {isRecording ? <PauseIcon className="w-6 h-6 sm:w-7 sm:h-7" /> : <MicrophoneIcon className="w-6 h-6 sm:w-7 sm:h-7" />}
                                         {isRecording && transcriptionStatus === 'listening' && (

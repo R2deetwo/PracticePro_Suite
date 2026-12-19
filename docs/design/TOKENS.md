@@ -125,3 +125,59 @@ So the only zero-visual-change elimination is a **rename**, not a remap:
 **Hard gate — gray zero-tolerance:** `scripts/check-design-tokens.mjs` (CI via `tests.yml`) counts neutral-scale usage in `src/` against a committed baseline (`scripts/.token-baseline.json`). Since batch 2 the `gray` Tailwind key **no longer exists** — any `gray-*` class generates no CSS at all, so the gate **fails on any gray-* occurrence** (was: growth-only ban). It **warns** when `slate-*`/`zinc-*` grow in already-migrated files. Rationale: a hard ban on all scales is premature until the semantic layer covers dark-mode roles (batch 7).
 
 **Revisit trigger:** flip `slate-*`/`zinc-*` growth to *fail* (per-file allowlist for unmigrated areas) after batches 2–6 land.
+
+---
+
+## 5. The foreground/surface split (P0 contrast round, 2026-12-19)
+
+**Incident:** every `dark:text-white` in the app resolved to the dark card
+surface. Tailwind generates `text-white`, `bg-white` and `border-white` from
+ONE config key (`white` → `var(--color-white)`), and each dark theme remaps
+`--color-white` to the dark card value so `bg-white` components render dark.
+The moment that remap became *valid* CSS (the DraftPro round fixed 78
+comma-form variables that silently computed `rgb(39, 39, 42 / 1)` → invalid →
+transparent → inherited colour), the masked foreground defect surfaced:
+Overview headings, KPI numbers, unread notifications, conversation names,
+Firm Tasks and `.btn-primary` all painted dark-on-dark.
+
+**The systemic correction** (background tokens control surfaces, foreground
+tokens control text):
+
+| Variable | Role | Dark themes |
+|---|---|---|
+| `--color-white` | **Surface** face of white (`bg-white`, `border-white`, `ring-white`) | remapped to the dark card (unchanged — load-bearing) |
+| `--color-fg-white` | **Foreground** face of white (`text-white` family) | NEVER remapped — light under every theme |
+| `--color-fg-black` | **Foreground** face of black (`text-black`) | flips light, mirroring the old `--color-black` flip (per-theme tints preserved) |
+| `--color-surface-black` | **Surface** face of black (`bg-black` scrims/overlays) | stays true black — the old flip made modal veils render near-white |
+
+Mechanics: Tailwind's config key cannot split by utility prefix, so the
+`text-white`/`text-black`/`bg-black` utilities are re-pointed to the fg/surface
+variables in **`src/styles/foreground-overrides.css`** — imported immediately
+AFTER `index.css` in `src/main.tsx` + `src/admin/main.tsx`, because Tailwind
+emits its generated utilities (including the `dark:` variants) at the END of
+the compiled stylesheet; a same-specificity override inside index.css would
+LOSE the cascade. Same-specificity, source-order-later — no `!important`, no
+escalation.
+
+**Batch 7 (dark semantic role layer) — shipped in the same round.** The P4
+semantic tokens alias the slate ramp, which `.dark` never remaps — so
+`text-strong` resolved to near-black on dark surfaces (the ALOA drawer had a
+scoped fix, R48). `.dark` now carries the app-wide dark layer aliasing the
+zinc ramp (strong=zinc-100, body=zinc-300, muted/subtle=zinc-400,
+bg-surface=zinc-900, bg-surface-2=zinc-800, border-subtle=zinc-700,
+border-strong=zinc-600). Custom properties substitute at the declaring
+element, so the single `.dark` declaration tracks every dark theme's own zinc
+re-authoring (OLED 230s, army-dark greens, …) automatically. Component
+migration to the semantic tokens can now proceed under the zero-visual-change
+rule in dark themes too.
+
+**Light-accent exception (deliberate):** text on accents that stay LIGHT in
+dark themes (amber/yellow/orange-500 badges) pairs `text-white` with an
+explicit `dark:text-zinc-900` — white on amber-500 is ~2.2:1 in the dark
+themes; dark zinc-900 on amber is ~8:1. Light themes unchanged.
+
+**Guards:** `tests/unit/theme/foregroundSurfaceTokens.test.ts` pins the
+variable split, every overridden shape, the import order (overrides must come
+after index.css), the light-accent pairing rule, and WCAG math on the real
+token values; `scripts/check_fg_surface_css.py` verifies the built CSS
+cascade (the LAST rule of every shape reads the dedicated variable).

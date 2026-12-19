@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>P0 Contrast Verification — theme × surface matrix</title>
+<!-- The REAL production stylesheet from the P0 build -->
+<link rel="stylesheet" href="/assets/main-TzbbTj6b-bc0fc99f.css" />
+<style>
+  body { font-family: 'Figtree', sans-serif; padding: 24px; background: var(--bg-main, #f8fafc); }
+  .probe { padding: 14px 16px; margin: 10px 0; }
+  .label { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; opacity: .7; margin-top: 18px; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 11px; }
+  td, th { border: 1px solid #888; padding: 4px 8px; text-align: left; }
+  .pass { color: #0a7d33; font-weight: 700; } .fail { color: #d11; font-weight: 700; }
+  h1 { font-size: 18px; }
+</style>
+</head>
+<body>
+<h1>P0 Contrast Verification Harness — <span id="themeName"></span></h1>
+<p>Every probe uses the EXACT class strings from the named P0 surfaces, rendered through the production build CSS.</p>
+
+<div id="probes">
+  <!-- Dashboard.tsx:404 — Overview heading -->
+  <div class="label">Overview heading (Dashboard.tsx)</div>
+  <div class="probe" data-probe="overview-heading">
+    <div class="card-premium p-5"><h2 class="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight truncate">Overview</h2></div>
+  </div>
+
+  <!-- StatsWidget.tsx:117 — KPI number -->
+  <div class="label">KPI statistic card (StatsWidget.tsx)</div>
+  <div class="probe" data-probe="kpi">
+    <div class="card-premium p-4">
+      <p class="text-[11px] font-semibold tracking-wider text-slate-500 dark:text-zinc-400 uppercase leading-tight truncate">Active Matters</p>
+      <div class="flex items-baseline h-8 text-lg lg:text-xl font-bold text-slate-900 dark:text-white tracking-tight leading-tight whitespace-nowrap">₦12,400,000</div>
+    </div>
+  </div>
+
+  <!-- TasksWidget.tsx:108 — Firm Tasks heading -->
+  <div class="label">Firm Tasks heading (TasksWidget.tsx)</div>
+  <div class="probe" data-probe="firm-tasks">
+    <div class="card-premium p-4">
+      <h3 class="text-xs sm:text-sm font-black uppercase tracking-widest text-slate-800 dark:text-white leading-none truncate">Firm Tasks</h3>
+      <p class="mt-2 text-xs font-bold text-slate-600 dark:text-zinc-300">Draft tenancy agreement — Mock Unit 4A</p>
+    </div>
+  </div>
+
+  <!-- Header.tsx:717/731 — UNREAD notification row -->
+  <div class="label">Notifications — unread vs read (Header.tsx)</div>
+  <div class="probe" data-probe="notifications">
+    <div class="card-premium divide-y divide-slate-100 dark:divide-zinc-700">
+      <div class="group relative p-4 hover:bg-slate-50 dark:hover:bg-zinc-700/50 flex gap-4 transition-colors bg-primary-50/30 dark:bg-primary-900/10">
+        <div class="flex-grow min-w-0 flex flex-col">
+          <p class="text-sm leading-snug mb-1 font-bold text-slate-900 dark:text-white">Receipt issued: January 2026 Minimum Vend receipt (RC-000001-4) — ₦40,000.</p>
+          <p class="text-2xs font-medium text-slate-400">2m ago</p>
+        </div>
+      </div>
+      <div class="group relative p-4 hover:bg-slate-50 dark:hover:bg-zinc-700/50 flex gap-4 transition-colors">
+        <div class="flex-grow min-w-0 flex flex-col">
+          <p class="text-sm leading-snug mb-1 text-slate-600 dark:text-zinc-300">Lease renewal reminder: Unit 4A renews in 14 days.</p>
+          <p class="text-2xs font-medium text-slate-400">1h ago</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MessagesView.tsx:2324 — conversation name -->
+  <div class="label">Conversations (MessagesView.tsx)</div>
+  <div class="probe" data-probe="conversations">
+    <div class="card-premium p-4 space-y-2">
+      <p class="text-sm font-bold text-slate-900 dark:text-white truncate">Peter Furlong</p>
+      <p class="text-sm truncate"><span class="text-sm truncate max-w-[160px] font-bold text-slate-900 dark:text-white">Your January 2026 Minimum Vend receipt…</span></p>
+    </div>
+  </div>
+
+  <!-- inverted CTA — the exact inline classes from Dashboard.tsx:221 -->
+  <div class="label">Inverted CTA (Dashboard.tsx:221 inline classes)</div>
+  <div class="probe" data-probe="buttons">
+    <button class="active-press touch-target whitespace-nowrap px-4 py-2 bg-slate-900 dark:bg-zinc-50 text-white dark:text-slate-900 text-xs font-bold rounded-lg flex-shrink-0">+ New Matter</button>
+    <button class="btn-premium-standin px-4 py-2 rounded-xl bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-zinc-700 text-xs font-bold" style="margin-left:8px">Cancel</button>
+  </div>
+
+  <!-- amber badge family (StatsWidget.tsx:95/101) -->
+  <div class="label">Amber/yellow count badges (StatsWidget.tsx)</div>
+  <div class="probe" data-probe="amber-badge">
+    <span class="text-3xs font-black uppercase px-1.5 py-0.5 rounded-full bg-yellow-500 text-white dark:text-zinc-900 shadow-sm">3 OVERDUE</span>
+    <span class="text-3xs font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-500 text-white dark:text-zinc-900 shadow-sm" style="margin-left:6px">12 DUE</span>
+  </div>
+
+  <!-- scrim + inverted CTA (Dashboard.tsx:221) -->
+  <div class="label">bg-black scrim &amp; inverted CTA (Dashboard.tsx)</div>
+  <div class="probe" data-probe="scrim">
+    <div class="relative h-24 rounded-lg overflow-hidden" style="background: repeating-linear-gradient(45deg,#334,#223 0 10px,#445 10px 20px);">
+      <div class="absolute inset-0 bg-black/50 flex items-center justify-center">
+        <button class="bg-slate-900 dark:bg-zinc-50 text-white dark:text-slate-900 text-xs font-bold rounded-lg px-4 py-2">+ New Matter</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h1 style="margin-top:28px;font-size:15px">Computed WCAG contrast (real getComputedStyle)</h1>
+<table id="report"><thead><tr><th>Probe</th><th>fg (computed)</th><th>bg (computed)</th><th>Ratio</th><th>4.5:1</th></tr></thead><tbody></tbody></table>
+
+<script>
+// Effective background = walk ancestors compositing translucent layers.
+function effectiveBg(el) {
+    let layers = [];
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+        const bg = getComputedStyle(n).backgroundColor;
+        if (bg && bg !== 'rgba(0, 0, 0, 0)' && !bg.includes('none')) layers.push(bg);
+    }
+    const root = getComputedStyle(document.documentElement).backgroundColor;
+    if (root && root !== 'rgba(0, 0, 0, 0)') layers.push(root);
+    let out = [255, 255, 255];
+    for (let i = layers.length - 1; i >= 0; i--) {
+        const m = layers[i].match(/rgba?\(([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s\/]+([\d.]+))?\)/);
+        if (!m) continue;
+        const a = m[4] === undefined ? 1 : parseFloat(m[4]);
+        out = out.map((c, idx) => Math.round(parseFloat(m[idx + 1]) * a + c * (1 - a)));
+    }
+    return out;
+}
+function lum([r, g, b]) {
+    const f = c => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function ratio(fg, bg) { const a = lum(fg), b = lum(bg); const [hi, lo] = a > b ? [a, b] : [b, a]; return (hi + .05) / (lo + .05); }
+
+const PROBE_TEXT = {
+    'overview-heading': 'h2',
+    'kpi': 'div.text-lg',
+    'firm-tasks': 'h3',
+    'notifications': 'p.text-sm',
+    'conversations': 'p.text-sm',
+    'buttons': 'button',
+    'amber-badge': 'span',
+    'scrim': 'button',
+};
+
+function run() {
+    const rows = [];
+    for (const probe of document.querySelectorAll('[data-probe]')) {
+        const name = probe.dataset.probe;
+        const sel = PROBE_TEXT[name];
+        const textEl = probe.querySelector(sel);
+        if (!textEl) { rows.push([name, '—', '—', '—', 'SEL?']); continue; }
+        const fg = getComputedStyle(textEl).color;
+        const bg = effectiveBg(textEl);
+        const fm = fg.match(/[\d.]+/g), r = ratio(fm.slice(0, 3).map(Number), bg);
+        rows.push([name, fg, 'rgb(' + bg.join(',') + ')', r.toFixed(2) + ':1', r >= 4.5 ? 'PASS' : (r >= 3 ? 'LARGE-ONLY' : 'FAIL')]);
+    }
+    const tb = document.querySelector('#report tbody');
+    tb.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td><b>${r[3]}</b></td><td class="${r[4].toLowerCase().startsWith('pass') ? 'pass' : 'fail'}">${r[4]}</td></tr>`).join('');
+    window.__report = rows;
+}
+window.applyTheme = function (cls) {
+    document.documentElement.className = cls || '';
+    const name = cls || 'Light (default)';
+    document.getElementById('themeName').textContent = name;
+    // the app stylesheet animates theme changes (250ms) — measure AFTER settle
+    setTimeout(run, 450);
+};
+applyTheme('');
+</script>
+</body>
+</html>

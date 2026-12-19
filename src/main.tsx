@@ -2,6 +2,10 @@
 import * as React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+// P0 contrast fix — MUST come after index.css: Tailwind emits generated
+// utilities (incl. dark: variants) at the end of the compiled stylesheet,
+// so the foreground re-pointings have to land after them to win the cascade.
+import './styles/foreground-overrides.css';
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { AppProvider } from './contexts/AppProvider';
 

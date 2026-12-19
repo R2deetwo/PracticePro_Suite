@@ -80,7 +80,7 @@ export interface CollabTeammate {
 export const COLLAB_ROSTER: CollabTeammate[] = [
     { initials: 'AO', name: 'Adaeze Okonkwo', role: 'Managing Partner', avatarClass: 'bg-indigo-600 text-white' },
     { initials: 'TA', name: 'Tunde Adeyemi', role: 'Senior Counsel', avatarClass: 'bg-emerald-600 text-white' },
-    { initials: 'CN', name: 'Chinelo Nwosu', role: 'Associate', avatarClass: 'bg-amber-500 text-white' },
+    { initials: 'CN', name: 'Chinelo Nwosu', role: 'Associate', avatarClass: 'bg-amber-500 text-white dark:text-zinc-900' },
     { initials: 'BC', name: 'Bode Coker', role: 'Associate', avatarClass: 'bg-sky-600 text-white' },
     { initials: 'FA', name: 'Funmi Alabi', role: 'Litigation Secretary', avatarClass: 'bg-rose-500 text-white' },
     { initials: 'KO', name: 'Kelechi Obi', role: 'Pupil Counsel', avatarClass: 'bg-violet-600 text-white' },

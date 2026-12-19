@@ -386,7 +386,7 @@ export const FounderBottomNav: React.FC<FounderBottomNavProps> = ({ activeView, 
                                                     </span>
                                                 )}
                                                 {showSalesBadge && (
-                                                    <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 bg-amber-500 text-white text-2xs font-bold rounded-full flex items-center justify-center animate-pulse">
+                                                    <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 bg-amber-500 text-white dark:text-zinc-900 text-2xs font-bold rounded-full flex items-center justify-center animate-pulse">
                                                         {formatBadgeCount(unreadSalesCount)}
                                                     </span>
                                                 )}

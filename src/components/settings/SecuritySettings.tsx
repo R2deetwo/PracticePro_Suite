@@ -411,7 +411,7 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = (props) => {
                             </p>
                             <button
                                 onClick={handleUpgrade}
-                                className="px-6 py-3 bg-slate-900 dark:bg-white dark:bg-zinc-900 text-white dark:text-slate-900 rounded-lg font-bold hover:opacity-90 transition-opacity shadow-lg"
+                                className="px-6 py-3 bg-slate-900 dark:bg-zinc-900 text-white rounded-lg font-bold hover:opacity-90 transition-opacity shadow-lg"
                             >
                                 Upgrade to Enterprise
                             </button>

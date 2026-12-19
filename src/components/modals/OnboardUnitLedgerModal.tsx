@@ -273,7 +273,7 @@ export const OnboardUnitLedgerModal: React.FC<OnboardUnitLedgerModalProps> = ({
                             </button>
                             <button
                                 onClick={() => handleBulkSettle('late')}
-                                className="px-2 py-2 text-2xs font-black uppercase tracking-wider rounded-lg bg-amber-500 hover:bg-amber-600 text-white transition-colors"
+                                className="px-2 py-2 text-2xs font-black uppercase tracking-wider rounded-lg bg-amber-500 hover:bg-amber-600 text-white dark:text-zinc-900 transition-colors"
                             >
                                 All Paid Late
                             </button>

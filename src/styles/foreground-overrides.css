@@ -1,0 +1,82 @@
+/*
+ * ═══════════════════════════════════════════════════════════════════════
+ * P0 CONTRAST FIX — text-white / text-black read FOREGROUND variables
+ * ═══════════════════════════════════════════════════════════════════════
+ * WHY A SEPARATE FILE: Tailwind emits its generated utilities — including
+ * the dark: variants — at the END of the compiled stylesheet, AFTER every
+ * rule that lives inside src/index.css. A same-specificity override
+ * written in index.css therefore LOSES the cascade to the generated
+ * `dark:text-white` rule. This file is imported immediately AFTER
+ * index.css (src/main.tsx + src/admin/main.tsx), so its rules are the
+ * last word in the bundle and win at equal specificity — no !important,
+ * no specificity escalation.
+ *
+ * WHAT AND WHY: Tailwind generates text-white, bg-white and border-white
+ * from ONE config key (white → var(--color-white)). The dark themes remap
+ * --color-white to the dark card surface so bg-white components render
+ * dark — and that same remap silently turned every text-white into dark
+ * surface paint: the dark-on-dark regression on Overview headings, KPI
+ * numbers, unread notifications, conversation names, Firm Tasks and
+ * btn-primary.
+ *
+ * The SURFACE side is intentionally UNCHANGED: bg-white, bg-white/NN,
+ * border-white, ring-white, dark:bg-white all keep reading
+ * var(--color-white) — dozens of components depend on the dark-surface
+ * behaviour (do NOT remove the theme remap). The FOREGROUND utilities are
+ * re-pointed here to the dedicated variables defined in src/index.css:
+ *   --color-fg-white      the text face of "white" — light in EVERY theme
+ *   --color-fg-black      the text face of "black" — theme-flipped light
+ *   --color-surface-black the surface face of "black" — true black scrims
+ *
+ * REGRESSION GUARD: tests/unit/theme/foregroundSurfaceTokens.test.ts
+ * fails CI if a NEW text-white/text-black/bg-black variant shape appears
+ * in src/ without a matching override here (and if any dark theme remaps
+ * --color-fg-white). If you introduce e.g. md:text-white somewhere, add
+ * the mirrored override to this file or switch to a semantic token.
+ *
+ * Final principle: background tokens control surfaces. Foreground tokens
+ * control text. Never allow one to compromise the other.
+ */
+
+/* ── The text face of "white": light in every theme ── */
+.text-white { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.\!text-white { --tw-text-opacity: 1 !important; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)) !important; }
+.text-white\/40 { color: rgb(var(--color-fg-white) / .4); }
+.text-white\/50 { color: rgb(var(--color-fg-white) / .5); }
+.text-white\/60 { color: rgb(var(--color-fg-white) / .6); }
+.text-white\/70 { color: rgb(var(--color-fg-white) / .7); }
+.text-white\/80 { color: rgb(var(--color-fg-white) / .8); }
+.text-white\/85 { color: rgb(var(--color-fg-white) / .85); }
+.text-white\/90 { color: rgb(var(--color-fg-white) / .9); }
+.hover\:text-white:hover { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.focus\:text-white:focus { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.group[open] .group-open\:text-white { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.group:hover .group-hover\:text-white { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.dark\:text-white:is(.dark *) { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.dark\:text-white\/80:is(.dark *) { color: rgb(var(--color-fg-white) / .8); }
+.dark\:hover\:text-white:hover:is(.dark *) { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
+.placeholder\:text-white\/40::placeholder { color: rgb(var(--color-fg-white) / .4); }
+.placeholder\:text-white\/40::-moz-placeholder { color: rgb(var(--color-fg-white) / .4); }
+
+/* ── The text face of "black": theme-flipped exactly like --color-black ── */
+.text-black { --tw-text-opacity: 1; color: rgb(var(--color-fg-black) / var(--tw-text-opacity, 1)); }
+
+/* ── The surface face of "black": scrims/overlays stay TRUE black in dark
+      themes (the --color-black flip made bg-black veils render near-white) ── */
+.bg-black { --tw-bg-opacity: 1; background-color: rgb(var(--color-surface-black) / var(--tw-bg-opacity, 1)); }
+.bg-black\/5 { background-color: rgb(var(--color-surface-black) / .05); }
+.bg-black\/20 { background-color: rgb(var(--color-surface-black) / .2); }
+.bg-black\/25 { background-color: rgb(var(--color-surface-black) / .25); }
+.bg-black\/30 { background-color: rgb(var(--color-surface-black) / .3); }
+.bg-black\/40 { background-color: rgb(var(--color-surface-black) / .4); }
+.bg-black\/50 { background-color: rgb(var(--color-surface-black) / .5); }
+.bg-black\/60 { background-color: rgb(var(--color-surface-black) / .6); }
+.bg-black\/70 { background-color: rgb(var(--color-surface-black) / .7); }
+.bg-black\/80 { background-color: rgb(var(--color-surface-black) / .8); }
+.bg-black\/90 { background-color: rgb(var(--color-surface-black) / .9); }
+.hover\:bg-black:hover { --tw-bg-opacity: 1; background-color: rgb(var(--color-surface-black) / var(--tw-bg-opacity, 1)); }
+.dark\:bg-black:is(.dark *) { --tw-bg-opacity: 1; background-color: rgb(var(--color-surface-black) / var(--tw-bg-opacity, 1)); }
+.dark\:bg-black\/20:is(.dark *) { background-color: rgb(var(--color-surface-black) / .2); }
+.dark\:bg-black\/30:is(.dark *) { background-color: rgb(var(--color-surface-black) / .3); }
+.dark\:bg-black\/50:is(.dark *) { background-color: rgb(var(--color-surface-black) / .5); }
+.dark\:bg-black\/70:is(.dark *) { background-color: rgb(var(--color-surface-black) / .7); }
