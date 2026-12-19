@@ -30,6 +30,7 @@ import { useCourtOrders, useRecordCourtOrder, useUpdateCourtOrderStatus } from "
 import { useCourtOrderExtraction } from "../../hooks/useCourtOrderExtraction";
 import { useProcessFiling, findProcessDocument, responseStepsOf, buildResponseDraft, type ProcessFilingExtraction } from "../../hooks/useProcessFiling";
 import { extractionProvenanceLabel, RECORD_TEXT_LIMIT } from "../../utils/courtOrderExtractionClient";
+import { CameraCaptureStrip } from "./CameraCaptureStrip";
 import { useAuth } from "../../contexts/AuthContext";
 import { lagosToday } from "../../utils/lagosDate";
 import { formatLagosDayKeyLong } from "../../utils/lagosDate";
@@ -108,6 +109,12 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
   // brief) — uploaded the moment the order row lands.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
+  // VEGA Chunk 2 (the §7 plan): the camera capture strip — snapped pages
+  // compose into ONE multi-page PDF and attach exactly like any upload,
+  // feeding the SAME extraction pipeline; the page previews ride along so
+  // the review panel can show counsel the actual captured pages.
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [capturedPreviews, setCapturedPreviews] = useState<string[]>([]);
 
   // The review panel's left pane: a local object-URL preview for image
   // scans (no server round-trip; revoked on change/unmount).
@@ -128,15 +135,18 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
 
   /** The AI consent gate (same gate as every other AI surface) — then the
    *  extraction runs on the attached file. A failure never blocks manual
-   *  typing/pasting: the form stays editable throughout (§7 item 4). */
-  const runExtractionWithConsent = () => {
-    if (!attachedFile || extraction.isBusy) return;
+   *  typing/pasting: the form stays editable throughout (§7 item 4).
+   *  Chunk 2: the camera strip hands its composed PDF straight here so the
+   *  capture → extraction → review journey is one continuous flow. */
+  const runExtractionWithConsent = (file?: File | null) => {
+    const target = file ?? attachedFile;
+    if (!target || extraction.isBusy) return;
     const hasConsent = localStorage.getItem("practicepro_ai_consent") === "true";
     if (!hasConsent) {
-      openModal("aiConsent", null, { onConsent: () => void extraction.run(attachedFile) });
+      openModal("aiConsent", null, { onConsent: () => void extraction.run(target) });
       return;
     }
-    void extraction.run(attachedFile);
+    void extraction.run(target);
   };
 
   /** Accept (§7 item 3): the reviewed draft prefills THIS form; the
@@ -227,6 +237,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
         });
       }
       setAttachedFile(null);
+      setCapturedPreviews([]);
       clearExtraction();
       setShowRecordForm(false);
       setForm({
@@ -373,6 +384,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
             containerClassName="hidden"
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
               setAttachedFile(e.target.files?.[0] ?? null);
+              setCapturedPreviews([]);
               clearExtraction();
               e.target.value = "";
             }}
@@ -390,21 +402,50 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
                   <Button
                     variant="ghost" size="sm" type="button"
                     disabled={extraction.isBusy}
-                    onClick={runExtractionWithConsent}
+                    onClick={() => runExtractionWithConsent()}
                     title="Reads the order from the document — you review and edit the result before anything saves"
                   >
                     {extraction.phase === "applied" || extraction.phase === "review" ? "Re-run extraction" : "Extract with AI"}
                   </Button>
-                  <Button variant="ghost" size="sm" type="button" onClick={() => { setAttachedFile(null); clearExtraction(); }} className="text-rose-600">
+                  <Button variant="ghost" size="sm" type="button" onClick={() => { setAttachedFile(null); setCapturedPreviews([]); clearExtraction(); }} className="text-rose-600">
                     Remove
                   </Button>
                 </>
               ) : null}
+              <Button
+                variant="ghost" size="sm" type="button"
+                onClick={() => setCaptureOpen((v) => !v)}
+                title="Snap the order's pages with the camera — they compose into one document for AI extraction"
+              >
+                Snap pages
+              </Button>
               <Button variant="ghost" size="sm" type="button" onClick={() => fileInputRef.current?.click()}>
                 Attach document
               </Button>
             </div>
           </div>
+
+          {/* ── Chunk 2: the multi-page camera capture strip — snapped pages
+              compose into one PDF, attach like any upload, and feed the
+              SAME extraction pipeline (text-layer probe → vision OCR),
+              with the honest file-picker fallback when the camera is
+              denied or unavailable (§7). */}
+          {captureOpen ? (
+            <CameraCaptureStrip
+              onComposed={(file, previews) => {
+                setCaptureOpen(false);
+                setCapturedPreviews(previews);
+                setAttachedFile(file);
+                clearExtraction();
+                runExtractionWithConsent(file);
+              }}
+              onFallbackToFilePicker={() => {
+                setCaptureOpen(false);
+                fileInputRef.current?.click();
+              }}
+              onCancel={() => setCaptureOpen(false)}
+            />
+          ) : null}
 
           {/* ── Chunk 1: the extraction status + the review panel ── */}
           {extraction.phase === "preparing" || extraction.phase === "extracting" ? (
@@ -440,7 +481,18 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
               <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                 <div className="min-w-0">
                   <p className="mb-1 text-2xs font-bold uppercase tracking-widest text-subtle dark:text-zinc-400">Source — the original</p>
-                  {filePreviewUrl ? (
+                  {capturedPreviews.length > 0 ? (
+                    <div className="max-h-64 overflow-x-auto rounded border border-hairline bg-slate-50 p-1.5 dark:border-zinc-700 dark:bg-zinc-800/50">
+                      <div className="flex gap-1.5">
+                        {capturedPreviews.map((url, i) => (
+                          <figure key={`capture-page-${i}`} className="flex-none">
+                            <img src={url} alt={`Captured page ${i + 1}`} className="max-h-52 rounded border border-hairline object-contain dark:border-zinc-700" />
+                            <figcaption className="text-center text-2xs text-subtle dark:text-zinc-400">p.{i + 1}</figcaption>
+                          </figure>
+                        ))}
+                      </div>
+                    </div>
+                  ) : filePreviewUrl ? (
                     <img src={filePreviewUrl} alt="The attached scan" className="max-h-64 w-full rounded border border-hairline object-contain dark:border-zinc-700" />
                   ) : extraction.outcome.rawTextLayer ? (
                     <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded border border-hairline bg-slate-50 p-2 text-2xs leading-relaxed text-body dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300">{extraction.outcome.rawTextLayer}</pre>
