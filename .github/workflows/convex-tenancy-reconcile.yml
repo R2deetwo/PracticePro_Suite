@@ -42,6 +42,10 @@ on:
         description: 'Audit note recorded on reconciled rows'
         required: false
         default: 'owner-authorized production reconciliation'
+      unit_name:
+        description: 'Locate mode: find the firm that owns this unit (blank = skip)'
+        required: false
+        default: ''
 
 concurrency:
   group: convex-tenancy-reconcile
@@ -60,6 +64,7 @@ jobs:
       FIRM_ID: ${{ inputs.firm_id }}
       DRY_RUN: ${{ inputs.dry_run }}
       NOTE: ${{ inputs.note }}
+      UNIT_NAME: ${{ inputs.unit_name }}
     steps:
       - name: Check out main
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -126,6 +131,23 @@ jobs:
             echo ""
             echo "No firm id was supplied, so nothing was scanned or written."
             echo "Re-run this workflow with **firm_id** set to the firm whose tenancies should be scanned."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Locate a unit across firms (when unit_name is given)
+        if: ${{ inputs.unit_name != '' }}
+        run: |
+          set -euo pipefail
+          echo "Locating tenancies for unit matching: $UNIT_NAME (read-only)…"
+          QUERY="(async () => { const rows = await ctx.db.query(\"tenancies\").take(5000); const needle = \"${UNIT_NAME}\".trim().toLowerCase(); return rows.filter((t) => String(t.unitName || \"\").toLowerCase().includes(needle)).map((t) => ({ id: t._id, firmId: t.firmId, unitKey: t.unitKey || null, unitName: t.unitName || null, status: t.status || null, startDate: t.startDate || null, endDate: t.endDate || null, tenantName: t.tenantName || null, rentAmount: t.rentAmount ?? null, source: t.source || null, rentManaged: t.rentManaged ?? null, createdAt: t.createdAt || null })); })()"
+          npx convex run --inline-query "$QUERY" > "$RUNNER_TEMP/locate.json"
+          echo "raw bytes: $(wc -c < "$RUNNER_TEMP/locate.json")"
+          cat "$RUNNER_TEMP/locate.json"
+          {
+            echo "## Convex tenancy reconciliation — unit locate"
+            echo ""
+            echo '```json'
+            cat "$RUNNER_TEMP/locate.json"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Read-only duplicate report
