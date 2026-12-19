@@ -43,6 +43,23 @@ import { fileToDataUrl } from "../utils/courtCapturePdf";
 /** The record kind a filed-process document links back to. */
 export type ProcessRecordKind = "application" | "order";
 
+/** Chunk 1 (the §7 plan): the extraction provenance an order document may
+ *  carry — the text arrived via AI extraction and was HUMAN-REVIEWED on the
+ *  record form before the order was saved. OCR is never a certified copy;
+ *  this metadata is the honest audit trail of where the record's text came
+ *  from (the record itself keeps the lawyer's reviewed text). */
+export interface ProcessFilingExtraction {
+  provider: "gemini" | "endpoint";
+  model: string;
+  mode: "text" | "file";
+  /** ISO instant of the explicit Accept on the review panel. */
+  reviewedAt: string;
+  /** The user who accepted the extraction (display name). */
+  reviewedBy: string;
+  /** True when counsel edited the extracted text before applying it. */
+  editedAfterExtraction: boolean;
+}
+
 /** The linkage metadata on the document row (the document is the link's
  * home — the record stays the court's own data, never a file pointer). */
 export interface ProcessFilingMeta {
@@ -53,6 +70,8 @@ export interface ProcessFilingMeta {
   instrument: string;
   /** Applications only: 'ours' | 'opposing'. */
   party?: string;
+  /** Chunk 1: present when the record's text came from a reviewed extraction. */
+  extraction?: ProcessFilingExtraction;
 }
 
 /** The document attached to a given Applications & Orders record. */

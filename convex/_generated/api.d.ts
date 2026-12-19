@@ -40,6 +40,7 @@ import type * as communications from "../communications.js";
 import type * as conflictCheck from "../conflictCheck.js";
 import type * as contactIntegrity from "../contactIntegrity.js";
 import type * as conversationMemory from "../conversationMemory.js";
+import type * as courtOrderExtraction from "../courtOrderExtraction.js";
 import type * as courtOrders from "../courtOrders.js";
 import type * as crons from "../crons.js";
 import type * as debug_env from "../debug_env.js";
@@ -193,6 +194,7 @@ declare const fullApi: ApiFromModules<{
   conflictCheck: typeof conflictCheck;
   contactIntegrity: typeof contactIntegrity;
   conversationMemory: typeof conversationMemory;
+  courtOrderExtraction: typeof courtOrderExtraction;
   courtOrders: typeof courtOrders;
   crons: typeof crons;
   debug_env: typeof debug_env;

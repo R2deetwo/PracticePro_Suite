@@ -24,10 +24,13 @@
  * surfaces the verify note and offers the manual deadline instead of a
  * guess (the cprWindows/limitationEngine honesty contract).
  */
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Input, Select, Textarea } from "../ui";
 import { useCourtOrders, useRecordCourtOrder, useUpdateCourtOrderStatus } from "../../hooks/useCourtOrders";
-import { useProcessFiling, findProcessDocument, responseStepsOf, buildResponseDraft } from "../../hooks/useProcessFiling";
+import { useCourtOrderExtraction } from "../../hooks/useCourtOrderExtraction";
+import { useProcessFiling, findProcessDocument, responseStepsOf, buildResponseDraft, type ProcessFilingExtraction } from "../../hooks/useProcessFiling";
+import { extractionProvenanceLabel, RECORD_TEXT_LIMIT } from "../../utils/courtOrderExtractionClient";
+import { useAuth } from "../../contexts/AuthContext";
 import { lagosToday } from "../../utils/lagosDate";
 import { formatLagosDayKeyLong } from "../../utils/lagosDate";
 import { computeOrderComplianceDeadline, ORDER_WINDOWLESS_VERIFY_NOTE } from "../../legal/courtOrderDeadlines";
@@ -87,6 +90,14 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
   const { archiveProcessDocument } = useProcessFiling();
   const { documentState } = useDocumentState();
   const { openModal } = useUI();
+  const { currentUser } = useAuth();
+  // VEGA Chunk 1 (the §7 plan): the attached order document can be read by
+  // AI extraction — verbatim text + the fields the document states — and
+  // counsel explicitly Accepts / Edits the result BEFORE anything saves.
+  // The hook writes nothing; the reviewed draft below prefills this form
+  // and travels the sanctioned record path.
+  const extraction = useCourtOrderExtraction();
+  const [appliedExtraction, setAppliedExtraction] = useState<ProcessFilingExtraction | null>(null);
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,6 +108,62 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
   // brief) — uploaded the moment the order row lands.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
+
+  // The review panel's left pane: a local object-URL preview for image
+  // scans (no server round-trip; revoked on change/unmount).
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (attachedFile && /^image\/(png|jpeg|webp)$/.test(attachedFile.type)) {
+      const url = URL.createObjectURL(attachedFile);
+      setFilePreviewUrl(url);
+      return () => URL.revokeObjectURL(url);
+    }
+    setFilePreviewUrl(null);
+  }, [attachedFile]);
+
+  const clearExtraction = () => {
+    extraction.reset();
+    setAppliedExtraction(null);
+  };
+
+  /** The AI consent gate (same gate as every other AI surface) — then the
+   *  extraction runs on the attached file. A failure never blocks manual
+   *  typing/pasting: the form stays editable throughout (§7 item 4). */
+  const runExtractionWithConsent = () => {
+    if (!attachedFile || extraction.isBusy) return;
+    const hasConsent = localStorage.getItem("practicepro_ai_consent") === "true";
+    if (!hasConsent) {
+      openModal("aiConsent", null, { onConsent: () => void extraction.run(attachedFile) });
+      return;
+    }
+    void extraction.run(attachedFile);
+  };
+
+  /** Accept (§7 item 3): the reviewed draft prefills THIS form; the
+   *  extraction's provenance rides the archived document's metadata so the
+   *  record's own audit trail shows the text was extracted and
+   *  human-reviewed — OCR is never treated as a certified copy. */
+  const applyExtraction = () => {
+    if (!extraction.outcome || extraction.phase !== "review") return;
+    setAppliedExtraction({
+      provider: extraction.outcome.result.provider,
+      model: extraction.outcome.result.model,
+      mode: extraction.outcome.result.mode,
+      reviewedAt: new Date().toISOString(),
+      reviewedBy: currentUser?.name || currentUser?.email || "",
+      editedAfterExtraction: extraction.draft.text !== extraction.outcome.result.verbatimText,
+    });
+    setForm({
+      ...form,
+      description: extraction.draft.text,
+      orderType: extraction.draft.orderType || form.orderType,
+      madeOn: extraction.draft.madeOn || form.madeOn,
+      windowDays: extraction.draft.windowDays || form.windowDays,
+      counting: extraction.draft.counting,
+      manualDeadline: extraction.draft.windowDays ? "" : form.manualDeadline,
+    });
+    extraction.markApplied();
+  };
 
   // ── the standalone record form state ──────────────────────────────────
   const [form, setForm] = useState({
@@ -148,10 +215,19 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
         void archiveProcessDocument({
           matter,
           file: attachedFile,
-          meta: { linkedKind: "order", linkedRecordId: orderId, instrument: form.orderType.trim() || "Order" },
+          meta: {
+            linkedKind: "order",
+            linkedRecordId: orderId,
+            instrument: form.orderType.trim() || "Order",
+            // Chunk 1: when the record's text came from a reviewed
+            // extraction, the document carries that provenance — the
+            // honest audit trail (reviewedAt is the explicit Accept).
+            ...(appliedExtraction ? { extraction: appliedExtraction } : {}),
+          },
         });
       }
       setAttachedFile(null);
+      clearExtraction();
       setShowRecordForm(false);
       setForm({
         orderType: "Order",
@@ -297,6 +373,7 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
             containerClassName="hidden"
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
               setAttachedFile(e.target.files?.[0] ?? null);
+              clearExtraction();
               e.target.value = "";
             }}
             aria-label="Attach the order document"
@@ -309,15 +386,146 @@ export const CourtOrdersCard: React.FC<CourtOrdersCardProps> = ({ matterId, matt
             </span>
             <div className="flex flex-none items-center gap-1">
               {attachedFile ? (
-                <Button variant="ghost" size="sm" type="button" onClick={() => setAttachedFile(null)} className="text-rose-600">
-                  Remove
-                </Button>
+                <>
+                  <Button
+                    variant="ghost" size="sm" type="button"
+                    disabled={extraction.isBusy}
+                    onClick={runExtractionWithConsent}
+                    title="Reads the order from the document — you review and edit the result before anything saves"
+                  >
+                    {extraction.phase === "applied" || extraction.phase === "review" ? "Re-run extraction" : "Extract with AI"}
+                  </Button>
+                  <Button variant="ghost" size="sm" type="button" onClick={() => { setAttachedFile(null); clearExtraction(); }} className="text-rose-600">
+                    Remove
+                  </Button>
+                </>
               ) : null}
               <Button variant="ghost" size="sm" type="button" onClick={() => fileInputRef.current?.click()}>
                 Attach document
               </Button>
             </div>
           </div>
+
+          {/* ── Chunk 1: the extraction status + the review panel ── */}
+          {extraction.phase === "preparing" || extraction.phase === "extracting" ? (
+            <p className="flex items-center gap-2 text-xs font-medium text-status-info" role="status">
+              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+              {extraction.phase === "preparing"
+                ? "Preparing the document — probing the text layer…"
+                : "Reading the order verbatim (scans ride vision OCR)…"}
+            </p>
+          ) : null}
+          {extraction.phase === "error" && extraction.error ? (
+            <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+              {extraction.error}
+            </p>
+          ) : null}
+
+          {extraction.phase === "review" && extraction.outcome ? (
+            <div className="space-y-2 rounded border border-hairline p-2.5 dark:border-zinc-700">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-xs font-bold text-strong dark:text-zinc-100">Review the extraction — edit before you accept</p>
+                <span className="text-2xs text-subtle dark:text-zinc-400">{extractionProvenanceLabel(extraction.outcome.result)}</span>
+              </div>
+              <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                Extracted text is a working copy — it must be checked against the enrolled order before filing or reliance.
+                AI extraction is never a certified copy.
+              </p>
+              {extraction.outcome.result.notes ? (
+                <p className="text-2xs italic text-amber-700 dark:text-amber-400">The extraction flagged: {extraction.outcome.result.notes}</p>
+              ) : null}
+              {extraction.outcome.downgradedToVision ? (
+                <p className="text-2xs text-subtle dark:text-zinc-400">No text layer found — the scan itself was read with vision OCR.</p>
+              ) : null}
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                <div className="min-w-0">
+                  <p className="mb-1 text-2xs font-bold uppercase tracking-widest text-subtle dark:text-zinc-400">Source — the original</p>
+                  {filePreviewUrl ? (
+                    <img src={filePreviewUrl} alt="The attached scan" className="max-h-64 w-full rounded border border-hairline object-contain dark:border-zinc-700" />
+                  ) : extraction.outcome.rawTextLayer ? (
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded border border-hairline bg-slate-50 p-2 text-2xs leading-relaxed text-body dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300">{extraction.outcome.rawTextLayer}</pre>
+                  ) : (
+                    <p className="rounded border border-hairline bg-slate-50 p-2 text-2xs text-subtle dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-400">
+                      {attachedFile ? `${attachedFile.name} — ${extraction.outcome.route === "file" ? "a scanned document; compare every line against the original" : "check every line against the original document"}` : "The attached document"}
+                    </p>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="mb-1 text-2xs font-bold uppercase tracking-widest text-subtle dark:text-zinc-400">Extracted — editable</p>
+                  <Textarea
+                    label="The order — extracted, verbatim (edit anything wrong)"
+                    value={extraction.draft.text}
+                    onChange={(e) => extraction.setDraft({ ...extraction.draft, text: e.target.value })}
+                    rows={8}
+                  />
+                  <p className={`mt-0.5 text-2xs ${extraction.draft.text.length >= RECORD_TEXT_LIMIT ? "font-semibold text-status-danger" : "text-subtle dark:text-zinc-400"}`}>
+                    {extraction.draft.text.length.toLocaleString()} / {RECORD_TEXT_LIMIT.toLocaleString()} characters
+                  </p>
+                </div>
+              </div>
+              {extraction.outcome.result.fields.directives.length > 0 ? (
+                <div className="text-2xs text-subtle dark:text-zinc-400">
+                  <p className="font-bold uppercase tracking-widest">Directives the document states (verify each)</p>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {extraction.outcome.result.fields.directives.slice(0, 8).map((d, i) => (
+                      <li key={`${i}-${d.slice(0, 12)}`} className="flex items-baseline gap-1"><span>• {d}</span></li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Input
+                  label="Order type (from the document)"
+                  value={extraction.draft.orderType}
+                  onChange={(e) => extraction.setDraft({ ...extraction.draft, orderType: e.target.value })}
+                  placeholder="Order / Ruling"
+                  inputClassName="text-sm"
+                />
+                <Input
+                  type="date"
+                  label="Made on (from the document)"
+                  value={extraction.draft.madeOn}
+                  onChange={(e) => extraction.setDraft({ ...extraction.draft, madeOn: e.target.value })}
+                  inputClassName="text-sm"
+                />
+                <Input
+                  type="number"
+                  label="Window (if the order grants one)"
+                  value={extraction.draft.windowDays}
+                  onChange={(e) => extraction.setDraft({ ...extraction.draft, windowDays: e.target.value })}
+                  placeholder="—"
+                  min={1}
+                  inputClassName="text-sm"
+                />
+                <Select
+                  label="Counting"
+                  value={extraction.draft.counting}
+                  onChange={(e) => extraction.setDraft({ ...extraction.draft, counting: e.target.value as "days" | "months" })}
+                  selectClassName="h-[38px] text-sm"
+                >
+                  <option value="days">days</option>
+                  <option value="months">months</option>
+                </Select>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button variant="primary" size="sm" type="button" onClick={applyExtraction}>
+                  Use extracted text
+                </Button>
+                <Button variant="secondary" size="sm" type="button" onClick={() => { extraction.discard(); setAppliedExtraction(null); }}>
+                  Discard extraction
+                </Button>
+                <span className="text-2xs text-subtle dark:text-zinc-400">Nothing saves until you press Save order below.</span>
+              </div>
+            </div>
+          ) : null}
+
+          {extraction.phase === "applied" && extraction.outcome ? (
+            <p className="rounded border border-hairline bg-slate-50 px-3 py-2 text-2xs text-subtle dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-400">
+              Extracted text applied to the form — {extractionProvenanceLabel(extraction.outcome.result)}.
+              {appliedExtraction?.editedAfterExtraction ? " You edited it after extraction." : ""} Keep checking it against the enrolled order — extraction is never a certified copy.
+            </p>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Input
               type="number"

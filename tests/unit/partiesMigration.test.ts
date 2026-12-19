@@ -263,10 +263,11 @@ describe("D6: the guard — the seventh lint gate", () => {
       encoding: "utf8",
     });
     expect(out).toContain("partiesWriters: narrow guard green");
-    // 14 since the agent-system build: agentExecution joined the register as
-    // an honest read-only disposition (the drafting pipeline's matter-facts
-    // projection reads m.parties, never writes it).
-    expect(out).toContain("16 convex files");
+    // 16 since the agent-system build; 17 since VEGA Chunk 1 (2026-12-20):
+    // courtOrderExtraction joined the register as unrelated PROSE — the word
+    // 'parties' appears only in the verbatim-extraction instruction (the
+    // order's own parties must be copied exactly); the module writes nothing.
+    expect(out).toContain("17 convex files");
   });
 
   it("npm run lint wires it after checkFeeWriters (CI-enforced — the chain is SEVEN)", () => {
