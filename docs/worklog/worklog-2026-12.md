@@ -662,3 +662,51 @@ ui-primitives ratchet held + writer allowlists green · design-token gate green 
 textPx 72/72) · vitest 357 files / 6,870 passed / 1 skipped. No Convex schema change; the seeded rows
 for the three edited skills pick up version/changelog/triggers on the next seedSkillDirectory run
 (idempotent by skillKey).
+
+## 2026-12-20 — Skills Upgrade Phase 2 (eval harness): the honesty-contract layer the lifecycle gates hang on
+
+Owner go ("GO AHEAD WITH PHASE 2"). Scope note recorded honestly: the builder prompt's §8 fixture
+set assigns NO fixtures to Phase 2 (in-file phases are 1/3/4/5 only), and the Phase 1 evidence
+assigns every remaining probe failure to Phase 3 (G18–G20 trigger gaps + N13 + document_qa evals
+per DEF-001), Phase 4 (six catalogue skills) or Phase 5 (tenancy tool). Phase 2 is therefore the
+infrastructure phase the programme structurally needs first: the eval harness three existing
+artifacts already demand — skillCatalogue.test.ts:51 ("cannot be approved before the eval harness
+exists"), DEF-001 ("Phase 3 adds document_qa's evals" — evals need a harness to run on), and the
+architecture audit's Phase 6 file list (scripts/skill-eval.ts + per-skill eval specs). Layering is
+non-overlapping by design: probe = activation, agent-system-eval = QC-profile drafts,
+skill-eval = per-skill honesty contracts + asset existence + lifecycle gates.
+
+Added (infrastructure only — zero catalogue, schema or production behaviour changes):
+- src/agent-system/skillEval.ts — pure, dependency-free eval engine (parameterised, no imports,
+  same constraint as skillCatalogue.ts). E1 tool existence (real chat declarations) · E2 folder
+  keys (A–F taxonomy) · E3 QC profile ∈ the six real categories or null · E4 honesty anchors
+  (each skill's contract — engine-first, disclosure ceilings, [BRACKETED PLACEHOLDERS], single
+  [DATE] jurat rule, server-side visibility, review requirements — must stay present; an edit
+  that deletes a contract fails the eval) · E5 forbidden claims (guarantees, 100%, zero-risk,
+  never-fails, always-current + per-skill patterns like national-coverage) · E6 binding coverage
+  (production-status skills must be agent-reachable) · E7 lifecycle gates (tested/approved
+  require coverage; approved additionally requires zero open findings and zero open
+  register-backed defects).
+- SKILL_EVAL_SPECS: eval specs for ALL SEVEN tested skills. document_qa deliberately uncovered —
+  DEF-001: its evals are Phase 3 and promotion is a FOUNDER decision; the exclusion is itself
+  test-pinned.
+- DEF-004 carried honestly: tenancy_compliance's "36-state list" sentence (the engine encodes
+  Lagos only) is a forbidden-claim pattern paired with a register-backed deferral — reported on
+  EVERY run, never gating, closes with the Phase 5 rewrite. Deferral pairing is exact-pattern:
+  an unrelated deferral can never mask a different claim (test-pinned).
+- scripts/skill-eval.ts — the runner (--json supported; exit 1 on mandatory failures; prints the
+  deferral register pointer), npm script `eval:skills`.
+- tests/agent-system/skillEval.test.ts — 11 pins: coverage/exclusion, spec hygiene, real-env
+  green run, asset existence, anchor-deletion + guarantee-injection must fail, deferrals-cannot-
+  mask, E7 coverage gate, approvalBlockers (approved ⊢ coverage + zero open + zero deferrals).
+- skillCatalogue.test.ts lifecycle pin evolved: the message now cites the REAL harness
+  (src/agent-system/skillEval.ts) instead of "before the eval harness exists".
+
+Probe: UNCHANGED at the Phase 1 state (28 pass / 26 fail; --phase 2 exit 1 solely via G11 =
+DEF-001 boundary, founder-gated). D2 sizes unchanged (aloa 1,569 / aria 702) — the catalogue was
+not touched in this phase, exactly as an infrastructure phase should.
+
+Gates: test:agent-system 101/101 (90 + 11 new Phase 2 pins) · check:agent-system 75/75 ·
+eval:skills green (new gate) · eval:agent-system green · root tsc 0 · convex tsc 0 · eslint 0 on
+touched files · writer allowlists green · design-token gate green · ui-primitives ratchet 2121 ·
+vitest 357 files / 6,870 passed / 1 skipped (baseline exact, zero regressions).

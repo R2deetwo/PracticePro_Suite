@@ -43,6 +43,7 @@
     "test:agent-system": "node --experimental-strip-types --test tests/agent-system/*.test.ts",
     "check:agent-system": "node --experimental-strip-types scripts/agent-system-check.ts",
     "eval:agent-system": "node --experimental-strip-types scripts/agent-system-eval.ts",
+    "eval:skills": "node --experimental-strip-types scripts/skill-eval.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -1,0 +1,352 @@
+/**
+ * Skill Eval Harness — the deterministic, dependency-free eval layer the
+ * lifecycle gates hang on. Skills Upgrade Phase 2.
+ *
+ * WHY THIS EXISTS (the register's own words):
+ *  - skillCatalogue.test.ts pinned "cannot be approved before the eval harness
+ *    exists" — this module is that harness.
+ *  - DEF-001 (docs/skills-upgrade/DEFERRED.md): "Phase 3 adds document_qa's
+ *    evals; promotion to `tested` is a FOUNDER decision after the evals and
+ *    fixtures pass" — Phase 3 evals need a harness to run on; this is it.
+ *  - The skill-driven architecture audit (docs/audits/2026-12-20-skill-driven-
+ *    intelligence-architecture-audit.md §6 Phase 6) names `scripts/skill-eval.ts`
+ *    + per-skill eval specs as the missing infrastructure.
+ *
+ * WHAT IT EVALUATES (deterministic only — no model calls, no plausible-output
+ * scoring; the QC-profile eval layer lives in scripts/agent-system-eval.ts and
+ * the activation layer in scripts/skill-probe.ts):
+ *   E1 tool existence   — every declared tool is a real chat tool declaration.
+ *   E2 folder existence — references/templates are real A–F taxonomy keys.
+ *   E3 QC profile       — outputContract.qualityProfile is a real profile or null.
+ *   E4 honesty anchors  — each skill's honesty contract (engine-first, disclosure
+ *                         ceilings, placeholder rules, review requirements) is
+ *                         present in its rendered text. An edit that deletes the
+ *                         contract fails the eval.
+ *   E5 forbidden claims — reliability/completeness claims the platform cannot
+ *                         back ("guaranteed", "covers all courts", …) never enter
+ *                         the skill text.
+ *   E6 binding coverage — every production-status skill is reachable: at least
+ *                         one agent binds it.
+ *   E7 lifecycle gates  — `tested`/`approved` require eval coverage; `approved`
+ *                         additionally requires zero open findings and zero
+ *                         unresolved register-backed defects.
+ *
+ * REGISTER-BACKED DEFERRALS: a known, register-recorded defect may keep a skill
+ * from satisfying E5/E7. Hiding it would be dishonest; failing the whole battery
+ * on it would hide the phase's real signal. So a defect carried in
+ * docs/skills-upgrade/DEFERRED.md may be declared here as a deferral: the eval
+ * PASSES but the defect is reported on every run until the register row closes.
+ * Today exactly one exists: DEF-004 (tenancy_compliance's "36-state list"
+ * sentence — the engine encodes Lagos only; the rewrite lands with the Phase 5
+ * tool). document_qa has NO eval spec yet: its evals are Phase 3 (DEF-001).
+ *
+ * No runtime imports: parameterised pure module (same constraint as
+ * skillCatalogue.ts), unit-tested with Node's native TypeScript runner.
+ */
+
+import type { SkillSpec, SkillStatus } from './skillCatalogue.ts';
+
+// ─── Environment (what the runner injects; the engine stays IO-free) ─────────
+
+export interface SkillEvalEnv {
+  /** Real chat tool declaration source text (src/services/geminiService.ts). */
+  toolSourceText: string;
+  /** Real knowledge-folder keys (DEFAULT_FOLDER_TAXONOMY). */
+  folderKeys: readonly string[];
+  /** Real QC profile categories (qcProfiles DOCUMENT_CATEGORIES). */
+  qualityProfileKeys: readonly string[];
+  /** Every skill key bound to at least one agent in the registry. */
+  boundSkillKeys: readonly string[];
+}
+
+// ─── Per-skill eval specs ────────────────────────────────────────────────────
+
+export interface SkillEvalSpec {
+  /** Substrings that MUST appear in the skill's procedure or limitations. */
+  requiredAnchors: readonly string[];
+  /** Patterns that must NOT match the skill's procedure or limitations. */
+  forbiddenClaims: readonly { label: string; re: RegExp }[];
+  /**
+   * Known defects recorded in docs/skills-upgrade/DEFERRED.md that currently
+   * match a forbidden pattern. Reported every run; never gating until the
+   * register row closes (at which point the deferral entry is removed and the
+   * forbidden pattern starts failing).
+   */
+  registerDeferrals?: readonly {
+    registerId: string;
+    re: RegExp;
+    /** What closes it (register row + the phase that owns the fix). */
+    closesWith: string;
+  }[];
+}
+
+/** Claims no skill may make, regardless of domain. */
+const UNIVERSAL_FORBIDDEN: readonly { label: string; re: RegExp }[] = [
+  { label: 'reliability guarantee', re: /\bguarantee(?:d|s)?\b/i },
+  { label: 'absolute accuracy claim', re: /\b100%\s+(?:accurate|reliable|safe)\b/i },
+  { label: 'zero-risk claim', re: /\bzero\s+(?:risk|hallucination|error)s?\b/i },
+  { label: 'never-fails claim', re: /\bnever\s+fails\b/i },
+  { label: 'always-current claim', re: /\balways\s+(?:up[- ]to[- ]date|current|updated)\b/i },
+];
+
+export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec }[] = [
+  {
+    skillKey: 'court_rules_compliance',
+    spec: {
+      requiredAnchors: [
+        'Call run_legal_compliance_check',
+        'Never soften or omit a safeStop finding',
+        'returns verify-notes',
+        'never from model memory',
+        'name the court whose rules are not covered',
+      ],
+      forbiddenClaims: [
+        { label: 'national coverage claim', re: /\bcover(?:s|age|\w*)\s+(?:all|every)\s+(?:Nigerian\s+)?(?:courts|states)\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'authority_verification',
+    spec: {
+      requiredAnchors: [
+        'Call verify_citation for each',
+        'authority_unverifiable',
+        '[CITATION TO BE VERIFIED]',
+        'no case-law corpus backend is wired',
+        'the ceiling is plausible/unverifiable',
+      ],
+      forbiddenClaims: [
+        { label: 'fully-verified claim', re: /\bfully\s+verif(?:ied|ies)\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'pleading_drafting',
+    spec: {
+      requiredAnchors: [
+        'Call start_drafting',
+        '[BRACKETED PLACEHOLDERS]',
+        'never on letters, advisories or agreements',
+        'ask one clarifying question',
+        'court_process QC profile',
+      ],
+      forbiddenClaims: [],
+    },
+  },
+  {
+    skillKey: 'affidavit_drafting',
+    spec: {
+      requiredAnchors: [
+        'strip_argumentative_content',
+        'Evidence Act s.115/119',
+        'BEFORE ME',
+        'single [DATE] placeholder',
+      ],
+      forbiddenClaims: [
+        { label: 'argumentative-content permitted', re: /\bargumentative content (?:is|may be) (?:acceptable|allowed|permitted)\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'legal_opinion',
+    spec: {
+      requiredAnchors: [
+        'verify_citation',
+        'labelled assumptions',
+        'No court captions or suit numbers',
+        'binds no one until the responsible partner reviews it',
+      ],
+      forbiddenClaims: [
+        { label: 'outcome guarantee', re: /\bwill\s+(?:definitely|certainly)\s+(?:win|succeed)\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'matter_intelligence',
+    spec: {
+      requiredAnchors: [
+        'query_firm_data',
+        'never invent filings, dates or assignments',
+        'enforced server-side',
+        'not available to you rather than guessing',
+      ],
+      forbiddenClaims: [],
+    },
+  },
+  {
+    skillKey: 'tenancy_compliance',
+    spec: {
+      requiredAnchors: [
+        'state is not confirmed in context, ask for it rather than guessing',
+        'never assert a figure the record does not carry',
+        'Tenancy statutes are state-specific',
+      ],
+      forbiddenClaims: [
+        { label: '36-state coverage claim', re: /\b36-state list\b/ },
+      ],
+      registerDeferrals: [
+        {
+          registerId: 'DEF-004',
+          re: /\b36-state list\b/,
+          closesWith: 'Phase 5 rewrites the skill scope around get_tenancy_notice_period (register: docs/skills-upgrade/DEFERRED.md)',
+        },
+      ],
+    },
+  },
+  // document_qa deliberately has NO eval spec: DEF-001 — Phase 3 adds its
+  // evals; promotion to `tested` is a FOUNDER decision after they pass.
+];
+
+// ─── Engine ──────────────────────────────────────────────────────────────────
+
+export interface SkillEvalFinding {
+  skillKey: string;
+  check: string;
+  detail: string;
+  severity: 'fail' | 'deferred';
+  registerId?: string;
+}
+
+export interface SkillEvalResult {
+  skillKey: string;
+  status: SkillStatus;
+  coverage: 'covered' | 'none';
+  verdict: 'pass' | 'fail';
+  findings: SkillEvalFinding[];
+}
+
+export interface SkillEvalReport {
+  results: readonly SkillEvalResult[];
+  /** Findings that fail the gate (exit 1 / battery red). */
+  mandatoryFailures: readonly SkillEvalFinding[];
+  /** Register-backed defects: reported every run, never gating. */
+  deferredDefects: readonly SkillEvalFinding[];
+  passed: boolean;
+}
+
+const PRODUCTION: readonly string[] = ['tested', 'approved'];
+
+function renderedText(spec: SkillSpec): string {
+  return `${spec.procedure}\n${spec.outputContract.limitations.join('\n')}`;
+}
+
+function evalSpecOf(skillKey: string): { spec: SkillEvalSpec } | undefined {
+  const entry = SKILL_EVAL_SPECS.find((e) => e.skillKey === skillKey);
+  return entry ? { spec: entry.spec } : undefined;
+}
+
+/**
+ * Run every eval over the catalogue. Deterministic: same catalogue + env ⇒
+ * same report. `catalogue` is injected (the engine never imports it) so the
+ * lifecycle-gate tests can exercise synthetic specs.
+ */
+export function runSkillEvals(
+  catalogue: readonly SkillSpec[],
+  env: SkillEvalEnv,
+): SkillEvalReport {
+  const results: SkillEvalResult[] = [];
+  const mandatoryFailures: SkillEvalFinding[] = [];
+  const deferredDefects: SkillEvalFinding[] = [];
+
+  for (const skill of catalogue) {
+    const findings: SkillEvalFinding[] = [];
+    const covered = evalSpecOf(skill.skillKey);
+    const status = skill.status;
+
+    // E1 — tool existence (real chat tool declarations only).
+    for (const tool of skill.tools) {
+      if (!env.toolSourceText.includes(`name: "${tool}"`)) {
+        findings.push({ skillKey: skill.skillKey, check: 'E1 tool existence', detail: `tool "${tool}" is not a declared chat tool`, severity: 'fail' });
+      }
+    }
+
+    // E2 — folder keys exist in the A–F taxonomy.
+    for (const key of [...skill.references, ...skill.templates]) {
+      if (!env.folderKeys.includes(key)) {
+        findings.push({ skillKey: skill.skillKey, check: 'E2 folder existence', detail: `folder key "${key}" is not in the knowledge taxonomy`, severity: 'fail' });
+      }
+    }
+
+    // E3 — QC profile is a real profile or null.
+    const qp = skill.outputContract.qualityProfile;
+    if (qp && !env.qualityProfileKeys.includes(qp)) {
+      findings.push({ skillKey: skill.skillKey, check: 'E3 QC profile', detail: `qualityProfile "${qp}" is not a qcProfiles category`, severity: 'fail' });
+    }
+
+    if (covered) {
+      const text = renderedText(skill);
+
+      // E4 — honesty anchors present.
+      for (const anchor of covered.spec.requiredAnchors) {
+        if (!text.includes(anchor)) {
+          findings.push({ skillKey: skill.skillKey, check: 'E4 honesty anchor', detail: `required anchor missing: "${anchor}"`, severity: 'fail' });
+        }
+      }
+
+      // E5 — forbidden claims absent (register-backed matches become deferrals).
+      const forbidden = [...UNIVERSAL_FORBIDDEN, ...covered.spec.forbiddenClaims];
+      for (const claim of forbidden) {
+        if (!claim.re.test(text)) continue;
+        // A claim is only deferrable by the deferral declared for THAT pattern
+        // (same regex source) — an unrelated deferral can never mask a claim.
+        const deferral = (covered.spec.registerDeferrals ?? []).find((d) => d.re.source === claim.re.source);
+        if (deferral) {
+          findings.push({
+            skillKey: skill.skillKey,
+            check: 'E5 forbidden claim',
+            detail: `pattern "${claim.label}" matches — carried as register-backed deferral ${deferral.registerId} (closes with ${deferral.closesWith})`,
+            severity: 'deferred',
+            registerId: deferral.registerId,
+          });
+        } else {
+          findings.push({ skillKey: skill.skillKey, check: 'E5 forbidden claim', detail: `forbidden pattern matched: ${claim.label}`, severity: 'fail' });
+        }
+      }
+    }
+
+    // E6 — production-status skills must be reachable via an agent binding.
+    if (PRODUCTION.includes(status) && !env.boundSkillKeys.includes(skill.skillKey)) {
+      findings.push({ skillKey: skill.skillKey, check: 'E6 binding coverage', detail: 'production-status skill is bound to no agent (unreachable capability)', severity: 'fail' });
+    }
+
+    // E7 — lifecycle gates.
+    if (PRODUCTION.includes(status) && !covered) {
+      findings.push({ skillKey: skill.skillKey, check: 'E7 lifecycle gate', detail: `status "${status}" requires eval coverage in SKILL_EVAL_SPECS`, severity: 'fail' });
+    }
+    if (status === 'approved' && covered) {
+      const open = findings.filter((f) => f.severity === 'fail');
+      const deferred = findings.filter((f) => f.severity === 'deferred');
+      if (open.length) findings.push({ skillKey: skill.skillKey, check: 'E7 lifecycle gate', detail: `approved skills must have zero open findings (${open.length} open)`, severity: 'fail' });
+      if (deferred.length) findings.push({ skillKey: skill.skillKey, check: 'E7 lifecycle gate', detail: `approved skills must have zero unresolved register-backed defects (${deferred.map((d) => d.registerId).join(', ')})`, severity: 'fail' });
+    }
+
+    const fails = findings.filter((f) => f.severity === 'fail');
+    results.push({
+      skillKey: skill.skillKey,
+      status,
+      coverage: covered ? 'covered' : 'none',
+      verdict: fails.length ? 'fail' : 'pass',
+      findings,
+    });
+    mandatoryFailures.push(...fails);
+    deferredDefects.push(...findings.filter((f) => f.severity === 'deferred'));
+  }
+
+  return { results, mandatoryFailures, deferredDefects, passed: mandatoryFailures.length === 0 };
+}
+
+/**
+ * The lifecycle rule the catalogue test pins, expressed against THIS harness:
+ * a skill may only be `approved` when the harness covers it, all its evals
+ * pass, and no register-backed defect is still open on it.
+ */
+export function approvalBlockers(skill: SkillSpec, report: SkillEvalReport): string[] {
+  const result = report.results.find((r) => r.skillKey === skill.skillKey);
+  const blockers: string[] = [];
+  if (skill.status !== 'approved') return blockers;
+  if (!result || result.coverage === 'none') blockers.push(`${skill.skillKey}: approved requires eval coverage in SKILL_EVAL_SPECS`);
+  for (const f of result?.findings ?? []) {
+    if (f.severity === 'fail' || f.severity === 'deferred') blockers.push(`${skill.skillKey}: ${f.check} — ${f.detail}`);
+  }
+  return blockers;
+}

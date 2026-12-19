@@ -48,7 +48,10 @@ test('the catalogue has the Phase 2 scope: 6–8 first skills incl. one ARIA ski
 
 test('the lifecycle is honest: nothing is "approved" without the Phase 6 eval gates', () => {
   for (const skill of SKILL_CATALOGUE) {
-    assert.notEqual(skill.status, 'approved', `${skill.skillKey} cannot be approved before the eval harness exists`);
+    // Phase 2: the eval harness EXISTS (src/agent-system/skillEval.ts +
+    // scripts/skill-eval.ts) and enforces this rule — approval additionally
+    // requires zero open findings and zero open register-backed deferrals.
+    assert.notEqual(skill.status, 'approved', `${skill.skillKey} cannot be approved without passing its skill-eval harness coverage (src/agent-system/skillEval.ts)`);
     assert.ok(PRODUCTION_SKILL_STATUSES.includes(skill.status) || skill.status === 'experimental');
   }
   // the experimental skill is exactly the one whose capability is not yet on live paths
