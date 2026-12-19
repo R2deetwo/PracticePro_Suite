@@ -137,6 +137,134 @@ export const getSkill = query({
 });
 
 /**
+ * Skill usage evidence — built on the records the architecture ALREADY writes
+ * (no second telemetry subsystem):
+ *   • `aloaMessages.metadata.skills` — which skills were active on each chat
+ *     turn (written by AloaChat's per-turn skill selection).
+ *   • `agentExecutions.skillVersions` — which skills an execution recorded
+ *     (accepted by startExecution/completeExecution).
+ *   • `agentEvaluations` — deterministic QC results joined through the
+ *     execution's evaluationId.
+ *
+ * Three different measurements are deliberately kept apart:
+ *   invocations  = the skill actually ran (a turn used it);
+ *   executions   = recorded runs, split completed vs failed — a failed run is
+ *                  never presented as a success;
+ *   evaluation   = only real QC/evaluation results, with no result reported
+ *                  when none exists. A registered, enabled or frequently-run
+ *                  skill is NOT thereby "accurate".
+ *
+ * Additive read model: nothing is written here, so existing behaviour is
+ * unchanged. Rows that never recorded skills simply report no usage.
+ */
+export const getSkillUsage = query({
+  args: {
+    windowDays: v.optional(v.number()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+    const windowDays = Math.min(365, Math.max(1, Math.round(args.windowDays ?? 30)));
+    const since = Date.now() - windowDays * 24 * 60 * 60 * 1000;
+
+    type Acc = {
+      invocations: number;
+      lastUsedAt: number | null;
+      executions: number;
+      completed: number;
+      failed: number;
+      evaluations: number;
+      scoreTotal: number;
+      passed: number;
+    };
+    const acc = new Map<string, Acc>();
+    const slot = (skillKey: string): Acc => {
+      let a = acc.get(skillKey);
+      if (!a) {
+        a = { invocations: 0, lastUsedAt: null, executions: 0, completed: 0, failed: 0, evaluations: 0, scoreTotal: 0, passed: 0 };
+        acc.set(skillKey, a);
+      }
+      return a;
+    };
+
+    // ── Source 1: chat turns that recorded skills ─────────────────────
+    let turnsWithSkills = 0;
+    const messages = await ctx.db
+      .query("aloaMessages")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .collect();
+    for (const message of messages) {
+      const skills = (message as any).metadata?.skills;
+      if (!Array.isArray(skills) || skills.length === 0) continue;
+      if ((message as any).createdAt < since) continue;
+      turnsWithSkills++;
+      for (const s of skills) {
+        const key = typeof s?.skillKey === "string" ? s.skillKey : null;
+        if (!key) continue;
+        const a = slot(key);
+        a.invocations++;
+        const at = (message as any).createdAt;
+        if (typeof at === "number" && (a.lastUsedAt === null || at > a.lastUsedAt)) a.lastUsedAt = at;
+      }
+    }
+
+    // ── Source 2: executions that recorded skills ────────────────────
+    const evaluations = await ctx.db
+      .query("agentEvaluations")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .collect();
+    const evaluationById = new Map(evaluations.map((e: any) => [String(e.executionId), e]));
+
+    let executionsWithSkills = 0;
+    const executions = await ctx.db
+      .query("agentExecutions")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+      .collect();
+    for (const execution of executions) {
+      const skills = (execution as any).skillVersions;
+      if (!Array.isArray(skills) || skills.length === 0) continue;
+      if ((execution as any).startedAt < since) continue;
+      executionsWithSkills++;
+      const evaluation = (execution as any).evaluationId
+        ? evaluationById.get(String((execution as any).evaluationId))
+        : undefined;
+      for (const s of skills) {
+        const key = typeof s?.skillKey === "string" ? s.skillKey : null;
+        if (!key) continue;
+        const a = slot(key);
+        a.executions++;
+        if (execution.status === "completed") a.completed++;
+        if (execution.status === "failed") a.failed++;
+        if (evaluation) {
+          a.evaluations++;
+          a.scoreTotal += evaluation.score;
+          if (evaluation.passed) a.passed++;
+        }
+      }
+    }
+
+    return {
+      windowDays,
+      totals: { turnsWithSkills, executionsWithSkills },
+      skills: [...acc.entries()]
+        .map(([skillKey, a]) => ({
+          skillKey,
+          invocations: a.invocations,
+          lastUsedAt: a.lastUsedAt,
+          executions: { total: a.executions, completed: a.completed, failed: a.failed },
+          evaluation: {
+            count: a.evaluations,
+            avgScore: a.evaluations ? Math.round(a.scoreTotal / a.evaluations) : null,
+            passRate: a.evaluations ? Math.round((a.passed / a.evaluations) * 100) : null,
+          },
+        }))
+        .sort((a, b) => b.invocations - a.invocations || (b.executions.total - a.executions.total)),
+    };
+  },
+});
+
+/**
  * The always-present, tiny chat catalogue: key, name, one-line description,
  * activation triggers, version — filtered to the production lifecycle
  * (tested/approved), the product, the agent's bindings, and the firm's

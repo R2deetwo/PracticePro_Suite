@@ -1414,7 +1414,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         <li><strong>Templates:</strong> Document templates and clause library</li>
                                         <li><strong>{hasLegalFeatures ? 'Practice' : 'Portfolio'} Blueprint{hasLegalFeatures && hasPropertyFeatures ? ' & Portfolio Blueprint' : ''}:</strong> Re-run anytime from <strong>Settings → Help</strong> — pre-configures matter workflows, categories, event types and checklists for the {hasLegalFeatures ? 'practice areas' : 'property types'}{hasLegalFeatures && hasPropertyFeatures ? ' or portfolio types' : ''} you select</li>
                                         <li><strong>Portal Access:</strong> {hasLegalFeatures ? 'Client Portal' : ''} {hasLegalFeatures && hasPropertyFeatures ? 'and ' : ''}{hasPropertyFeatures ? 'Resident Portal' : ''} invites and settings</li>
-                                        <li><strong>Agents:</strong> AI agent configuration</li>
+                                        <li><strong>Agents &amp; Knowledge:</strong> Capabilities are selected automatically for the work at hand — you do not pick skills for ordinary tasks. Open Settings → Agents &amp; Knowledge to see what is available, how often each capability has actually been used, which knowledge sources are approved, and (for administrators) the registry, pipeline and quality tools. Knowledge items you save go through approval before they become reusable firm knowledge.</li>
                                     </ul>
                                 </div>
 

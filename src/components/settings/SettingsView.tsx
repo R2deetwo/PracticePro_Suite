@@ -287,9 +287,9 @@ const SidebarContents: React.FC<{
             children: [{ id: 'agents', label: 'AI Settings', visible: canUseAI, tier: 'advanced', keywords: ['ai', 'aloa', 'aria', 'assistant', 'model', 'provider', 'api', 'vox', 'voice', 'brain'] }],
         },
         {
-            key: 'agentSystem', label: 'Agents & Knowledge', description: 'Agent directory, knowledge & quality',
+            key: 'agentSystem', label: 'Agents & Knowledge', description: 'Capabilities, knowledge sources & quality',
             icon: <ShieldCheckIcon />, section: 'practice', tier: 'advanced',
-            children: [{ id: 'agentSystem', label: 'Agents & Knowledge', visible: currentUser?.role === UserRole.Admin, tier: 'advanced', keywords: ['agent', 'knowledge', 'folder', 'quality', 'qc', 'pipeline', 'proposal'] }],
+            children: [{ id: 'agentSystem', label: 'Agents & Knowledge', visible: currentUser?.role === UserRole.Admin, tier: 'advanced', keywords: ['agent', 'skill', 'knowledge', 'folder', 'quality', 'qc', 'pipeline', 'proposal'] }],
         },
         {
             key: 'firm', label: isProperty ? 'Portfolio Details' : 'Firm Details', description: 'Identity, branding & comms',

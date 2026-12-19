@@ -221,3 +221,71 @@ npm run eval:agent-system     # QC regression: golden vs defective drafts per ca
 - `ALOA`/`ARIA` chat still assembles its own prompt; `getAgentKnowledge` is ready to replace the unlabelled RAG block in `AgencyHub.ts`.
 - Duplications listed in Phase 0 (RPC, PII, protocols, `streamDraft`) are documented, not yet consolidated.
 - `schemaValidation` remains `false` repo-wide.
+
+---
+
+## 11. Phase 8 — Simplified Agents & Knowledge experience and skill observability (2026-12-20)
+
+Owner brief: "show what the machinery accomplishes, not the machinery itself", and keep the
+distinction between *a skill being registered*, *a skill actually being invoked* and *a skill
+producing a verified useful result*. Implemented as an audit-led refinement — no architecture was
+rebuilt and no competing skills/telemetry subsystem was introduced.
+
+**11.1 Page structure (`src/components/settings/AgentSystemPanel.tsx`)** — four sections, progressive
+disclosure; every previous control still exists:
+
+1. **Overview — what PracticePro handles automatically** (default view). Plain-English explanation of
+   how the active matter, document, jurisdiction and estate context drive capability selection, plus
+   four real summary indicators: available capabilities, recent activity (30 days), approved knowledge
+   sources and items needing attention (pending approvals + open conflicts + failed runs).
+2. **Skills — what your AI capabilities can do.** Capabilities are grouped by outcome (Research &
+   Authorities, Drafting, Litigation, Document Analysis, Property & Estate Operations, Matter &
+   Practice Operations). Each row separates four different measurements:
+   - **Registered** — present in the registry (`listSkills`).
+   - **Enabled** — the firm's per-firm status (`firmStatus`).
+   - **Invoked** — recorded uses (see 11.2); "No use recorded" when there are none.
+   - **Evaluated** — only actual QC/evaluation results; "Not evaluated" when none exist. A
+     registered, enabled or frequently-run skill is never thereby labelled accurate/healthy.
+   A **View activity** drawer shows last used, recorded runs split completed/failed, quality evidence
+   and activation rules. Failed runs are never presented as successful outcomes.
+3. **Knowledge — what PracticePro knows.** Three channels: working knowledge (automatic indexing),
+   firm/estate knowledge (approval controlled) and authoritative legal knowledge (curated, with its
+   separate verification/currency controls). The page states explicitly that **automatic indexing is
+   not approval**. Two low-friction actions — **Save to Firm Knowledge** and **Save to Estate
+   Knowledge** — reuse the existing folder taxonomy, metadata and approval workflow
+   (`createKnowledgeItem` + `approveKnowledgeItem`); no parallel knowledge store. Non-admin saves
+   create a draft for admin approval. The approval queue and recent items remain.
+4. **Advanced controls** — collapsed by default, outcome-labelled accordions: What this handles · How
+   capabilities are selected · Knowledge sources and indexing · AI providers and engines (points to
+   AI Settings instead of duplicating it) · Registry and permissions · Quality checks and evaluations
+   · System diagnostics.
+
+**11.2 Skill observability (`convex/skillDirectory.ts#getSkillUsage`)** — an additive read model built
+only on records the architecture already writes:
+
+- `aloaMessages.metadata.skills` — the skills active on a chat turn (per-turn selection).
+- `agentExecutions.skillVersions` — the skills an execution recorded, split `completed`/`failed`.
+- `agentEvaluations` — deterministic QC results, joined through the execution's `evaluationId`.
+
+It writes nothing and changes no behaviour. A `windowDays` argument (default 30, capped 365) bounds the
+scan. Skills with no recorded activity simply report no usage.
+
+**11.3 Honest-status rules shipped with it.** No invented percentages; the UI renders "—" or "Not
+evaluated" where the data does not exist. Evaluation chips appear only when an evaluation exists, and
+their tone derives from the real pass rate.
+
+**11.4 Workspace switcher parity (same brief, Part B).** The Classic Sidebar switcher was extracted to
+`src/components/workspace/WorkspaceSwitcher.tsx`; the Modern Workspace rail and its mobile app bar now
+render the same component (previously a static monogram with no handler). The switching mutation now
+carries the bearer session (the old Classic call omitted it under strict identity) and the server
+rejects switching into a workspace the caller is not entitled to (creator / joined / current).
+
+**11.5 Remaining limitations (not hidden).**
+
+- Chat-level "open the knowledge source used for this answer" is not yet surfaced in the ALOA/ARIA
+  transcript; the ids are already available from `getSkillContext` (`knowledgeItemIds`) and are the
+  next increment. Source visibility today is at the capability level (each skill's reference folders).
+- The drafting pipeline does not select skills, so pipeline executions record no `skillVersions`;
+  usage evidence therefore comes from chat turns until that path is wired.
+- The Legal Knowledge Engine indexing remains manual (no cron) — see AI Settings.
+- `agentDirectory` disable is enforced in the drafting pipeline only, not in chat.
