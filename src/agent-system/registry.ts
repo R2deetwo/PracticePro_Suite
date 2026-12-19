@@ -77,7 +77,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Assign Atrium-specific knowledge folders (state tenancy law) and inject only sanitised, authority-ranked knowledge.',
     defaultFolderRoles: ['A_agent_instructions', 'B_knowledge_reference', 'C_templates_examples', 'D_procedures_workflows'],
-    skills: ['tenancy_compliance', 'document_qa', 'matter_intelligence'],
+    skills: ['tenancy_compliance', 'document_qa'],
   },
   {
     agentKey: 'drafting',

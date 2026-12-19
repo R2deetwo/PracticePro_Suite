@@ -38,7 +38,9 @@
  * PASSES but the defect is reported on every run until the register row closes.
  * Today exactly one exists: DEF-004 (tenancy_compliance's "36-state list"
  * sentence — the engine encodes Lagos only; the rewrite lands with the Phase 5
- * tool). document_qa has NO eval spec yet: its evals are Phase 3 (DEF-001).
+ * tool). document_qa gained its eval spec in Phase 3 (DEF-001) — the evals run
+ * here while the skill itself stays `experimental` until the FOUNDER promotes
+ * it; the promotion is not a builder edit.
  *
  * No runtime imports: parameterised pure module (same constraint as
  * skillCatalogue.ts), unit-tested with Node's native TypeScript runner.
@@ -193,8 +195,31 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
       ],
     },
   },
-  // document_qa deliberately has NO eval spec: DEF-001 — Phase 3 adds its
-  // evals; promotion to `tested` is a FOUNDER decision after they pass.
+  {
+    skillKey: 'document_qa',
+    // Skills Upgrade Phase 3 (DEF-001): the evals the founder decision on
+    // promotion will rest on. The spec pins document_qa's own honesty
+    // contract — category-aware review, pipeline-only engine scope, scores
+    // only from real evaluation rows. The skill's STATUS is unchanged here:
+    // it stays `experimental` (never loads in chat) until the founder moves
+    // it to `tested` — G11's fixture note records exactly that boundary.
+    spec: {
+      requiredAnchors: [
+        'the QC profiles are category-specific',
+        'critical findings block finalisation',
+        'model-level best effort, not the engine\'s verdict',
+        'Never claim a quality score the engine did not compute',
+        'Quality scores are only ever quoted from a real evaluation row',
+      ],
+      forbiddenClaims: [
+        // The deterministic gate does NOT run on live free-prose drafts —
+        // the text may never claim it does.
+        { label: 'full live-path QC claim', re: /\bruns on (?:all|every)\s+(?:live\s+)?(?:draft|document|path|output)s?\b/i },
+        // Scores only ever come from a real evaluation row — never asserted.
+        { label: 'asserted quality score', re: /\bquality score\s+(?:of|is)\s+\d/i },
+      ],
+    },
+  },
 ];
 
 // ─── Engine ──────────────────────────────────────────────────────────────────

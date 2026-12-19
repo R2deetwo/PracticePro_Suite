@@ -134,7 +134,7 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     name: 'Court Rules Compliance',
     description: 'Deterministic court-rules, deadline and compliance checks with citations from the live engines.',
     activation: {
-      triggers: ['court rules', 'compliance', 'deadline', 'limitation', 'filing', 'service of process', 'jurisdiction', 'out of time', 'rules of court', 'statute barred'],
+      triggers: ['court rules', 'compliance', 'deadline', 'limitation', 'filing', 'service of process', 'jurisdiction', 'out of time', 'rules of court', 'statute barred', 'ready to file'],
       taskTypes: ['compliance_check', 'matter_advice', 'general_question'],
       requiredContext: [],
     },
@@ -163,8 +163,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statute-barred limitation trigger.',
+    version: 3,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statute-barred limitation trigger; Skills Upgrade Phase 3 added the ready-to-file trigger.',
   },
   {
     skillKey: 'authority_verification',
@@ -348,13 +348,13 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     name: 'Matter Intelligence',
     description: 'Answers what-needs-attention, deadline and assignment questions from the firm record without inventing filings or dates.',
     activation: {
-      triggers: ['my matters', 'what is pending', 'status of', 'deadlines', 'who is on', 'roll call', 'case list', 'needs attention', 'this week in court'],
+      triggers: ['my matters', 'what is pending', 'status of', 'deadlines', 'who is on', 'roll call', 'case list', 'needs attention', 'this week in court', 'next date', 'holding brief', 'diary'],
       taskTypes: ['matter_advice', 'portfolio_intelligence', 'general_question'],
       requiredContext: [],
     },
     domain: 'practice_mgmt',
     jurisdiction: 'NG',
-    product: 'all',
+    product: 'vega',
     procedure: [
       '1. Answer portfolio/matter questions from the injected office roll call, dashboard summary, matter context, workflow history and financial data — call query_firm_data, get_workflow_history and query_financials for anything not already in context.',
       '2. Name the matter, next date, open tasks and assigned team explicitly; never invent filings, dates or assignments the record does not show.',
@@ -375,8 +375,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: false,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2).',
+    version: 2,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the next-date/holding-brief/diary triggers and narrowed the skill to the vega product (firm-record matters) — it left the ARIA binding accordingly.',
   },
   {
     skillKey: 'tenancy_compliance',

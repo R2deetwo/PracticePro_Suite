@@ -4,11 +4,11 @@ name: Matter Intelligence
 description: Answers what-needs-attention, deadline and assignment questions from the firm record without inventing filings or dates.
 domain: practice_mgmt
 jurisdiction: NG
-product: all
+product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2).
-triggers: my matters, what is pending, status of, deadlines, who is on, roll call, case list, needs attention, this week in court
+version: 2
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the next-date/holding-brief/diary triggers and narrowed the skill to the vega product (firm-record matters) — it left the ARIA binding accordingly.
+triggers: my matters, what is pending, status of, deadlines, who is on, roll call, case list, needs attention, this week in court, next date, holding brief, diary
 taskTypes: matter_advice, portfolio_intelligence, general_question
 requiredContext: 
 references: 

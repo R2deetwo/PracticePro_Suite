@@ -744,3 +744,63 @@ ALL VERIFIED in code, nothing drifted. Audit highlights (full evidence in the do
   drivers UNKNOWN until measured — no invented figures), decision register S-DEC-1..9.
 
 STOP recorded: Phase 1 does not start until the founder approves the audit (brief §14).
+
+## 2026-12-20 — Skills Upgrade Phase 3 (trigger upgrades + document_qa evals): G16–G20 face closed, promotion still founder-gated
+
+Owner go ("do all the work", Phase 3 named in the standing next-steps note: trigger upgrades
+G16–G20 + document_qa evals on the Phase 2 harness). Scope held exactly: G16/G17 already
+passed at Phase 1, so the Phase 3 face was G18/G19/G20 + N13's structural boundary +
+DEF-001's document_qa evals. The document_qa PROMOTION was NOT taken — that stays a founder
+decision (DEF-001), and the skill is untouched at `experimental`.
+
+Trigger upgrades (specs v2/v3 with changelog, SKILL.md copies regenerated via
+renderSkillMarkdown; additions appended AFTER the existing entries so the always-present
+block's first-5 triggers stay byte-identical):
+- matter_intelligence v2: triggers + 'next date', 'holding brief', 'diary' (G18
+  "What is the next date in this matter, and have we been holding brief?" and G19 "Show me
+  my diary and the Firm diary for this week." now activate it; task types unchanged — both
+  prompts infer general_question, which the skill already declares).
+- court_rules_compliance v3: triggers + 'ready to file' (G20 "Check whether this process is
+  ready to file." activates it; legal_opinion stays un-matched on that prompt).
+- matter_intelligence product 'all' → 'vega' AND the ARIA registry binding drops it
+  (registry.ts aria.skills = ['tenancy_compliance', 'document_qa']): the N13 boundary is now
+  STRUCTURAL — "Which tenants are in arrears and what is my occupancy rate?" on ARIA cannot
+  reach the skill (product_mismatch), instead of passing accidentally via no_trigger_match.
+  Firm-record matter questions are a vega concept; Atrium's portfolio answers arrive with
+  portfolio_intelligence in Phase 4. getSkillContext inherits both gates (binding list +
+  product filter), so ARIA chats cannot load the skill's procedures. No schema change; the
+  seeded rows pick up v2/v3 + triggers on the next idempotent seedSkillDirectory run.
+
+document_qa evals (DEF-001, on the Phase 2 harness — infrastructure was the point of Phase 2):
+- SKILL_EVAL_SPECS now covers document_qa: five honesty anchors pinned (category-specific
+  QC profiles, critical-findings-block-finalisation, "model-level best effort, not the
+  engine's verdict", "Never claim a quality score the engine did not compute", scores only
+  from real evaluation rows) + two forbidden claims (a "runs on all live drafts" full-coverage
+  claim; an asserted numeric quality score). eval:skills 8/8 green; DEF-004 stays the only
+  open deferral (reported every run, never gating).
+- The skill's STATUS did not move: G11 still fails exactly as the register records
+  (status_not_allowed), and the coverage test now pins BOTH halves honestly — evals exist,
+  status stays `experimental` until the founder promotes. Register row DEF-001 updated with
+  the Phase 3 note; Status remains Open, Owner remains Founder.
+
+New pins: skillCatalogue.test.ts +5 (G18/G19/G20 golden shapes, the vega-only/ARIA-unbound
+boundary, first-5 trigger byte-stability + budget) · skillEval.test.ts +3 (deleting the
+engine-scope disclosure fails E4; a full-live-path QC claim and an asserted score each fail
+E5) and the coverage test evolved to the covered-but-experimental reality. The runner header
+now prints the eval-spec count dynamically (8).
+
+Probe (54 golden fixtures): full mandatory run 31 pass / 23 fail (Phase 1: 28/26). The 23
+remaining failures are exactly the forward-looking set — Phase 4 catalogue skills
+(written_address, motions_and_applications, contract_review, judgment_enforcement,
+legal_research, portfolio_intelligence incl. G21/G22/G35/G36), Phase 5 (G40), and DEF-001's
+G11. --phase 3 exit run: 1 gate failure, solely G11 = the register's documented state. Zero
+regressions: every fixture that passed at Phase 1 still passes. D2 evidence: aloa block
+byte-identical at 1,569 chars; aria block 702 → 476 chars (matter_intelligence left the
+ARIA block — the intended Phase 3 change, not drift).
+
+Gates: test:agent-system 109/109 (101 + 8 new Phase 3 pins) · check:agent-system 75/75 ·
+eval:skills green · eval:agent-system green · root tsc 0 · convex tsc 0 · eslint 0 on touched
+files · writer allowlists green · design-token gate green (roundedXl 74/74, textPx 72/72,
+gray zero-tolerance) · vitest 357 files / 6,870 passed / 1 skipped (baseline exact, zero
+regressions). document_qa promotion remains OPEN for the founder after reviewing these evals
+and the probe state.

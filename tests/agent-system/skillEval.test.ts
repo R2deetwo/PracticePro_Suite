@@ -35,14 +35,17 @@ const env: SkillEvalEnv = {
 
 // ─── Coverage ────────────────────────────────────────────────────────────────
 
-test('every production-status skill carries eval coverage; document_qa stays uncovered until Phase 3 (DEF-001)', () => {
+test('every production-status skill carries eval coverage; document_qa is covered but stays experimental (DEF-001)', () => {
   const covered = new Set(SKILL_EVAL_SPECS.map((e) => e.skillKey));
   for (const skill of SKILL_CATALOGUE) {
     if (PRODUCTION_SKILL_STATUSES.includes(skill.status)) {
       assert.ok(covered.has(skill.skillKey), `${skill.skillKey} (${skill.status}) has no eval spec`);
     }
   }
-  assert.ok(!covered.has('document_qa'), 'document_qa evals are Phase 3 scope (DEF-001): promotion is a FOUNDER decision, not a builder edit');
+  // Phase 3 (DEF-001): the evals EXIST and pass, but the promotion decision is
+  // the founder's — the skill must still be experimental and never load in chat.
+  assert.ok(covered.has('document_qa'), 'document_qa evals are Phase 3 scope and must be present');
+  assert.equal(SKILL_CATALOGUE.find((s) => s.skillKey === 'document_qa')?.status, 'experimental', 'DEF-001: promotion to tested is a FOUNDER decision, not a builder edit');
 });
 
 test('eval specs exist exactly for the tested set (no orphan spec = spec for a removed skill)', () => {
@@ -108,6 +111,38 @@ test('introducing a reliability guarantee fails the eval on every skill', () => 
   const report = runSkillEvals([inflated], env);
   assert.equal(report.passed, false);
   assert.ok(report.mandatoryFailures.some((f) => f.check.startsWith('E5') && f.detail.includes('reliability guarantee')));
+});
+
+// ─── Phase 3 (DEF-001): document_qa's honesty contract actually bites ────────
+
+test('document_qa evals: deleting the engine-scope disclosure fails the eval', () => {
+  const stripped = specWith('document_qa', (s) => ({
+    ...s,
+    procedure: s.procedure.replace('model-level best effort, not the engine\'s verdict', 'the full deterministic gate applies to every draft'),
+  }));
+  const report = runSkillEvals([stripped], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'document_qa' && f.check.startsWith('E4')));
+});
+
+test('document_qa evals: claiming the QC gate runs on all live drafts is a mandatory failure', () => {
+  const inflated = specWith('document_qa', (s) => ({
+    ...s,
+    procedure: `${s.procedure}\n6. The QC gate runs on all live drafts in production.`,
+  }));
+  const report = runSkillEvals([inflated], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'document_qa' && f.check.startsWith('E5') && f.detail.includes('full live-path QC claim')));
+});
+
+test('document_qa evals: asserting a numeric quality score is a mandatory failure', () => {
+  const inflated = specWith('document_qa', (s) => ({
+    ...s,
+    procedure: `${s.procedure}\n6. This draft has a quality score of 92.`,
+  }));
+  const report = runSkillEvals([inflated], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'document_qa' && f.check.startsWith('E5') && f.detail.includes('asserted quality score')));
 });
 
 // ─── DEF-004 deferral: carried open, reported, non-gating ────────────────────

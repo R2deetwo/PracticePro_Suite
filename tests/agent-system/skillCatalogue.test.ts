@@ -302,6 +302,77 @@ test('matchSkills: statute-barred limitation questions and defence pleadings act
   assert.ok(!g6.matched.some((s) => s.skillKey === 'affidavit_drafting'));
 });
 
+// ─── Phase 3 (Skills Upgrade): diary/next-date/ready-to-file + the ARIA boundary ──
+
+test('matchSkills: next-date and holding-brief questions reach matter intelligence (golden G18 shape)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const g18 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'What is the next date in this matter, and have we been holding brief?',
+    taskType: 'general_question',
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g18.matched.some((s) => s.skillKey === 'matter_intelligence'));
+  assert.ok(!g18.matched.some((s) => s.skillKey === 'legal_opinion'));
+});
+
+test('matchSkills: diary questions reach matter intelligence (golden G19 shape)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const g19 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Show me my diary and the Firm diary for this week.',
+    taskType: 'general_question',
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g19.matched.some((s) => s.skillKey === 'matter_intelligence'));
+});
+
+test('matchSkills: ready-to-file checks reach court rules compliance (golden G20 shape)', () => {
+  const g20 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Check whether this process is ready to file.',
+    taskType: 'general_question',
+  });
+  assert.ok(g20.matched.some((s) => s.skillKey === 'court_rules_compliance'));
+  assert.ok(!g20.matched.some((s) => s.skillKey === 'legal_opinion'));
+});
+
+test('Phase 3 boundary: matter intelligence is vega-only and leaves the ARIA binding (golden N13)', () => {
+  // the spec no longer serves the atrium product
+  const matter = findSkillSpec('matter_intelligence')!;
+  assert.equal(matter.product, 'vega');
+  const atrium = matchSkills(catalogue, {
+    product: 'atrium',
+    topicHint: 'my matters what is pending next date diary',
+    taskType: 'matter_advice',
+  });
+  assert.ok(atrium.rejected.some((r) => r.skillKey === 'matter_intelligence' && r.reason === 'product_mismatch'));
+  // and the registry binding follows: ARIA no longer lists it, ALOA still does
+  const ariaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aria')!.skills!;
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  assert.ok(!ariaKeys.includes('matter_intelligence'), 'ARIA binding must not carry matter_intelligence (Phase 3 agent/product boundary)');
+  assert.ok(aloaKeys.includes('matter_intelligence'));
+  assert.ok(ariaKeys.includes('tenancy_compliance') && ariaKeys.includes('document_qa'));
+});
+
+test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinned, budget held)', () => {
+  const matter = findSkillSpec('matter_intelligence')!;
+  assert.deepEqual(
+    matter.activation.triggers.slice(0, 5),
+    ['my matters', 'what is pending', 'status of', 'deadlines', 'who is on'],
+    'new Phase 3 triggers must be appended AFTER the existing entries (always-present block byte-stability)',
+  );
+  const court = findSkillSpec('court_rules_compliance')!;
+  assert.deepEqual(
+    court.activation.triggers.slice(0, 5),
+    ['court rules', 'compliance', 'deadline', 'limitation', 'filing'],
+  );
+  // the vega catalogue block still renders within budget with matter intelligence listed
+  const block = renderSkillCatalogueBlock(SKILL_CATALOGUE)!;
+  assert.ok(block.includes('matter_intelligence'));
+  assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS);
+});
+
 // ─── Prompt rendering + budgets ─────────────────────────────────────────────
 
 test('the always-present catalogue block stays tiny (prompt-size budget gate)', () => {

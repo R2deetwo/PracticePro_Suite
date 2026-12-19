@@ -24,7 +24,7 @@ import { dirname, resolve } from 'node:path';
 import { SKILL_CATALOGUE } from '../src/agent-system/skillCatalogue.ts';
 import { DEFAULT_FOLDER_TAXONOMY } from '../src/agent-system/folders.ts';
 import { DOCUMENT_CATEGORIES } from '../src/agent-system/qcProfiles.ts';
-import { runSkillEvals, type SkillEvalEnv } from '../src/agent-system/skillEval.ts';
+import { runSkillEvals, SKILL_EVAL_SPECS, type SkillEvalEnv } from '../src/agent-system/skillEval.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -52,7 +52,7 @@ if (process.argv.includes('--json')) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   console.log('=== SKILL EVAL HARNESS === Skills Upgrade Phase 2');
-  console.log(`skills: ${report.results.length} · eval specs: 7 (+document_qa pending Phase 3 per DEF-001) · env: ${env.folderKeys.length} folder keys, ${env.qualityProfileKeys.length} QC profiles, ${env.boundSkillKeys.length} bound skills`);
+  console.log(`skills: ${report.results.length} · eval specs: ${SKILL_EVAL_SPECS.length} · env: ${env.folderKeys.length} folder keys, ${env.qualityProfileKeys.length} QC profiles, ${env.boundSkillKeys.length} bound skills`);
   console.log();
   for (const r of report.results) {
     const mark = r.verdict === 'pass' ? 'PASS' : 'FAIL';
