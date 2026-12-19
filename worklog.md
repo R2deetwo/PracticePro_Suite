@@ -27079,3 +27079,22 @@ app-skin-vega/atrium/komplete all pass; mobile 390px passes. Before/after screen
 (BEFORE-dark.png faithfully reproduces the invisible-text regression; AFTER-dark.png shows the
 corrected rendering). Known pre-existing exception: white-on-yellow-500 badge in LIGHT themes
 (1.92:1) — unchanged by this round (dark side corrected to zinc-900 on amber ~8-10:1).
+
+- DEPLOYED: promote re-dispatched after the first run failed on a mistyped
+  dispatch sha (workflow "Checkout the commit to promote": upload-pack not
+  our ref — operator error, not a gate). Run 50501187657 SUCCESS, pinned to
+  the FULL sha 172a1cd199acdb52a6dd11ac4b2b1376a20b14f2. Live verification
+  (never trust the deploy step): Vercel version.json sha=172a1cd1
+  status=healthy stableSince 14:55:43Z; Convex myFunctions:ping {"ok":true};
+  the LIVE PropertyDetailView-Cm5kSGnj.js chunk carries the round's receipt
+  fingerprints ("Number assigned when issued", "Issuing receipt — one
+  moment", "Already recorded — receipt", "View Issued Receipt", "Quick
+  Payment") — found by crawling the lazy-chunk graph (236 assets) after the
+  static 120-chunk cap missed the deep-lazy editor chunk (the documented
+  pattern). The LIVE stylesheet main-TzbbTj6b-172a1cd1.css carries the
+  contrast fix: the LAST .dark\:text-white rule reads var(--color-fg-white),
+  --color-fg-white/--color-surface-black defined, .bg-black reads
+  --color-surface-black, the .dark --color-white surface remap intact.
+  "portal_receipts" correctly absent from the bundle (backend-only constant).
+  Cloudflare mirror still pinned at 04d798b3 (the known stale
+  CLOUDFLARE_API_TOKEN — owner rotate pending; truth source is Vercel).
