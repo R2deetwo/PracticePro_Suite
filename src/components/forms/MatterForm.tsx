@@ -11,6 +11,9 @@ import { useFeatures } from '../../hooks/useFeatures';
 import { OfficeBuildingIcon, ShieldCheckIcon, GavelIconLarge, CurrencyDollarIcon, PlusIcon, UserCircleIcon as UserIcon, MapPinIcon, CalendarIcon, DesktopComputerIcon as BriefcaseIcon, SearchIcon, XIcon, SaveIcon, PhoneIcon, MailIcon, DocumentTextIcon } from '../../constants';
 import { UserAssignment } from './UserAssignment';
 import { Button as UIButton, Input as UIInput, Select as UISelect } from '../ui';
+// PHASE 3 (unsaved-change protection): every dismissal path of the hosting
+// shell (Escape, backdrop, header close) consults this guard before closing.
+import { useUnsavedFormGuard } from '../../overlays/primitives/useUnsavedFormGuard';
 import { formatNaira, formatNumberWithCommas, parseFormattedNumber, autoFormatSuitTitle } from '../../utils/formatting';
 import { analyzePartyName, analyzeMatterIntelligence } from '../../utils/defenseUtils';
 import { inputModern } from '../../utils/formStyles';
@@ -346,6 +349,12 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
 
     // --- State ---
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // PHASE 3: the form's single dirty signal — set by ANY change event
+    // bubbling off the root <form>, cleared by the guard's Discard. Every
+    // shell dismissal path runs guardedClose first: clean → closes; dirty →
+    // in-product "Discard changes?" confirm; submit in flight → vetoed.
+    const { markDirty, guardedClose, ConfirmDialog: unsavedConfirmDialog } = useUnsavedFormGuard({ onClose, isSubmitting });
 
     // TASK 64 — STABLE SUBMISSION ID: every unsaved draft carries a UUID that
     // is persisted INSIDE the draft and reused across resubmits. It is sent
@@ -1623,7 +1632,7 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
     }, [props.users, assignedUsers, openSections.assignedTeam]);
 
     return (
-        <form onSubmit={handleSubmit} className="flex flex-col h-full">
+        <form onSubmit={handleSubmit} onChange={markDirty} className="flex flex-col h-full">
             {/* ── SOURCE EVENT CONTEXT (Vox provenance round, owner spec
                 2026-12-03): a matter created from an unlinked calendar event
                 (Create Matter in Event Details) opens pre-filled — this block
@@ -2586,7 +2595,7 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
             )}
 
             <div className="flex-shrink-0 z-20 -mx-3 -mb-3 sm:-mx-6 sm:-mb-5 px-3 py-3 sm:px-6 sm:py-4 pb-safe-extra bg-white dark:bg-zinc-900 border-t border-slate-200 dark:border-zinc-800 shadow-[0_-4px_12px_-4px_rgba(0,0,0,0.1)] flex flex-wrap-reverse sm:justify-end gap-2 sm:gap-3">
-                <button type="button" onClick={onClose} className="flex-1 sm:flex-none px-4 sm:px-6 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 text-xs font-semibold rounded-lg sm:rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all flex items-center justify-center gap-2">
+                <button type="button" onClick={() => { if (guardedClose()) onClose(); }} className="flex-1 sm:flex-none px-4 sm:px-6 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 text-xs font-semibold rounded-lg sm:rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all flex items-center justify-center gap-2">
                     <XIcon className="w-3.5 h-3.5" /> Cancel
                 </button>
                 <button
@@ -2627,6 +2636,10 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                     onClose={() => setMatterSoftGate(null)}
                 />
             )}
+
+            {/* PHASE 3 — unsaved-change confirm (renders only while the guard
+                is asking; portaled to body by ConfirmDialogComponent). */}
+            {unsavedConfirmDialog}
         </form>
     );
 };

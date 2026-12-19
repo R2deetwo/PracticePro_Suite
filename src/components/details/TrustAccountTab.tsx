@@ -12,7 +12,13 @@
  */
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Z_CLASS } from '../../overlays/constants';
+// PHASE 3 (next-tier standards): this reason-required dialog sits under the
+// shared behaviour contract — focus trap, body scroll lock, and Escape via
+// the shared stack — and portals to body so no transformed ancestor can
+// clip an audit-critical prompt.
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
@@ -62,9 +68,15 @@ const TrustDeleteReasonModal: React.FC<{
     const [busy, setBusy] = useState(false);
     const isReverse = mode === 'reverse';
 
-    return (
-        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`} onClick={busy ? undefined : onClose}>
-            <div className="bg-white dark:bg-zinc-800 rounded-xl shadow-2xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
+    // PHASE 3: trap + scroll lock + stacked Escape. Escape is busy-aware —
+    // while the delete/reverse mutation is in flight nothing dismisses this
+    // dialog (the ledger write must not be left ambiguous).
+    const panelRef = React.useRef<HTMLDivElement>(null);
+    useOverlayBehavior({ isOpen: true, onClose: () => { if (!busy) onClose(); }, panelRef });
+
+    return createPortal(
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`}>
+            <div ref={panelRef} className="bg-white dark:bg-zinc-800 rounded-xl shadow-2xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">{isReverse ? 'Reverse trust transaction?' : 'Delete trust transaction?'}</h3>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed mb-4">
                     {isReverse
@@ -95,8 +107,14 @@ const TrustDeleteReasonModal: React.FC<{
                             const clean = reason.trim();
                             if (clean.length < 3) { setError('A reason is required — this is the audit trail.'); return; }
                             setBusy(true);
-                            await onConfirm(clean);
-                            setBusy(false);
+                            // PHASE 3: finally resets the busy latch even if the
+                            // caller's promise rejects — a stuck busy state used
+                            // to leave the dialog permanently un-dismissable.
+                            try {
+                                await onConfirm(clean);
+                            } finally {
+                                setBusy(false);
+                            }
                         }}
                         className={`flex-1 py-2.5 text-white rounded-lg text-sm font-bold disabled:opacity-50 ${isReverse ? 'bg-amber-600 hover:bg-amber-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                     >
@@ -104,7 +122,8 @@ const TrustDeleteReasonModal: React.FC<{
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 

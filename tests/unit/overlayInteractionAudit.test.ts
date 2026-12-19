@@ -37,10 +37,23 @@ describe('Phase 1 — shared overlay behaviour', () => {
             'src/components/details/ServiceChargeBars.tsx',
             'src/components/modals/ReceiptModal.tsx',
             'src/components/modals/OnboardUnitLedgerModal.tsx',
-            'src/components/modals/DockedModal.tsx',
         ]) {
             expect(read(f)).toContain('useOverlayBehavior');
         }
+    });
+
+    // PHASE 3 (DockedModal unification): the dock no longer carries its own
+    // behaviour wiring — its chrome IS ModalShell now, which provides trap,
+    // scroll lock and stacked Escape natively. The pin asserts the stronger
+    // contract (shared shell + dock's governed rung), which implies the old
+    // one.
+    it('the ALOA dock renders through ModalShell position=right at the docked rung', () => {
+        const dock = read('src/components/modals/DockedModal.tsx');
+        expect(dock).toContain('<ModalShell');
+        expect(dock).toContain('position="right"');
+        expect(dock).toContain('zTier={Z_TIERS.docked}');
+        expect(dock).toContain('confirmClose={runCloseGuard}');
+        expect(dock).not.toContain('useOverlayBehavior');
     });
 
     it('gates that opened FROM a modal are portaled and raised (D1/D2)', () => {

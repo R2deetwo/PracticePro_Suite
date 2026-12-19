@@ -156,6 +156,12 @@ import {
 } from './ui/Skeleton';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { ModalLayer } from '../overlays/layers/ModalLayer';
+// PHASE 3 (D18 — wire decision): the unified banner queue finally gets its
+// renderer. UIContext's banner queue has had a LIVE producer since TASK 62
+// (the global offline banner — pushed on network loss / offline-cache boot,
+// pinned by tests) but BannerLayer was never mounted, so offline users saw
+// nothing. The `banner` rung (9990) was already reserved for exactly this.
+import { BannerLayer } from '../overlays/layers/BannerLayer';
 import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
 import { resolveWorkspaceApps } from '../workspace/appRegistry';
 import type { WorkspaceAppId } from '../workspace/appRegistry';
@@ -2650,6 +2656,14 @@ export const App: React.FC = () => {
                         take down the entire app. */}
                     <ErrorBoundary fallback={null}>
                         <ModalLayer />
+                    </ErrorBoundary>
+                    {/* PHASE 3 (D18): the unified banner renderer — currently
+                        serves the global offline banner (TASK 62); the queue
+                        is open to future system banners by design. Mounted in
+                        its own boundary so a bad banner payload can't take
+                        the app down, exactly like the modal pipeline. */}
+                    <ErrorBoundary fallback={null}>
+                        <BannerLayer banners={ui.banners} onDismiss={ui.dismissBanner} />
                     </ErrorBoundary>
                     <ErrorBoundary fallback={null}>
                         <ToastContainer />
