@@ -31,6 +31,13 @@ export interface AgentSpec {
   recommendation: string;
   /** Default folder-class roles this agent should be assigned to. */
   defaultFolderRoles: Array<'A_agent_instructions' | 'B_knowledge_reference' | 'C_templates_examples' | 'D_procedures_workflows' | 'E_approved_institutional' | 'F_evaluation_testing'>;
+  /**
+   * Skill-driven architecture (Phase 2): the skills this agent may activate.
+   * Keys must exist in src/agent-system/skillCatalogue.ts (enforced by tests
+   * and scripts/agent-system-check.ts). Unlisted agents may not activate any
+   * skill — same least-privilege discipline as defaultFolderRoles.
+   */
+  skills?: string[];
 }
 
 export const AGENT_REGISTRY: readonly AgentSpec[] = [
@@ -51,6 +58,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Route knowledge through the folder system (authority-ranked, jurisdiction-filtered, sanitised) and feed ALOA a single HydratedDraftContext instead of ad-hoc concatenation.',
     defaultFolderRoles: ['A_agent_instructions', 'B_knowledge_reference', 'D_procedures_workflows', 'E_approved_institutional'],
+    skills: ['court_rules_compliance', 'authority_verification', 'pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'matter_intelligence'],
   },
   {
     agentKey: 'aria',
@@ -69,6 +77,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Assign Atrium-specific knowledge folders (state tenancy law) and inject only sanitised, authority-ranked knowledge.',
     defaultFolderRoles: ['A_agent_instructions', 'B_knowledge_reference', 'C_templates_examples', 'D_procedures_workflows'],
+    skills: ['tenancy_compliance', 'document_qa', 'matter_intelligence'],
   },
   {
     agentKey: 'drafting',
@@ -88,6 +97,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Feed the AST engine\u2019s prose fills with folder-based, authority-ranked knowledge (getAgentKnowledge), run the assembled HTML through the category QC profile, and record the run as an execution.',
     defaultFolderRoles: ['C_templates_examples', 'D_procedures_workflows', 'E_approved_institutional'],
+    skills: ['pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa'],
   },
   {
     agentKey: 'research',
@@ -105,6 +115,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Tag notebook sources with authority/jurisdiction and rank them before analysis; expose conflicts between sources explicitly.',
     defaultFolderRoles: ['B_knowledge_reference'],
+    skills: ['authority_verification'],
   },
   {
     agentKey: 'rpc_guidance',
@@ -226,6 +237,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Run document content through the sanitiser, reuse the RPC agent, and persist the report as an evaluation.',
     defaultFolderRoles: ['B_knowledge_reference', 'F_evaluation_testing'],
+    skills: ['document_qa'],
   },
   {
     agentKey: 'proactive_engine',

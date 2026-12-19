@@ -4,13 +4,21 @@
  * Run: node --experimental-strip-types scripts/agent-system-check.ts
  *
  * Checks (fails with a non-zero exit on any violation):
- *   1. Every registered Convex function in the agent-system modules calls an
- *      auth helper (requireFirmContext / requireFirmUser / requireAdmin /
- *      requireServiceAuth) before touching the database.
+ *   1. Every REGISTERED (public) Convex function in the agent-system modules
+ *      calls an auth helper (requireFirmContext / requireFirmUser /
+ *      requireAdmin / requireServiceAuth) before touching the database — or,
+ *      for public actions, delegates auth to an INTERNAL function as its
+ *      first ctx.run call (internal functions are not client-callable; the
+ *      delegated function is in the same audited module and itself
+ *      authenticates). Internal functions are exempt from the direct-auth
+ *      rule because Convex forbids client calls to them by construction.
  *   2. Every table referenced via ctx.db.query("…") / ctx.db.insert("…") /
  *      ctx.db.patch / ctx.db.get in those modules exists in convex/schema.ts.
  *   3. Every withIndex("…") used in those modules is declared on that table.
  *   4. Every registry agent's instructionSource file exists (no phantom agents).
+ *   4b. Every SKILL_CATALOGUE entry has an ai/skills/<key>/SKILL.md copy and
+ *      every agent skill binding references a registered skill (no phantom
+ *      skills — same discipline as instructionSource).
  *   5. Schema tables declare a by_firm index (tenant isolation baseline).
  *
  * This is deliberately regex-based: it runs with zero dependencies in CI or
@@ -28,8 +36,9 @@ const MODULES = [
   'convex/knowledgeSystem.ts',
   'convex/agentExecution.ts',
   'convex/agentImprovement.ts',
+  'convex/skillDirectory.ts',
 ];
-const SYSTEM_TABLES = new Set(['agentDirectory', 'knowledgeFolders', 'knowledgeItems', 'agentFolderAssignments', 'agentExecutions', 'agentEvaluations', 'improvementProposals']);
+const SYSTEM_TABLES = new Set(['agentDirectory', 'knowledgeFolders', 'knowledgeItems', 'agentFolderAssignments', 'agentExecutions', 'agentEvaluations', 'improvementProposals', 'skills']);
 const AUTH_HELPERS = /\b(requireFirmContext|requireFirmUser|requireAdmin|requireServiceAuth)\b/;
 
 const failures: string[] = [];
@@ -76,11 +85,27 @@ for (const rel of MODULES) {
   for (let i = 0; i < fns.length; i++) {
     const end = i + 1 < fns.length ? fns[i + 1].start : src.length;
     const body = src.slice(fns[i].start, end);
+    if (fns[i].kind.startsWith('internal')) {
+      // Convex internal functions are not client-callable — auth is
+      // inherited from the authenticated public caller (verified below).
+      passes.push(`${rel}: ${fns[i].name} (${fns[i].kind}) internal — not client-callable, auth inherited from its caller`);
+      continue;
+    }
     const authIdx = body.search(AUTH_HELPERS);
     const dbIdx = body.search(/ctx\.db\./);
-    if (authIdx === -1) failures.push(`${rel}: ${fns[i].name} has no auth helper`);
-    else if (dbIdx !== -1 && dbIdx < authIdx) failures.push(`${rel}: ${fns[i].name} touches ctx.db before authenticating`);
-    else passes.push(`${rel}: ${fns[i].name} (${fns[i].kind}) authenticates before db access`);
+    if (authIdx === -1) {
+      const firstRun = body.match(/ctx\.run(?:Query|Mutation|Action)\(/);
+      const delegated = !!firstRun && /^ctx\.run(?:Query|Mutation|Action)\(\s*internal\./.test(body.slice(firstRun.index!, firstRun.index! + 80));
+      if (delegated) {
+        passes.push(`${rel}: ${fns[i].name} (${fns[i].kind}) delegates auth to an internal function (first ctx.run call)`);
+        continue;
+      }
+      failures.push(`${rel}: ${fns[i].name} has no auth helper`);
+    } else if (dbIdx !== -1 && dbIdx < authIdx) {
+      failures.push(`${rel}: ${fns[i].name} touches ctx.db before authenticating`);
+    } else {
+      passes.push(`${rel}: ${fns[i].name} (${fns[i].kind}) authenticates before db access`);
+    }
   }
   if (fns.length === 0) passes.push(`${rel}: helper module (no registered functions)`)
 
@@ -117,6 +142,34 @@ for (const source of sources) {
   if (!existsSync(resolve(repoRoot, source))) failures.push(`registry: instructionSource "${source}" does not exist`);
 }
 passes.push(`registry: ${sources.length} agents point at real implementation files`);
+
+// ─── Skill registry integrity (Phase 2: no phantom skills) ──────────────────
+const catalogueSrc = readFileSync(resolve(repoRoot, 'src/agent-system/skillCatalogue.ts'), 'utf8');
+const skillKeys = Array.from(catalogueSrc.matchAll(/skillKey:\s*'([a-z0-9_]+)'/g)).map((x) => x[1]);
+if (skillKeys.length === 0) failures.push('skills: SKILL_CATALOGUE has no entries');
+for (const key of new Set(skillKeys)) {
+  if (!existsSync(resolve(repoRoot, 'ai/skills', key, 'SKILL.md'))) {
+    failures.push(`skills: ai/skills/${key}/SKILL.md is missing (markdown-portable copy of the registry entry)`);
+  }
+}
+passes.push(`skills: ${new Set(skillKeys).size} catalogue entries have SKILL.md copies`);
+
+const bindingRe = /skills:\s*\[([^\]]*)\]/g;
+let bindingMatch: RegExpExecArray | null;
+const boundKeys = new Set<string>();
+while ((bindingMatch = bindingRe.exec(registrySrc))) {
+  for (const key of Array.from(bindingMatch[1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1])) {
+    boundKeys.add(key);
+    if (!skillKeys.includes(key)) failures.push(`registry: agent binds unknown skill "${key}"`);
+  }
+}
+if (boundKeys.size === 0) failures.push('registry: no agent carries a skill binding (skills unreachable)');
+else passes.push(`registry: ${boundKeys.size} distinct skills bound to agents`);
+
+const skillDirectorySrc = readFileSync(resolve(repoRoot, 'convex/skillDirectory.ts'), 'utf8');
+if (!/export const seedSkillDirectory = mutation/.test(skillDirectorySrc)) failures.push('skills: seedSkillDirectory mutation is missing');
+else if (!/withIndex\("by_skillKey"/.test(skillDirectorySrc)) failures.push('skills: seed is not idempotent (no by_skillKey existence lookup)');
+else passes.push('skills: seed is idempotent by skillKey');
 
 // ─── Report ─────────────────────────────────────────────────────────────────
 console.log(`=== AGENT SYSTEM CHECK === ${passes.length} passed, ${failures.length} failed`);

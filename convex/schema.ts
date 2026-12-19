@@ -5060,6 +5060,42 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_firm_status", ["firmId", "status"]),
 
+  // ─── Layer 6: Skill Directory (skill-driven architecture Phase 2) ───────
+  // A skill is a registered, versioned capability record that REFERENCES
+  // existing assets — folder KEYS (never content copies), tool names, QC
+  // profile keys. Seeded from src/agent-system/skillCatalogue.ts by
+  // convex/skillDirectory.seedSkillDirectory (idempotent, admin-only), the
+  // same pattern as agentDirectory. "system" rows are the registry; firm rows
+  // are per-firm status overrides (active/disabled) exactly like the agent
+  // directory. Lifecycle status (experimental/tested/approved/deprecated)
+  // lives on the system row; the production gate (only tested/approved reach
+  // chat) is enforced in src/agent-system/skillCatalogue.ts.
+  skills: defineTable({
+    firmId: v.string(),                      // "system" for registry rows
+    skillKey: v.string(),                    // stable slug, e.g. "court_rules_compliance"
+    name: v.string(),
+    description: v.string(),                 // one line, used in the chat catalogue block
+    domain: v.string(),                      // research|drafting|litigation|practice_mgmt|finance|institutional|property
+    jurisdiction: v.string(),                // "NG" | state code | "all"
+    product: v.string(),                     // "vega" | "atrium" | "komplete" | "all"
+    activation: v.any(),                      // { triggers: string[], taskTypes: string[], requiredContext?: string[] }
+    procedure: v.string(),                   // the SKILL.md procedure text (A-class instruction content)
+    referenceFolderKeys: v.optional(v.array(v.string())), // folder KEYS (B) — resolved to ids at selection time
+    templateFolderKeys: v.optional(v.array(v.string())),   // folder KEYS (C)
+    tools: v.optional(v.array(v.string())),   // existing chat tool/engine keys (ASSISTANT_ENGINE_ACCESS still guards)
+    outputContract: v.any(),                 // { shape, qualityProfile, limitations[], humanReviewRequired }
+    requires: v.optional(v.array(v.string())),      // other skillKeys that must co-activate
+    conflictsWith: v.optional(v.array(v.string())),  // other skillKeys never co-activated
+    status: v.string(),                      // lifecycle: experimental | tested | approved | deprecated
+    version: v.number(),
+    changelog: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_skillKey", ["skillKey"])
+    .index("by_firm", ["firmId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
 // PHASE 0 REVERT: schemaValidation must stay false until all inserts are
 // audited. Enabling it broke signup because many existing mutations insert
 // data that doesn't conform to the strict schema validators (missing
