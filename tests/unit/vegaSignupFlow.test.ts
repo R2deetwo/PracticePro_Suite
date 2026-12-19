@@ -302,8 +302,10 @@ describe('product-scoped signup — sources', () => {
   });
 
   it('the Vega signup modal is the honest funnel: header, tagline, fields, checkboxes, Create Account', () => {
-    // Header + subtitle come from the themed AuthHeader.
-    expect(authTheme).toContain('`Create your ${theme.name} workspace`');
+    // Header + subtitle come from the themed AuthHeader. (Sentry standalone
+    // Phase 1 parameterised the noun — themes without an orgNoun, Vega and
+    // Atrium included, still render exactly "workspace".)
+    expect(authTheme).toContain("${theme.orgNoun ?? 'workspace'}");
     expect(authTheme).toContain('Legal workflow automation for Nigerian law firms.');
     // The duplicate mono tagline is retired (no microlabel property on the
     // theme definition, no microlabel render in the header).

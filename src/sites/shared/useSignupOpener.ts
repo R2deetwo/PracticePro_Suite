@@ -14,7 +14,7 @@ import type { ProductMode } from '../../constants/tiers';
  * as overrides — anything else (click events, objects, garbage) is
  * treated as "no override", so wiring this directly to onClick is safe.
  */
-export function useSignupOpener(product: 'vega' | 'atrium' | null) {
+export function useSignupOpener(product: 'vega' | 'atrium' | 'sentry' | null) {
     const { openModal } = useUI();
     return (productOverride?: ProductMode | unknown) => {
         const override = normalizeSignupProduct(productOverride);
@@ -23,11 +23,12 @@ export function useSignupOpener(product: 'vega' | 'atrium' | null) {
         // 2026-11-25: the modal's THEME follows the EFFECTIVE product — a
         // page's "Explore Komplete" cross-sell (productOverride 'unified')
         // must not open a signup titled "Create your Vega workspace". Vega →
-        // the Vega register, Atrium → Atrium, Komplete/none → the neutral
-        // hub modal (the chooser's honest home).
-        const productTheme: 'vega' | 'atrium' | 'hub' =
+        // the Vega register, Atrium → Atrium, Sentry → the Gatehouse register,
+        // Komplete/none → the neutral hub modal (the chooser's honest home).
+        const productTheme: 'vega' | 'atrium' | 'sentry' | 'hub' =
             selected === 'legal' ? 'vega' :
             selected === 'property' ? 'atrium' :
+            selected === 'sentry' ? 'sentry' :
             'hub';
         openModal('signup', null, {
             selectedProduct: selected,

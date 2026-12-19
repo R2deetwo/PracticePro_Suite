@@ -56,16 +56,25 @@ describe('1. Unified firm resolution — one vocabulary, every spelling', () => 
         expect(normalizeProduct('vega')).toBe('vega');
         expect(normalizeProduct('atrium')).toBe('atrium');
         expect(normalizeProduct('unified')).toBe('unified');
+        // SENTRY STANDALONE PHASE 1: property-capable for legacy continuity
+        // (the removed sentry→atrium alias made 'sentry' rows atrium-capable;
+        // removing the alias must never strip a live estate admin's surfaces).
+        expect(isPropertyCapableProduct('sentry')).toBe(true);
+        expect(isPropertyCapableProduct('atrium')).toBe(true);
+        expect(isLegalCapableProduct('sentry')).toBe(false);
     });
 
     it('backend-accepted aliases resolve to the canonical product', () => {
-        // createFirm accepts legal/property/unified/vega/atrium; fixProductMode's
-        // valid list also accepts 'komplete' and 'sentry' — the K-8 interaction
-        // defect was these reaching the entitlement layer un-normalized.
+        // createFirm accepts legal/property/unified/vega/atrium/sentry;
+        // fixProductMode accepts 'komplete'. The K-8 interaction defect was
+        // these reaching the entitlement layer un-normalized.
         expect(normalizeProduct('legal')).toBe('vega');
         expect(normalizeProduct('property')).toBe('atrium');
         expect(normalizeProduct('komplete')).toBe('unified');
-        expect(normalizeProduct('sentry')).toBe('atrium');
+        // SENTRY STANDALONE PHASE 1 (S-ARCH-1): the sentry→atrium alias is
+        // GONE — 'sentry' is a real product value (the standalone Sentry
+        // Access organisation).
+        expect(normalizeProduct('sentry')).toBe('sentry');
         expect(normalizeProduct('  KOMPLETE ')).toBe('unified'); // case + whitespace tolerant
     });
 
@@ -434,7 +443,7 @@ describe('canUseRetainerAutoBilling — one rule on the client AND the server (C
     // Every product × plan cell must give the same answer on both mirrors.
     const products: Array<[string | undefined, string]> = [
         ['legal', 'Vega'], ['vega', 'Vega'], ['unified', 'Komplete'], ['komplete', 'Komplete'],
-        ['property', 'Atrium'], ['atrium', 'Atrium'], ['sentry', 'Atrium'], [undefined, '(no product)'],
+        ['property', 'Atrium'], ['atrium', 'Atrium'], ['sentry', 'Sentry'], [undefined, '(no product)'],
     ];
     const plans = ['Core', 'Growth', 'Pro', 'Enterprise', 'Komplete'];
 

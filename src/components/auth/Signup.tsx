@@ -20,6 +20,7 @@ import {
  normalizeSignupProduct,
  isInternalProduct,
  PRODUCT_DISPLAY_NAMES,
+ type InternalProduct,
 } from '../../utils/signupProduct';
 import { AuthHeader, AUTH_THEMES, resolveAuthThemeId } from './authTheme';
 // 2026-11-24: colleague-invite links (/signup?invite=INV-1234) park the
@@ -52,12 +53,12 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
  // FIX: Default to null instead of 'legal' (Vega). This ensures the user MUST
  // select a product before proceeding — the verification email won't falsely
  // say "PracticePro Vega" if they didn't pick Vega.
- const [selectedProduct, setSelectedProduct] = React.useState<'legal' | 'property' | 'unified' | null>(null);
+ const [selectedProduct, setSelectedProduct] = React.useState<InternalProduct | null>(null);
  // TASK 18: Use a REF to store the product. Unlike state, a ref persists
  // across ALL re-renders and is NEVER lost. This is the bulletproof fix
  // for the email branding bug — even if modalContext becomes null, the
  // ref preserves the product that was set when the modal opened.
- const productRef = React.useRef<'legal' | 'property' | 'unified' | null>(null);
+ const productRef = React.useRef<InternalProduct | null>(null);
  const [isLoading, setIsLoading] = React.useState(false);
 
  const [fullName, setFullName] = React.useState('');
@@ -201,7 +202,7 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
    // without a KNOWN product. (2026-11-25: the basic-signup chooser offers
    // Vega and Atrium only; Komplete is a later upgrade/bundle path.)
    if (!productToSend || !isInternalProduct(productToSend)) {
-    addToast("Please select a product (Vega or Atrium) to continue.", { type: 'error' });
+    addToast("Please select a product to continue.", { type: 'error' });
     setStep('product_selection');
     setIsLoading(false);
     return;
@@ -515,6 +516,27 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
        <div className="text-xs text-slate-500 mt-1">For property managers and portfolios.</div>
       </div>
      </button>
+
+     {/* SENTRY STANDALONE PHASE 1 (S-ARCH-1): the third product's own
+         chooser card — the standalone Sentry Access organisation. The
+         glow carries the gatehouse dark (#0B1220); the onboarding after
+         verification is the dedicated Sentry organisation + facility
+         journey, never the Vega/Atrium workspace wizard. Komplete stays
+         intentionally absent (the 2026-11-25 rule: not a basic-signup
+         choice). */}
+     <button
+      onClick={() => { setSelectedProduct('sentry'); productRef.current = 'sentry'; setViaChooser(true); setStep('form'); }}
+      style={{ '--glow-color': 'rgba(11, 18, 32, 0.12)', '--glow-border': 'rgba(11, 18, 32, 0.25)' } as React.CSSProperties}
+      className="product-glow-pulse product-glow-pulse-delay-3 w-full p-4 text-left border-2 rounded-md transition-all flex items-start gap-3 hover:border-slate-900 bg-white border-slate-100 shadow-sm hover:shadow-md group"
+     >
+      <div className="p-2.5 rounded-md bg-slate-100 text-slate-900 group-hover:bg-slate-200 transition-colors">
+       <CheckCircleIcon className="w-6 h-6" />
+      </div>
+      <div>
+       <div className="font-black text-lg text-slate-900 ">Sentry <span className="text-2xs uppercase font-bold text-slate-400 ml-1">Security &amp; Access</span></div>
+       <div className="text-xs text-slate-500 mt-1">For estates and organisations — visitor management and gatehouse access control.</div>
+      </div>
+     </button>
     </div>
 
     <div className="mt-auto pt-4 pb-2 text-center text-sm text-slate-600 space-y-2">
@@ -563,10 +585,11 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
  //    cross-product switching, which basic signup no longer offers.
  //  - The hub path (chooser) keeps a conventional ← Back to the chooser.
  //  - Migration users keep their dedicated copy and banner.
- const HUB_PRODUCT_TAGLINES: Record<'legal' | 'property' | 'unified', string> = {
+ const HUB_PRODUCT_TAGLINES: Record<InternalProduct, string> = {
   legal: 'Legal workflow automation for Nigerian law firms.',
   property: 'The Well-Kept Estate — property and portfolio management, built by PracticePro.',
   unified: 'Vega and Atrium in one unified workspace.',
+  sentry: 'Visitor management and gatehouse access control for estates and organisations.',
  };
  return (
   <div className="flex flex-col h-full animate-fade-in">

@@ -42,6 +42,9 @@ describe('normalizeSignupProduct', () => {
     ['atrium', 'property'],
     ['unified', 'unified'],
     ['komplet', 'unified'],
+    // SENTRY STANDALONE PHASE 1 (S-ARCH-1): the standalone product's own id
+    // — no longer an alias of 'property'; it is its own record value.
+    ['sentry', 'sentry'],
   ])('maps %s → %s', (input, expected) => {
     expect(normalizeSignupProduct(input)).toBe(expected);
   });
@@ -78,7 +81,8 @@ describe('normalizeSignupProduct', () => {
 
   it('rejects unknown or misspelled product strings', () => {
     expect(normalizeSignupProduct('complete')).toBeNull(); // common typo of komplet
-    expect(normalizeSignupProduct('sentry')).toBeNull();
+    // ('sentry' is a REAL product since standalone productisation Phase 1 —
+    // its mapping is pinned with the accepted vocabulary above.)
     expect(normalizeSignupProduct('legal property')).toBeNull();
     expect(normalizeSignupProduct('')).toBeNull();
     expect(normalizeSignupProduct('   ')).toBeNull();
@@ -86,10 +90,11 @@ describe('normalizeSignupProduct', () => {
 });
 
 describe('isInternalProduct', () => {
-  it('accepts exactly the three internal ids', () => {
+  it('accepts exactly the internal ids (incl. the Phase 1 sentry product)', () => {
     expect(isInternalProduct('legal')).toBe(true);
     expect(isInternalProduct('property')).toBe(true);
     expect(isInternalProduct('unified')).toBe(true);
+    expect(isInternalProduct('sentry')).toBe(true);
   });
 
   it('rejects aliases (they must be normalized first) and garbage', () => {
@@ -104,16 +109,19 @@ describe('isInternalProduct', () => {
 });
 
 describe('product display metadata', () => {
-  it('covers all three internal products', () => {
-    expect(Object.keys(PRODUCT_DISPLAY_NAMES).sort()).toEqual(['legal', 'property', 'unified']);
+  it('covers every internal product (incl. the Phase 1 sentry product)', () => {
+    expect(Object.keys(PRODUCT_DISPLAY_NAMES).sort()).toEqual(['legal', 'property', 'sentry', 'unified']);
     expect(PRODUCT_DISPLAY_NAMES.legal).toBe('Vega');
     expect(PRODUCT_DISPLAY_NAMES.property).toBe('Atrium');
     expect(PRODUCT_DISPLAY_NAMES.unified).toBe('Komplete');
+    expect(PRODUCT_DISPLAY_NAMES.sentry).toBe('Sentry');
   });
 
   it('defines an accent color per product (signup clarity chip)', () => {
-    for (const key of ['legal', 'property', 'unified'] as const) {
+    for (const key of ['legal', 'property', 'unified', 'sentry'] as const) {
       expect(PRODUCT_ACCENT_COLORS[key]).toMatch(/^#[0-9A-Fa-f]{6}$/);
     }
+    // the Gatehouse dark — Sentry's own register
+    expect(PRODUCT_ACCENT_COLORS.sentry).toBe('#0B1220');
   });
 });

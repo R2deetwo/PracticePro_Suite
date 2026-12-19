@@ -304,7 +304,12 @@ export interface ProfessionalStandards {
 // Device Notifications card in NotificationSettings. All default to ON /
 // sensible values — the engine treats `undefined` as "use the default".
 export interface NotificationSettings { newMessage?: boolean; assignedToMatter?: boolean; taskAssignedToMe?: boolean; newTaskInMyMatter?: boolean; eventTaskHalfway?: boolean; taskStartedByTeamMember?: boolean; taskCompletedByTeamMember?: boolean; reminderEvents?: boolean; reminderDraftsAI?: boolean; reminderMatterUpdates?: boolean; reminderPayments?: boolean; reminderMessages?: boolean; defaultReminderLead?: number; defaultReminderLeadUnit?: 'minutes' | 'hours' | 'days'; defaultSnoozeMinutes?: number; deviceNotificationsEnabled?: boolean; }
-export type Product = 'legal' | 'property' | 'unified' | 'atrium' | 'vega';
+// SENTRY STANDALONE PRODUCTISATION PHASE 1 (S-ARCH-1): 'sentry' is a REAL
+// product value now — the standalone Sentry Access organisation (docs/audits/
+// 2026-12-20-sentry-standalone-productisation-audit.md §12). Previously the
+// spelling only existed as an alias ('sentry' → atrium everywhere); a
+// standalone signup stores product 'sentry' on the user + firm records.
+export type Product = 'legal' | 'property' | 'unified' | 'atrium' | 'vega' | 'sentry';
 export interface User { id: string; firmId?: string | null; joinedFirmIds?: string[]; name: string; email: string; role: UserRole; avatarUrl?: string; barNumber?: string; showProTips: boolean; professionalStandards?: ProfessionalStandards; notificationSettings?: NotificationSettings; // ROUND 53 (owner spec 2026-12-06): reminder delivery channels — whatsappNumber is the "+234…" E.164 display form (normalised on save); notificationPreferences is the default-true { inApp, email, whatsapp } bag.
 phone?: string | null; whatsappNumber?: string | null; notificationPreferences?: { inApp?: boolean; email?: boolean; whatsapp?: boolean; }; defaultViewModes?: { matters?: 'list' | 'board'; tasks?: 'list' | 'board'; calendar?: 'month' | 'week' | 'diary'; units?: 'console' | 'cards'; }; accessibleMatterIds?: string[]; namePronunciation?: string; lastViewedPortalAt?: string; enableLiveFlashes?: boolean; defaultMatterType?: string; onboardingCompleted?: boolean; tokenIdentifier?: string; _id?: any; isMfaEnabled?: boolean; product?: Product; portalPresenceHidden?: boolean; portalAccessToken?: string; professionalTitle?: string; titleCustom?: string; }
 export interface ContactCategory { id: string; firmId: string; name: string; product?: Product; }

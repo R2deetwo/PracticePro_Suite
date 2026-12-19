@@ -43,7 +43,7 @@ function notifyFabVisibility(visible: boolean) {
 
 export const PwaInstallPrompt: React.FC<{ isAppActive?: boolean }> = ({ isAppActive = true }) => {
   const { currentUser } = useAuth();
-  const { isProperty, isUnified } = useProduct();
+  const { isProperty, isUnified, isSentry } = useProduct();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
 
@@ -86,8 +86,11 @@ export const PwaInstallPrompt: React.FC<{ isAppActive?: boolean }> = ({ isAppAct
 
   if (!isEligibleEnv || !visible) return null;
 
+  // SENTRY STANDALONE PHASE 1: the install prompt names the real product.
   const productTitle = isUnified
     ? 'Add PracticePro Komplete to Home Screen'
+    : isSentry
+    ? 'Add PracticePro Sentry to Home Screen'
     : isProperty
     ? 'Add PracticePro Atrium to Home Screen'
     : 'Add PracticePro Vega to Home Screen';

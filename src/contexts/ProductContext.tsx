@@ -33,6 +33,8 @@ interface ProductContextValue {
   isUnified: boolean;
   isVega: boolean;
   isAtrium: boolean;
+  /** True for a standalone Sentry Access organisation (product 'sentry'). */
+  isSentry: boolean;
   /** True if firm has property-management features (Atrium OR Komplete). */
   hasPropertyFeatures: boolean;
   /** True if firm has legal-practice features (Vega OR Komplete). */
@@ -61,6 +63,7 @@ const ProductContext = createContext<ProductContextValue>({
   isUnified: true,
   isVega: false,
   isAtrium: false,
+  isSentry: false,
   hasPropertyFeatures: true,
   hasLegalFeatures: true,
   terminology: {
@@ -162,8 +165,13 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
 
     // Aliases — map legacy/alternate product names to canonical ones.
     // 'komplete' is included in case the backend ever stores it literally.
+    // SENTRY STANDALONE PHASE 1 (S-ARCH-1): 'sentry' now resolves to ITSELF
+    // — the standalone Sentry Access organisation is its own product, not a
+    // hidden Atrium. Legacy 'sentry' rows keep their property surfaces via
+    // hasPropertyFeatures below (they were atrium-capable under the old
+    // alias; removing the alias must never strip a live estate admin's nav).
     const aliases: Record<string, ProductType> = {
-      sentry: 'atrium',
+      sentry: 'sentry',
       property: 'atrium',
       legal: 'vega',
       komplete: 'unified',
@@ -184,10 +192,16 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
     const isAtrium = product === "atrium";
     const isVega = product === "vega";
     const isUnified = product === "unified";
+    // SENTRY STANDALONE PHASE 1: the standalone Sentry organisation is its
+    // own resolved product. It keeps the property-capable feature flag
+    // (Sentry estates live in the properties table) but is neither Atrium
+    // nor Komplete: the standalone journey (Sentry onboarding → /sentry/admin)
+    // is its home, and the standalone admin surface reads this flag.
+    const isSentry = product === "sentry";
     // FEATURE FLAGS — which product features are available.
     // Komplete (unified) has BOTH legal and property features.
     const isLegal = isVega || isUnified;
-    const hasPropertyFeatures = isAtrium || isUnified;
+    const hasPropertyFeatures = isAtrium || isUnified || isSentry;
     const hasLegalFeatures = isVega || isUnified;
 
     // ASSISTANT NAME FLAG — which AI assistant name to use by default.
@@ -243,7 +257,7 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
       };
     }
 
-    return { product, isLegal, isProperty, isUnified, isVega, isAtrium, hasPropertyFeatures, hasLegalFeatures, terminology, signerContext, isProductResolved };
+    return { product, isLegal, isProperty, isUnified, isVega, isAtrium, isSentry, hasPropertyFeatures, hasLegalFeatures, terminology, signerContext, isProductResolved };
   }, [currentUser, isDataLoaded, appState?.firmDetails]);
 
   // R29: publish the resolved product for logout routing (see

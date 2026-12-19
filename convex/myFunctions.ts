@@ -2064,10 +2064,14 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
     // (objects stringified to "[object Object]", typos, unknown ids) is
     // treated as "no product provided".
     const rawProduct = typeof args.product === 'string' ? args.product.toLowerCase().trim() : undefined;
-    let selectedProduct: 'legal' | 'property' | 'unified' | undefined =
+    // SENTRY STANDALONE PHASE 1 (S-ARCH-1): 'sentry' is a first-class signup
+    // product — the standalone Sentry Access organisation. Stored verbatim
+    // on users.product; createFirm's validator accepts the same literal.
+    let selectedProduct: 'legal' | 'property' | 'unified' | 'sentry' | undefined =
       rawProduct === 'vega' || rawProduct === 'legal' ? 'legal' :
       rawProduct === 'atrium' || rawProduct === 'property' ? 'property' :
       rawProduct === 'unified' || rawProduct === 'komplete' ? 'unified' :
+      rawProduct === 'sentry' ? 'sentry' :
       undefined;
 
     // BUG FIX (Task 16): When no product is passed (e.g. resendConfirmation),
@@ -2080,7 +2084,7 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
     if (!selectedProduct) {
       const existingUserForProduct: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: args.email.toLowerCase().trim() });
       const existingProduct = existingUserForProduct?.product;
-      if (existingProduct === 'legal' || existingProduct === 'property' || existingProduct === 'unified') {
+      if (existingProduct === 'legal' || existingProduct === 'property' || existingProduct === 'unified' || existingProduct === 'sentry') {
         selectedProduct = existingProduct;
       }
     }
@@ -2105,7 +2109,7 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
 
       // GUARD 2: Block product cross-contamination
       if (existingUser.isVerified && existingUser.product && existingUser.product !== selectedProduct) {
-        const existingProductName: string = existingUser.product === 'legal' ? 'Vega' : existingUser.product === 'property' ? 'Atrium' : 'Unified';
+        const existingProductName: string = existingUser.product === 'legal' ? 'Vega' : existingUser.product === 'property' ? 'Atrium' : existingUser.product === 'sentry' ? 'Sentry' : 'Unified';
         return {
           success: false,
           code: 'PRODUCT_MISMATCH',
@@ -3780,7 +3784,7 @@ export const createFirm = mutation({
     user_email: v.string(), 
     user_name: v.string(), 
     tokenIdentifier: v.string(),
-    product: v.optional(v.union(v.literal("legal"), v.literal("property"), v.literal("unified"), v.literal("vega"), v.literal("atrium"))),
+    product: v.optional(v.union(v.literal("legal"), v.literal("property"), v.literal("unified"), v.literal("vega"), v.literal("atrium"), v.literal("sentry"))),
     isDataMigration: v.optional(v.boolean()),
     // ─── CRO Audit Track B: Trial system support ───────────────────────
     // When trial=true, the firm is created with subscriptionPlan='Core' but
@@ -3827,17 +3831,46 @@ export const createFirm = mutation({
     // unlimited explicitly).
     const signupProduct = String(args.product || "unified").toLowerCase();
     const unifiedSignupProduct = signupProduct === "unified" || signupProduct === "komplete";
+    // SENTRY STANDALONE PHASE 1: a standalone Sentry organisation stores its
+    // estates in the SAME properties table (createSentryEstate writes a
+    // 'properties' row — category 'Estate'), so its stored caps follow the
+    // property depth exactly like an Atrium signup does.
+    const sentrySignupProduct = signupProduct === "sentry";
     const unifiedEntitled = unifiedSignupProduct && (args.subscriptionPlan === "Komplete" || args.subscriptionPlan === "Enterprise");
     const atriumDepth = ATRIUM_LIMITS[args.subscriptionPlan]?.units || ATRIUM_LIMITS.Core.units;
     const atriumTenantDepth = ATRIUM_LIMITS[args.subscriptionPlan]?.tenants || ATRIUM_LIMITS.Core.tenants;
-    const storedUnitCap = signupProduct === "property" ? atriumDepth
+    const storedUnitCap = signupProduct === "property" || sentrySignupProduct ? atriumDepth
       : unifiedEntitled ? 999999
       : unifiedSignupProduct ? atriumDepth
       : 999999; // Vega-only firms have no property surface — nothing to cap
-    const storedTenantCap = signupProduct === "property" ? atriumTenantDepth
+    const storedTenantCap = signupProduct === "property" || sentrySignupProduct ? atriumTenantDepth
       : unifiedEntitled ? 999999
       : unifiedSignupProduct ? atriumTenantDepth
       : 999999;
+
+    // SENTRY STANDALONE PHASE 1 (S-DEC-4): the standalone Sentry product
+    // ships with its 30-day trial ACTIVE — the organisation that just signed
+    // up for Sentry IS a Sentry customer. Two fields, exactly the shapes the
+    // existing machinery already enforces:
+    //   • firms.vmsEnabled = true — the capability grant startVmsAddonTrial
+    //     writes ("the trial IS the capability grant"); without it the
+    //     VMS gate throws VMS_NOT_ENABLED and the facility step of the
+    //     standalone journey would dead-end.
+    //   • subscriptionAddons.vms = the 30-day trial blob — the SAME shape
+    //     startVmsAddonTrial writes, so the SAME expiry machinery applies:
+    //     VMS_TRIAL_EXPIRED after day 30, one blob per organisation, no
+    //     silent auto-charge (billing arrives with the Phase 3 plan layer;
+    //     S-DEC-2 keeps prices unpublished until then).
+    const sentryAddons = sentrySignupProduct
+      ? {
+          vms: {
+            status: 'trial' as const,
+            trialStartsAt: now,
+            trialEndsAt: now + 30 * 24 * 60 * 60 * 1000,
+            source: 'standalone-signup',
+          },
+        }
+      : undefined;
 
     const firmId = await ctx.db.insert("firms", {
       name: args.name,
@@ -3848,6 +3881,10 @@ export const createFirm = mutation({
       createdBy: String(caller.email ?? args.user_email ?? ""),
       aiSettings: { enableAllAiFeatures: true },
       product: args.product || "unified",
+      // SENTRY STANDALONE PHASE 1: the standalone organisation's capability
+      // + 30-day trial (see sentryAddons above). Atrium/Vega/Komplete
+      // signups are untouched — both keys stay absent for them.
+      ...(sentrySignupProduct ? { vmsEnabled: true as const, subscriptionAddons: sentryAddons } : {}),
       maxUnits: storedUnitCap,
       maxActiveTenants: storedTenantCap,
       // SECURITY FIX (WhatsApp hard-block): non-property firms (Vega legal /
@@ -3857,7 +3894,10 @@ export const createFirm = mutation({
       // "Monthly WhatsApp limit reached (0)". Canonical tier limits
       // (getTierLimitsForFirm) grant unlimited WhatsApp to legal/unified/
       // komplete, and WhatsApp is a built-in feature (add-ons purge).
-      whatsappLimit: args.product === "property" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,
+      // SENTRY STANDALONE PHASE 1: visitor passes ride WhatsApp too, so a
+      // standalone organisation gets the SAME plan-table depth as an Atrium
+      // signup (not the blanket unlimited a Vega-only firm gets).
+      whatsappLimit: args.product === "property" || args.product === "sentry" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,
       whatsappMessagesSent: 0,
       setupFeePaid: (args.subscriptionPlan === "Enterprise" || args.isDataMigration) ? false : true, // If they need a setup fee, it's NOT paid yet
       // ─── Trial fields ──────────────────────────────────────────────────
@@ -4616,7 +4656,14 @@ export const fixProductMode = mutation({
     }
 
     // Validate the product value
-    const validProducts = ['atrium', 'vega', 'unified', 'komplete', 'property', 'legal', 'sentry'];
+    // SENTRY STANDALONE PHASE 1: 'sentry' is deliberately NOT a valid TARGET
+    // here. This mutation is the only user-reachable product setter, and the
+    // standalone Sentry entitlement (trial at signup, Phase 1) must only be
+    // mintable through the SIGNUP path — a workspace switching itself to
+    // 'sentry' in Settings would otherwise bypass the VMS entitlement gates.
+    // Legacy rows that already store 'sentry' are unaffected (this list
+    // constrains targets, not existing records).
+    const validProducts = ['atrium', 'vega', 'unified', 'komplete', 'property', 'legal'];
     if (!validProducts.includes(args.product)) {
       throw new Error(`Invalid product value: ${args.product}. Must be one of: ${validProducts.join(', ')}`);
     }
@@ -8242,6 +8289,9 @@ const PRODUCT_BRANDING: Record<string, { name: string; accent: string; tagline: 
   legal: { name: "Vega", accent: "#F59E0B", tagline: "Legal Practice System", productColor: "#F59E0B" },
   property: { name: "Atrium", accent: "#A855F7", tagline: "Property Management OS", productColor: "#A855F7" },
   unified: { name: "Komplete", accent: "#7C3AED", tagline: "Legal & Property Platform", productColor: "#7C3AED" },
+  // SENTRY STANDALONE PHASE 1 (S-ARCH-1): the standalone organisation's
+  // verification email carries the Gatehouse identity.
+  sentry: { name: "Sentry", accent: "#0B1220", tagline: "Visitor Management & Access Control", productColor: "#0B1220" },
 };
 
 /**

@@ -17,8 +17,9 @@ const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
     // user can experience (a lock). The product context resolves the same
     // way every other surface resolves it; unresolved (fresh boot) stays
     // product-neutral.
-    const { isAtrium, isVega, isUnified } = useProduct();
-    const productName = isUnified ? 'Komplete' : isVega ? 'Vega' : isAtrium ? 'Atrium' : null;
+    const { isAtrium, isVega, isUnified, isSentry } = useProduct();
+    // SENTRY STANDALONE PHASE 1: the lock names the product the user was in.
+    const productName = isUnified ? 'Komplete' : isVega ? 'Vega' : isAtrium ? 'Atrium' : isSentry ? 'Sentry' : null;
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);

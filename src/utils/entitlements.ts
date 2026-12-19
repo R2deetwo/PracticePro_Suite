@@ -46,14 +46,22 @@ import { SubscriptionPlan } from '../types';
 // (the K-8 interaction defect: ProductContext resolved 'komplete' →
 // 'unified' for navigation, while the raw value reached useFeatures and
 // stripped BOTH capability flags).
-export type NormalizedProduct = 'vega' | 'atrium' | 'unified';
+export type NormalizedProduct = 'vega' | 'atrium' | 'unified' | 'sentry';
 
 const PRODUCT_ALIASES: Record<string, NormalizedProduct> = {
     vega: 'vega',
     legal: 'vega',
     atrium: 'atrium',
     property: 'atrium',
-    sentry: 'atrium',
+    // SENTRY STANDALONE PHASE 1 (S-ARCH-1): the sentry→atrium alias is
+    // GONE — 'sentry' is a real product value (the standalone Sentry Access
+    // organisation; docs/audits/2026-12-20-sentry-standalone-productisation-
+    // audit.md §12). Legacy rows that already store 'sentry' now resolve to
+    // the real product and keep every property-capable entitlement they had
+    // under the alias (isPropertyFirm below includes 'sentry' — the alias
+    // made them atrium-capable, and removing it must never strip a live
+    // estate admin's surfaces).
+    sentry: 'sentry',
     unified: 'unified',
     komplete: 'unified',
 };
@@ -65,7 +73,11 @@ export function normalizeProduct(raw?: string | null): NormalizedProduct {
 
 export function isPropertyCapableProduct(raw?: string | null): boolean {
     const p = normalizeProduct(raw);
-    return p === 'atrium' || p === 'unified';
+    // 'sentry' is property-capable for LEGACY continuity: under the removed
+    // alias every 'sentry' row was treated as atrium. The NEW standalone
+    // journey routes Sentry organisations to their own admin surface
+    // (/sentry/admin) — it does not need the Atrium workspace shell.
+    return p === 'atrium' || p === 'unified' || p === 'sentry';
 }
 
 export function isLegalCapableProduct(raw?: string | null): boolean {
@@ -154,7 +166,9 @@ export function computeEntitlements(input: EntitlementInput): Entitlements {
 
     // ── Product surfaces (normalized — one vocabulary everywhere) ──
     const product = normalizeProduct(input.product);
-    const isPropertyFirm = product === 'atrium' || product === 'unified';
+    // 'sentry' is property-capable (legacy continuity under the removed
+    // sentry→atrium alias — see isPropertyCapableProduct above).
+    const isPropertyFirm = product === 'atrium' || product === 'unified' || product === 'sentry';
     const isLegalFirm = product === 'vega' || product === 'unified';
     const isKompleteFirm = product === 'unified';
 

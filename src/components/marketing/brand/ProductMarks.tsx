@@ -240,8 +240,58 @@ export const KompleteMark: React.FC<MarkProps> = ({ className = 'h-7 w-7', title
     );
 };
 
+/** Sentry — THE GATEHOUSE (Sentry standalone productisation Phase 1).
+ *  Lintel, two pillars, and the visitor between them, on the gatehouse
+ *  dark #0B1220 — the same ground the /visitormanagement shell pre-paints
+ *  and the /sentry portal chrome carries. Flat construction, no gradients:
+ *  literal whites at 100/80/60% — the company logo's own flat-block
+ *  formula (the Stepped Stack's opacity steps), so the mark reads at 16px
+ *  by mass alone.
+ *
+ *  CARRYING RESOLVED HEX, NOT TOKENS — the Komplete precedent: the mark
+ *  mirrors the committed brand asset public/brand/sentry/favicon.svg
+ *  exactly (scripts/generate-sentry-brand-assets.py draws the same
+ *  geometry), and the gatehouse dark never re-enters the shared token
+ *  file as a new brand token. */
+export const SentryMark: React.FC<MarkProps> = ({ className = 'h-7 w-7', title }) => {
+    const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+    return (
+        <svg
+            viewBox="0 0 48 48"
+            className={className}
+            role={title ? 'img' : undefined}
+            aria-hidden={title ? undefined : true}
+            focusable="false"
+        >
+            {title && <title>{title}</title>}
+            <defs>
+                <clipPath id={`snclip${uid}`}>
+                    <rect x="1" y="1" width="46" height="46" rx="11.5" />
+                </clipPath>
+            </defs>
+            {/* The gatehouse tile — flat gatehouse dark, one color like the
+                company logo's flat green and Atrium's flat yellow. */}
+            <rect x="1" y="1" width="46" height="46" rx="11.5" fill="#0B1220" />
+            <g clipPath={`url(#snclip${uid})`}>
+                {/* THE GATE — lintel, two pillars, and the visitor dot
+                    between them; whites step 100% → 80% → 60% exactly like
+                    the Stepped Stack, premixed toward the tile colour so
+                    the construction matches the generated PNG assets. */}
+                <rect x="9.5" y="9" width="29" height="6" rx="1.5" fill="#FFFFFF" />
+                <rect x="9.5" y="18.5" width="7.5" height="20.5" rx="1.5" fill="#FFFFFF" />
+                <rect x="31" y="18.5" width="7.5" height="20.5" rx="1.5" fill="#CECFD2" />
+                <circle cx="24" cy="28.75" r="4.5" fill="#9DA0A5" />
+            </g>
+        </svg>
+    );
+};
+
 /** The product mark for a given product id (used where the page already
  *  knows which product it is rendering — nav, footer, dropdowns, the
- *  splash end-card). 'komplete' lands on the Twin Coins. */
-export const ProductMark: React.FC<{ product: 'vega' | 'atrium' | 'komplete' } & MarkProps> = ({ product, ...rest }) =>
-    product === 'vega' ? <VegaMark {...rest} /> : product === 'atrium' ? <AtriumMark {...rest} /> : <KompleteMark {...rest} />;
+ *  splash end-card). 'komplete' lands on the Twin Coins; 'sentry' on the
+ *  Gatehouse. */
+export const ProductMark: React.FC<{ product: 'vega' | 'atrium' | 'komplete' | 'sentry' } & MarkProps> = ({ product, ...rest }) =>
+    product === 'vega' ? <VegaMark {...rest} /> :
+    product === 'atrium' ? <AtriumMark {...rest} /> :
+    product === 'sentry' ? <SentryMark {...rest} /> :
+    <KompleteMark {...rest} />;

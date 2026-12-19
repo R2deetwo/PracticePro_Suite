@@ -93,11 +93,14 @@ const PRODUCTS = {
   // AUDIT REMEDIATION (2026-12-18): SENTRY becomes the third public
   // product (owner decisions D-S1/D-S3) with its own crawler shell.
   // The /sentry route stays the LIVE gatehouse portal untouched; the
-  // marketing surface lives at /visitormanagement. No dedicated Sentry
-  // brand assets exist yet, so the shell keeps the COMPANY favicon block
-  // and the brand OG image — honest, nothing fabricated. The product
-  // JSON-LD node lives in index.html's @graph and is dropped for the
-  // other two shells.
+  // marketing surface lives at /visitormanagement.
+  // SENTRY STANDALONE PHASE 1 (brand record/assets): the Gatehouse mark,
+  // favicon and OG card now EXIST (scripts/generate-sentry-brand-assets.py
+  // → public/brand/sentry/ + og-sentry.png), so the shell carries the
+  // product's own favicon block and social card instead of the company
+  // defaults. The copy is UNCHANGED — the QR-pass claim defect and the
+  // stale copy fixes stay Phase 4 (S-DEC guardrail), not silently edited
+  // inside a brand round.
   sentry: {
     file: 'visitormanagement.html',
     // Sentry's register is the dark gatehouse (the portal chrome's
@@ -114,13 +117,13 @@ const PRODUCTS = {
     twitterDescription:
       'Sentry — visitor management and access control: pre-authorisation, access codes, gatehouse verification and audit history. Standalone, with an optional Atrium integration.',
     url: `${ORIGIN}/visitormanagement`,
-    ogImage: `${ORIGIN}/assets/landing/og-brand.png`,
+    ogImage: `${ORIGIN}/assets/landing/og-sentry.png`,
     themeLight: '#0B1220',
     appleTitle: 'Sentry',
-    faviconComment: null, // company favicon block stays (no Sentry mark yet)
-    faviconSvg: null,
-    faviconPng: null,
-    appleTouch: null,
+    faviconComment: 'Sentry product mark (the Gatehouse)',
+    faviconSvg: '/brand/sentry/favicon.svg',
+    faviconPng: '/brand/sentry/favicon-48.png',
+    appleTouch: '/brand/sentry/apple-touch-icon.png',
   },
 };
 

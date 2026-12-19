@@ -27,7 +27,14 @@
  */
 
 /** Internal product identifiers as stored on user/firm records. */
-export type InternalProduct = 'legal' | 'property' | 'unified';
+// SENTRY STANDALONE PHASE 1 (S-ARCH-1): 'sentry' joins the internal
+// vocabulary — the standalone Sentry Access organisation. It is NOT an
+// alias of 'property': it is its own record value end-to-end (signup →
+// users.product → firms.product), with its own brand, journey (Sentry
+// onboarding) and admin surface. Vega/Atrium/Komplete behaviour is
+// unchanged; legacy rows that already store 'sentry' now resolve to the
+// real product instead of being silently re-branded Atrium.
+export type InternalProduct = 'legal' | 'property' | 'unified' | 'sentry';
 
 /**
  * Marketing-facing names for UI copy (chips, toasts, confirmation text).
@@ -38,22 +45,25 @@ export const PRODUCT_DISPLAY_NAMES: Record<InternalProduct, string> = {
   legal: 'Vega',
   property: 'Atrium',
   unified: 'Komplete',
+  sentry: 'Sentry',
 };
 
 /**
  * Tailwind-ish accent colors for the product chip in the signup form —
- * mirrors the glow colors of the three chooser cards (navy / emerald / indigo).
+ * mirrors the glow colors of the chooser cards (navy / emerald / indigo /
+ * gatehouse dark).
  */
 export const PRODUCT_ACCENT_COLORS: Record<InternalProduct, string> = {
   legal: '#1E3A8A', // executive navy — Vega's light-enterprise register (R60; was the Warm Chambers orange)
   property: '#059669', // emerald — Atrium's registered identity (R27; was mis-registered as blue)
   unified: '#4F46E5', // indigo-600 — Komplete
+  sentry: '#0B1220', // gatehouse dark — Sentry's own register (the portal chrome ground)
 };
 
 // Accepted vocabularies, mapped to internal ids. Both the landing-page
 // vocabulary ('vega' | 'atrium' | 'unified' — ProductMode) and the internal
-// record vocabulary ('legal' | 'property' | 'unified') are accepted, plus
-// 'komplet' (route spelling) as an alias for 'unified'.
+// record vocabulary ('legal' | 'property' | 'unified' | 'sentry') are
+// accepted, plus 'komplet' (route spelling) as an alias for 'unified'.
 const PRODUCT_ALIASES: Record<string, InternalProduct> = {
   vega: 'legal',
   legal: 'legal',
@@ -61,6 +71,11 @@ const PRODUCT_ALIASES: Record<string, InternalProduct> = {
   property: 'property',
   unified: 'unified',
   komplet: 'unified',
+  // SENTRY STANDALONE PHASE 1 (S-ARCH-1): the standalone product's own id —
+  // reached from the hub chooser's Sentry card (the /visitormanagement
+  // landing's own funnel redesign is Phase 4; until then its enquiry CTAs
+  // are unchanged).
+  sentry: 'sentry',
 };
 
 /**
@@ -84,10 +99,10 @@ export function normalizeSignupProduct(value: unknown): InternalProduct | null {
 }
 
 /**
- * Guard for submit paths: true only when the value is one of the three
- * internal ids EXACTLY (no aliases) — what we're about to send to the
- * backend must already be normalized.
+ * Guard for submit paths: true only when the value is one of the internal
+ * ids EXACTLY (no aliases) — what we're about to send to the backend must
+ * already be normalized.
  */
 export function isInternalProduct(value: unknown): value is InternalProduct {
-  return value === 'legal' || value === 'property' || value === 'unified';
+  return value === 'legal' || value === 'property' || value === 'unified' || value === 'sentry';
 }

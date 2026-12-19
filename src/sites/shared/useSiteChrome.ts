@@ -39,11 +39,11 @@ export function useSiteChrome(product: 'vega' | 'atrium' | 'sentry' | null) {
         };
     }, [product]);
 
-    // AUDIT REMEDIATION (2026-12-18): 'sentry' runs in PASSTHROUGH — no
-    // dedicated Sentry brand assets exist (favicon/OG image), so the page
-    // keeps the identity its generated static shell (visitormanagement.html)
-    // served: Sentry title/description/OG with the company marks. Swapping
-    // to the company identity at runtime would publish the hub's title on a
-    // page whose whole point is the third product's own discovery.
-    useProductBranding(product ?? 'vega', product !== null, { passthrough: product === 'sentry' });
+    // SENTRY STANDALONE PHASE 1 (brand record/assets): the passthrough is
+    // RETIRED — PRODUCT_BRANDS.sentry exists now (the Gatehouse favicon/OG
+    // assets, public/brand/sentry/), so the page swaps to the product's own
+    // identity at runtime exactly like /vega and /atrium do, and restores
+    // the company brand on unmount. The generated static shell
+    // (visitormanagement.html) carries the same marks for the pre-JS paint.
+    useProductBranding(product ?? 'vega', product !== null);
 }

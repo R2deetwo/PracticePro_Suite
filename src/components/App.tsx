@@ -231,6 +231,12 @@ const GatekeeperInterface = lazyWithReload(() => import('./portal/GatekeeperInte
 // gate log. Public like /gatehouse; linked ONLY from the Atrium landing
 // page footer (never the hub, never Vega — strict isolation).
 const SentryPortal = lazyWithReload(() => import('./sentry/SentryPortal').then(m => ({ default: m.SentryPortal })));
+// SENTRY STANDALONE PHASE 1: the standalone journey + admin surface. The
+// onboarding replaces the workspace wizard for sentry-product users
+// (organisation + facility, no Atrium surfaces); the admin surface at
+// /sentry/admin is the Sentry estate admin extracted from the Atrium shell.
+const SentryOnboarding = lazyWithReload(() => import('./sentry/SentryOnboarding').then(m => ({ default: m.SentryOnboarding })));
+const SentryAdminSurface = lazyWithReload(() => import('./sentry/SentryAdminSurface').then(m => ({ default: m.SentryAdminSurface })));
 const WhatsNew = lazyWithReload(() => import('./WhatsNew'));
 
 import NotFoundView from './NotFoundView';
@@ -2196,6 +2202,22 @@ export const App: React.FC = () => {
           return <React.Suspense fallback={<GenericSkeleton />}><SentryPortal /></React.Suspense>;
         }
 
+        // ── SENTRY STANDALONE ADMIN (Phase 1, brief §14-PH1) ────────────
+        // /sentry/admin — the standalone Sentry estate admin, extracted from
+        // the Atrium workspace shell. A FIRM surface: deliberately NOT in
+        // publicPaths (an anonymous visitor is handed to the landing page,
+        // never shown the admin shell); signed-in firm users render it
+        // outside the workspace chrome entirely.
+        if (location.pathname === '/sentry/admin') {
+          if (!currentUser) {
+            if (!isLoadingSession) navigate('/', { replace: true });
+            return null;
+          }
+          // Portal users keep their own boundary (the guard above already
+          // redirected them); everyone else gets the standalone admin.
+          return <React.Suspense fallback={<GenericSkeleton />}><SentryAdminSurface /></React.Suspense>;
+        }
+
         if (!currentUser && !isLoadingSession) {
             // Check if a portal user session is being restored — if so, show a loading
             // state instead of the LandingPage to prevent the jarring flash
@@ -2464,6 +2486,23 @@ export const App: React.FC = () => {
                 return !!ts && (Date.now() - parseInt(ts, 10)) < 60 * 60 * 1000;
             } catch { return false; }
         })();
+        // SENTRY STANDALONE ONBOARDING (Phase 1): a sentry-product user
+        // without a firm completes organisation + facility creation on the
+        // dedicated Sentry journey — never the Vega/Atrium workspace wizard.
+        // Shares the wizard-in-progress flag so the refreshUser race keeps
+        // THIS journey mounted exactly like the generic one.
+        const isSentrySignupUser = currentUser && !isPortalUserRole
+            && String((currentUser as any).product || '').toLowerCase() === 'sentry';
+        if (isSentrySignupUser && (!currentUser.firmId || wizardInProgress) && flowState !== 'splash') {
+            return <React.Suspense fallback={<SplashScreen isVisible={true} statusMessage="Preparing your workspace..." />}><SentryOnboarding onComplete={() => {
+                try { sessionStorage.removeItem('practicepro_wizard_in_progress'); sessionStorage.removeItem('practicepro_wizard_in_progress_ts'); } catch { /* noop */ }
+                // The standalone journey ends at the standalone admin surface
+                // — never inside the Atrium workspace shell.
+                navigate('/sentry/admin', { replace: true });
+                window.dispatchEvent(new Event('practicepro:theme-sync'));
+                setFlowState('app');
+            }} /></React.Suspense>;
+        }
         if (currentUser && !isPortalUserRole && (!currentUser.firmId || wizardInProgress) && flowState !== 'splash') {
             return <React.Suspense fallback={<SplashScreen isVisible={true} statusMessage="Preparing your workspace..." />}><OnboardingWizard onComplete={() => {
                 try { sessionStorage.removeItem('practicepro_wizard_in_progress'); sessionStorage.removeItem('practicepro_wizard_in_progress_ts'); } catch { /* noop */ }

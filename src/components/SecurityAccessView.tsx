@@ -151,7 +151,11 @@ const VmsRequestAccessForm: React.FC<{
 };
 
 // ─── The gated hub: paywall / request / pending / declined / enabled ───
-const VmsAccessGate: React.FC<{
+// SENTRY STANDALONE PHASE 1: exported (was module-private) so the standalone
+// Sentry admin surface (/sentry/admin) reuses the EXACT gate — state query,
+// entitlement screens, paywall — instead of a parallel copy. Nothing else
+// changed; the in-workspace rendering is untouched.
+export const VmsAccessGate: React.FC<{
   onBack?: () => void;
   children: React.ReactNode; // the entitled docs body
 }> = ({ onBack, children }) => {

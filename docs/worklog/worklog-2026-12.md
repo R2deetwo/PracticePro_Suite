@@ -804,3 +804,97 @@ files · writer allowlists green · design-token gate green (roundedXl 74/74, te
 gray zero-tolerance) · vitest 357 files / 6,870 passed / 1 skipped (baseline exact, zero
 regressions). document_qa promotion remains OPEN for the founder after reviewing these evals
 and the probe state.
+
+## 2026-12-20 — Sentry standalone productisation Phase 1 (standalone architecture): vocabulary, journey, extraction, brand — STOP at evidence
+
+Founder approved the Phase 0 audit (S-DEC-1: Phase 1 only — standalone identity/vocabulary,
+signup/onboarding, admin extraction, Sentry brand record/assets — and halt for evidence review;
+S-DEC-2..9 answered). Scope held exactly. No pricing was published (S-DEC-2), no annual claims
+(S-DEC-5), no NDPA statements (S-DEC-7), no landing redesign (Phase 4), no QR-copy edits (Phase 4).
+
+### S-ARCH-1 — the `sentry` product value, end-to-end
+
+Both sentry→atrium aliases are GONE (src/utils/entitlements.ts, src/contexts/ProductContext.tsx):
+'sentry' now resolves to ITSELF and is stored verbatim on users.product and firms.product.
+Server-side: signup normalization accepts 'sentry' (convex/myFunctions.ts startSignupLogic —
+with the existing-product reuse and the PRODUCT_MISMATCH guard knowing the name), and createFirm's
+validator accepts the literal. Legacy rows that already store 'sentry' keep every surface they had
+under the alias: isPropertyCapableProduct/isPropertyFirm include 'sentry' explicitly — removing the
+alias must never strip a live estate admin's nav. isLegalCapableProduct stays false for sentry.
+ProductContext gains isSentry (hasPropertyFeatures = atrium ∪ unified ∪ sentry); LockScreen and
+PwaInstallPrompt name the product honestly ("Sentry"). AuthContext's signup signature accepts the
+value through to the backend.
+
+### Signup → organisation → facility journey (no Atrium workspace)
+
+- Hub chooser: a third product card — "Sentry · Security & Access" (gatehouse-dark glow; Vega and
+  Atrium cards byte-unchanged; Komplete stays intentionally absent per the 2026-11-25 rule).
+- Auth surfaces: a fourth auth theme ('sentry' — the Gatehouse register: slate-950 chrome, white
+  card, slate-900 accents, SentryMark) whose header says "Create your Sentry ORGANISATION"
+  (orgNoun; vega/atrium still render "workspace" exactly as before). The verification email carries
+  the Gatehouse identity (PRODUCT_BRANDING.sentry).
+- SentryOnboarding (NEW src/components/sentry/SentryOnboarding.tsx): App routes firm-less
+  sentry-product users HERE instead of the 6-step workspace wizard. Two steps only:
+  organisation (createFirm product 'sentry', Core + trial=true, via the SHARED data layer with its
+  30s-timeout affordances) → facility (the REAL createSentryEstate mutation the in-workspace panel
+  uses). Shares the wizard-in-progress sessionStorage flag so the refreshUser race keeps the
+  journey mounted exactly like the generic wizard. Completes to /sentry/admin — never '/'.
+
+### Entitlement: the proven trial machinery, zero gate changes (S-DEC-4)
+
+createFirm with product 'sentry' inserts the firm with vmsEnabled: true + subscriptionAddons.vms =
+the EXACT 30-day trial blob startVmsAddonTrial writes ('trial', trialStartsAt/trialEndsAt, plus
+source: 'standalone-signup'). assertVmsEntitlementCore is UNTOUCHED: sentry is not legal-only, the
+capability flag passes, the add-on gate passes on the active trial, and expiry flows through the
+existing VMS_TRIAL_EXPIRED path. No product-scope bypass arm was added. The one bypass DOOR is
+shut: fixProductMode's valid-target list no longer contains 'sentry' (it was accepted there before)
+— the Settings product switcher must never be able to mint the standalone entitlement; only the
+signup path can. Stored caps and WhatsApp depth follow the property table for sentry (estates are
+'properties' rows — createSentryEstate writes them). No schema change.
+
+### Standalone admin extraction (/sentry/admin)
+
+SentryAdminSurface (NEW src/components/sentry/SentryAdminSurface.tsx): the Sentry estate admin OUTSIDE
+the Atrium workspace shell — Gatehouse-dark header with SentryMark + the organisation name
+(getFirmBasicInfo, session-scoped), a "Gatehouse portal" link to /sentry, sign-out — composing the
+four REUSED workspace panels (SentryCsoPanel, GatehouseAccountsPanel, StaffPassesPanel,
+SentryReportsPanel — imported, never copied) in four sections, behind the SAME VmsAccessGate
+(now exported from SecurityAccessView for exactly this reuse; server enforcement unchanged).
+Route wiring in App.tsx: firm-session required, deliberately NOT in publicPaths — an anonymous
+visitor is redirected to the landing page and never sees the shell.
+
+### Brand record + assets (the Gatehouse identity)
+
+scripts/generate-sentry-brand-assets.py generates THE GATEHOUSE mark (lintel, two pillars, and the
+visitor between them — the company logo's flat-block formula, whites 100/80/60% premixed toward
+the gatehouse dark #0B1220) from one 48-unit geometry into public/brand/sentry/{favicon.svg,
+favicon-48.png, apple-touch-icon.png} + public/assets/landing/og-sentry.png (2400×1260, the same
+card register as og-atrium.png). SentryMark ships in ProductMarks.tsx mirroring the asset hex.
+The generator's sentry entry now carries the real favicon/OG fields and visitormanagement.html was
+regenerated through scripts/generate-product-pages.cjs — the shell carries the product favicon
+block + og-sentry.png; its COPY is byte-unchanged (the QR-claim defect stays the Phase 4 fix it
+was ruled to be). The useSiteChrome passthrough is retired: /visitormanagement now swaps to the
+Sentry identity at runtime like /vega and /atrium, and PRODUCT_BRANDS.sentry feeds the in-app
+document identity for standalone organisations.
+
+### Component tests FIRST (founder guardrail)
+
+tests/preview/sentryStandaloneRender.test.tsx renders BOTH new surfaces (contexts + convex/react
+mocked, the four panels stubbed): the admin chrome (org name, sections, portal link, no workspace
+chrome; the real VmsAccessGate served entitled) and the onboarding step 1 (Sentry branding, honest
+30-day/no-card copy, never the workspace-wizard copy). tests/unit/sentryProductisation.test.ts pins
+the contract: vocabulary end-to-end, the trial-blob insert shapes, fixProductMode's shut door, the
+UNTOUCHED VMS gates, route guards (/sentry/admin absent from publicPaths), panel reuse + gate
+export, brand-record asset paths, asset existence, and mark/SVG hex parity. Updated pins:
+signupProduct (sentry maps to itself; display metadata ×4), entitlements (sentry→sentry,
+property-capable, retainer matrix label), vegaSignupFlow (the AuthHeader noun parameterisation —
+vega/atrium still render "workspace").
+
+Gates: root tsc 0 · convex tsc 0 · eslint 0 on all touched files · vitest 359 files / 6,896 passed /
+1 skipped (6,870 baseline + 26 new, zero regressions) · test:agent-system 109/109 ·
+check:agent-system 75/75 · eval:skills green · design-token gate green (roundedXl 74/74, textPx
+72/72, gray zero-tolerance) · all five writer allowlists green · npm run build success. Evidence
+report with exact commands/outputs/hashes: docs/audits/2026-12-20-sentry-phase1-evidence.md.
+
+**STOP recorded (S-DEC-1): Phase 1 evidence awaits founder review before Phase 2 (functional
+completion) starts.**

@@ -1,5 +1,5 @@
 import React from 'react';
-import { VegaMark, AtriumMark } from '../marketing/brand/ProductMarks';
+import { VegaMark, AtriumMark, SentryMark } from '../marketing/brand/ProductMarks';
 import { normalizeSignupProduct } from '../../utils/signupProduct';
 
 /**
@@ -26,7 +26,7 @@ import { normalizeSignupProduct } from '../../utils/signupProduct';
  * component never guesses.
  */
 
-export type AuthThemeId = 'hub' | 'vega' | 'atrium';
+export type AuthThemeId = 'hub' | 'vega' | 'atrium' | 'sentry';
 
 export interface AuthChrome {
     /** Backdrop classes replacing Modal's default overlay. */
@@ -55,6 +55,10 @@ export interface AuthThemeDef {
     /** Focus-ring swaps for the shared auth inputs (inputLarge's emerald
      *  ring only belongs to the hub register). '' = keep inputLarge as-is. */
     inputFocus: string;
+    /** The noun the themed header's "Create your <Product> ___" line uses.
+     *  Sentry organisations are ORGANISATIONS (estates/security teams), not
+     *  workspaces; vega/atrium keep 'workspace'. */
+    orgNoun?: string;
 }
 
 /** The hub / native / portal theme — the modal that has always shipped.
@@ -103,10 +107,34 @@ const ATRIUM_THEME: AuthThemeDef = {
     inputFocus: 'focus:ring-atrium-emerald/60 focus:border-atrium-emerald',
 };
 
+/** SENTRY STANDALONE PHASE 1: the Gatehouse register. The card stays on
+ *  white paper (the gatehouse surfaces pair a dark chrome with paper
+ *  cards); the accent bar, submit button and focus ring carry the
+ *  gatehouse dark #0B1220 — the same ground the /sentry portal chrome and
+ *  the /visitormanagement shell pre-paint use, so the modal reads as the
+ *  product it signs up. The header says ORGANISATION, not workspace. */
+const SENTRY_THEME: AuthThemeDef = {
+    id: 'sentry',
+    name: 'Sentry',
+    tagline: 'Visitor management and access control, built by PracticePro.',
+    chrome: {
+        overlayClass: 'bg-slate-950/70 sm:backdrop-blur-md',
+        cardClass: 'bg-white border-slate-900/15',
+        accentBarClass: 'bg-slate-900',
+    },
+    Mark: SentryMark,
+    primaryBtn:
+        'bg-slate-900 text-white hover:bg-slate-800 shadow-sm',
+    linkBtn: 'text-slate-700 hover:text-slate-900',
+    inputFocus: 'focus:ring-slate-900/40 focus:border-slate-900',
+    orgNoun: 'organisation',
+};
+
 export const AUTH_THEMES: Record<AuthThemeId, AuthThemeDef> = {
     hub: HUB_THEME,
     vega: VEGA_THEME,
     atrium: ATRIUM_THEME,
+    sentry: SENTRY_THEME,
 };
 
 /**
@@ -118,12 +146,13 @@ export const AUTH_THEMES: Record<AuthThemeId, AuthThemeDef> = {
  */
 export function resolveAuthThemeId(modalContext: any): AuthThemeId {
     const explicit = modalContext?.productTheme;
-    if (explicit === 'vega' || explicit === 'atrium' || explicit === 'hub') {
+    if (explicit === 'vega' || explicit === 'atrium' || explicit === 'hub' || explicit === 'sentry') {
         return explicit;
     }
     const product = normalizeSignupProduct(modalContext?.selectedProduct);
     if (product === 'legal') return 'vega';
     if (product === 'property') return 'atrium';
+    if (product === 'sentry') return 'sentry';
     return 'hub';
 }
 
@@ -147,7 +176,7 @@ export const AuthHeader: React.FC<{
         <div className="flex flex-col items-center text-center -mt-1 mb-4">
             <ModeMark className="h-11 w-11 mb-2.5" title={`${theme.name} — a PracticePro product`} />
             <h3 className="text-xl font-bold tracking-tight text-slate-900">
-                {mode === 'login' ? `Log in to ${theme.name}` : `Create your ${theme.name} workspace`}
+                {mode === 'login' ? `Log in to ${theme.name}` : `Create your ${theme.name} ${theme.orgNoun ?? 'workspace'}`}
             </h3>
             <p className="text-sm text-slate-500 mt-1.5 max-w-[38ch]">{theme.tagline}</p>
         </div>
