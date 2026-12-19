@@ -81,43 +81,39 @@ jobs:
         run: |
           set -euo pipefail
           echo "No firm id supplied — listing firms on production (read-only)."
-          npx convex data firms --limit 100 --order asc > "$RUNNER_TEMP/firms.jsonl"
-          echo "raw bytes: $(wc -c < "$RUNNER_TEMP/firms.jsonl")"
+          # `convex data` prints an ASCII table; an inline readonly query
+          # returns plain JSON, which is what we want to parse.
+          npx convex run --inline-query 'await ctx.db.query("firms").take(50)' > "$RUNNER_TEMP/firms.json"
+          echo "raw bytes: $(wc -c < "$RUNNER_TEMP/firms.json")"
           echo "--- raw head ---"
-          head -c 600 "$RUNNER_TEMP/firms.jsonl" || true
+          head -c 400 "$RUNNER_TEMP/firms.json" || true
           echo ""
           echo "--- parsed ---"
           python3 - <<'PY'
           import json, os
-          path = os.path.join(os.environ["RUNNER_TEMP"], "firms.jsonl")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "firms.json")
           raw = open(path).read().strip()
           rows = []
           if raw:
-              # Case 1: one JSON document per line (JSONL).
+              # The result is one JSON document (array of docs).
               try:
-                  rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
+                  data = json.loads(raw)
+                  rows = data if isinstance(data, list) else [data]
               except json.JSONDecodeError:
-                  rows = []
-              # Case 2: one whole JSON document (array or pretty-printed).
-              if not rows:
-                  try:
-                      data = json.loads(raw)
-                      rows = data if isinstance(data, list) else [data]
-                  except json.JSONDecodeError:
-                      # Case 3: concatenated / pretty-printed JSON objects.
-                      dec = json.JSONDecoder()
-                      idx = 0
-                      while idx < len(raw):
-                          while idx < len(raw) and raw[idx] in " \t\r\n":
-                              idx += 1
-                          if idx >= len(raw):
-                              break
-                          try:
-                              obj, end = dec.raw_decode(raw, idx)
-                              rows.append(obj)
-                              idx = end
-                          except json.JSONDecodeError:
-                              break
+                  # Fallback: concatenated / pretty-printed JSON objects.
+                  dec = json.JSONDecoder()
+                  idx = 0
+                  while idx < len(raw):
+                      while idx < len(raw) and raw[idx] in " \t\r\n":
+                          idx += 1
+                      if idx >= len(raw):
+                          break
+                      try:
+                          obj, end = dec.raw_decode(raw, idx)
+                          rows.append(obj)
+                          idx = end
+                      except json.JSONDecodeError:
+                          break
           print(f"Firms on production: {len(rows)}")
           for r in rows:
               if isinstance(r, dict):
