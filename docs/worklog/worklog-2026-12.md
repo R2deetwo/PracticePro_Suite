@@ -600,3 +600,14 @@ No production behaviour changed. Commit: Phase 0 of the skills-upgrade series.
   `56fbe61a` + the tail of the PREVIOUS commit pasted on). The worklog's earlier
   short-sha pitfall has a second face: never CONSTRUCT a sha — always take
   `git rev-parse HEAD` verbatim. Re-dispatched with the real `56fbe61a3028…`.
+
+### Promotion of the icon commit — LIVE
+
+- Promote run **50536617711** (Deploy to Production, pinned `sha=56fbe61a3028…`): **success** —
+  quality gate green on the pinned commit, Vercel prod + Convex prod deployed. Direct probe:
+  `practice-pro-vega.vercel.app/version.json` → **sha 56fbe61a, healthy** (stable since
+  20:39:41Z). Convex surface unchanged by this commit (no convex/ files touched); the
+  Sentry Access functions verified live in the promote-#1 probes remain the deployed state.
+- Post-round note: origin/main moved mid-round (owner's parallel skills Phase 0 commit
+  e1d2e462); the worklog entry was rebased on top (fa07221b) — no conflicts beyond this file,
+  both entries kept in chronological order.
