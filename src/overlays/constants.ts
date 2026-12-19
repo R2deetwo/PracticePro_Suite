@@ -149,6 +149,14 @@ const MODAL = {
   drawer: 4501,
   /** Receipts / unit-ledger (second modal stack). */
   modalStack: 4600,
+  /** Drawer opened FROM A DRAWER (interaction-audit nested-drawer rung,
+   *  2026-12-19): unit-scoped message composer over the unit-detail drawer
+   *  (4501) and the Quick Payment Drawer when hosted inside that same
+   *  drawer — the old same-runt stacking survived only on DOM order.
+   *  Strictly above drawer/modalStack, strictly below modalPeak. */
+  nestedDrawerVeil: 4700,
+  /** Drawer opened from a drawer — panel. */
+  nestedDrawer: 4701,
   /** Document preview — top of the modal ladder. */
   modalPeak: 5000,
   /** Hover tooltip (the ONE shared viewport-safe Tooltip) — must sit
@@ -264,6 +272,8 @@ export const Z_CLASS = {
   drawerVeil: 'z-[4500]',
   drawer: 'z-[4501]',
   modalStack: 'z-[4600]',
+  nestedDrawerVeil: 'z-[4700]',
+  nestedDrawer: 'z-[4701]',
   modalPeak: 'z-[5000]',
   tooltip: 'z-[5100]',
   // SYSTEM

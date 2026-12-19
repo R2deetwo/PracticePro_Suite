@@ -43,6 +43,15 @@ describe('UX-18: Z_TIERS / Z_CLASS z-index governance', () => {
     expect(Z_TIERS.modalStack).toBeLessThan(Z_TIERS.modalPeak);
   });
 
+  it('keeps the drawer rungs strictly ascending (drawer < drawer-from-drawer < peak)', () => {
+    // Interaction-audit D13/Chunk 3: a drawer opened from a drawer must sit
+    // strictly above its parent rung — same-rung stacking by DOM order is
+    // what left the message composer behind the unit detail drawer.
+    expect(Z_TIERS.modal).toBeLessThan(Z_TIERS.drawerVeil);
+    expect(Z_TIERS.drawer).toBeLessThan(Z_TIERS.nestedDrawerVeil);
+    expect(Z_TIERS.nestedDrawer).toBeLessThan(Z_TIERS.modalPeak);
+  });
+
   it('keeps system chrome above the modal ladder', () => {
     expect(Z_TIERS.checklist).toBeGreaterThan(Z_TIERS.modalPeak);
     expect(Z_TIERS.toastSub).toBeLessThan(Z_TIERS.toast);

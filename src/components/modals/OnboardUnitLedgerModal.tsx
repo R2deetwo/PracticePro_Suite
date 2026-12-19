@@ -19,7 +19,7 @@
  *   6. Saves to rentalDetails.scPeriods / mvPeriods on apply.
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Property, ServiceChargePeriod } from '../../types';
 import { formatNairaCompact, formatDateShort } from '../../utils/formatting';
@@ -27,6 +27,7 @@ import { XIcon, CheckCircleIcon, PlusIcon, DownloadIcon } from '../../constants'
 import { resolveServiceChargeAmount } from '../../utils/serviceCharge';
 import { buildTimeline, resolveCadence, deriveAdvanceRequirementRows, type TimelinePeriod } from '../../utils/leaseTimeline';
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
 // ─── Period computation: SHARED ENGINE (see src/utils/leaseTimeline.ts) ────
 
@@ -212,6 +213,13 @@ export const OnboardUnitLedgerModal: React.FC<OnboardUnitLedgerModalProps> = ({
     // Uncollected advance-requirement months (isAdvance + still outstanding).
     const advanceDueCount = periods.filter(p => p.isAdvance && p.status === 'outstanding').length;
 
+    // Shared overlay-behaviour contract (interaction audit D3/D9/D10):
+    // focus trap + body scroll lock + Escape. Previously this modal had no
+    // Escape of its own, so the PropertyForm modal underneath closed the
+    // whole chain — including the unit being onboarded — on one Escape.
+    const panelRef = useRef<HTMLDivElement>(null);
+    useOverlayBehavior({ isOpen: true, onClose, panelRef });
+
     return createPortal(
         <div className={`fixed inset-0 ${skinClass} ${Z_CLASS.modalStack} flex items-center justify-center p-4`} role="dialog" aria-modal="true">
             {/* Backdrop */}
@@ -222,6 +230,7 @@ export const OnboardUnitLedgerModal: React.FC<OnboardUnitLedgerModalProps> = ({
             />
             {/* Modal */}
             <div
+                ref={panelRef}
                 className="relative w-full max-w-lg max-h-[85vh] flex flex-col rounded-2xl overflow-hidden shadow-2xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-700/60 pointer-events-auto"
                 onClick={(e) => e.stopPropagation()}
             >

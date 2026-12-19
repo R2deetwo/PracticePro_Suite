@@ -18,6 +18,8 @@
  * Portal (Atrium) without any product-specific logic baked in.
  */
 import React, { useEffect, useRef, useState, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 
 export interface ServiceTypeOption {
     key: string;
@@ -179,14 +181,14 @@ export const ServiceTypePicker: React.FC<ServiceTypePickerProps> = ({
                 <>
                     {/* Mobile bottom-sheet backdrop — only visible on small screens */}
                     <div
-                        className="sm:hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm animate-[fadeIn_0.15s_ease-out]"
+                        className={`sm:hidden fixed inset-0 ${Z_CLASS.bottomNavVeil} bg-slate-900/50 backdrop-blur-sm animate-[fadeIn_0.15s_ease-out]`}
                         onClick={() => setIsOpen(false)}
                     />
 
                     {/* Desktop dropdown (sm+) — anchored below button */}
                     <div
                         ref={dropdownRef}
-                        className="hidden sm:block absolute z-30 mt-1 w-full bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 shadow-premium overflow-hidden"
+                        className={`hidden sm:block absolute ${Z_CLASS.panelDropdown} mt-1 w-full bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 shadow-premium overflow-hidden`}
                     >
                         <div className="max-h-72 overflow-y-auto custom-scrollbar py-1">
                             {options.length === 0 ? (
@@ -237,7 +239,7 @@ export const ServiceTypePicker: React.FC<ServiceTypePickerProps> = ({
                     {/* Mobile bottom-sheet (sm:hidden) — slides up from bottom */}
                     <div
                         ref={sheetRef}
-                        className="sm:hidden fixed inset-x-0 bottom-0 z-50 bg-white dark:bg-zinc-900 rounded-t-3xl shadow-premium max-h-[75vh] flex flex-col animate-[slideUp_0.25s_ease-out] pb-safe"
+                        className={`sm:hidden fixed inset-x-0 bottom-0 ${Z_CLASS.bottomNavSheet} bg-white dark:bg-zinc-900 rounded-t-3xl shadow-premium max-h-[75vh] flex flex-col animate-[slideUp_0.25s_ease-out] pb-safe`}
                         role="dialog"
                         aria-modal="true"
                         aria-label={label}

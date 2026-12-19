@@ -12,6 +12,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Z_CLASS } from '../../../overlays/constants';
+import { useOverlayBehavior } from '../../../overlays/primitives/useOverlayBehavior';
 import { Button, Card } from '../../ui';
 import UnitHealthBadge from './UnitHealthBadge';
 import UnitDetailBand from './UnitDetailBand';
@@ -93,6 +94,14 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
     entries, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, expandedId, onOpen, onClose,
 }) => {
     const drawerEntry = entries.find(e => String(e.unit.id) === String(expandedId));
+    // OVERLAY-AUDIT D9/D10 (2026-12-19): the unit drawer previously had no
+    // focus trap, no body scroll lock and no Escape of its own — Tab escaped
+    // into the dimmed page, the page scrolled behind the drawer on touch,
+    // and Escape bubbled to whatever else was listening. The drawer panel is
+    // now under the shared overlay-behaviour contract (trap + lock + stacked
+    // Escape: a nested compose drawer closing never closes this drawer).
+    const drawerPanelRef = React.useRef<HTMLDivElement>(null);
+    useOverlayBehavior({ isOpen: !!drawerEntry, onClose, panelRef: drawerPanelRef });
     // CHUNK P (owner spec 2026-12-08): Edit inside the UNIT DETAIL drawer must
     // open ON TOP — the PropertyForm modal (z 3000) used to render BEHIND this
     // drawer (z 4501) and looked like nothing happened. Dismissing the drawer
@@ -104,6 +113,13 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
             if (drawerEntry) onClose();
             setTimeout(() => actions.onEditUnit(unit), 140);
         },
+        // CHUNK 3 (interaction audit 2026-12-19): messaging opened from this
+        // drawer is unit-scoped — the composer renders as a nested DRAWER on
+        // the nestedDrawer rung (4701 > 4501), above this panel, so no
+        // close-then-reopen timer is needed and the drawer context survives.
+        // The fromDrawer flag switches the composer's presentation at the
+        // PropertyDetailView mount.
+        onCompose: (unit, d) => actions.onCompose(unit, d, { fromDrawer: true }),
     };
     return (
         <>
@@ -167,7 +183,7 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
             {drawerEntry && createPortal(
                 <div className={`fixed inset-0 ${Z_CLASS.drawer}`} role="dialog" aria-modal="true" aria-label={`${drawerEntry.display.name} details`}>
                     <div className="absolute inset-0 bg-black/30 dark:bg-black/50" onClick={onClose} />
-                    <div className="absolute right-0 top-0 bottom-0 w-full sm:max-w-xl bg-slate-50 dark:bg-zinc-900 shadow-2xl overflow-y-auto animate-fade-in">
+                    <div ref={drawerPanelRef} className="absolute right-0 top-0 bottom-0 w-full sm:max-w-xl bg-slate-50 dark:bg-zinc-900 shadow-2xl overflow-y-auto animate-fade-in">
                         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3 bg-white/95 dark:bg-zinc-800/95 backdrop-blur border-b border-slate-200 dark:border-zinc-700">
                             <div className="min-w-0">
                                 <p className="text-3xs font-bold text-primary-500 uppercase tracking-widest">Unit Detail</p>
@@ -184,6 +200,7 @@ const UnitsCardsView: React.FC<UnitsCardsViewProps> = ({
                                 tenancyStatus={tenancyStatus}
                                 contacts={contacts}
                                 firmId={firmId}
+                                nestedInDrawer={true}
                             />
                         </div>
                     </div>

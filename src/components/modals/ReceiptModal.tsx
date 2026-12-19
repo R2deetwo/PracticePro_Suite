@@ -15,7 +15,7 @@
  * authorised supersede (not a re-click).
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -28,6 +28,7 @@ import { formatFirmLegalName, formatSignerBlock } from '../../utils/professional
 import { ServiceChargePeriod } from '../../types';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 interface ReceiptModalProps {
     period: ServiceChargePeriod;
     chargeType: 'SC' | 'MV';
@@ -62,6 +63,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     const [isIssuing, setIsIssuing] = useState(false);
     // Before issuance the number simply does not exist yet — no client minting.
     const displayNumber = existingNumber || issuedNumber;
+
+    // Shared overlay-behaviour contract (interaction audit D3/D9/D10):
+    // focus trap + body scroll lock + Escape. The receipt previously had no
+    // Escape of its own, so the Quick Payment Drawer's listener closed the
+    // ENTIRE chain behind it; with the escape stack, Escape closes only the
+    // receipt while it is the topmost overlay.
+    const panelRef = useRef<HTMLDivElement>(null);
+    useOverlayBehavior({ isOpen: true, onClose, panelRef });
 
     const chargeTypeLabel = chargeType === 'SC' ? 'Service Charge' : 'Minimum Vend';
     const amountPaid = period.amount;
@@ -260,7 +269,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     };
 
     return (
-        <div className={`fixed inset-0 ${Z_CLASS.modalStack} flex items-center justify-center p-4`} role="dialog" aria-modal="true">
+        /* modalPeak (5000) — interaction audit: receipts open FROM overlays
+           (Quick Payment Drawer 4501; nestedDrawer 4701 inside the unit
+           drawer). modalStack (4600) sat BELOW that nested rung and the
+           receipt could render behind its own opener. */
+        <div className={`fixed inset-0 ${Z_CLASS.modalPeak} flex items-center justify-center p-4`} role="dialog" aria-modal="true">
             {/* Backdrop */}
             <div
                 className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm pointer-events-auto"
@@ -269,6 +282,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             />
             {/* Modal */}
             <div
+                ref={panelRef}
                 className="relative w-full max-w-md max-h-[90vh] flex flex-col rounded-2xl overflow-hidden shadow-2xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-700/60 pointer-events-auto"
                 onClick={(e) => e.stopPropagation()}
             >

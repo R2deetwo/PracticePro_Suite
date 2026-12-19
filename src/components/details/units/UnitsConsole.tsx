@@ -71,7 +71,9 @@ interface UnitsConsoleProps {
     deepLinkFilter?: string | null;
     /* Re-homed handlers — closures over property context, unchanged logic. */
     onCollectRent: (unit: Property, d: UnitDisplay) => void;
-    onCompose: (unit: Property, d: UnitDisplay) => void;
+    /** Chunk 3 (interaction audit): optional third arg set by the cards-view
+     *  drawer wrapper — see UnitsActions.onCompose. */
+    onCompose: (unit: Property, d: UnitDisplay, opts?: { fromDrawer?: boolean }) => void;
     onEditUnit: (unit: Property) => void;
     onDraftAction: (actionTitle: string, type: string, unit?: Property) => void;
     onQuitNoticeDrafted: (unit: any) => void;

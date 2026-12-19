@@ -130,7 +130,7 @@ const FullScreenSearch: React.FC = () => {
             // pt-safe-overlay utility applies
             // max(env(safe-area-inset-top), native bridge, 16px) so the
             // header always clears it; the solid bg still covers the bar.
-            className={`fixed inset-0 ${Z_CLASS.panelOverlay} bg-white dark:bg-zinc-900 flex flex-col sm:hidden animate-fade-in-up pt-safe-overlay`}
+            className={`fixed inset-0 ${Z_CLASS.sidePanel} bg-white dark:bg-zinc-900 flex flex-col sm:hidden animate-fade-in-up pt-safe-overlay`}
             role="dialog"
             aria-modal="true"
             aria-label="Search"

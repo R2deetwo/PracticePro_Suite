@@ -24,6 +24,7 @@ export { buildMessage } from '../../utils/messageTemplates';
 import { PenLine, Calendar, AlertTriangle, Receipt, Zap, Lock, Wallet, ClipboardList, Users, Gift, Wrench, Megaphone, FileText, ChevronDown, ChevronUp, X, Clock, Radio, Building2, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { pushEscapeHandler } from '../../overlays/primitives/escapeStack';
 // ── VOX (owner brief 2026-12-16 §2): the New Message composer dictates with
 // Aloa Vox — the streaming two-stage engine (live words while speaking, then
 // the Wispr-Flow refinement pass) with the standard Reformat / Raw controls
@@ -98,6 +99,23 @@ export interface ComposeModalPrefill {
   // can key the conversation on the CLIENT's identity (the admin's own id
   // would leave the client unable to see the thread).
   portalUserId?: string;
+  // ── UNIT-SCOPED LOCK (Chunk 3, interaction audit 2026-12-19): callers that
+  // open the composer FROM a unit (Unit Detail → Message) resolve that unit's
+  // resident through the authoritative tenancy ledger (tenancyStatus.active)
+  // and hand it in locked. The composer then shows exactly this recipient —
+  // no search, no Add more, no multi-select — and every send still flows
+  // through the same channel spine. Broadcast remains the Notice Board's job.
+  lockedRecipient?: {
+    name: string;
+    phone?: string;
+    email?: string;
+    portalUserId?: string;
+    contactId?: string;
+    unitId: string;
+    unitName: string;
+    propertyId?: string;
+    rentAmount?: number;
+  };
 }
 
 // ── Selectable Recipient type ────────────────────────────────────────────
@@ -143,7 +161,7 @@ interface SelectableRecipient {
   isExistingTenant?: boolean;
 }
 
-export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToast: (m: string) => void; prefill?: ComposeModalPrefill }> = ({ firmId, onClose, onToast, prefill }) => {
+export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToast: (m: string) => void; prefill?: ComposeModalPrefill; presentation?: 'center' | 'drawer' }> = ({ firmId, onClose, onToast, prefill, presentation = 'center' }) => {
   const actions = useDataActions();
   const { coreState } = useCoreState();
   const { matterState } = useMatterState();
@@ -186,6 +204,10 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
     waSettings?.gatewayBlockedClass === 'payment_issue';
 
   // ── State ────────────────────────────────────────────────────────────
+  // ── UNIT-SCOPED LOCK (Chunk 3): the locked recipient id is a pure
+  // derivation from the prefill so the selection state can initialise with it.
+  const lockedRecipient = prefill?.lockedRecipient;
+  const lockedId = lockedRecipient ? `unit-locked-${String(lockedRecipient.unitId)}` : null;
   const [msgType, setMsgType] = useState<AutomationMessageType>(() => prefill?.messageType || 'custom');
   const [channel, setChannel] = useState<AutomationChannel>(() => {
     // Default to 'in-app' when the prefill recipient is a team member
@@ -198,6 +220,8 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
     return (preferred === 'whatsapp' && !waAllowed) ? 'email' : preferred;
   });
   const [selectedRecipientIds, setSelectedRecipientIds] = useState<string[]>(() => {
+    // Locked unit-scope recipients always win (Chunk 3).
+    if (lockedId) return [lockedId];
     // Preselect by unitId (tenant) OR contactId (client) from the prefill
     if (prefill?.unitId) return [prefill.unitId];
     if (prefill?.contactId) return [prefill.contactId];
@@ -232,6 +256,8 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
   const [showRecipientDropdown, setShowRecipientDropdown] = useState(false);
   const [recipientSearch, setRecipientSearch] = useState('');
   const [recipientTab, setRecipientTab] = useState<RecipientType>(() => {
+    // Locked unit scope is always the Residents tab (Chunk 3).
+    if (lockedRecipient) return 'tenant';
     // If the prefill specifies a recipientType (e.g. 'client' from a
     // contact-initiated message), use it directly.
     if (prefill?.recipientType) return prefill.recipientType;
@@ -327,10 +353,43 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
     [coreState.users]
   );
 
-  // Combine all recipient types
+  // UNIT-SCOPED LOCK (Chunk 3): the recipient handed in from the unit detail
+  // band, resolved against the real UnitOption list so portal-thread keys,
+  // per-recipient financial fallbacks and channel availability behave EXACTLY
+  // like a picked recipient. Falls back to the tenancy-sourced snapshot
+  // itself when the unit list has no matching entry (e.g. tenancy data is
+  // newer than the denormalised unit record).
+  const lockedRecipients = useMemo<SelectableRecipient[]>(() => {
+    const lr = prefill?.lockedRecipient;
+    if (!lr) return [];
+    const match = tenantRecipients.find(u =>
+      u.id === String(lr.unitId) ||
+      (!!lr.unitId && u.id.endsWith(`_${lr.unitId}`)) ||
+      (!!lr.phone && u.tenantPhone === lr.phone) ||
+      (!!lr.name && u.tenantName === lr.name));
+    const base: SelectableRecipient = {
+      id: String(lr.unitId),
+      label: lr.unitName || lr.name,
+      recipientType: 'tenant',
+      tenantName: lr.name,
+      tenantPhone: lr.phone,
+      tenantEmail: lr.email,
+      portalUserId: lr.portalUserId,
+      rentAmount: lr.rentAmount,
+      propertyAddress: prefill?.propertyAddress || '',
+      propertyId: lr.propertyId,
+      isExistingTenant: true, // tenancy sourced — move-in fees excluded
+    };
+    return [match ? { ...base, ...match, isExistingTenant: true } : base];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill?.lockedRecipient, prefill?.propertyAddress, tenantRecipients]);
+  const isUnitLocked = lockedRecipients.length > 0;
+
+  // Combine all recipient types — under the unit lock, the ONLY selectable
+  // recipient is the unit's own resident (no search pool, no multi-select).
   const selectableRecipients = useMemo(() =>
-    [...tenantRecipients, ...clientRecipients, ...teamRecipients],
-    [tenantRecipients, clientRecipients, teamRecipients]
+    isUnitLocked ? lockedRecipients : [...tenantRecipients, ...clientRecipients, ...teamRecipients],
+    [isUnitLocked, lockedRecipients, tenantRecipients, clientRecipients, teamRecipients]
   );
 
   // Renamed from `tenantedRecipients` — that name was wrong because the array
@@ -1012,14 +1071,15 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
     </span>
   );
 
-  // ── Esc key handler ─────────────────────────────────────────────────
+  // ── Esc key handler — VIA THE SHARED ESCAPE STACK (interaction audit D3).
+  // The composer sits ABOVE overlays that own their own Escape (unit detail
+  // drawer, Quick Payment Drawer); the stack ensures Escape closes only the
+  // topmost surface — the composer — and never its parent. While a send is
+  // in flight, Escape is inert (in-progress work is protected; the explicit
+  // Cancel/Done buttons still work).
   useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [onClose]);
+    return pushEscapeHandler(() => { if (!loading) onClose(); });
+  }, [loading, onClose]);
 
   // ── Render ───────────────────────────────────────────────────────────
   // Render through a React portal to document.body.
@@ -1031,14 +1091,35 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
   // bug). Escaping to document.body guarantees viewport-true positioning
   // regardless of where the modal is mounted in the tree. Same pattern
   // as ComposeMessageModal.
+  //
+  // ── Chunk 3 (interaction audit 2026-12-19) — TWO presentations, one
+  // component:
+  //   'center' (default) — the standard centre modal (Messages → New
+  //   Message, console-band unit messaging).
+  //   'drawer' — a nested right drawer on the nestedDrawer rung (4701),
+  //   strictly ABOVE the unit detail drawer (4501) it was opened from.
+  //   The screenshot defect — composer BEHIND the unit drawer (3000 vs
+  //   4501) — is structurally impossible in this mode, the parent drawer
+  //   stays visible for context, and it restores exactly on close.
+  const isDrawer = presentation === 'drawer';
+  const wrapperClass = isDrawer
+    ? `fixed inset-0 ${Z_CLASS.nestedDrawerVeil} bg-black/50 backdrop-blur-sm`
+    : `fixed inset-0 ${Z_CLASS.modal} flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4`;
+  const cardClass = isDrawer
+    ? `absolute right-0 top-0 bottom-0 w-full sm:max-w-md bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-700 shadow-2xl flex flex-col text-slate-900 dark:text-white animate-in slide-in-from-right duration-300`
+    : `bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-t-2xl sm:rounded-2xl w-full max-w-xl shadow-2xl flex flex-col max-h-[92dvh] text-slate-900 dark:text-white`;
   return createPortal(
-    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4`} onClick={onClose}>
-      <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-t-2xl sm:rounded-2xl w-full max-w-xl shadow-2xl flex flex-col max-h-[92dvh] text-slate-900 dark:text-white" onClick={(e) => e.stopPropagation()}>
+    <div className={wrapperClass} onClick={loading ? undefined : onClose}>
+      <div className={cardClass} role="dialog" aria-modal="true" aria-label="New Message" onClick={(e) => e.stopPropagation()}>
         {/* ── Header ─────────────────────────────────────────────────── */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-zinc-700 flex-shrink-0">
           <div>
             <h3 className="font-bold text-slate-900 dark:text-white text-base sm:text-lg">New Message</h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">Send via WhatsApp, email, or in-app — every send is recorded in Messages → Sent. To reach everyone at once, post a Notice instead.</p>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              {isUnitLocked
+                ? `To ${lockedRecipient?.name || 'the resident'} of ${lockedRecipient?.unitName || prefill?.unitName} — every send is recorded in Messages → Sent.`
+                : 'Send via WhatsApp, email, or in-app — every send is recorded in Messages → Sent. To reach everyone at once, post a Notice instead.'}
+            </p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-900 dark:hover:text-white text-xl leading-none p-1" aria-label="Close">×</button>
         </div>
@@ -1068,6 +1149,35 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
         {step === 'compose' ? (
           <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 custom-scrollbar">
             {/* ── Recipients (multi-select chip input) ────────────────── */}
+            {/* UNIT-SCOPED LOCK (Chunk 3): when the composer was opened from a
+                unit, the recipient IS that unit's resident — resolved from the
+                tenancy ledger, not the unit label. The search/dropdown/
+                Select All/Add more machinery is not rendered at all, so an
+                accidental expansion into a multi-unit broadcast is impossible;
+                broadcast remains the Notice Board's job. */}
+            {isUnitLocked ? (
+              <div>
+                <label className="block text-xs text-slate-500 dark:text-zinc-400 uppercase tracking-wider font-bold mb-1">
+                  To — this unit's resident
+                </label>
+                <div className="bg-primary-50/60 dark:bg-primary-900/10 border border-primary-200 dark:border-primary-700/40 rounded-lg px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{selectedRecipients[0]?.tenantName || lockedRecipient?.name || 'Resident'}</p>
+                      <p className="text-2xs text-slate-500 dark:text-zinc-400 truncate">
+                        Resident of {lockedRecipient?.unitName || prefill?.unitName}
+                        {selectedRecipients[0]?.tenantPhone ? ` · ${selectedRecipients[0].tenantPhone}` : ''}
+                        {selectedRecipients[0]?.tenantEmail ? ` · ${selectedRecipients[0].tenantEmail}` : ''}
+                      </p>
+                    </div>
+                    <span className="flex-shrink-0 text-2xs font-black uppercase tracking-wide text-primary-600 dark:text-primary-400 bg-white dark:bg-zinc-800 border border-primary-200 dark:border-primary-700/50 rounded-full px-2 py-0.5">Locked</span>
+                  </div>
+                  <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-1.5 leading-relaxed">
+                    Recipients are locked to this unit — resolved from its tenancy record. To reach several residents at once, post a Notice on the Property Notice Board.
+                  </p>
+                </div>
+              </div>
+            ) : (
             <div ref={dropdownRef} className="relative">
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs text-slate-500 dark:text-zinc-400 uppercase tracking-wider font-bold">
@@ -1312,6 +1422,7 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
                 </p>
               )}
             </div>
+            )}
 
             {/* ── Message Type + Channel (after the To field) ──────────────────────── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1564,17 +1675,9 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
               />
             </div>
 
-            {/* ── Action Buttons ──────────────────────────────────────── */}
-            <div className="flex gap-3 pt-2">
-              <button onClick={onClose} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Cancel</button>
-              <button 
-                onClick={() => setStep('preview')} 
-                disabled={selectedRecipients.length === 0} 
-                className="flex-1 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-500 transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
-              >
-                <EyeIcon /> Preview {isMultiRecipient ? `(${selectedRecipients.length})` : ''}
-              </button>
-            </div>
+            {/* ── Action buttons moved to the PINNED FOOTER below (interaction
+                audit §3.2/§4: primary actions stay reachable while content
+                scrolls) ─────────────────────────────────────────────── */}
 
             {/* ── Recently Sent Panel ─────────────────────────────── */}
             {/* Renamed + includes FAILED rows (user feedback 2026-09-08:
@@ -1686,17 +1789,6 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
             <p className="text-xs text-slate-500 dark:text-zinc-400 mb-4 flex items-center gap-1.5">
               <ZapIcon className="w-3 h-3" /> Review message carefully before sending. Logs are always recorded.
             </p>
-            <div className="flex gap-3">
-              <button onClick={() => setStep('compose')} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">← Edit</button>
-              <button
-                onClick={() => handleSend()}
-                disabled={loading || (channel === 'whatsapp' && waPlanBlocked)}
-                title={channel === 'whatsapp' && waPlanBlocked ? 'WhatsApp plan inactive.' : undefined}
-                className="flex-1 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-500 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SendIcon /> {loading ? 'Sending…' : `Confirm & Send${isMultiRecipient ? ` (${selectedRecipients.length})` : ''}`}
-              </button>
-            </div>
           </div>
         ) : step === 'result' ? (
           /* ── Result Step — what ACTUALLY happened, per recipient ───── */
@@ -1772,20 +1864,48 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
               </div>
             )}
 
-            <div className="flex gap-3">
-              {sendResults.some(r => r.status === 'failed') && (
-                <button
-                  onClick={handleRetryFailed}
-                  disabled={loading}
-                  className="flex-1 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-500 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> {loading ? 'Retrying…' : `Retry Failed (${sendResults.filter(r => r.status === 'failed').length})`}
-                </button>
-              )}
-              <button onClick={onClose} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Done</button>
-            </div>
+            {/* Result-step buttons moved to the pinned footer below */}
           </div>
         ) : null}
+
+        {/* ── Pinned footer — one anatomy for all steps (interaction audit
+            §3.2/§4): the primary action is always reachable, never scrolls
+            away, and the hierarchy is primary/secondary as everywhere else. ── */}
+        <div className="flex-shrink-0 border-t border-slate-200 dark:border-zinc-700 p-4 sm:px-5 bg-slate-50/70 dark:bg-zinc-900/80 flex gap-3">
+          {step === 'compose' && (<>
+            <button onClick={onClose} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Cancel</button>
+            <button
+              onClick={() => setStep('preview')}
+              disabled={selectedRecipients.length === 0}
+              className="flex-1 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-500 transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
+            >
+              <EyeIcon /> Preview {isMultiRecipient ? `(${selectedRecipients.length})` : ''}
+            </button>
+          </>)}
+          {step === 'preview' && (<>
+            <button onClick={() => setStep('compose')} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">← Edit</button>
+            <button
+              onClick={() => handleSend()}
+              disabled={loading || (channel === 'whatsapp' && waPlanBlocked)}
+              title={channel === 'whatsapp' && waPlanBlocked ? 'WhatsApp plan inactive.' : undefined}
+              className="flex-1 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-500 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <SendIcon /> {loading ? 'Sending…' : `Confirm & Send${isMultiRecipient ? ` (${selectedRecipients.length})` : ''}`}
+            </button>
+          </>)}
+          {step === 'result' && (<>
+            {sendResults.some(r => r.status === 'failed') && (
+              <button
+                onClick={handleRetryFailed}
+                disabled={loading}
+                className="flex-1 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-500 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> {loading ? 'Retrying…' : `Retry Failed (${sendResults.filter(r => r.status === 'failed').length})`}
+              </button>
+            )}
+            <button onClick={onClose} className="flex-1 py-2.5 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-colors">Done</button>
+          </>)}
+        </div>
       </div>
     </div>,
     document.body,

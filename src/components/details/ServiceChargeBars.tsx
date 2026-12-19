@@ -81,8 +81,10 @@ import { formatFirmLegalName, formatSignerBlock } from '../../utils/professional
 import { useCoreState } from '../../contexts/CoreContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
+import { Button, Textarea } from '../ui';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const FULL_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -310,13 +312,17 @@ const SourceField: React.FC<{ label: string; value: string }> = ({ label, value 
     </div>
 );
 
+// New QuickPaymentDrawer block — spliced into ServiceChargeBars.tsx (lines 308-688).
 interface QuickPaymentDrawerProps {
     period: TimelinePeriod | null;
     chargeType: 'SC' | 'MV';
     unitName: string;
     allPeriods: TimelinePeriod[];
     onClose: () => void;
-    onStatusChange: (status: 'paid' | 'late' | 'outstanding' | 'advance_paid') => void;
+    /** Record a payment status. `isCorrection` marks a change to an already
+     *  recorded payment — the tray requires a reason for those and the parent
+     *  writes an audit row (Chunk 4, interaction audit 2026-12-19). */
+    onStatusChange: (status: 'paid' | 'late' | 'outstanding' | 'advance_paid', opts?: { reason?: string; isCorrection?: boolean }) => void;
     onGenerateReceipt: () => void;
     onPeriodSelect: (period: TimelinePeriod) => void;
     /** Log an advance payment: N cycles from this period, ONE receipt. */
@@ -333,14 +339,43 @@ interface QuickPaymentDrawerProps {
     /** True while receipts.issueReceipt is in flight — controls lock (the
      *  backend remains the authoritative duplicate guard). */
     issuing?: boolean;
+    /** Stacking rung (interaction audit D13): 'drawer' (4501) when opened
+     *  from a modal or a page; 'nestedDrawer' (4700/4701) when hosted inside
+     *  the unit detail drawer — strictly above the host instead of sharing it. */
+    tier?: 'drawer' | 'nestedDrawer';
 }
+
+/** Explicit correction verbs per current state (Chunk 4): only REAL changes
+ *  are offered — no no-op "Paid On Time" button on an already-paid record. */
+const CORRECTION_TARGETS: Record<'paid' | 'late', Array<{ status: 'paid' | 'late' | 'outstanding'; verb: string; note: string }>> = {
+    paid: [
+        { status: 'late', verb: 'Mark Paid Late', note: 'The payment stands, but the record keeps the late flag — the historical timeline turns orange for this cycle.' },
+        { status: 'outstanding', verb: 'Un-record Payment', note: 'Removes the recorded payment from this cycle — the amount returns to outstanding. An issued receipt stays on record; it is not voided.' },
+    ],
+    late: [
+        { status: 'paid', verb: 'Mark Paid On Time', note: 'The payment stands and the late flag is cleared for this cycle.' },
+        { status: 'outstanding', verb: 'Un-record Payment', note: 'Removes the recorded payment from this cycle — the amount returns to outstanding. An issued receipt stays on record; it is not voided.' },
+    ],
+};
 
 const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
     period, chargeType, unitName, allPeriods, onClose, onStatusChange, onGenerateReceipt, onPeriodSelect,
-    onAdvancePayment, onPartialPayment, cadenceMonths, perPeriodAmount, allowPartial, latePenaltyRate, issuing = false,
+    onAdvancePayment, onPartialPayment, cadenceMonths, perPeriodAmount, allowPartial, latePenaltyRate, issuing = false, tier = 'drawer',
 }) => {
     const [advanceCycles, setAdvanceCycles] = useState(1);
     const [partialAmount, setPartialAmount] = useState('');
+    // ── Correction flow (Chunk 4) ──
+    // Change Status expands an INLINE confirm panel (no second overlay — the
+    // least disruptive nested interaction). Reason is REQUIRED when the
+    // correction materially alters a recorded payment (paid/late → anything
+    // else); recording a demand on an unmarked cycle stays a direct action.
+    const [correctionTarget, setCorrectionTarget] = useState<'paid' | 'late' | 'outstanding' | null>(null);
+    const [correctionReason, setCorrectionReason] = useState('');
+    const panelRef = useRef<HTMLDivElement>(null);
+    // Shared overlay-behaviour contract (audit D9/D10/D3): focus trap, body
+    // scroll lock, and Escape that respects the stack — a receipt preview or
+    // compose drawer above this tray closes by itself and never closes the tray.
+    useOverlayBehavior({ isOpen: true, onClose, panelRef });
     if (!period) return null;
     const meta = getStatusMeta(period);
 
@@ -356,10 +391,35 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
     const fineableCycles = allPeriods.filter(p => p.status === 'late' || p.status === 'overdue').length;
     const lateFineTotal = lateFinePerCycle * fineableCycles;
 
+    // ── State-valid actions (Chunk 4) ──
+    // SETTLED = a payment record exists (paid / late / advance_paid): the
+    // summary leads, receipt action follows immediately, and the only status
+    // control is the explicit correction flow. UNMARKED cycles (due /
+    // overdue / unrecorded / partial) get the direct record actions —
+    // recording a payment is not a "correction", so no reason is demanded.
+    const isSettled = period.status === 'paid' || period.status === 'late' || period.status === 'advance_paid';
+    const isRecordedPayment = period.status === 'paid' || period.status === 'late';
+    // Typed guard: PeriodStatus has 8 values; only the two recorded-payment
+    // states index CORRECTION_TARGETS.
+    const targets: Array<{ status: 'paid' | 'late' | 'outstanding'; verb: string; note: string }> =
+        period.status === 'paid' || period.status === 'late' ? CORRECTION_TARGETS[period.status] : [];
+    const reasonRequired = !!correctionTarget && isRecordedPayment;
+    const activeTarget = targets.find(t => t.status === correctionTarget);
+    const tierClass = tier === 'nestedDrawer' ? Z_CLASS.nestedDrawerVeil : Z_CLASS.drawerVeil;
+    const panelTierClass = tier === 'nestedDrawer' ? Z_CLASS.nestedDrawer : Z_CLASS.drawer;
+
+    const applyCorrection = () => {
+        if (!correctionTarget) return;
+        if (reasonRequired && !correctionReason.trim()) return;
+        onStatusChange(correctionTarget, { reason: correctionReason.trim() || undefined, isCorrection: true });
+        setCorrectionTarget(null);
+        setCorrectionReason('');
+    };
+
     return (
         <>
             <div
-                className={`fixed inset-0 ${Z_CLASS.drawerVeil} bg-black/60 sm:backdrop-blur-sm pointer-events-auto`}
+                className={`fixed inset-0 ${tierClass} bg-black/60 sm:backdrop-blur-sm pointer-events-auto`}
                 onClick={(e) => {
                     e.stopPropagation();
                     onClose();
@@ -368,7 +428,8 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                 aria-hidden="true"
             />
             <div
-                className={`fixed top-0 right-0 bottom-0 ${Z_CLASS.drawer} w-full sm:max-w-md bg-white dark:bg-zinc-900 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 pointer-events-auto`}
+                ref={panelRef}
+                className={`fixed top-0 right-0 bottom-0 ${panelTierClass} w-full sm:max-w-md bg-white dark:bg-zinc-900 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 pointer-events-auto`}
                 role="dialog"
                 aria-modal="true"
                 onClick={(e) => e.stopPropagation()}
@@ -391,6 +452,7 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                     <button
                         onClick={onClose}
                         className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-zinc-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors"
+                        aria-label="Close panel"
                     >
                         <XIcon className="w-4 h-4" />
                     </button>
@@ -398,6 +460,203 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
 
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                    {/* ── 1. Status-first summary (Chunk 4, interaction audit D20) ──
+                        Everything the user needs to RESOLVE this period at a glance:
+                        current status, demanded / paid / outstanding, payment date
+                        and receipt — no scrolling to learn where things stand. ── */}
+                    <div className={`p-4 rounded-lg border ${meta.bg}`}>
+                        <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+                                Current Status
+                            </p>
+                            <span className={`text-2xs font-black px-2 py-0.5 rounded-full uppercase tracking-wide ${meta.label} bg-white/60 dark:bg-black/20`}>
+                                {meta.name}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 mt-3">
+                            <div>
+                                <p className="text-3xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wide">Demanded</p>
+                                <p className="text-sm font-black text-slate-900 dark:text-white">{formatNairaCompact(period.amount)}</p>
+                            </div>
+                            <div>
+                                <p className="text-3xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wide">Paid</p>
+                                <p className="text-sm font-black text-emerald-700 dark:text-emerald-400">{banked > 0 ? formatNairaCompact(banked) : '—'}</p>
+                            </div>
+                            <div>
+                                <p className="text-3xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wide">Outstanding</p>
+                                <p className="text-sm font-black text-slate-900 dark:text-white">{remaining > 0 ? formatNairaCompact(remaining) : <span className="text-slate-400 dark:text-zinc-500">Settled</span>}</p>
+                            </div>
+                        </div>
+                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-3 leading-relaxed">
+                            {meta.description}
+                        </p>
+                        <div className="flex items-center flex-wrap gap-x-4 gap-y-1 pt-2 mt-1 border-t border-slate-200/60 dark:border-zinc-700/60">
+                            <span className="text-2xs text-slate-500 dark:text-zinc-400">
+                                <span className="font-bold uppercase tracking-wide">Payment date:</span> {period.paidDate ? formatDateShort(period.paidDate) : '—'}
+                            </span>
+                            <span className="text-2xs text-slate-500 dark:text-zinc-400">
+                                <span className="font-bold uppercase tracking-wide">Receipt:</span> {period.receiptNumber || 'None issued yet'}
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* ── 2. Actions — valid for the record's CURRENT state (Chunk 4) ── */}
+                    {!isSettled && (
+                        <div>
+                            <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-2">
+                                Record Payment Status
+                            </p>
+                            <div className="grid grid-cols-3 gap-2">
+                                {(['paid', 'late', 'outstanding'] as const).map(s => {
+                                    const colorClass =
+                                        s === 'paid' ? 'bg-emerald-500' :
+                                        s === 'late' ? 'bg-amber-500' :
+                                        'bg-red-500';
+                                    const labelName =
+                                        s === 'paid' ? 'Paid On Time' :
+                                        s === 'late' ? 'Paid Late' :
+                                        'Record Outstanding';
+                                    return (
+                                        <button
+                                            key={s}
+                                            onClick={() => onStatusChange(s)}
+                                            disabled={issuing}
+                                            title={issuing ? 'Issuing receipt — one moment…' : undefined}
+                                            className={`px-3 py-3 rounded-lg text-xs font-black uppercase tracking-wider transition-all border-2 disabled:opacity-60 disabled:cursor-wait ${
+                                                s === 'outstanding'
+                                                    ? `text-white border-transparent shadow-md ${colorClass}`
+                                                    : `text-white border-transparent shadow-md hover:opacity-90 ${colorClass}`
+                                            }`}
+                                        >
+                                            {labelName}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <p className="text-2xs text-slate-400 mt-2 italic">
+                                Recording a status stores a demand record for this period — from then on it counts toward the balance.
+                            </p>
+                        </div>
+                    )}
+
+                    {/* Receipt action — the most common follow-up on a settled
+                        period, now right under the summary (was the LAST block,
+                        below the entire history and policy sections). */}
+                    {isSettled && (
+                        <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/40">
+                            <div className="flex items-start gap-3">
+                                <div className="p-1.5 bg-emerald-600 text-white rounded-lg flex-shrink-0">
+                                    <CheckCircleIcon className="w-4 h-4" />
+                                </div>
+                                <div className="flex-1">
+                                    <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                                        Payment Recorded{period.paidOnTime === false ? ' (Late)' : period.status === 'advance_paid' ? ' (Advance)' : ''}
+                                    </p>
+                                    <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                        {period.receiptNumber
+                                            ? `Receipt ${period.receiptNumber} already issued for this ${chargeType} payment.`
+                                            : `Generate an itemized receipt for this ${chargeType} payment.`}
+                                    </p>
+                                    <button
+                                        onClick={onGenerateReceipt}
+                                        className={`mt-3 inline-flex items-center gap-2 px-4 py-2 text-white text-xs font-bold rounded-lg shadow-sm transition-colors ${
+                                            period.receiptNumber
+                                                ? 'bg-slate-600 hover:bg-slate-700'
+                                                : 'bg-emerald-600 hover:bg-emerald-700'
+                                        }`}
+                                    >
+                                        <DownloadIcon className="w-3.5 h-3.5" />
+                                        {period.receiptNumber ? 'View Issued Receipt' : 'Generate Receipt'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Change Status — the EXPLICIT correction flow (Chunk 4).
+                        Only shown for recorded payments (paid/late); advance
+                        periods are excluded because a correction would have to
+                        move the whole covered range, not one cycle. The panel
+                        states the consequence, captures a reason for material
+                        changes, and the correction is written to the activity
+                        log — the ledger stays authoritative. */}
+                    {isRecordedPayment && (
+                        <div>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => { setCorrectionTarget(correctionTarget ? null : targets[0]?.status || null); setCorrectionReason(''); }}
+                            >
+                                {correctionTarget ? 'Cancel status correction' : 'Change Status'}
+                            </Button>
+                            {correctionTarget && (
+                                <div className="mt-2 p-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/60 space-y-3">
+                                    <p className="text-2xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                        <span className="font-bold">Correction:</span> {CHARGE_FULL_NAME[chargeType]} · {getFullMonthYear(period.dueDate)} — from{' '}
+                                        <span className="font-black">{meta.name}</span> to{' '}
+                                        <span className="font-black">{activeTarget?.verb.toLowerCase() || correctionTarget}</span>.
+                                        {' '}The underlying ledger stays authoritative and this correction is logged.
+                                    </p>
+                                    <div className="space-y-1.5">
+                                        {targets.map(t => (
+                                            <Button
+                                                key={t.status}
+                                                size="sm"
+                                                variant={correctionTarget === t.status ? 'primary' : 'secondary'}
+                                                fullWidth
+                                                onClick={() => setCorrectionTarget(t.status)}
+                                                className="!justify-start text-left h-auto py-2"
+                                            >
+                                                <span className="block text-left min-w-0">
+                                                    <span className="block font-bold text-xs">{t.verb}</span>
+                                                    <span className="block text-2xs font-normal opacity-80 leading-relaxed">{t.note}</span>
+                                                </span>
+                                            </Button>
+                                        ))}
+                                    </div>
+                                    <Textarea
+                                        label={reasonRequired ? 'Reason for correction (required)' : 'Reason (optional)'}
+                                        value={correctionReason}
+                                        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setCorrectionReason(e.target.value)}
+                                        rows={2}
+                                        placeholder={reasonRequired
+                                            ? 'e.g. Payment was recorded against the wrong month'
+                                            : 'Why is this status changing?'}
+                                        hint="Material corrections to a recorded payment keep a reason in the activity log."
+                                        textareaClassName="bg-white dark:bg-zinc-800"
+                                    />
+                                    <div className="flex items-center justify-end gap-2">
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            onClick={() => { setCorrectionTarget(null); setCorrectionReason(''); }}
+                                        >
+                                            Cancel
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="primary"
+                                            disabled={(reasonRequired && !correctionReason.trim()) || issuing}
+                                            onClick={applyCorrection}
+                                            title={reasonRequired && !correctionReason.trim() ? 'A reason is required for this correction' : undefined}
+                                        >
+                                            {activeTarget ? `Apply — ${activeTarget.verb}` : 'Apply correction'}
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Advance-period note — per-period corrections would have to
+                        move the whole covered range; the ledger stays the source
+                        of truth for advance settlements. */}
+                    {period.status === 'advance_paid' && (
+                        <p className="text-2xs text-slate-400 italic leading-relaxed">
+                            This cycle is part of an advance payment covering several periods — adjust it through the payment ledger, not a per-period status change.
+                        </p>
+                    )}
+
                     {/* ── Historical Pill Strip (month-labeled) ───────────── */}
                     {allPeriods.length > 0 && (
                         <div>
@@ -429,16 +688,6 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                             </div>
                         </div>
                     )}
-
-                    {/* Charge Amount */}
-                    <div className="p-4 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-100 dark:border-zinc-700/60">
-                        <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
-                            Charge Amount
-                        </p>
-                        <p className="text-2xl font-black text-slate-900 dark:text-white">
-                            {formatNairaCompact(period.amount)}
-                        </p>
-                    </div>
 
                     {/* ── Source record (Phase 3, brief §9d) — the fields that back
                         this pill, in one place: charge type · demand record ·
@@ -476,22 +725,9 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                         </dl>
                         {!period.hasDemandRecord && (
                             <p className="text-2xs text-slate-400 mt-2 italic">
-                                Marking a status below records this period as a demand — from then on it counts toward the balance.
+                                Recording a payment status above stores a demand record — from then on this period counts toward the balance.
                             </p>
                         )}
-                    </div>
-
-                    {/* Current status */}
-                    <div className={`p-3 rounded-lg ${meta.bg} border border-transparent`}>
-                        <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
-                            Current Status
-                        </p>
-                        <p className={`text-sm font-black uppercase ${meta.label}`}>
-                            {meta.name}
-                        </p>
-                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1">
-                            {meta.description}
-                        </p>
                     </div>
 
                     {/* ── Partial Payment — banked amount + remainder, optional by firm policy ── */}
@@ -534,7 +770,7 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                                         onPartialPayment(applied);
                                         setPartialAmount('');
                                     }}
-                                    disabled={!Number(partialAmount) || Number(partialAmount) <= 0}
+                                    disabled={!Number(partialAmount) || Number(partialAmount) <= 0 || issuing}
                                     className="mt-4 px-4 py-2.5 h-9 text-white dark:text-zinc-900 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                     Bank {formatNairaCompact(Math.min(Number(partialAmount) || 0, remaining) || 0)}
@@ -567,47 +803,10 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                         </p>
                     </div>
 
-                    {/* Toggle buttons — 3 states: Paid On Time, Paid Late, Outstanding.
-                        (Advance is its own flow below — it covers N cycles.) */}
-                    <div>
-                        <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-2">
-                            Change Status
-                        </p>
-                        <div className="grid grid-cols-3 gap-2">
-                            {(['paid', 'late', 'outstanding'] as const).map(s => {
-                                const isActive = period.status === s;
-                                const colorClass =
-                                    s === 'paid' ? 'bg-emerald-500' :
-                                    s === 'late' ? 'bg-amber-500' :
-                                    'bg-red-500';
-                                const labelName =
-                                    s === 'paid' ? 'Paid On Time' :
-                                    s === 'late' ? 'Paid Late' :
-                                    'Outstanding';
-                                return (
-                                    <button
-                                        key={s}
-                                        onClick={() => onStatusChange(s)}
-                                        disabled={issuing}
-                                        title={issuing ? 'Issuing receipt — one moment…' : isActive ? 'Already recorded — selecting again is safe (no new receipt).' : undefined}
-                                        className={`px-3 py-3 rounded-lg text-xs font-black uppercase tracking-wider transition-all border-2 disabled:opacity-60 disabled:cursor-wait ${
-                                            isActive
-                                                ? `${colorClass} text-white border-transparent shadow-md`
-                                                : `bg-white dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600`
-                                        }`}
-                                    >
-                                        {labelName}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <p className="text-2xs text-slate-400 mt-2 italic">
-                            Marking a late period as Paid settles the balance but retains the
-                            &ldquo;Paid Late&rdquo; flag in the historical timeline.
-                        </p>
-                    </div>
-
-                    {/* ── Advance Payment — N cycles from this period, ONE receipt ── */}
+                    {/* ── Advance Payment — N cycles from this period, ONE receipt.
+                        State-valid (Chunk 4): only for UNSETTLED cycles — an
+                        advance on an already-paid cycle would double-settle it. ── */}
+                    {!isSettled && (
                     <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800/40">
                         <p className="text-xs font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider mb-1">
                             Advance Payment
@@ -660,37 +859,6 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                             {issuing ? 'Issuing receipt — one moment…' : `Log Advance Payment · ${advanceCycles} ${cadenceMonths === 1 ? (advanceCycles === 1 ? 'month' : 'months') : (advanceCycles === 1 ? 'cycle' : 'cycles')}`}
                         </button>
                     </div>
-
-                    {/* Receipt prompt */}
-                    {period.status === 'paid' && (
-                        <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/40 animate-in fade-in slide-in-from-bottom-2 duration-300">
-                            <div className="flex items-start gap-3">
-                                <div className="p-1.5 bg-emerald-600 text-white rounded-lg flex-shrink-0">
-                                    <CheckCircleIcon className="w-4 h-4" />
-                                </div>
-                                <div className="flex-1">
-                                    <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
-                                        Payment Recorded{period.paidOnTime === false ? ' (Late)' : ''}
-                                    </p>
-                                    <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
-                                        {period.receiptNumber
-                                            ? `Receipt ${period.receiptNumber} already issued for this ${chargeType} payment.`
-                                            : `Generate an itemized receipt for this ${chargeType} payment.`}
-                                    </p>
-                                    <button
-                                        onClick={onGenerateReceipt}
-                                        className={`mt-3 inline-flex items-center gap-2 px-4 py-2 text-white text-xs font-bold rounded-lg shadow-sm transition-colors ${
-                                            period.receiptNumber
-                                                ? 'bg-slate-600 hover:bg-slate-700'
-                                                : 'bg-emerald-600 hover:bg-emerald-700'
-                                        }`}
-                                    >
-                                        <DownloadIcon className="w-3.5 h-3.5" />
-                                        {period.receiptNumber ? 'View Issued Receipt' : 'Generate Receipt'}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
                     )}
                 </div>
             </div>
@@ -853,10 +1021,15 @@ interface ServiceChargeBarsProps {
     includeRent?: boolean;
     /** Opens Collect Rent for this unit — the input path for rent money. */
     onCollectRent?: () => void;
+    /** Interaction audit (Chunk 3/D13, 2026-12-19): true when mounted inside
+     *  the unit detail drawer — the Quick Payment Drawer then stacks on the
+     *  nestedDrawer rung (4700/4701) instead of sharing the host drawer's
+     *  drawer rung (4500/4501) and relying on DOM order. */
+    nestedInDrawer?: boolean;
 }
 
 export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
-    unit, onUpdate, expanded = false, includeRent = true, onCollectRent,
+    unit, onUpdate, expanded = false, includeRent = true, onCollectRent, nestedInDrawer = false,
 }) => {
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [selectedPeriod, setSelectedPeriod] = useState<TimelinePeriod | null>(null);
@@ -873,6 +1046,10 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
     const { addToast } = useUI();
     const issueReceipt = useMutation(api.receipts.issueReceipt);
     const sendEmail = useAction(api.communications.sendEmail);
+    // Interaction audit (Chunk 4): the correction audit trail still writes
+    // its own activity row (before/after + reason) — receipt logging itself
+    // moved into the authoritative backend issuance transaction (P0).
+    const logAutomation = useMutation(api.sentry.logAutomation);
     // Double-click / rapid-tap lock: the backend is the authoritative guard;
     // this only avoids the confusing second toast while the first is in flight.
     const issuingRef = useRef(false);
@@ -1109,8 +1286,9 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         }
     }, [coreState, currentUser, rental, unit, issueReceipt, sendEmail, onUpdate, addToast, bearerToken]);
 
-    const handleStatusChange = useCallback((newStatus: 'paid' | 'late' | 'outstanding' | 'advance_paid') => {
+    const handleStatusChange = useCallback((newStatus: 'paid' | 'late' | 'outstanding' | 'advance_paid', opts?: { reason?: string; isCorrection?: boolean }) => {
         if (!selectedPeriod) return;
+        const previousStatus = selectedPeriod.status;
         const periodsKey = selectedChargeType === 'SC' ? 'scPeriods' : 'mvPeriods';
         const currentPeriods = ((rental as any)?.[periodsKey] as any[]) || [];
         const updatedPeriods = [...currentPeriods];
@@ -1169,6 +1347,41 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         onUpdate(updatedRental!);
         setSelectedPeriod(updated);
 
+        // ── Correction audit trail (Chunk 4, interaction audit 2026-12-19) ──
+        // A status change that ALTERS an already-recorded payment is logged
+        // with before/after and the captured reason. Best-effort and ISOLATED:
+        // a log failure must never undo or mask the correction itself (same
+        // discipline as the receipt automation below). The ledger remains
+        // authoritative — this row documents WHO changed WHAT and WHY; it is
+        // not a second payment record.
+        if (opts?.isCorrection) {
+            const chargeTypeLabel = selectedChargeType === 'SC' ? 'Service Charge' : 'Minimum Vend';
+            let billingPeriod = `period ${selectedPeriod.index}`;
+            try { billingPeriod = new Date(selectedPeriod.dueDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); } catch { /* index fallback */ }
+            void (async () => {
+                try {
+                    await logAutomation({
+                        firmId: coreState?.firmDetails?.id || currentUser?.firmId || '',
+                        sessionToken: bearerToken ?? undefined,
+                        unitId: unit.id,
+                        messageType: 'custom',
+                        channel: 'in-app',
+                        recipient: rental?.tenantName || 'Resident',
+                        direction: 'outbound',
+                        senderName: currentUser?.name || 'Property Manager',
+                        status: 'sent',
+                        messagePreview: `Status correction: ${chargeTypeLabel} ${billingPeriod} — ${previousStatus} → ${newStatus}`,
+                        messageContent: `Payment status corrected for ${chargeTypeLabel} ${billingPeriod} (${rental?.unitName || unit.description || 'Unit'}): ${previousStatus} → ${newStatus}.${opts.reason ? ` Reason: ${opts.reason}` : ' No reason captured.'} The ledger remains authoritative; no financial records were altered by this log entry.`,
+                        userEmail: currentUser?.email,
+                    } as any);
+                    addToast(`${chargeTypeLabel} ${billingPeriod}: ${previousStatus} → ${newStatus}. Correction logged.`, { type: 'success' });
+                } catch (logErr: any) {
+                    console.warn('Status-correction audit log failed (correction itself persisted):', logErr);
+                    addToast(`${chargeTypeLabel} ${billingPeriod}: ${previousStatus} → ${newStatus}. The correction saved — its audit log entry could not be written.`, { type: 'warning' });
+                }
+            })();
+        }
+
         // ── ZERO-TOUCH RECEIPT AUTOMATION ──
         // baseRental carries this tick's mark + derived aggregates. The
         // backend is the duplicate authority: a repeated 'Paid' click with no
@@ -1181,7 +1394,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
             // AND its receipt exists — say so instead of re-issuing anything.
             addToast(`Already recorded — receipt ${updated.receiptNumber} remains the document for this period.`, { type: 'info' });
         }
-    }, [selectedPeriod, selectedChargeType, rental, unit, onUpdate, issueReceiptFor, addToast, scPeriods]);
+    }, [selectedPeriod, selectedChargeType, rental, unit, onUpdate, issueReceiptFor, scPeriods, logAutomation, coreState, currentUser, bearerToken, addToast]);
 
     const handleGenerateReceipt = useCallback(() => {
         if (!selectedPeriod) return;
@@ -1354,15 +1567,10 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
         setSelectedPeriod(prev => prev ? { ...prev, receiptNumber } : prev);
     }, [selectedPeriod, selectedChargeType, rental, onUpdate]);
 
-    // Close drawer on Escape key
-    useEffect(() => {
-        if (!drawerOpen) return;
-        const handleEsc = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setDrawerOpen(false);
-        };
-        document.addEventListener('keydown', handleEsc);
-        return () => document.removeEventListener('keydown', handleEsc);
-    }, [drawerOpen]);
+    // Escape closing now lives INSIDE QuickPaymentDrawer via the shared
+    // overlay-behaviour contract (useOverlayBehavior → escapeStack) — the old
+    // document-level listener here closed the tray even while a receipt
+    // preview sat above it, taking the whole chain down with one Escape.
 
     // Nothing tracked on any stream → render nothing.
     if (scPeriods.length === 0 && mvPeriods.length === 0 && rentPeriods.length === 0) {
@@ -1460,6 +1668,7 @@ export const ServiceChargeBars: React.FC<ServiceChargeBarsProps> = ({
                     onPartialPayment={handlePartialPayment}
                     cadenceMonths={selectedChargeType === 'SC' ? scCadence.months : 1}
                     perPeriodAmount={selectedChargeType === 'SC' ? scCadence.perPeriodAmount : mvAmount}
+                    tier={nestedInDrawer ? 'nestedDrawer' : 'drawer'}
                     allowPartial={allowPartialPayments}
                     latePenaltyRate={firmLatePenaltyRate}
                     issuing={receiptIssuing}

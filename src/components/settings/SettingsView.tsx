@@ -24,6 +24,8 @@
  */
 
 import React, { useEffect, useState, useRef } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import {
     Theme, WorkflowDefinition, CustomEventType, ModalType, ContactCategory,
     DocumentCategory, User, UserRole, ChecklistTemplate, FirmDetails, AppMode,
@@ -980,7 +982,7 @@ const SettingsViewInner: React.FC = () => {
             {/* Renders only on screens < lg. Uses transform + transition for smooth slide. */}
             {isMobileDrawerOpen && (
                 <div
-                    className="lg:hidden fixed inset-0 z-50 flex"
+                    className={`lg:hidden fixed inset-0 ${Z_CLASS.sidePanel} flex`}
                     role="dialog"
                     aria-modal="true"
                     aria-label="Settings navigation"

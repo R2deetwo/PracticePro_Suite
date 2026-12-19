@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { Matter, User } from '../../types';
 import StatCard from '../StatCard';
 import { timeAgo } from '../../utils/colorUtils';
@@ -100,7 +102,7 @@ const GhostReassignPanel: React.FC<GhostReassignPanelProps> = ({ ghost, existing
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in`}>
             <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 w-full max-w-lg mx-4 overflow-hidden flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
                 {/* Header */}
                 <div className="bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 px-6 py-4 flex items-start gap-3 shrink-0">

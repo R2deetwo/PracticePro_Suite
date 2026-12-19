@@ -79,9 +79,15 @@ interface UnitDetailBandProps {
     tenancyStatus: Record<string, TenancyStatusEntry> | undefined;
     contacts: Contact[] | any[];
     firmId: string;
+    /** Interaction audit (Chunk 3/D13, 2026-12-19): true when the band is
+     *  hosted inside the UnitsCardsView drawer — nested overlays (Quick
+     *  Payment Drawer, message composer) must take the nestedDrawer rung
+     *  (4700/4701) instead of the modal-context drawer rung (4500/4501)
+     *  they would otherwise share with THIS drawer. */
+    nestedInDrawer?: boolean;
 }
 
-const UnitDetailBand: React.FC<UnitDetailBandProps> = ({ entry, actions, property, tenancyUnits, tenancyStatus, contacts, firmId }) => {
+const UnitDetailBand: React.FC<UnitDetailBandProps> = ({ entry, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, nestedInDrawer }) => {
     const { unit, display: d, health } = entry;
     const rental = (unit.rentalDetails || {}) as any;
     const uStatus = String(unit.status || 'Vacant');
@@ -274,6 +280,7 @@ const UnitDetailBand: React.FC<UnitDetailBandProps> = ({ entry, actions, propert
                         includeRent={actions.rentCollecting}
                         onCollectRent={d.tenantName ? () => actions.onCollectRent(unit, d) : undefined}
                         onUpdate={(updatedRental) => { actions.onUpdateRental(unit, updatedRental); }}
+                        nestedInDrawer={nestedInDrawer}
                     />
                 </Section>
 

@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -92,7 +94,7 @@ const AddLeadModal: React.FC<{ firmId: string; onClose: () => void }> = ({ firmI
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/70 backdrop-blur-sm p-4`}>
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-2xl w-full max-w-lg shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-zinc-800">
           <h3 className="font-bold text-slate-900 dark:text-white text-lg">Add Applicant</h3>

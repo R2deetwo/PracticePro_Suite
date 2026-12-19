@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { WorkflowDefinition, ChecklistTemplate, DocumentTemplate, DocumentTemplateCategory, ModalType, CustomEventType, ContactCategory, DocumentCategory, UserRole, AutomationRule } from '../../types';
 import WorkflowBuilderView from '../WorkflowBuilderView';
 import AutomationSettings from './AutomationSettings';
@@ -412,7 +414,7 @@ const TemplatesSettings: React.FC<TemplatesSettingsProps> = (props) => {
             {/* ── PRACTICE BLUEPRINT modal ───────────────────────────────── */}
             {blueprintOpen && (
                 <div
-                    className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm overflow-y-auto"
+                    className={`fixed inset-0 ${Z_CLASS.modal} bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm overflow-y-auto`}
                     role="dialog"
                     aria-modal="true"
                     aria-label="Practice blueprint setup"

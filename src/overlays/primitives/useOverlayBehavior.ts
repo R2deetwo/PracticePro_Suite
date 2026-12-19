@@ -27,6 +27,7 @@
  */
 import { useEffect, RefObject } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { pushEscapeHandler } from './escapeStack';
 
 export interface OverlayBehaviorOptions {
   /** Whether the overlay is currently open. */
@@ -72,15 +73,15 @@ export function useOverlayBehavior({
     };
   }, [isOpen, lockScroll]);
 
-  // 3. Escape dismissal — window-level so it fires even before the trap
-  //    has moved focus into the panel (mirrors ModalShell's early ESC).
+  // 3. Escape dismissal — VIA THE SHARED ESCAPE STACK (overlay-audit D3).
+  //    Only the TOPMOST overlay's handler fires, so a nested child closes by
+  //    itself and never accidentally closes its parent, and a parent's
+  //    Escape is inert while this overlay is open above it. (Window-level
+  //    registration so it fires even before the trap has moved focus into
+  //    the panel — same semantics as ModalShell's early ESC, now shared.)
   useEffect(() => {
     if (!isOpen || !closeOnEscape) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return pushEscapeHandler(() => onClose());
   }, [isOpen, closeOnEscape, onClose]);
 }
 

@@ -124,7 +124,7 @@ export const PwaInstallPrompt: React.FC<{ isAppActive?: boolean }> = ({ isAppAct
       role="dialog"
       aria-label={productTitle}
       style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
-      className={`fixed right-4 md:right-6 ${Z_CLASS.bottomNavVeil} w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 shadow-2xl p-4 transition-all duration-300 ease-out`}
+      className={`fixed right-4 md:right-6 ${Z_CLASS.installPrompt} w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 shadow-2xl p-4 transition-all duration-300 ease-out`}
     >
       <div className="flex items-start gap-3">
         <img

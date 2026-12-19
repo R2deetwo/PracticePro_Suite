@@ -1,5 +1,7 @@
 
 import React, { useState, useMemo } from 'react';
+import { Z_CLASS } from '../../overlays/constants';
+
 import { useCoreState } from '../../contexts/CoreContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useUI } from '../../contexts/UIContext';
@@ -385,10 +387,10 @@ const LawReportsView: React.FC = () => {
 
             <div className="flex-grow flex overflow-hidden relative w-full">
                 {/* Mobile Filter Overlay */}
-                <div className={`fixed inset-0 z-40 bg-black/50 backdrop-blur-sm transition-opacity md:hidden ${showFilters ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setShowFilters(false)} />
+                <div className={`fixed inset-0 ${Z_CLASS.bottomNavVeil} bg-black/50 backdrop-blur-sm transition-opacity md:hidden ${showFilters ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setShowFilters(false)} />
 
                 {/* Filter Panel (Responsive Drawer) */}
-                <div className={`absolute inset-y-0 left-0 z-50 bg-white dark:bg-zinc-900 shadow-xl transition-transform duration-300 transform ${showFilters ? 'translate-x-0' : '-translate-x-full'} md:relative md:transform-none md:shadow-none md:border-r border-slate-200 dark:border-zinc-700 md:z-auto ${showFilters ? 'w-72 md:w-72' : 'w-0 md:w-0'} overflow-hidden flex-shrink-0`}>
+                <div className={`absolute inset-y-0 left-0 ${Z_CLASS.bottomNavSheet} bg-white dark:bg-zinc-900 shadow-xl transition-transform duration-300 transform ${showFilters ? 'translate-x-0' : '-translate-x-full'} md:relative md:transform-none md:shadow-none md:border-r border-slate-200 dark:border-zinc-700 md:z-auto ${showFilters ? 'w-72 md:w-72' : 'w-0 md:w-0'} overflow-hidden flex-shrink-0`}>
                     <FilterPanel 
                         activeCourts={activeCourts} 
                         onToggleCourt={toggleCourt} 

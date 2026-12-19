@@ -63,6 +63,7 @@ import ExternalCounselInviteForm from '../forms/ExternalCounselInviteForm';
 import UpgradeModal from './UpgradeModal';
 
 import { Z_CLASS } from '../../overlays/constants';
+import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
 export const DockedModal: React.FC = () => {
   const { dockedModalType, modalContext, editingId, closeModal, getModalTitle, navigateTo, openModal, setHighlightTarget, addToast } = useUI();
   const { matterState } = useMatterState();
@@ -135,15 +136,14 @@ export const DockedModal: React.FC = () => {
   }, [dockedModalType]);
 
   // ─── Esc key handler ─────────────────────────────────────────────────
-  // Close the docked modal when Escape is pressed (matches Modal.tsx behavior)
-  useEffect(() => {
-    if (!dockedModalType) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [dockedModalType, closeModal]);
+  // Close the docked modal when Escape is pressed — VIA THE SHARED ESCAPE
+  // STACK (interaction audit D3/D9/D10), so a nested gate/receipt above the
+  // dock closes by itself and this handler stays inert until it is topmost.
+  // The docked panel is ALSO under the shared behaviour contract now: body
+  // scroll lock (the page used to scroll behind the drawer on touch) and a
+  // focus trap (Tab used to escape into the dimmed page).
+  const dockedPanelRef = useRef<HTMLDivElement>(null);
+  useOverlayBehavior({ isOpen: !!dockedModalType, onClose: () => closeModal(), panelRef: dockedPanelRef });
 
   if (!shouldRender) return null;
   
@@ -800,6 +800,7 @@ export const DockedModal: React.FC = () => {
           onClick={() => closeModal()}
         />
         <div
+          ref={dockedPanelRef}
           className={`
             fixed top-0 right-0 h-full w-[480px] max-w-[90vw] ${Z_CLASS.docked} flex flex-col 
             bg-white dark:bg-zinc-900/95 sm:backdrop-blur-xl shadow-2xl 

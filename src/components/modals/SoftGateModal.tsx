@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useUI } from '../../contexts/UIContext';
@@ -110,8 +111,15 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
     });
   };
 
-  return (
-    <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 bg-black/50 animate-fade-in`} role="dialog" aria-modal="true" aria-label={`Upgrade to ${targetPlan}`}>
+  // OVERLAY-AUDIT D2 (2026-12-19): the soft gate is opened from BOTH page
+  // surfaces (UnitsConsole) AND from inside registry modals (MatterForm,
+  // PropertyForm). Inline, the modal-context instances were fixed children
+  // of the ModalShell card — clipped by the card's transform containment
+  // and painted under every governed rung. Portal to document.body and
+  // take modalRaised (4000): anything that opens FROM a modal sits strictly
+  // above the modal tier; from a page it simply floats above all chrome.
+  return createPortal(
+    <div className={`fixed inset-0 ${Z_CLASS.modalRaised} flex items-center justify-center p-4 bg-black/50 animate-fade-in`} role="dialog" aria-modal="true" aria-label={`Upgrade to ${targetPlan}`}>
       <div ref={panelRef} className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5">
         {/* Header */}
         <div className="text-center">
@@ -190,7 +198,8 @@ const SoftGateModal: React.FC<SoftGateModalProps> = ({
             : 'Monthly billing. Cancel anytime. No long-term commitment.'}
         </p>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

@@ -19,7 +19,11 @@ export interface UnitEntry {
 /** Every action re-homed from the old card — same handlers, same guardrails. */
 export interface UnitsActions {
     onCollectRent: (unit: Property, d: UnitDisplay) => void;
-    onCompose: (unit: Property, d: UnitDisplay) => void;
+    /** Unit-scoped messaging (Chunk 3, interaction audit 2026-12-19).
+     *  `opts.fromDrawer` — set by UnitsCardsView so the host can present the
+     *  composer as a nested drawer above the unit drawer instead of a centre
+     *  modal that would render behind it. Console-band callers pass nothing. */
+    onCompose: (unit: Property, d: UnitDisplay, opts?: { fromDrawer?: boolean }) => void;
     onEditUnit: (unit: Property) => void;
     onDraftAction: (actionTitle: string, type: string, unit?: Property) => void;
     onQuitNoticeDrafted: (unit: any) => void;
