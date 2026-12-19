@@ -710,3 +710,37 @@ Gates: test:agent-system 101/101 (90 + 11 new Phase 2 pins) · check:agent-syste
 eval:skills green (new gate) · eval:agent-system green · root tsc 0 · convex tsc 0 · eslint 0 on
 touched files · writer allowlists green · design-token gate green · ui-primitives ratchet 2121 ·
 vitest 357 files / 6,870 passed / 1 skipped (baseline exact, zero regressions).
+
+## 2026-12-20 — Sentry standalone productisation: Phase 0 discovery & audit (read-only, STOP gate)
+
+Owner supplied the Sentry productisation brief (standalone + Atrium-integrated modes, four-tier
+pricing ₦19,500/₦39,500/₦79,500/custom, landing/conversion, subscription lifecycle) and said
+"consider the prompt … and get started with it now". Phase 0 of that brief is a READ-ONLY audit
+with an explicit STOP before implementation — honoured: the only file added is the audit
+(docs/audits/2026-12-20-sentry-standalone-productisation-audit.md); zero production changes.
+
+Method: three parallel deep passes (frontend surface, Convex backend + security, commercial
+layer), then re-verification of the prior independence round's claims (H-1..H-8, S-1, S-2) —
+ALL VERIFIED in code, nothing drifted. Audit highlights (full evidence in the doc):
+- The ENGINE is standalone-clean (sentryStandalone import-graph landmark still holds);
+  createSentryEstate, roster, passes, gate, reports all run on Sentry-owned entry points.
+- The blockers are IDENTITY/SURFACE/COMMERCIAL: no `sentry` product vocabulary ('sentry'
+  aliases to 'atrium' at entitlements.ts:56); signup creates a product-atrium workspace;
+  admin surfaces render only inside the Atrium shell; landing CTAs are all enquiry-drawer;
+  three conflicting purchase stories (₦90,000/yr founder-review paywall vs contact-founder
+  toast vs shipped self-serve ₦7,500).
+- Two user-visible landing defects: the hero still claims QR passes (removed feature;
+  the guarding test false-positives off a comment in the WRONG file) and "No self-service
+  subscription yet" (stale — self-serve Paystack path is shipped and tested).
+- Commercial layer: entitlement is add-on-shaped, not plan-shaped; the published "up to 50
+  units" limit is enforced NOWHERE; plan-payment activation lacks server-side amount-vs-plan
+  validation (must fix before tiers exist or activation is spoofable); no precedence model
+  plan-vs-addon (double-billing vector); no renewal automation for the add-on.
+- Offline: verified honestly narrow (100-pass READ cache on /gatehouse only, fails safe,
+  expiry honored; no sync-back server-side at all; /sentry verifier has no offline mode).
+- Capability matrix (20 rows, the brief's 6-way classification), Atrium dependency map
+  (the brief's eight questions), feature-to-plan matrix, missing-functionality list,
+  additive-first architecture proposals S-ARCH-1..8, unit-economics skeleton (all cost
+  drivers UNKNOWN until measured — no invented figures), decision register S-DEC-1..9.
+
+STOP recorded: Phase 1 does not start until the founder approves the audit (brief §14).
