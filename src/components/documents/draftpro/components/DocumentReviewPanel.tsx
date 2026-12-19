@@ -13,6 +13,7 @@ import { Button } from '../../../ui/Button';
 import { Input } from '../../../ui/Input';
 import { Textarea } from '../../../ui/Textarea';
 import { listTrackedChanges } from '../review/tracking/TrackChanges';
+import { safeGetHTML, isEditorLive } from '../../../../utils/editorHtml';
 import type { TrackedChange } from '../review/tracking/engine';
 import { getThreads, threadAnchorText } from '../review/comments/Comments';
 import type { CommentThread } from '../review/comments/commentStore';
@@ -470,14 +471,21 @@ export const DocumentReviewPanel: React.FC<ReviewPanelProps> = (props) => {
     const [html, setHtml] = useState('');
 
     useEffect(() => {
-        if (!editor) return;
+        if (!editor || !isEditorLive(editor)) return;
         const update = () => {
-            setChanges(listTrackedChanges(editor.state.doc));
-            setThreads(getThreads(editor.state.doc));
-            setTracking(!!(editor.storage.trackChanges as any)?.enabled);
-            const { from, to } = editor.state.selection;
-            setSelectionText(from === to ? '' : editor.state.doc.textBetween(from, to, ' ').slice(0, 80));
-            setHtml(editor.getHTML());
+            // Tiptap destroys the instance one tick after unmount; a late
+            // transaction must not touch a dead editor (the Komplete crash).
+            if (!isEditorLive(editor)) return;
+            try {
+                setChanges(listTrackedChanges(editor.state.doc));
+                setThreads(getThreads(editor.state.doc));
+                setTracking(!!(editor.storage.trackChanges as any)?.enabled);
+                const { from, to } = editor.state.selection;
+                setSelectionText(from === to ? '' : editor.state.doc.textBetween(from, to, ' ').slice(0, 80));
+                setHtml(safeGetHTML(editor));
+            } catch {
+                /* editor torn down mid-update — nothing to review */
+            }
         };
         update();
         editor.on('transaction', update);

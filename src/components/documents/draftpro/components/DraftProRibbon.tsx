@@ -21,6 +21,7 @@
  */
 import React, { useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
+import { safeGetHTML } from '../../../../utils/editorHtml';
 import {
     Save, Printer, Eye, FileDown, Shield, Hash, Link2, Image as ImageIcon, Table as TableIcon,
     Type, Scissors, Mic, Wand2, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
@@ -171,7 +172,7 @@ export const DraftProRibbon: React.FC<{
 
     const insertPartiesOrSignature = () => {
         const docTitle = (title || '').toLowerCase();
-        const html = (editor?.getHTML() || '').toLowerCase();
+        const html = safeGetHTML(editor).toLowerCase();
         const isCourtProcess = /suit|motion|affidavit|pleading|originating|summons|petition|court|in the high court|in the magistrate|in the federal high court/.test(docTitle + html);
         if (isCourtProcess) insert('<div data-type="legal-parties-group"><p>Party Name</p></div>');
         else insert(signatureBlockHtml());

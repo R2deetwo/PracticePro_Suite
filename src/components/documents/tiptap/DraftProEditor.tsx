@@ -54,6 +54,7 @@ import { getAssistantName } from '../../../utils/assistantIdentity';
 // packet drafting — previously four slightly-different inline copies, and
 // none of them stripped the "weird gaps" (2026-09-24 user report).
 import { cleanDraftHtml, finalizeDraftHtml } from '../../../utils/draftHtml';
+import { safeGetHTML, isEditorLive } from '../../../utils/editorHtml';
 import GenerationOverlay from './GenerationOverlay';
 import { LegalPartiesGroup } from './extensions/LegalPartiesGroup';
 import { PageBreak } from './extensions/PageBreak';
@@ -452,7 +453,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
         setBundleHtml((prev) => {
             if (!prev.length) return prev;
             const next = [...prev];
-            next[bundleDocIndex] = editor!.getHTML();
+            next[bundleDocIndex] = safeGetHTML(editor);
             return next;
         });
         setBundleDocIndex(index);
@@ -521,7 +522,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const bundleExportHtml = (): string | null => {
         if (!bundleRef.current || !editor) return null;
         const parts = [...(bundleHtml.length ? bundleHtml : bundleRef.current.documents.map((d) => astToHtml(d)))];
-        parts[bundleDocIndex] = editor.getHTML();
+        parts[bundleDocIndex] = safeGetHTML(editor);
         return parts.filter(Boolean).join('<div class="page-break" data-type="page-break"></div>');
     };
 
@@ -1258,7 +1259,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             // on every character. The unmount cleanup useEffect below
             // flushes any pending content so we never lose the final edit.
             try {
-                latestContentRef.current = e.getHTML();
+                latestContentRef.current = safeGetHTML(e);
                 if (contentChangeDebounceRef.current) {
                     clearTimeout(contentChangeDebounceRef.current);
                 }
@@ -1320,17 +1321,25 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     }, []);
     /** Mirror the review model into React state (only when a count changes). */
     useEffect(() => {
-        if (!editor) return;
+        if (!editor || !isEditorLive(editor)) return;
         const sync = () => {
-            if (baselineHtmlRef.current === null) baselineHtmlRef.current = editor.getHTML();
-            const storage = editor.storage.trackChanges as { enabled: boolean; changes: unknown[] } | undefined;
-            const enabled = !!storage?.enabled;
-            const changes = storage?.changes?.length ?? 0;
-            const comments = getThreads(editor.state.doc).filter((t) => !t.resolved).length;
-            setTracking((prev) => (prev === enabled ? prev : enabled));
-            setChangeCount((prev) => (prev === changes ? prev : changes));
-            setCommentCount((prev) => (prev === comments ? prev : comments));
-            setHasSelection(!editor.state.selection.empty);
+            // A transaction can fire during teardown (Tiptap destroys the
+            // instance one tick after unmount). Never touch a dead editor here:
+            // that was the Komplete "reading 'cached'" crash.
+            if (!isEditorLive(editor)) return;
+            try {
+                if (baselineHtmlRef.current === null) baselineHtmlRef.current = safeGetHTML(editor);
+                const storage = editor.storage.trackChanges as { enabled: boolean; changes: unknown[] } | undefined;
+                const enabled = !!storage?.enabled;
+                const changes = storage?.changes?.length ?? 0;
+                const comments = getThreads(editor.state.doc).filter((t) => !t.resolved).length;
+                setTracking((prev) => (prev === enabled ? prev : enabled));
+                setChangeCount((prev) => (prev === changes ? prev : changes));
+                setCommentCount((prev) => (prev === comments ? prev : comments));
+                setHasSelection(!editor.state.selection.empty);
+            } catch {
+                /* editor torn down mid-sync — nothing to mirror */
+            }
         };
         sync();
         editor.on('transaction', sync);
@@ -1683,7 +1692,7 @@ ${sourceList}
                         // can continue editing with AI. Subtle and non-blocking.
                         triggerAiPulse();
                     } else {
-                        const currentContent = editor?.getHTML() || '';
+                        const currentContent = safeGetHTML(editor);
                         if (currentContent === '<p></p>' || !currentContent) {
                             try {
                                 editor?.commands.setContent('<p style="color:#94a3b8; text-align:center; padding:24px;"><i>The AI returned an empty response. Please try again with a more specific prompt.</i></p>');
@@ -1784,7 +1793,7 @@ ${sourceList}
     useEffect(() => {
         if (editor && !editor.isDestroyed && initialContent !== undefined) {
             try {
-                const currentHTML = editor.getHTML();
+                const currentHTML = safeGetHTML(editor);
                 if (currentHTML !== initialContent && (currentHTML === '<p></p>' || initialContent.length > currentHTML.length || !contentLoadedRef.current)) {
                     editor.commands.setContent(initialContent);
                     contentLoadedRef.current = true;
@@ -1831,7 +1840,7 @@ ${sourceList}
     const handleManualSave = useCallback(() => {
         if (editor && !editor.isDestroyed) {
             try {
-                onSave?.(editor.getHTML(), {
+                onSave?.(safeGetHTML(editor), {
                     onCommitted: () => {
                         setIsSaved(true);
                         addToast('Document saved.', { type: 'success' });
@@ -1875,14 +1884,14 @@ ${sourceList}
                     // (modal) and closes the editor when it finishes. Do not
                     // close here — the user is mid-modal. V4: pass a ctl so
                     // isSaved flips on the real commit, not on dialog open.
-                    onSaveAndClose(editor.getHTML(), {
+                    onSaveAndClose(safeGetHTML(editor), {
                         onCommitted: () => setIsSaved(true),
                     });
                     return;
                 }
                 // No delegated host: best-effort onSave, then close. The
                 // draft is still persisted per-edit, so nothing is lost.
-                onSave?.(editor.getHTML(), { onCommitted: () => setIsSaved(true) });
+                onSave?.(safeGetHTML(editor), { onCommitted: () => setIsSaved(true) });
                 setIsSaved(true);
             }
         } catch (e) {
@@ -1920,7 +1929,7 @@ ${sourceList}
             return;
         }
         try {
-            onSave?.(editor.getHTML(), {
+            onSave?.(safeGetHTML(editor), {
                 onCommitted: () => {
                     setIsSaved(true);
                     addToast('Saved. Navigating…', { type: 'success' });
@@ -1967,7 +1976,7 @@ ${sourceList}
             // Persist draft before leaving (so user can come back)
             try {
                 let html = '';
-                if (editor) html = editor.getHTML();
+                html = safeGetHTML(editor);
                 if (html && html !== '<p></p>' && persistDraftRef.current) {
                     persistDraftRef.current(html, title || 'Untitled Draft', draftPrompt);
                 }
@@ -2055,7 +2064,7 @@ ${sourceList}
 
             // ─── Step 1: Replace inline [n] markers with superscript ──
             // Walk the document and replace [1], [2], etc. with <sup>¹</sup>
-            const currentHtml = editor.getHTML();
+            const currentHtml = safeGetHTML(editor);
             let updatedHtml = currentHtml;
 
             // Map citation numbers to Unicode superscripts
@@ -2124,7 +2133,7 @@ ${allCites.map((c: any) => {
             gateBypassRef.current = false;
             return true;
         }
-        const html = bundleExportHtml() || editor.getHTML();
+        const html = bundleExportHtml() || safeGetHTML(editor);
         const changes = listTrackedChanges(editor.state.doc);
         const linkedMatter = appState.matters?.find((m: any) => m.id === linkedMatterId);
         const review = reviewDocument({
@@ -2172,7 +2181,7 @@ ${allCites.map((c: any) => {
             // bundle is active, print the joined per-document rendered
             // state (all bundle documents, page-break separated) instead of
             // the single live editor surface.
-            const html = bundleExportHtml() || editor.getHTML();
+            const html = bundleExportHtml() || safeGetHTML(editor);
             // Deterministic court-process checks (signature block, citation
             // completeness, evidential-closure disclosure) surface before
             // print. Advisory only — the lawyer decides (V5 philosophy:
@@ -2285,7 +2294,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
             // VOICE → DRAFTPRO (spec §7.2): DOCX renders the AST — when a
             // bundle is active, export the joined per-document rendered
             // state (all bundle documents, page-break separated).
-            const html = bundleExportHtml() || editor.getHTML();
+            const html = bundleExportHtml() || safeGetHTML(editor);
 
             // ─── PRE-FLIGHT COMPLIANCE (advisory) ─────────────────────────
             // Same deterministic checks as the print path — signature block,
@@ -2411,7 +2420,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
     const handleNewDocument = useCallback(async () => {
         if (!editor) return;
         // Confirm if there's unsaved content
-        const hasContent = editor.getHTML().replace(/<[^>]*>/g, '').trim().length > 0;
+        const hasContent = safeGetHTML(editor).replace(/<[^>]*>/g, '').trim().length > 0;
         if (hasContent && !isSaved) {
             const ok = await confirmDialog({
                 title: 'Start New Document',
@@ -2600,7 +2609,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
             id: `temp-${Date.now()}`,
             firmId: appState.firmDetails.id,
             name,
-            content: editor.getHTML(),
+            content: safeGetHTML(editor),
             createdAt: new Date().toISOString(),
             placeholders: Array.from(new Set(placeholders))
         };
@@ -2789,7 +2798,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 // Save the current draft to localStorage so
                                 // the new tab can pick it up.
                                 let currentContent = '';
-                                try { currentContent = editor?.getHTML() || ''; }
+                                try { currentContent = safeGetHTML(editor); }
                                 catch (e) { console.error('[DraftPro] getHTML failed on open-in-new-tab:', e); }
                                 if (currentContent && currentContent !== '<p></p>' && persistDraftRef.current) {
                                     persistDraftRef.current(currentContent, title || 'Untitled Draft', draftPrompt);
@@ -3337,7 +3346,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 if (!editor) return;
                                 // Detect if this is a court process (litigation) or a letter/notice
                                 const docTitle = (title || '').toLowerCase();
-                                const html = editor.getHTML().toLowerCase();
+                                const html = safeGetHTML(editor).toLowerCase();
                                 const isCourtProcess = /suit|motion|affidavit|pleading|originating|summons|petition|court|in the high court|in the magistrate|in the federal high court/.test(docTitle + html);
 
                                 if (isCourtProcess) {
@@ -3413,7 +3422,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     onViewChange={(v) => { setReviewView(v); }}
                     onClose={() => { setReviewView(null); setReviewGateMode(false); }}
                     baselineHtml={baselineHtmlRef.current ?? ''}
-                    onRebaseline={() => { if (editor) baselineHtmlRef.current = editor.getHTML(); addToast('Comparison baseline reset to the current text.', { type: 'info' }); }}
+                    onRebaseline={() => { if (editor) baselineHtmlRef.current = safeGetHTML(editor); addToast('Comparison baseline reset to the current text.', { type: 'info' }); }}
                     resolveAutoFill={(label) => resolveAutoFill(label, appState.matters?.find((m: any) => m.id === linkedMatterId), undefined, undefined, appState.firmDetails)}
                     filledThisSession={Math.max(0, initialPlaceholderCount - placeholderCount)}
                     allowUnfilledPlaceholders={allowUnfilledPlaceholders}
@@ -3717,7 +3726,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 isOpen={showPrintPreview}
                 onClose={() => setShowPrintPreview(false)}
                 html={(() => {
-                    try { return editor?.getHTML() || ''; }
+                    try { return safeGetHTML(editor); }
                     catch { return '<p style="color:#ef4444;text-align:center;padding:24px;"><i>Preview unavailable — document has an internal error.</i></p>'; }
                 })()}
                 title={title || 'Untitled Document'}

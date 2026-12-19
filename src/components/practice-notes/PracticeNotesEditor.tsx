@@ -44,6 +44,7 @@ import { acquireMicStream, releaseMicStream } from '../../services/voice/micStre
 import { recorderSupported } from '../../services/voice/audioRecorder';
 import { appendSeparatorLabel } from '../../services/voice/draftUtils';
 import { Button, Input, Menu, MenuItem } from '../ui';
+import { safeGetHTML, isEditorLive } from '../../utils/editorHtml';
 import { NOTE_TEMPLATES } from './noteTemplates';
 
 /** Toolbar palette — the app's named colour ramp (§5.1 Text colour). */
@@ -712,7 +713,7 @@ export const PracticeNotesEditor: React.FC<PracticeNotesEditorProps> = ({ page, 
             if (!isProgrammaticChange.current) {
                 // Publish the live HTML BEFORE flagging dirty — the flush
                 // that may run a tick later must read this exact content.
-                if (contentRef) contentRef.current = editor.getHTML();
+                if (contentRef) contentRef.current = safeGetHTML(editor);
                 autosave.markDirty();
 
                 // ─── Bidirectional Link Autocomplete ────────────────────
@@ -869,8 +870,8 @@ export const PracticeNotesEditor: React.FC<PracticeNotesEditorProps> = ({ page, 
     ) as any;
 
     useEffect(() => {
-        if (fullPage && fullPage.content !== undefined && editor) {
-            const currentContent = editor.getHTML();
+        if (fullPage && fullPage.content !== undefined && editor && isEditorLive(editor)) {
+            const currentContent = safeGetHTML(editor);
             if (!currentContent || currentContent === '<p></p>' || (page.content === undefined && fullPage.content)) {
                 isProgrammaticChange.current = true;
                 editor.commands.setContent(fullPage.content || '');

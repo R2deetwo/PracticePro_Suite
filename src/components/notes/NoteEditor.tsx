@@ -31,6 +31,7 @@ import { acquireMicStream, releaseMicStream } from '../../services/voice/micStre
 import { recorderSupported } from '../../services/voice/audioRecorder';
 import { appendSeparatorLabel } from '../../services/voice/draftUtils';
 import { Button } from '../ui';
+import { safeGetHTML, isEditorLive } from '../../utils/editorHtml';
 
 const BackIcon: React.FC = () => (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -605,7 +606,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ page, matter, onSave, on
         content: page.content || '',
         onUpdate: ({ editor }) => {
             if (!isProgrammaticChange.current) {
-                debouncedSave(editor.getHTML());
+                debouncedSave(safeGetHTML(editor));
 
                 // ─── Bidirectional Link Autocomplete ────────────────────
                 // Check if the user just typed [[ and show autocomplete
@@ -689,7 +690,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ page, matter, onSave, on
     // Cleanup effect to save on unmount/re-render
     useEffect(() => {
         const pageIdToSave = currentPageId.current;
-        const currentHtml = editor?.getHTML();
+        const currentHtml = isEditorLive(editor) ? safeGetHTML(editor) : undefined;
 
         return () => {
             if (saveTimeoutRef.current) {
@@ -754,8 +755,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ page, matter, onSave, on
     ) as any;
 
     useEffect(() => {
-        if (fullPage && fullPage.content !== undefined && editor) {
-            const currentContent = editor.getHTML();
+        if (fullPage && fullPage.content !== undefined && editor && isEditorLive(editor)) {
+            const currentContent = safeGetHTML(editor);
             if (!currentContent || currentContent === '<p></p>' || (page.content === undefined && fullPage.content)) {
                 isProgrammaticChange.current = true;
                 editor.commands.setContent(fullPage.content || '');
@@ -796,7 +797,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ page, matter, onSave, on
                             key={page.id}
                             defaultValue={page.title}
                             onChange={(e) => {
-                                if (editor) debouncedSave(editor.getHTML());
+                                if (editor) debouncedSave(safeGetHTML(editor));
                             }}
                             className="text-3xl font-bold bg-transparent focus:outline-none w-full text-slate-900 dark:text-white"
                             placeholder="Untitled Page"
