@@ -27099,6 +27099,51 @@ corrected rendering). Known pre-existing exception: white-on-yellow-500 badge in
   Cloudflare mirror still pinned at 04d798b3 (the known stale
   CLOUDFLARE_API_TOKEN — owner rotate pending; truth source is Vercel).
 
+## 2026-12-20 — VEGA Chunk 2: camera capture — multi-page strip feeding the same pipeline (the §7 plan, owner go)
+
+The §7 plan's camera chunk ships on top of Chunk 1's pipeline: a "Snap pages"
+action on the CourtOrdersCard attachment workflow opens a rear-camera strip —
+the order's pages are captured one by one into a reorderable strip (move ◄ ► /
+remove ✕, live byte budget), composed CLIENT-SIDE into ONE multi-page PDF
+(page k = capture k — strip order IS document order, so the verbatim contract
+sees the pages as filed), and that PDF attaches exactly like any upload and
+rides the SAME extraction pipeline: the consent gate →
+runCourtOrderExtractionPipeline → pdfjs text-layer probe → honest downgrade
+to file route → ONE Gemini file-mode vision call over the whole document.
+No second AI path, no per-page calls, tesseract still nowhere.
+
+- src/utils/courtOrderCapture.ts (NEW) — the capture half: scaled frame
+  capture (1600px/0.8 JPEG, never upscaled), the strip budget against the
+  pipeline's own 8 MB cap (imported from courtOrderExtractionClient — one
+  limit, not two), move/remove helpers, composeCapturePdf (jsPDF via dynamic
+  import, each page sized from its own aspect, px→pt 0.75). Every browser dep
+  is injectable so the node battery pins the wiring without a DOM. WRITES
+  NOTHING — no convex import at all.
+- src/components/details/CameraCaptureStrip.tsx (NEW) — the strip UI: live
+  camera preview + capture/reorder/remove, the honest degradation contract
+  (denied → retry + copy that names browser settings; no-camera / busy /
+  insecure context → honest copy; EVERY failure copy offers the file-picker
+  fallback so the phone's native camera app still feeds the same pipeline),
+  compose refused BEFORE the pipeline must refuse it again (page cap + byte
+  budget surfaced live).
+- CourtOrdersCard — "Snap pages" toggles the strip; the composed PDF lands
+  through setAttachedFile and immediately enters the SAME consent-gated
+  extraction.run path (one continuous capture → extract → review → Accept
+  journey); captured page previews render in the review panel's source pane
+  (side-by-side against the extracted text); previews clear on remove /
+  replace / submit. Manual typing/pasting untouched throughout (§7 item 4).
+- tests/unit/courtOrderCapture.test.ts (NEW, 31 tests) — strip geometry
+  (aspect preserved, never upscaled), byte budget + honest refusal reasons,
+  strip ordering helpers (document order is the contract), composition (page
+  order, per-page formats, honest File name/type), degradation contract
+  (support detection incl. secure context, error-name mapping, every failure
+  copy offers the fallback), and discipline pins (no convex import, no
+  useAction in the strip, the card routes through extraction.run, no
+  tesseract in the code).
+- Gates: convex tsc 0 / root tsc 0 / lint green (ratchet 2121 held) /
+  vitest 6770 passed (351 files) / build green; CI 2a33aa5d all green
+  (Tests, E2E smoke, CodeQL, APK, Deploy to Staging).
+
 ## 2026-12-20 — VEGA Chunk 1: court-order extraction & review (the §7 plan, owner go)
 
 The §7 scoped plan's first chunk ships: an attached court-order document (PDF /
