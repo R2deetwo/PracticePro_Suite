@@ -236,7 +236,7 @@ export const SentryPlansPanel: React.FC = () => {
                         return (
                             <div
                                 key={tier.id}
-                                className={`rounded-xl border p-5 flex flex-col ${isCurrent ? 'border-slate-900 bg-slate-50/70' : 'border-slate-200 bg-white'}`}
+                                className={`rounded-2xl border p-5 flex flex-col ${isCurrent ? 'border-slate-900 bg-slate-50/70' : 'border-slate-200 bg-white'}`}
                             >
                                 <h4 className="font-semibold text-slate-900">{tier.name}</h4>
                                 <p className="font-mono nums-tabular text-2xl font-bold text-slate-900 mt-1">

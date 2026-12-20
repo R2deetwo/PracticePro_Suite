@@ -266,7 +266,7 @@ export const SentryPrivacyPanel: React.FC = () => {
                 ) : (
                     <ul className="space-y-3">
                         {requestList.map((r: any) => (
-                            <li key={r.id} className="rounded-xl border border-slate-200 bg-white p-4">
+                            <li key={r.id} className="rounded-2xl border border-slate-200 bg-white p-4">
                                 <div className="flex flex-wrap items-center gap-2 mb-2">
                                     <span className="font-mono text-xs text-slate-500">ref {r.subjectKey}…</span>
                                     <span className={`text-2xs font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${
