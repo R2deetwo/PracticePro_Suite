@@ -1,11 +1,11 @@
 {
-  "sha": "65197c41f0d02a2cbb865b9f18b3a4b8d7b1acdb",
-  "branch": "feat/sentry-access-standalone",
-  "builtAt": "2026-12-19T19:44:50.024Z",
-  "buildTimestamp": 1797709490028,
-  "commitTime": "2026-12-19T18:56:01Z",
+  "sha": "40a0d2370a0d4b7503d7adf57468927598614c04",
+  "branch": "main",
+  "builtAt": "2026-12-20T02:56:50.669Z",
+  "buildTimestamp": 1797735410673,
+  "commitTime": "2026-12-20T02:52:40Z",
   "status": "healthy",
-  "stableSince": "2026-12-19T19:45:23.768Z",
+  "stableSince": "2026-12-20T02:57:24.084Z",
   "apkVersion": "1.0.1116",
   "apkVersionCode": 11116,
   "apkUrl": "https://github.com/R2deetwo/PracticePro_Suite/releases/download/build-1568/practicepro-1.0.1116-release.apk",
@@ -13,6 +13,5 @@
   "apkBuiltAt": "2026-12-20T02:25:12.090Z",
   "apkSha256": "eb2947b04f42151df1d1322b4e932dee282e05e3a9ae469199fb058cc33cccf2",
   "apkSizeBytes": 25945471,
-  "markedHealthyAt": "2026-12-19T19:45:23.768Z",
-  "apkChannel": "release"
+  "markedHealthyAt": "2026-12-20T02:57:24.084Z"
 }
