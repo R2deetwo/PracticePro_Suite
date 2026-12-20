@@ -1120,3 +1120,80 @@ paths/tests/status). It grants no permissions and never bypasses gates.
   503); `sentryPrivacy:exportSentrySubjectData` is deployed and validating; Playwright responsive acceptance re-run
   **against production** — ALL VIEWPORTS PASS. Rollback path: both deploy workflows accept an older main sha (always a
   known-good ancestor); data changes are additive only.
+
+## 2026-12-20 — DraftPro ribbon/workspace compaction pass (owner brief: two-row ribbon, banner removal, page isolation, zoom isolation, compare-pane actionability, Modern-shell confirm fix)
+
+**Scope discipline:** a bounded REFINEMENT over the completed rebuild — no restart of the pagination engine, DOCX
+exporter, review model, tab host, launch paths or comparison engine. HEAD at branch-off: `011cc106d38fd02de9f591bdf5d0d83652114a5e`.
+
+### What changed (work items A–H)
+
+- **A. Ribbon — strictly two rows** (`DraftProRibbon.tsx`, `ToolbarPrimitives.tsx`): the tab-content row dropped
+  `minHeight: 96 → 61` (40px controls + py-0.5 + 13px caption + pt/pb-0.5). Large buttons 46px → 40px (18px icon,
+  10px label kept — nothing microscopic); group paddings tightened (`px-2 pt-1 → px-1.5 pt-0.5`). Every Home group
+  converted to ONE horizontal row: Clipboard (Paste + Cut + Copy inline), Font (family + size + B/I/U/S + sub/sup +
+  two colour pickers + clear — one line), Paragraph (lists/indent/align + the line-spacing select inline, divider
+  between the clusters), Styles (see below), Editing (unchanged). Persona gating, `visibleTabsFor`, grow/no-trailing-
+  spacer, legal-block gating all untouched.
+- **A/F. Styles primary/overflow split**: the render shows FIVE primary tiles (Normal, Heading 1–4) plus a compact
+  `More ▾` control on the ONE Menu primitive holding Heading 5/6 — the model (`ribbonModel.ts`) still owns the full
+  7-entry gallery as data; only the render splits `slice(0, 5)` / `slice(5)`. Applying H5 from More exercises the same
+  `toggleHeading` schema command.
+- **F. Group right-sizing**: duplicate Page Break removed (Layout "Breaks" group deleted — Page Break lives once, in
+  Insert → Pages); the Layout "Page Setup" static two-line text group removed (the SAME facts already live as the
+  tab-strip caption "A4 · 25mm margins · Times New Roman 12pt").
+- **B. Blank-document banner removed** (`DraftProEditor.tsx`): the trivial-prompt hint strip (and its dismissal state)
+  deleted; the `promptWasTrivial` prop stays in the host contract (WordProcessor still passes it). The LOAD-BEARING
+  upstream suppression guard (`WordProcessor` `shouldSuppress` → `disableAutoDraft`, the 2026-09-23 phantom-document
+  fix) is untouched — no banner, no replacement hint strip; a blank open is a normal editor state.
+- **C. Action bar**: `h-12 → h-11` so the bar + slimmed ribbon read as one stack; all controls preserved verbatim
+  (Back, editable title, Unsaved badge, QAT Undo/Redo, Print/PDF, Save, Save & Close, Close X — all dirty-guarded
+  through the one `attemptNavigation` path).
+- **D. Balanced gutters**: bottom breathing cut from ≈120px to ≈32px (holder `mb-20`→inline `margin: '0 auto 24px'`
+  — the inline shorthand was silently overriding the class margin all along — plus `paddingBottom 40*zoom → 8*zoom`);
+  top gap made REAL at 24px: the scale wrapper is absolutely positioned at the padding EDGE, so the holder's `pt-6`
+  never rendered — the offset now lives on the wrapper (`top: 24`) with `+24` in the reserved `minHeight`. Fit Width
+  paths (auto-fit, View tab, footer menu) reserve `−48px` so the sheet keeps ≥24px on each side at fit.
+- **E. Zoom isolation**: native `{ passive: false }` wheel listener on `#draftpro-scroll-area` — Ctrl+wheel AND
+  trackpad pinch (browsers deliver pinch as ctrl+wheel) `preventDefault()` and step `setZoom` (delta-scaled 2–10%,
+  clamped to the existing 0.3–3.0); plain wheel untouched. Root cause of the shell-scaling complaint: no handler
+  existed, so Ctrl+wheel fell through to BROWSER page zoom and scaled the entire application shell. Auto-fit refined:
+  fit runs once on mount; resize re-fit kept ONLY for width-constrained viewports (`innerWidth < 1024`); every
+  explicit user zoom (wheel/pinch/shortcut) sets `userZoomedRef` so a desktop resize never silently resets it.
+  Touch pinch, Ctrl+=/−/0, presets, Fit, focus mode and the zoom re-pagination pass unchanged.
+- **G. Compare pane — genuinely actionable** (`SplitViewPane.tsx`): real-browser verification found the three pickers
+  unreachable whenever they could list something — the pane follows the most recent other RECORD tab, and a document
+  record tab renders as full CONTENT (not the summary/empty state that hosts the pickers). Fixed in place, no second
+  system: the same picker cluster now also renders under the record summary, and the content footer gains a wired
+  `Tabs` control (existing Menu, existing intent) so "Select from Open Tabs" is reachable while a comparison is
+  pinned; the footer Replace now carries the browse-menu anchor ref (it previously anchored to an unmounted node).
+  Tab-strip DnD payload verified correct (`text/plain` = tab key → `onDropTabKey` resolves the dragged document).
+- **H. Modern-shell confirm defect closed** (`ModernWorkspaceShell.tsx`): the shell now destructures AND renders the
+  `useConfirm` `ConfirmDialog` node (mirroring App.tsx's `confirmDialogNode`), so `requestCloseConfirmation` resolves
+  through THE one dialog. The `test.fixme` in `modern-workspace-draftpro.spec.ts` is a real passing test
+  (Keep editing vetoes; Discard changes closes the tab).
+
+### Pin changes (never weakened silently)
+
+`tests/unit/draftpro/ribbonWordModel.test.ts` — updated: `min-w-[46px] → min-w-[40px]` (owner-approved compaction).
+Added four describe blocks: two-row compaction (61px floor, NO stacked sub-rows/grids in the Home slice, five primary
+tiles + More menu, Page Break once, no Page Setup text group), banner removal + upstream-guard intact, zoom isolation
+(passive:false listener, ctrl/meta-only, auto-fit respect + narrow-only resize), balanced gutters (mb-6/pt-6,
+8*zoom paddingBottom, −48 fit paths). Suite: 24 → 35 pins.
+
+### Gate results (all green, this round's failures fixed before push)
+
+- `tsc --noEmit` (app) 0 · `tsc -p convex --noEmit` 0 · eslint **0 errors** (warnings: files touched this round lint
+  clean; the count drifted 79→80 between the 2026-12-15 handoff and HEAD — not from this round).
+- vitest **371 files / 7,159 passed / 1 skipped** (baseline 7,148 + 11 new pins).
+- Design-token gate PASS (gray=0, roundedXl/textPx ratchets held) · ui-primitives ratchet **2121/2121 held** ·
+  identity audit PASS · writer allowlists green (lint chain) · `npm run build` success.
+- Real-browser (Playwright, dev-gated suite against the local Vite dev server, demo bypass): **12/12 passed** —
+  launch/upsert no-popup, Escape-closes-pane, dirty-close held, dialog REACHABLE (un-fixme), tab-picker + retention +
+  Replace/Clear follow semantics, browse/search renders the selected document, upload PDF (canvas) + DOCX (mammoth)
+  with >10 MB / wrong-type inline rejection and the "Temporary file — not saved to the repository" label, drag-a-tab
+  resolves the DRAGGED document over a two-tab follow baseline, two-row ribbon on every tab at 1440 (content row
+  ≤70px, row fits), 1280/1024/834/390 matrix (height held, scroll absorbs, status bar readable, sheet fits below
+  1024 via width-constrained auto-fit), gutters measured (top 24, bottom 24+8, sides ≥24 at 1440), Ctrl+wheel zooms
+  the document ONLY (tab bar / ribbon / action bar boxes unchanged, document client width unchanged), footer %
+  == rendered scale through wheel + shortcut + preset, plain wheel scrolls without zooming.

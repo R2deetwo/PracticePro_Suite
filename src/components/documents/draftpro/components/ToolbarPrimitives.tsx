@@ -12,6 +12,12 @@
  *    ribbon width (Word groups share the row; no dead space at the right).
  *    The Classic toolbar keeps the compact non-growing behaviour.
  *
+ * TWO-ROW COMPACTION (owner brief 2026-12-20: the ribbon must read as TWO
+ * rows total — tab strip + ONE control row — with no group stacking internal
+ * sub-rows): large buttons drop 46px → 40px (still a full 18px icon + 10px
+ * label — nothing microscopic), group paddings tighten, and every group
+ * renders one horizontal control row. Labels stay ≥10px; states unchanged.
+ *
  * ADR-0004: built on the ui/Button primitive ('bare') rather than a raw
  * <button>, so the ui-primitives ratchet never grows.
  */
@@ -35,8 +41,8 @@ export const ToolbarGroup: React.FC<{
         ? 'text-2xs uppercase font-bold text-blue-600 dark:text-blue-400 tracking-tight leading-none h-[13px] flex items-center justify-center pb-0.5'
         : 'text-2xs uppercase font-bold text-slate-400 dark:text-zinc-500 tracking-tight leading-none h-[13px] flex items-center justify-center pb-0.5';
     return (
-        <div className={`${grow ? 'flex-1 min-w-fit' : ''} flex flex-col justify-between border-r border-slate-200 dark:border-zinc-800 px-2 pt-1 pb-0.5 last:border-r-0 ${variantClass} ${className}`}>
-            <div className={`flex items-center gap-1 py-0.5 flex-1 min-h-[26px]`}>
+        <div className={`${grow ? 'flex-1 min-w-fit' : ''} flex flex-col justify-between border-r border-slate-200 dark:border-zinc-800 px-1.5 pt-0.5 pb-0.5 last:border-r-0 ${variantClass} ${className}`}>
+            <div className={`flex items-center gap-1 py-0.5 flex-1 min-h-[28px]`}>
                 {children}
             </div>
             {label && <span className={labelClass}>{label}</span>}
@@ -69,7 +75,7 @@ export const ToolbarBtn: React.FC<{
             className={`
         ${TOOLBAR_BTN_CLASSES}
         ${lg
-                ? 'flex-col gap-0.5 min-w-[46px] h-[46px] !px-1.5 !py-1 shrink-0'
+                ? 'flex-col gap-0.5 min-w-[40px] h-[40px] !px-1.5 !py-1 shrink-0'
                 : 'w-7 h-7 !p-1 !gap-0 shrink-0'}
         ${active
                 ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'

@@ -118,11 +118,16 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     navigateTo(target.view, target.recordId ?? null, target.context);
   }), [navigateTo]);
 
-  // ── Unsaved-work protection ─────────────────────────────────────────
+  // ── Unsaved-work protection ─────────────────────────────────
   // DraftPro publishes a dirty flag through the tab host; closing or leaving
   // such a tab gets the SAME confirm dialog the rest of the app uses, so there
   // is one unsaved-changes flow, not a tab-specific one.
-  const { confirm } = useConfirm();
+  // DEFECT FIXED (2026-12-20, found by the DraftPro acceptance round): the
+  // hook's ConfirmDialog node was never mounted here, so the
+  // "Discard unsaved changes?" dialog was UNREACHABLE in the Modern workspace
+  // and the close promise hung. The node now renders below (mirroring
+  // App.tsx's confirmDialogNode) — one dialog system, now actually reachable.
+  const { confirm, ConfirmDialog: confirmDialogNode } = useConfirm();
   const requestCloseConfirmation = useCallback(async (tab: { key: string; title: string }) =>
     confirm({
       title: 'Discard unsaved changes?',
@@ -516,6 +521,11 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
         onOpen={handleOpenApp}
         labelOverrides={labelOverrides}
       />
+
+      {/* THE one unsaved-changes dialog (useConfirm) — portal-mounted by the
+          primitive itself, so closing a dirty tab from anywhere in the Modern
+          workspace resolves through the same dialog as the rest of the app. */}
+      {confirmDialogNode}
     </div>
   );
 };

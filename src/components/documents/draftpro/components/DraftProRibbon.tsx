@@ -8,11 +8,23 @@
  * (References + AI Tools are the LEGAL capability tabs — they never render
  * for a pure ATRIUM persona; see ribbonModel.visibleTabsFor.)
  *
+ * TWO-ROW COMPACTION (owner brief 2026-12-20): the ribbon is exactly TWO
+ * rows — the tab strip and ONE content row. Every group renders a single
+ * horizontal control row (no stacked sub-rows, no grids that wrap): the
+ * Clipboard is one line, the Font controls one line, the Paragraph controls
+ * one line, and the Styles gallery shows the FIVE primary styles (Normal,
+ * Heading 1–4) with the remaining styles (Heading 5–6) in a compact `More`
+ * menu built on the ONE Menu primitive. The model (ribbonModel.ts) still
+ * owns the full 7-entry gallery as data; only the render splits
+ * primary/overflow. The Layout tab's static "Page Setup" text label is gone
+ * (the A4 · 25mm · Times readout already lives at the right end of the tab
+ * strip) and the duplicate Page Break (Layout "Breaks") is gone — Page
+ * Break lives once, in Insert → Pages.
+ *
  * The Home tab carries the Word group sequence:
  *   Clipboard | Font | Paragraph | Styles | Editing
  * Every group flexes to share the full ribbon width (grow), separated by
- * subtle vertical dividers with fixed-height captions — no more dead space
- * bunched on the left, no compressed controls.
+ * subtle vertical dividers with fixed-height captions.
  *
  * House rules kept: every visible control is functional (no dead buttons);
  * anything not yet built is simply not shown. The Classic toolbar remains
@@ -122,15 +134,18 @@ export const DraftProRibbon: React.FC<{
     tracking = false, changeCount = 0, commentCount = 0, hasSelection = false,
 }) => {
     const [tab, setTab] = useState<RibbonTab>('Home');
-    const [menu, setMenu] = useState<'watermark' | 'pagenum' | null>(null);
+    const [menu, setMenu] = useState<'watermark' | 'pagenum' | 'moreStyles' | null>(null);
     const watermarkAnchor = useRef<HTMLDivElement | null>(null);
     const pagenumAnchor = useRef<HTMLDivElement | null>(null);
+    const moreStylesAnchor = useRef<HTMLDivElement | null>(null);
 
     const ch = () => (editor ? editor.chain().focus() : null) as any;
     const insert = (html: string) => ch()?.insertContent(html).run();
     const fitWidth = () => {
         const scrollArea = document.getElementById('draftpro-scroll-area');
-        if (scrollArea) setZoom(Math.max(0.1, (scrollArea.clientWidth - 40) / 794));
+        // −48px reserves a balanced ≥24px gutter on EACH side at fit (Word's
+        // page never touches the scroll-area edge).
+        if (scrollArea) setZoom(Math.max(0.1, (scrollArea.clientWidth - 48) / 794));
     };
 
     // ── Clipboard (Word's Clipboard group — real, guarded implementations) ──
@@ -207,8 +222,10 @@ export const DraftProRibbon: React.FC<{
             </div>
 
             {/* ── Tab content — groups share the FULL width (grow); overflow
-                    scrolls on narrow screens rather than crushing controls ── */}
-            <div className="flex items-stretch gap-0 px-1 py-0.5 overflow-x-auto custom-scrollbar no-scrollbar" style={{ minHeight: 96 }}>
+                    scrolls on narrow screens rather than crushing controls.
+                    TWO-ROW COMPACTION: one control row — 40px controls +
+                    py-0.5 + 13px caption + pt/pb-0.5 = 61px floor. ── */}
+            <div className="flex items-stretch gap-0 px-1 py-0.5 overflow-x-auto custom-scrollbar no-scrollbar" style={{ minHeight: 61 }}>
 
                 {tab === 'File' && (
                     <>
@@ -231,110 +248,99 @@ export const DraftProRibbon: React.FC<{
 
                 {tab === 'Home' && (
                     <>
-                        {/* ── Clipboard ── */}
-                        <ToolbarGroup label="Clipboard" grow className="min-w-[110px]">
-                            <div className="flex flex-col gap-0.5">
-                                <ToolbarBtn icon={ClipboardPaste} label="Paste" onClick={pasteFromClipboard} size="lg" disabled={!editor} />
-                                <div className="flex gap-0.5">
-                                    <ToolbarBtn icon={Scissors} onClick={cutSelection} size="sm" label="Cut" disabled={!editor} />
-                                    <ToolbarBtn icon={Copy} onClick={copySelection} size="sm" label="Copy" disabled={!editor} />
-                                </div>
-                            </div>
+                        {/* ── Clipboard — ONE row (two-row compaction) ── */}
+                        <ToolbarGroup label="Clipboard" grow className="min-w-[118px]">
+                            <ToolbarBtn icon={ClipboardPaste} label="Paste" onClick={pasteFromClipboard} size="lg" disabled={!editor} />
+                            <ToolbarBtn icon={Scissors} onClick={cutSelection} size="sm" label="Cut" disabled={!editor} />
+                            <ToolbarBtn icon={Copy} onClick={copySelection} size="sm" label="Copy" disabled={!editor} />
                         </ToolbarGroup>
 
-                        {/* ── Font — family, size, B/I/U/S, sub/sup, colour, highlight ── */}
-                        <ToolbarGroup label="Font" grow className="min-w-[310px]">
-                            <div className="flex flex-col gap-1 flex-1 min-w-[240px]">
-                                <div className="flex items-center gap-1 w-full">
-                                    <div className="relative flex-1 min-w-[130px]">
-                                        <Select
-                                            styleVariant="bare"
-                                            selectClassName="w-full text-xs h-7 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1.5 outline-none appearance-none pr-6"
-                                            onChange={(e) => ch()?.setFontFamily(e.target.value).run()}
-                                            value={editor?.getAttributes('textStyle').fontFamily || "'Times New Roman', serif"}
-                                            disabled={!editor}
-                                        >
-                                            {FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-                                        </Select>
-                                        <ChevronDown className="absolute right-1 top-2 w-3 h-3 text-slate-400 pointer-events-none" />
-                                    </div>
-                                    <div className="relative w-16 shrink-0">
-                                        <Select
-                                            styleVariant="bare"
-                                            selectClassName="w-full text-xs h-7 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1.5 outline-none appearance-none pr-5"
-                                            onChange={(e) => ch()?.setFontSize(`${e.target.value}pt`).run()}
-                                            value={(editor?.getAttributes('textStyle').fontSize || '12pt').replace('pt', '')}
-                                            disabled={!editor}
-                                        >
-                                            {FONT_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
-                                        </Select>
-                                        <ChevronDown className="absolute right-1 top-2 w-3 h-3 text-slate-400 pointer-events-none" />
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-0.5 w-full">
-                                    <ToolbarBtn icon={Bold} label="Bold" onClick={() => ch()?.toggleBold().run()} active={editor?.isActive('bold')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Italic} label="Italic" onClick={() => ch()?.toggleItalic().run()} active={editor?.isActive('italic')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Underline} label="Underline" onClick={() => ch()?.toggleUnderline().run()} active={editor?.isActive('underline')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Strikethrough} label="Strikethrough" onClick={() => ch()?.toggleStrike().run()} active={editor?.isActive('strike')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Subscript} label="Subscript" onClick={() => ch()?.toggleSubscript().run()} active={editor?.isActive('subscript')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Superscript} label="Superscript" onClick={() => ch()?.toggleSuperscript().run()} active={editor?.isActive('superscript')} size="sm" disabled={!editor} />
-                                    <Input
-                                        type="color" styleVariant="bare" autoComplete="off" data-lpignore="true"
-                                        className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer rounded overflow-hidden shrink-0"
-                                        onChange={(e) => ch()?.setColor(e.target.value).run()}
-                                        title="Text Color" disabled={!editor}
-                                    />
-                                    <Input
-                                        type="color" styleVariant="bare" autoComplete="off" data-lpignore="true"
-                                        className="w-7 h-7 p-0 border border-slate-200 dark:border-zinc-700 bg-transparent cursor-pointer rounded overflow-hidden shrink-0"
-                                        onChange={(e) => ch()?.toggleHighlight({ color: e.target.value }).run()}
-                                        title="Highlight Color" disabled={!editor}
-                                    />
-                                    <ToolbarBtn icon={Eraser} onClick={() => ch()?.unsetAllMarks().run()} size="sm" label="Clear Formatting" disabled={!editor} />
-                                </div>
-                            </div>
-                        </ToolbarGroup>
-
-                        {/* ── Paragraph — lists, indentation, alignment, spacing ── */}
-                        <ToolbarGroup label="Paragraph" grow className="min-w-[200px]">
-                            <div className="flex items-center gap-2 flex-1">
-                                <div className="grid grid-cols-4 gap-0.5">
-                                    <ToolbarBtn icon={List} label="Bullets" onClick={() => ch()?.toggleBulletList().run()} active={editor?.isActive('bulletList')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={ListOrdered} label="Numbering" onClick={() => ch()?.toggleOrderedList().run()} active={editor?.isActive('orderedList')} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Outdent} label="Decrease Indent" onClick={() => ch()?.liftListItem('listItem').run()} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={Indent} label="Increase Indent" onClick={() => ch()?.sinkListItem('listItem').run()} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={AlignLeft} label="Align Left" onClick={() => ch()?.setTextAlign('left').run()} active={editor?.isActive({ textAlign: 'left' })} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={AlignCenter} label="Align Center" onClick={() => ch()?.setTextAlign('center').run()} active={editor?.isActive({ textAlign: 'center' })} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={AlignRight} label="Align Right" onClick={() => ch()?.setTextAlign('right').run()} active={editor?.isActive({ textAlign: 'right' })} size="sm" disabled={!editor} />
-                                    <ToolbarBtn icon={AlignJustify} label="Justify" onClick={() => ch()?.setTextAlign('justify').run()} active={editor?.isActive({ textAlign: 'justify' })} size="sm" disabled={!editor} />
-                                </div>
-                                <div className="flex flex-col gap-0.5">
+                        {/* ── Font — family, size, B/I/U/S, sub/sup, colour, highlight — ONE row ── */}
+                        <ToolbarGroup label="Font" grow className="min-w-[300px]">
+                            <div className="flex items-center gap-1 w-full">
+                                <div className="relative flex-1 min-w-[80px]">
                                     <Select
                                         styleVariant="bare"
-                                        selectClassName="w-[76px] text-xs h-7 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1.5 outline-none appearance-none"
-                                        onChange={(e) => ch()?.setLineHeight(e.target.value).run()}
-                                        value={(editor?.getAttributes('paragraph').lineHeight as string) || '1.5'}
+                                        selectClassName="w-full text-xs h-7 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1.5 outline-none appearance-none pr-6"
+                                        onChange={(e) => ch()?.setFontFamily(e.target.value).run()}
+                                        value={editor?.getAttributes('textStyle').fontFamily || "'Times New Roman', serif"}
                                         disabled={!editor}
-                                        title="Line spacing"
                                     >
-                                        {LINE_SPACING_OPTIONS.map((lh) => <option key={lh} value={lh}>{lh}</option>)}
+                                        {FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
                                     </Select>
-                                    <span className="text-3xs text-slate-400 dark:text-zinc-500 text-center leading-none">spacing</span>
+                                    <ChevronDown className="absolute right-1 top-2 w-3 h-3 text-slate-400 pointer-events-none" />
                                 </div>
+                                <div className="relative w-11 shrink-0">
+                                    <Select
+                                        styleVariant="bare"
+                                        selectClassName="w-full text-xs h-7 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1 outline-none appearance-none pr-4"
+                                        onChange={(e) => ch()?.setFontSize(`${e.target.value}pt`).run()}
+                                        value={(editor?.getAttributes('textStyle').fontSize || '12pt').replace('pt', '')}
+                                        disabled={!editor}
+                                    >
+                                        {FONT_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+                                    </Select>
+                                    <ChevronDown className="absolute right-0.5 top-2 w-3 h-3 text-slate-400 pointer-events-none" />
+                                </div>
+                                <ToolbarBtn icon={Bold} label="Bold" onClick={() => ch()?.toggleBold().run()} active={editor?.isActive('bold')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Italic} label="Italic" onClick={() => ch()?.toggleItalic().run()} active={editor?.isActive('italic')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Underline} label="Underline" onClick={() => ch()?.toggleUnderline().run()} active={editor?.isActive('underline')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Strikethrough} label="Strikethrough" onClick={() => ch()?.toggleStrike().run()} active={editor?.isActive('strike')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Subscript} label="Subscript" onClick={() => ch()?.toggleSubscript().run()} active={editor?.isActive('subscript')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Superscript} label="Superscript" onClick={() => ch()?.toggleSuperscript().run()} active={editor?.isActive('superscript')} size="sm" disabled={!editor} />
+                                <Input
+                                    type="color" styleVariant="bare" autoComplete="off" data-lpignore="true"
+                                    className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer rounded overflow-hidden shrink-0"
+                                    onChange={(e) => ch()?.setColor(e.target.value).run()}
+                                    title="Text Color" disabled={!editor}
+                                />
+                                <Input
+                                    type="color" styleVariant="bare" autoComplete="off" data-lpignore="true"
+                                    className="w-7 h-7 p-0 border border-slate-200 dark:border-zinc-700 bg-transparent cursor-pointer rounded overflow-hidden shrink-0"
+                                    onChange={(e) => ch()?.toggleHighlight({ color: e.target.value }).run()}
+                                    title="Highlight Color" disabled={!editor}
+                                />
+                                <ToolbarBtn icon={Eraser} onClick={() => ch()?.unsetAllMarks().run()} size="sm" label="Clear Formatting" disabled={!editor} />
                             </div>
                         </ToolbarGroup>
 
-                        {/* ── Styles — the Word paragraph-style gallery ── */}
-                        <ToolbarGroup label="Styles" grow className="min-w-[280px]">
-                            <div className="grid grid-cols-3 gap-1 w-full">
-                                {STYLE_GALLERY.map((item) => (
+                        {/* ── Paragraph — lists, indent, alignment, spacing — ONE row ── */}
+                        <ToolbarGroup label="Paragraph" grow className="min-w-[300px]">
+                            <div className="flex items-center gap-0.5 w-full">
+                                <ToolbarBtn icon={List} label="Bullets" onClick={() => ch()?.toggleBulletList().run()} active={editor?.isActive('bulletList')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={ListOrdered} label="Numbering" onClick={() => ch()?.toggleOrderedList().run()} active={editor?.isActive('orderedList')} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Outdent} label="Decrease Indent" onClick={() => ch()?.liftListItem('listItem').run()} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={Indent} label="Increase Indent" onClick={() => ch()?.sinkListItem('listItem').run()} size="sm" disabled={!editor} />
+                                <span className="w-px h-5 bg-slate-200 dark:bg-zinc-700 mx-0.5 shrink-0" />
+                                <ToolbarBtn icon={AlignLeft} label="Align Left" onClick={() => ch()?.setTextAlign('left').run()} active={editor?.isActive({ textAlign: 'left' })} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={AlignCenter} label="Align Center" onClick={() => ch()?.setTextAlign('center').run()} active={editor?.isActive({ textAlign: 'center' })} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={AlignRight} label="Align Right" onClick={() => ch()?.setTextAlign('right').run()} active={editor?.isActive({ textAlign: 'right' })} size="sm" disabled={!editor} />
+                                <ToolbarBtn icon={AlignJustify} label="Justify" onClick={() => ch()?.setTextAlign('justify').run()} active={editor?.isActive({ textAlign: 'justify' })} size="sm" disabled={!editor} />
+                                <Select
+                                    styleVariant="bare"
+                                    selectClassName="w-[60px] text-xs h-7 ml-1 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1 outline-none appearance-none shrink-0"
+                                    onChange={(e) => ch()?.setLineHeight(e.target.value).run()}
+                                    value={(editor?.getAttributes('paragraph').lineHeight as string) || '1.5'}
+                                    disabled={!editor}
+                                    title="Line spacing"
+                                >
+                                    {LINE_SPACING_OPTIONS.map((lh) => <option key={lh} value={lh}>{lh}</option>)}
+                                </Select>
+                            </div>
+                        </ToolbarGroup>
+
+                        {/* ── Styles — FIVE primary tiles + More ▾ (H5/H6 live in
+                            the overflow menu; the model still owns all seven) ── */}
+                        <ToolbarGroup label="Styles" grow className="min-w-[250px]">
+                            <div className="flex items-center gap-1 w-full">
+                                {STYLE_GALLERY.slice(0, 5).map((item) => (
                                     <Button
                                         key={item.id}
                                         variant="bare"
                                         onMouseDown={(e) => { e.preventDefault(); applyStyle(item); }}
                                         disabled={!editor}
                                         title={item.label}
-                                        className={`h-8 px-2 rounded border overflow-hidden whitespace-nowrap text-left ${
+                                        className={`h-8 px-1.5 rounded border overflow-hidden whitespace-nowrap text-left flex-1 min-w-[48px] ${
                                             isStyleActive(item)
                                                 ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30'
                                                 : 'border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600'
@@ -345,11 +351,45 @@ export const DraftProRibbon: React.FC<{
                                         </span>
                                     </Button>
                                 ))}
+                                <div ref={moreStylesAnchor} className="relative shrink-0">
+                                    <Button
+                                        variant="bare"
+                                        onMouseDown={(e) => { e.preventDefault(); setMenu(menu === 'moreStyles' ? null : 'moreStyles'); }}
+                                        disabled={!editor}
+                                        title="More styles — Heading 5, Heading 6"
+                                        aria-label="More styles"
+                                        className="h-8 px-2 rounded border border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600 flex items-center gap-1 text-slate-600 dark:text-zinc-300"
+                                    >
+                                        <span className="text-xs font-medium">More</span>
+                                        <ChevronDown className="w-3 h-3 text-slate-400" />
+                                    </Button>
+                                    <Menu
+                                        anchorRef={moreStylesAnchor}
+                                        open={menu === 'moreStyles'}
+                                        onClose={() => setMenu(null)}
+                                        minWidth={150}
+                                        ariaLabel="More styles"
+                                    >
+                                        {STYLE_GALLERY.slice(5).map((item) => (
+                                            <Button
+                                                key={item.id}
+                                                variant="bare"
+                                                onMouseDown={(e) => { e.preventDefault(); applyStyle(item); setMenu(null); }}
+                                                title={item.label}
+                                                className={`block w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 ${
+                                                    isStyleActive(item) ? 'font-bold text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-zinc-400'
+                                                }`}
+                                            >
+                                                <span style={styleTileStyle(item)}>{item.label}</span>
+                                            </Button>
+                                        ))}
+                                    </Menu>
+                                </div>
                             </div>
                         </ToolbarGroup>
 
                         {/* ── Editing ── */}
-                        <ToolbarGroup label="Editing" grow className="min-w-[130px]">
+                        <ToolbarGroup label="Editing" grow className="min-w-[118px]">
                             <ToolbarBtn icon={Search} label="Find" onClick={() => actions.openReview('find')} size="lg" disabled={!editor} />
                             <ToolbarBtn icon={Replace} label="Replace" onClick={() => actions.openReview('find')} size="lg" disabled={!editor} />
                             <ToolbarBtn icon={TextSelect} onClick={() => ch()?.selectAll().run()} size="sm" label="Select All" disabled={!editor} />
@@ -391,11 +431,13 @@ export const DraftProRibbon: React.FC<{
 
                 {tab === 'Layout' && (
                     <>
-                        <ToolbarGroup label="Page Setup" grow>
-                            <span className="text-2xs text-slate-500 dark:text-zinc-400 px-1 self-center leading-tight">
-                                A4 portrait<br />25mm margins
-                            </span>
-                        </ToolbarGroup>
+                        {/* Layout "Page Setup" used to be a static two-line text
+                            label occupying a full group; the SAME facts live as
+                            the tab-strip caption (A4 · 25mm margins · Times New
+                            Roman 12pt), so the group is gone. "Breaks" was the
+                            duplicate Page Break — Page Break lives ONCE, in
+                            Insert → Pages. Remaining groups are the real
+                            controls: watermark + page numbers. */}
                         <ToolbarGroup label="Page Background" grow>
                             <div ref={watermarkAnchor} className="relative">
                                 <ToolbarBtn
@@ -505,9 +547,6 @@ export const DraftProRibbon: React.FC<{
                                     </div>
                                 </Menu>
                             </div>
-                        </ToolbarGroup>
-                        <ToolbarGroup label="Breaks" grow>
-                            <ToolbarBtn icon={Minus} label="Page Break" onClick={() => ch()?.setPageBreak().run()} size="lg" disabled={!editor} />
                         </ToolbarGroup>
                     </>
                 )}
