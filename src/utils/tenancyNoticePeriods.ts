@@ -21,6 +21,20 @@
  *     research) before drafting, because state Recovery of Premises
  *     laws carry local variations. This boundary is honest: the app
  *     computes the framework; the AI confirms the statute.
+ *
+ * TWO TIERS, ONE ENGINE (Skills Upgrade Phase 5, DEF-004):
+ *   · noticeToQuitPeriod / noticePeriodForUnit — the drafting-aid tier the
+ *     eviction countdown uses: the general framework as a starting point with
+ *     verifyStateStatute: true outside the encoded statutes (pinned by
+ *     tests/unit/roundR3TruthAlignment.test.ts + scaleAndTenancy.test.ts).
+ *   · getTenancyNoticePeriod — the CHAT TOOL tier (get_tenancy_notice_period):
+ *     strictly encoded-only. Lagos returns the period WITH its legal source;
+ *     every other state and the FCT return "not encoded — requires
+ *     verification" — days: null, no period, no provision, nothing
+ *     manufactured. Adding a jurisdiction = one row in ENCODED_TENANCY_STATUTES
+ *     (plus a row in ENCODED_NOTICE_PERIODS if its periods differ from the
+ *     general framework); nothing else changes. The tool surface can never be
+ *     more confident than the corpus.
  */
 
 export type TenancyPeriod = 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'at-will';
@@ -92,6 +106,118 @@ export function noticeFrameworkTable(): string {
         'Yearly tenancy — six (6) months\u2019 notice',
         'No stipulated period — the law fixes a notice appropriate to the payment interval; establish the interval before drafting',
     ].join('\n');
+}
+
+
+// ─── Skills Upgrade Phase 5 (DEF-004): the CHAT TOOL tier — encoded-only ────
+//
+// get_tenancy_notice_period reads THIS function. The founder decision is
+// binding: Lagos is the initial encoded jurisdiction — it returns the encoded
+// period WITH its legal source; EVERY other state and the FCT explicitly
+// return "not encoded — requires verification". The tool NEVER manufactures a
+// period or provision: no framework fallback, no model guess, nothing. The
+// general framework stays available to the drafting-aid tier above (with its
+// verify flag) — the chat tool surface is strictly as confident as the corpus.
+//
+// Extensibility: encode a new state by adding one row to
+// ENCODED_TENANCY_STATUTES (the legal source), and — only if its periods
+// differ from the general framework — a row in ENCODED_NOTICE_PERIODS. No
+// other change is needed; states absent from the maps stay "not encoded".
+
+/** The exact honest sentence for every jurisdiction outside the corpus. */
+export const TENANCY_NOT_ENCODED_MESSAGE =
+    'not encoded — requires verification against the state\u2019s Recovery of Premises law';
+
+export interface TenancyNoticeToolResult {
+    /** Normalised state key the lookup ran against (e.g. 'lagos', 'fct', 'ogun'). */
+    state: string;
+    /** True only when the state's statute is encoded in PracticePro's corpus. */
+    encoded: boolean;
+    /** The explicit status the tool must report ('not_encoded' → verification required). */
+    status: 'encoded' | 'not_encoded';
+    /** The tenancy cycle the notice must match. */
+    tenancyPeriod: TenancyPeriod;
+    /** Encoded period in days; null when not encoded or at-will — never a guess. */
+    days: number | null;
+    /**
+     * The label the tool reports verbatim: the encoded period label, the
+     * at-will instruction, or — for every unencoded jurisdiction —
+     * "not encoded — requires verification".
+     */
+    label: string;
+    /** The encoded legal source (statute + corpus key); null when not encoded. */
+    legalSource: string | null;
+    /**
+     * The full honest note the skill reports: what is encoded and from where,
+     * or exactly what must be verified before any notice is drafted or served.
+     */
+    note: string;
+}
+
+/**
+ * Per-state period overrides for encoded statutes whose notice ladder differs
+ * from the general framework. Lagos follows the general framework (Tenancy Law
+ * of Lagos State 2011, s. 13 — weekly 1 week, monthly 1 month, quarterly 3
+ * months, yearly 6 months), so the map stays empty today; a state that differs
+ * encodes its row here and the tool tier reports exactly that row.
+ */
+const ENCODED_NOTICE_PERIODS: Record<string, Partial<Record<Exclude<TenancyPeriod, 'at-will'>, { days: number; label: string }>>> = {};
+
+/**
+ * The chat-tool entry point (get_tenancy_notice_period). Encoded-only and
+ * pure: same state + period ⇒ same honest result, every time.
+ *
+ * · Lagos (encoded): the period by tenancy cycle with its legal source
+ *   (Tenancy Law of Lagos State 2011 — legal corpus: lagos_tenancy_law_2011).
+ * · at-will in an encoded state: the law fixes a notice appropriate to the
+ *   payment interval — the tool says to establish the interval first; it does
+ *   not pick a number.
+ * · Every other state AND the FCT: `not encoded — requires verification`,
+ *   days: null, legalSource: null — the state's Recovery of Premises law must
+ *   be verified before any notice is drafted or served. No period is offered.
+ */
+export function getTenancyNoticePeriod(stateInput: string, period: TenancyPeriod): TenancyNoticeToolResult {
+    const state = stateKey(stateInput || '');
+    const legalSource = ENCODED_TENANCY_STATUTES[state] ?? null;
+
+    if (!legalSource) {
+        return {
+            state,
+            encoded: false,
+            status: 'not_encoded',
+            tenancyPeriod: period,
+            days: null,
+            label: TENANCY_NOT_ENCODED_MESSAGE,
+            legalSource: null,
+            note: `Notice periods for ${stateInput ? stateInput.trim() : 'this state'} are ${TENANCY_NOT_ENCODED_MESSAGE}. Do not state, estimate or draft on a period for this jurisdiction from memory — verify the statute (web research on the state's Recovery of Premises law) first and disclose the verification to the user.`,
+        };
+    }
+
+    if (period === 'at-will') {
+        return {
+            state,
+            encoded: true,
+            status: 'encoded',
+            tenancyPeriod: period,
+            days: null,
+            label: 'a notice appropriate to the payment interval (establish the interval first — a notice that understates the required period is invalid)',
+            legalSource,
+            note: `Encoded statute: ${legalSource}. For an at-will tenancy the statute fixes a notice appropriate to the payment interval — establish the interval before drafting; the engine does not pick a number.`,
+        };
+    }
+
+    const override = ENCODED_NOTICE_PERIODS[state]?.[period];
+    const row = override ?? GENERAL_FRAMEWORK[period];
+    return {
+        state,
+        encoded: true,
+        status: 'encoded',
+        tenancyPeriod: period,
+        days: row.days,
+        label: row.label,
+        legalSource,
+        note: `Encoded statute: ${legalSource}. The tool returns exactly this period and source — no other figure is asserted for this state.`,
+    };
 }
 
 

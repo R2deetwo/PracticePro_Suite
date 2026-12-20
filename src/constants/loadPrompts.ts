@@ -102,6 +102,13 @@ export function renderAriaIdentity(params: {
  * surfaces must never receive property tax context — this map is the
  * single place that contract lives, so tests can pin it and prompts can
  * reference it by name.
+ *
+ * Skills Upgrade Phase 5 (DEF-003 founder decision — extend the EXISTING
+ * mapping, never invent a parallel permission system): the tenancy notice
+ * engine joins the map as an ARIA-ONLY path. ARIA's engines gain
+ * 'src/utils/tenancyNoticePeriods.ts' (the get_tenancy_notice_period chat
+ * tool is gated through it); ALOA's forbidden list names the same path so
+ * the exclusion is explicit. The money module stays the ONLY shared engine.
  */
 export const ASSISTANT_ENGINE_ACCESS = {
   aloa: {
@@ -115,13 +122,14 @@ export const ASSISTANT_ENGINE_ACCESS = {
       'src/legal/ethics.ts',         // filing-readiness gate (CHUNK 2.5)
       'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
     ],
-    forbidden: ['src/legal/propertyTax.ts'],
+    forbidden: ['src/legal/propertyTax.ts', 'src/utils/tenancyNoticePeriods.ts'],  // property engines — ALOA never
   },
   aria: {
     product: 'atrium',
     engines: [
       'src/legal/propertyTax.ts',    // rent WHT, service-charge VAT, stamp duty, LUC (CHUNK 4)
       'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
+      'src/utils/tenancyNoticePeriods.ts',  // encoded notice-to-quit engine — get_tenancy_notice_period (Phase 5, DEF-003: ARIA-only)
     ],
     forbidden: ['src/legal/taxEngine.ts', 'src/legal/affidavits.ts', 'src/legal/courtRules.ts', 'src/legal/frep.ts', 'src/legal/enforcement.ts'],
   },

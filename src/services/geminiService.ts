@@ -491,10 +491,30 @@ export const legalEngineToolDeclarations: FunctionDeclaration[] = [
             required: ["lawyerName", "hasStampAndSeal", "hasNinOnFile", "cpdHoursThisYear"],
         },
     },
+    // ── SKILLS UPGRADE PHASE 5 (DEF-003/DEF-004) — the PROPERTY engine tool ──
+    // Gated by the SAME ASSISTANT_ENGINE_ACCESS map as the legal tools above:
+    // the declaration is keyed in LEGAL_ENGINE_TOOL_ENGINES to the engine path
+    // 'src/utils/tenancyNoticePeriods.ts', which ARIA's map entry ALLOWS and
+    // ALOA's map entry FORBIDS. No parallel permission system — the map is
+    // still the one live contract.
+    {
+        name: "get_tenancy_notice_period",
+        description: "Reads the ENCODED Nigerian notice-to-quit period for the property's state and tenancy cycle — deterministic, never model-guessed. Lagos is the encoded jurisdiction (Tenancy Law of Lagos State 2011): the result carries the exact period AND its legal source. EVERY other state and the FCT return 'not encoded — requires verification' — for them, NEVER state, guess or manufacture a statutory period or provision; tell the user the state's Recovery of Premises law must be verified first. Call this for any quit-notice, notice-period or rent-recovery timing question before drafting anything.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                state: { type: Type.STRING, description: "The Nigerian state the property sits in, e.g. 'Lagos', 'Ogun', 'FCT'. Take it from the property record; if unknown, ask the user rather than guessing." },
+                tenancyPeriod: { type: Type.STRING, enum: ["weekly", "monthly", "quarterly", "yearly", "at-will"], description: "The tenancy cycle the notice must match (the rent payment interval). Use 'at-will' when no period is stipulated." },
+            },
+            required: ["state", "tenancyPeriod"],
+        },
+    },
 ];
 
-/** The engine path each legal-engine tool reads — the key into
- *  ASSISTANT_ENGINE_ACCESS so the map is the ONE live contract. */
+/** The engine path each gated tool reads — the key into
+ *  ASSISTANT_ENGINE_ACCESS so the map is the ONE live contract. The legal
+ *  engines are ALOA-side; the tenancy notice engine (Skills Upgrade Phase 5,
+ *  DEF-003) is ARIA-side. */
 export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
     check_sc_filing_window: 'src/legal/courtRules.ts',
     compute_frep_timeline: 'src/legal/frep.ts',
@@ -502,13 +522,19 @@ export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
     compute_post_judgment_interest: 'src/legal/enforcement.ts',
     strip_argumentative_content: 'src/legal/affidavits.ts',
     check_lawyer_filing_readiness: 'src/legal/ethics.ts',
+    // Phase 5 (DEF-003): the tenancy notice engine — ARIA allows this path,
+    // ALOA forbids it (see ASSISTANT_ENGINE_ACCESS in loadPrompts.ts).
+    get_tenancy_notice_period: 'src/utils/tenancyNoticePeriods.ts',
 };
 
 /**
- * PHASE C: the payload's tool list, gated by ASSISTANT_ENGINE_ACCESS.
- * ALOA (legal surfaces) receives the five engines' tools; ARIA (property
- * surfaces) never does — her map entry forbids every one of these engine
- * paths. Every gate decision reads the map, never a hand-maintained list.
+ * PHASE C (extended Skills Upgrade Phase 5 / DEF-003): the payload's tool
+ * list, gated by ASSISTANT_ENGINE_ACCESS — for BOTH assistants now.
+ * ALOA (legal surfaces) receives the legal engines' tools; ARIA (property
+ * surfaces) receives the property engine's tool (get_tenancy_notice_period)
+ * and never the legal ones — her map entry forbids every legal engine path,
+ * and ALOA's forbids the tenancy engine path. Every gate decision reads the
+ * map, never a hand-maintained list.
  */
 export function buildToolDeclarations(assistantKey: 'aloa' | 'aria'): FunctionDeclaration[] {
     const access = ASSISTANT_ENGINE_ACCESS[assistantKey];
@@ -518,9 +544,7 @@ export function buildToolDeclarations(assistantKey: 'aloa' | 'aria'): FunctionDe
         const engine = LEGAL_ENGINE_TOOL_ENGINES[tool.name as string];
         return engine && engines.has(engine) && !forbidden.has(engine);
     });
-    return assistantKey === 'aloa'
-        ? [...tools, ...allowed]
-        : tools;
+    return [...tools, ...allowed];
 }
 
 // PHASE C (ALOA audit §6/§174, 2026-12-17): ASSISTANT_ENGINE_ACCESS is

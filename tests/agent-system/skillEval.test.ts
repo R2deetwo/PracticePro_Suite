@@ -35,17 +35,23 @@ const env: SkillEvalEnv = {
 
 // ─── Coverage ────────────────────────────────────────────────────────────────
 
-test('every production-status skill carries eval coverage; document_qa is covered but stays experimental (DEF-001)', () => {
+test('every production-status skill carries eval coverage; document_qa is tested after the founder promotion (DEF-001 closed)', () => {
   const covered = new Set(SKILL_EVAL_SPECS.map((e) => e.skillKey));
   for (const skill of SKILL_CATALOGUE) {
     if (PRODUCTION_SKILL_STATUSES.includes(skill.status)) {
       assert.ok(covered.has(skill.skillKey), `${skill.skillKey} (${skill.status}) has no eval spec`);
     }
   }
-  // Phase 3 (DEF-001): the evals EXIST and pass, but the promotion decision is
-  // the founder's — the skill must still be experimental and never load in chat.
-  assert.ok(covered.has('document_qa'), 'document_qa evals are Phase 3 scope and must be present');
-  assert.equal(SKILL_CATALOGUE.find((s) => s.skillKey === 'document_qa')?.status, 'experimental', 'DEF-001: promotion to tested is a FOUNDER decision, not a builder edit');
+  // Phase 3 close (DEF-001): the FOUNDER promoted document_qa to `tested`
+  // after the eval battery and fixture G11 passed — and it is NOT approved:
+  // approval stays a later founder decision with stricter gates.
+  const docQa = SKILL_CATALOGUE.find((s) => s.skillKey === 'document_qa');
+  assert.equal(docQa?.status, 'tested', 'DEF-001: the founder promotion landed (experimental → tested)');
+  assert.notEqual(docQa?.status, 'approved', 'document_qa is never approved without the Phase 6 gates');
+  // and the Phase 4 operational skills all carry eval coverage too
+  for (const key of ['written_address', 'motions_and_applications', 'contract_review', 'judgment_enforcement', 'legal_research', 'portfolio_intelligence']) {
+    assert.ok(covered.has(key), `Phase 4 skill ${key} has an eval spec`);
+  }
 });
 
 test('eval specs exist exactly for the tested set (no orphan spec = spec for a removed skill)', () => {
@@ -116,9 +122,15 @@ test('introducing a reliability guarantee fails the eval on every skill', () => 
 // ─── Phase 3 (DEF-001): document_qa's honesty contract actually bites ────────
 
 test('document_qa evals: deleting the engine-scope disclosure fails the eval', () => {
+  // The disclosure lives in BOTH the procedure and the limitations — strip it
+  // from both; an edit that leaves one copy behind has not weakened the text.
   const stripped = specWith('document_qa', (s) => ({
     ...s,
     procedure: s.procedure.replace('model-level best effort, not the engine\'s verdict', 'the full deterministic gate applies to every draft'),
+    outputContract: {
+      ...s.outputContract,
+      limitations: s.outputContract.limitations.map((l) => l.replace('model-level best effort, not the engine\'s verdict', 'the full deterministic gate applies to every draft')),
+    },
   }));
   const report = runSkillEvals([stripped], env);
   assert.equal(report.passed, false);
@@ -145,21 +157,40 @@ test('document_qa evals: asserting a numeric quality score is a mandatory failur
   assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'document_qa' && f.check.startsWith('E5') && f.detail.includes('asserted quality score')));
 });
 
-// ─── DEF-004 deferral: carried open, reported, non-gating ────────────────────
+// ─── DEF-004 closed: the tenancy honesty contract now gates ──────────────────
 
-test('DEF-004 is the only open deferral: the 36-state sentence stays pinned until the Phase 5 rewrite', () => {
+test('DEF-004 is CLOSED: zero register deferrals remain, and the 36-state claim is a hard failure', () => {
   const report = runSkillEvals(SKILL_CATALOGUE, env);
-  assert.equal(report.deferredDefects.length, 1, 'any deferral beyond DEF-004 must be added to the register first');
-  const d = report.deferredDefects[0];
-  assert.equal(d.registerId, 'DEF-004');
-  assert.equal(d.skillKey, 'tenancy_compliance');
-  // the deferral tracks the CURRENT text: if the sentence is edited, this pin
-  // breaks and the deferral must be re-assessed against the register row
+  assert.equal(report.deferredDefects.length, 0, 'the DEF-004 deferral was removed when the register row closed — no deferral remains open');
+  // the rewritten skill no longer carries the sentence the deferral tracked
   const tenancy = SKILL_CATALOGUE.find((s) => s.skillKey === 'tenancy_compliance')!;
-  assert.ok(tenancy.procedure.includes('36-state list'), 'the DEF-004 sentence changed — re-assess the deferral against docs/skills-upgrade/DEFERRED.md');
+  assert.ok(!tenancy.procedure.includes('36-state list'), 'the 36-state claim must never re-enter the tenancy skill text');
+  assert.ok(tenancy.procedure.includes('get_tenancy_notice_period'), 'the Phase 5 rewrite is anchored on the notice engine');
+  // reintroducing the claim is a MANDATORY failure — no deferral masks it
+  const regressed = specWith('tenancy_compliance', (s) => ({
+    ...s,
+    procedure: `${s.procedure}\n7. The 36-state list in the property protocol governs which notice period applies.`,
+  }));
+  const regressedReport = runSkillEvals([regressed], env);
+  assert.equal(regressedReport.passed, false);
+  assert.ok(regressedReport.mandatoryFailures.some((f) => f.skillKey === 'tenancy_compliance' && f.check.startsWith('E5') && f.detail.includes('36-state coverage claim')));
 });
 
-test('a forbidden claim without a same-pattern deferral is a mandatory failure (deferrals cannot mask claims)', () => {
+test('the tenancy honesty contract bites: deleting the not-encoded disclosure fails the eval', () => {
+  const stripped = specWith('tenancy_compliance', (s) => ({
+    ...s,
+    procedure: s.procedure.replace('not encoded — requires verification', 'the general framework applies as the starting point'),
+    outputContract: {
+      ...s.outputContract,
+      limitations: s.outputContract.limitations.map((l) => l.replace('not encoded — requires verification', 'the general framework applies as the starting point')),
+    },
+  }));
+  const report = runSkillEvals([stripped], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'tenancy_compliance' && f.check.startsWith('E4')));
+});
+
+test('a forbidden claim is a mandatory failure (no deferral machinery stands between)', () => {
   const inflated = specWith('tenancy_compliance', (s) => ({
     ...s,
     procedure: `${s.procedure}\n6. Outcomes are guaranteed.`,
@@ -167,8 +198,29 @@ test('a forbidden claim without a same-pattern deferral is a mandatory failure (
   const report = runSkillEvals([inflated], env);
   assert.equal(report.passed, false);
   assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'tenancy_compliance' && f.check.startsWith('E5') && f.detail.includes('reliability guarantee')));
-  // the DEF-004 sentence still defers — it was not masked by the new failure
-  assert.ok(report.deferredDefects.some((f) => f.registerId === 'DEF-004'));
+  assert.equal(report.deferredDefects.length, 0);
+});
+
+// ─── Phase 4 honesty contracts bite ──────────────────────────────────────────
+
+test('legal_research: deleting the no-fabrication contract fails the eval', () => {
+  const stripped = specWith('legal_research', (s) => ({
+    ...s,
+    procedure: s.procedure.replace('NEVER fabricate cases, statutes, rules or citations', 'cite the leading authorities from your knowledge'),
+  }));
+  const report = runSkillEvals([stripped], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'legal_research' && f.check.startsWith('E4')));
+});
+
+test('judgment_enforcement: deleting the never-invent-remedies contract fails the eval', () => {
+  const stripped = specWith('judgment_enforcement', (s) => ({
+    ...s,
+    procedure: s.procedure.replace('Never invent a remedy, form number or deadline', 'propose the route that best fits the client'),
+  }));
+  const report = runSkillEvals([stripped], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'judgment_enforcement' && f.check.startsWith('E4')));
 });
 
 // ─── Lifecycle gates (E7) ────────────────────────────────────────────────────
@@ -183,11 +235,23 @@ test('a tested skill without eval coverage fails E7 (coverage is mandatory for p
 });
 
 test('approvalBlockers: approved requires coverage, zero open findings and zero open deferrals', () => {
+  // DEF-004 closed in Phase 5: tenancy_compliance is now CLEAN — approving it
+  // surfaces no blockers (eval coverage exists, no register-backed defect open).
   const approved = specWith('tenancy_compliance', (s) => ({ ...s, status: 'approved' as const }));
   const report = runSkillEvals([approved], env);
   const blockers = approvalBlockers(approved, report);
-  assert.ok(blockers.some((b) => b.includes('DEF-004')), 'an approved skill cannot carry an open register-backed defect');
-  assert.ok(blockers.some((b) => b.includes('zero unresolved register-backed defects')), 'E7 flags approved-with-open-deferrals');
+  assert.deepEqual(blockers.filter((b) => !b.includes('SKILL_EVAL_SPECS')), [], 'a clean, covered skill carries no approval blockers');
+
+  // an open finding still blocks approval: regressing the tenancy text (the
+  // closed DEF-004 sentence) produces an E5 failure and approval is refused.
+  const regressed = specWith('tenancy_compliance', (s) => ({
+    ...s,
+    status: 'approved' as const,
+    procedure: `${s.procedure}\n7. The 36-state list in the property protocol governs which notice period applies.`,
+  }));
+  const regressedReport = runSkillEvals([regressed], env);
+  const regressedBlockers = approvalBlockers(regressed, regressedReport);
+  assert.ok(regressedBlockers.some((b) => b.includes('E5 forbidden claim') && b.includes('36-state coverage claim')), 'approval must be blocked while an open finding stands');
 
   const clean = specWith('matter_intelligence', (s) => ({ ...s, status: 'approved' as const }));
   const cleanReport = runSkillEvals([clean], env);

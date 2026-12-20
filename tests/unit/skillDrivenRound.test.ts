@@ -58,7 +58,7 @@ describe('Phase 3 — progressive loading: the per-turn skill context', () => {
     expect(chat).toContain('api.skillDirectory.getSkillCatalogue');
     expect(chat).toContain('renderSkillCatalogueBlock(skillCatalogueQuery as any)');
     const catalogue = read('src/agent-system/skillCatalogue.ts');
-    expect(catalogue).toContain('SKILL_CATALOGUE_BUDGET_CHARS = 2600');
+    expect(catalogue).toContain('SKILL_CATALOGUE_BUDGET_CHARS = 3600');
     const hub = read('src/agents/AgencyHub.ts');
     expect(hub).toContain('skillCatalogueBlock'); // injected with the protocol blocks
   });

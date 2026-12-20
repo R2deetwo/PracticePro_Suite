@@ -36,11 +36,14 @@
  * on it would hide the phase's real signal. So a defect carried in
  * docs/skills-upgrade/DEFERRED.md may be declared here as a deferral: the eval
  * PASSES but the defect is reported on every run until the register row closes.
- * Today exactly one exists: DEF-004 (tenancy_compliance's "36-state list"
- * sentence — the engine encodes Lagos only; the rewrite lands with the Phase 5
- * tool). document_qa gained its eval spec in Phase 3 (DEF-001) — the evals run
- * here while the skill itself stays `experimental` until the FOUNDER promotes
- * it; the promotion is not a builder edit.
+ * DEFERRAL HISTORY: exactly one deferral ever existed — DEF-004
+ * (tenancy_compliance's "36-state list" sentence). Skills Upgrade Phase 5
+ * CLOSED it: the skill was rewritten around get_tenancy_notice_period, the
+ * deferral entry was removed from the spec below, and the forbidden pattern
+ * now gates — reintroducing that claim is a hard failure. document_qa gained
+ * its eval spec in Phase 3 (DEF-001) and the FOUNDER promotion to `tested`
+ * completed in the Phase 3 close (never `approved`); Phase 4 added the six
+ * OPERATIONAL skills, each with its own honesty contract below.
  *
  * No runtime imports: parameterised pure module (same constraint as
  * skillCatalogue.ts), unit-tested with Node's native TypeScript runner.
@@ -177,32 +180,34 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
   },
   {
     skillKey: 'tenancy_compliance',
+    // Skills Upgrade Phase 5 (DEF-004 CLOSED): the skill reports exactly what
+    // get_tenancy_notice_period returns — Lagos encoded with its legal source,
+    // every other state and the FCT "not encoded — requires verification".
+    // The old register deferral is gone: the '36-state list' claim is now a
+    // hard forbidden pattern (no deferral masks it).
     spec: {
       requiredAnchors: [
+        'call get_tenancy_notice_period',
+        'Report exactly what the engine returns',
+        'not encoded — requires verification',
         'state is not confirmed in context, ask for it rather than guessing',
         'never assert a figure the record does not carry',
         'Tenancy statutes are state-specific',
       ],
       forbiddenClaims: [
         { label: '36-state coverage claim', re: /\b36-state list\b/ },
-      ],
-      registerDeferrals: [
-        {
-          registerId: 'DEF-004',
-          re: /\b36-state list\b/,
-          closesWith: 'Phase 5 rewrites the skill scope around get_tenancy_notice_period (register: docs/skills-upgrade/DEFERRED.md)',
-        },
+        { label: 'manufactured statutory period', re: /\b(?:prescribes?|provides? for)\s+(?:a\s+)?\d+[-\s]?(?:day|week|month)s?['’]s?\s+notice\b/i },
       ],
     },
   },
   {
     skillKey: 'document_qa',
     // Skills Upgrade Phase 3 (DEF-001): the evals the founder decision on
-    // promotion will rest on. The spec pins document_qa's own honesty
-    // contract — category-aware review, pipeline-only engine scope, scores
-    // only from real evaluation rows. The skill's STATUS is unchanged here:
-    // it stays `experimental` (never loads in chat) until the founder moves
-    // it to `tested` — G11's fixture note records exactly that boundary.
+    // promotion rested on. The spec pins document_qa's honesty contract —
+    // category-aware review, pipeline-only engine scope, scores only from
+    // real evaluation rows. Phase 3 close: the FOUNDER promoted the skill to
+    // `tested` (never `approved`) after these evals and fixture G11 passed;
+    // the contract itself is unchanged and still bites below.
     spec: {
       requiredAnchors: [
         'the QC profiles are category-specific',
@@ -217,6 +222,110 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
         { label: 'full live-path QC claim', re: /\bruns on (?:all|every)\s+(?:live\s+)?(?:draft|document|path|output)s?\b/i },
         // Scores only ever come from a real evaluation row — never asserted.
         { label: 'asserted quality score', re: /\bquality score\s+(?:of|is)\s+\d/i },
+      ],
+    },
+  },
+  // ── Skills Upgrade Phase 4: the six OPERATIONAL skills ──────────────────
+  {
+    skillKey: 'written_address',
+    spec: {
+      requiredAnchors: [
+        'Call start_drafting',
+        'issues for determination',
+        '[BRACKETED PLACEHOLDERS]',
+        'verify_citation',
+        '[CITATION TO BE VERIFIED]',
+        'never on letters, advisories or agreements',
+      ],
+      forbiddenClaims: [
+        { label: 'guaranteed outcome before the court', re: /\bthe court will (?:find|rule) in (?:our|your|their) favour\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'motions_and_applications',
+    spec: {
+      requiredAnchors: [
+        'Call start_drafting',
+        'the applicable rules of court',
+        'never quote a rule from memory',
+        'strip_argumentative_content',
+        '[BRACKETED PLACEHOLDERS]',
+        '[SUIT NO: …]',
+      ],
+      forbiddenClaims: [],
+    },
+  },
+  {
+    skillKey: 'contract_review',
+    spec: {
+      requiredAnchors: [
+        'Call analyze_document',
+        'enforceability risk',
+        'severity-ordered',
+        "it is NOT the deterministic contract QC verdict",
+        'never an assumption to fill silently',
+      ],
+      forbiddenClaims: [
+        { label: 'watertight-document claim', re: /\bwatertight\b/i },
+        { label: 'ironclad claim', re: /\bironclad\b/i },
+        // affirmative-only: the honest NEGATION ("never certifies it risk-free")
+        // must never trip the pattern — only an actual certification does.
+        { label: 'risk-free certification', re: /\b(?:this|the)\s+(?:contract|agreement|document|lease|tenancy)\s+is\s+risk[- ]free\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'judgment_enforcement',
+    // The founder constraint: never invent remedies — the skill may only name
+    // engine-encoded chains as computed and non-encoded routes as candidates.
+    spec: {
+      requiredAnchors: [
+        'Call plan_enforcement',
+        'Call compute_post_judgment_interest',
+        'judgment debtor summons',
+        'charging order',
+        'Never invent a remedy, form number or deadline',
+        'quote the returned steps, forms and gates with their citations',
+      ],
+      forbiddenClaims: [
+        { label: 'guaranteed recovery claim', re: /\bguaranteed\s+(?:recovery|collection|payment)\b/i },
+        { label: 'invented statutory gate', re: /\bjudgment debtor summons\b[^.\n]{0,120}\b(?:Form \d+|\d+[- ]day (?:service|notice) gate)\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'legal_research',
+    // The founder constraint, verbatim: MUST distinguish verified authorities
+    // from unverified suggestions; NEVER fabricate cases, statutes or
+    // citations. The anchors pin that contract into the rendered text.
+    spec: {
+      requiredAnchors: [
+        'verified authorities from unverified suggestions',
+        'NEVER fabricate cases, statutes, rules or citations',
+        '[CITATION TO BE VERIFIED]',
+        'authority_verified',
+        'say that none was found',
+      ],
+      forbiddenClaims: [
+        { label: 'exhaustive research claim', re: /\bexhaustive\s+(?:research|survey|review)\b/i },
+        { label: 'settled-law assertion', re: /\bthe law is settled that\b/i },
+      ],
+    },
+  },
+  {
+    skillKey: 'portfolio_intelligence',
+    spec: {
+      requiredAnchors: [
+        'query_firm_data',
+        'never assert a figure the record does not carry',
+        'estate and property intelligence',
+        'numbered recommendations',
+        'does not cover law-firm matter management',
+      ],
+      forbiddenClaims: [
+        { label: 'law-firm matter management claim', re: /\b(?:litigation matters|billable hours|court filings)\b/i },
+        { label: 'projected figures claim', re: /\bproject\w*\s+(?:the\s+)?(?:rent|arrears|revenue|occupancy)\b/i },
       ],
     },
   },

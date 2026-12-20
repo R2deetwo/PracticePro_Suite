@@ -172,7 +172,12 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     description: 'Verifies cases, statutes and citations through the deterministic verification stack with honest verdicts.',
     activation: {
       triggers: ['citation', 'cite', 'precedent', 'case law', 'authority', 'reported case', 'nwlr', 'verify', 'citations', 'authorities'],
-      taskTypes: ['citation_check', 'matter_advice', 'general_question'],
+      // Skills Upgrade Phase 4: drafting turns that ask for authority
+      // verification ("Draft a written address for the appellant and verify the
+      // authorities." — G13) carry document_production as their only inferred
+      // intent; the trigger gate still requires an authority/verify word, so
+      // plain drafting prompts never pull the skill in.
+      taskTypes: ['citation_check', 'matter_advice', 'general_question', 'document_production'],
       requiredContext: [],
     },
     domain: 'research',
@@ -199,15 +204,19 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers.',
+    version: 3,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers; Skills Upgrade Phase 4 added document_production to the task-type set so verification rides on drafting turns that ask for it (G13).',
   },
   {
     skillKey: 'pleading_drafting',
     name: 'Pleading Drafting',
     description: 'Court-process drafting that keeps captions, parties and reliefs on the AST structure with honest placeholders.',
+    // Skills Upgrade Phase 4: motions and applications moved to their own skill
+    // (motions_and_applications) — the 'motion' trigger left this spec so the
+    // G9/G15/G26/G27 boundaries hold (a motion prompt must never re-activate
+    // the general pleading skill; golden fixture mustNotMatch pins it).
     activation: {
-      triggers: ['pleading', 'statement of claim', 'writ of summons', 'originating process', 'motion', 'court process', 'counterclaim', 'petition', 'statement of defence'],
+      triggers: ['pleading', 'statement of claim', 'writ of summons', 'originating process', 'originating summons', 'counterclaim', 'petition', 'statement of defence'],
       taskTypes: ['document_production'],
       requiredContext: [],
     },
@@ -215,7 +224,7 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     jurisdiction: 'NG',
     product: 'vega',
     procedure: [
-      '1. Confirm the pleading type from the user\'s instruction (statement of claim, writ of summons, motion/notice, counterclaim, reply). If ambiguous, ask one clarifying question before drafting.',
+      '1. Confirm the pleading type from the user\'s instruction (statement of claim, writ of summons, originating process, counterclaim, statement of defence, reply). Motions and other applications are handled by the motions_and_applications skill. If ambiguous, ask one clarifying question before drafting.',
       '2. Call start_drafting with a prompt carrying the pleading type, the parties exactly as they appear in the matter record, the court/division, suit number (when it exists), and the reliefs or application sought.',
       '3. Court captions, suit numbers and filing headings appear ONLY on court processes — never on letters, advisories or agreements.',
       '4. Facts must come from the user\'s instruction or the matter record; use [BRACKETED PLACEHOLDERS] for anything missing rather than inventing.',
@@ -235,8 +244,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger.',
+    version: 3,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger; Skills Upgrade Phase 4 moved motions/applications to the dedicated motions_and_applications skill (trigger boundary: G9/G15/G26/G27).',
   },
   {
     skillKey: 'affidavit_drafting',
@@ -311,10 +320,15 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
   {
     skillKey: 'document_qa',
     name: 'Document Quality Assurance',
-    description: 'Category-aware draft review against the deterministic QC rules; experimental until the gate runs on all live paths.',
+    description: 'Category-aware draft review against the deterministic QC rules; engine QC on pipeline outputs, model-level best effort on live drafts.',
     activation: {
-      triggers: ['review this draft', 'check this draft', 'quality check', 'proofread', 'finalisation gate'],
-      taskTypes: ['document_analysis', 'document_production'],
+      // Skills Upgrade Phase 3 close (DEF-001): G11 ("Review this affidavit and
+      // identify any missing information.") infers general_question — the
+      // trigger set gained the review-this-affidavit / missing-information
+      // phrases and the task-type set gained general_question so the golden
+      // fixture activates the skill without loosening any boundary.
+      triggers: ['review this draft', 'check this draft', 'quality check', 'proofread', 'finalisation gate', 'review this affidavit', 'review this document', 'missing information'],
+      taskTypes: ['document_analysis', 'document_production', 'general_question'],
       requiredContext: [],
     },
     domain: 'institutional',
@@ -334,14 +348,14 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       shape: 'A severity-ordered defect list with minimal-edit proposals and an explicit scope statement.',
       qualityProfile: null,
       limitations: [
-        'Experimental: the deterministic QC gate currently runs only on pipeline outputs (Phase 4 wires the live paths).',
+        'Engine scope: the deterministic QC gate currently runs only on the drafting pipeline\'s outputs — live free-prose review stays a model-level best effort, not the engine\'s verdict.',
         'Quality scores are only ever quoted from a real evaluation row.',
       ],
       humanReviewRequired: true,
     },
-    status: 'experimental',
-    version: 1,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2).',
+    status: 'tested',
+    version: 2,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the eval spec (DEF-001); Skills Upgrade Phase 3 close — FOUNDER decision promoted experimental → tested (never approved) after the eval battery and fixtures passed; G11 activation phrases added.',
   },
   {
     skillKey: 'matter_intelligence',
@@ -381,9 +395,15 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
   {
     skillKey: 'tenancy_compliance',
     name: 'Tenancy & Property Compliance',
-    description: 'ARIA-side state-aware tenancy law, notice and rent-recovery guidance plus notice drafting.',
+    description: 'State-aware tenancy guidance from the encoded notice engine: Lagos periods with sources, every other state honestly not encoded.',
+    // Skills Upgrade Phase 5 (DEF-003/DEF-004): the skill now reports EXACTLY
+    // what the get_tenancy_notice_period engine returns. Lagos is the encoded
+    // jurisdiction; every other state and the FCT come back "not encoded —
+    // requires verification" and are NEVER filled from memory (no period, no
+    // provision, no "36-state list" — that claim is a forbidden pattern in
+    // skillEval.ts and the deferral is closed).
     activation: {
-      triggers: ['tenancy', 'notice to quit', 'rent demand', 'service charge', 'eviction', 'recovery of premises', 'tenant', 'landlord'],
+      triggers: ['tenancy', 'notice to quit', 'rent demand', 'service charge', 'eviction', 'recovery of premises', 'tenant', 'landlord', 'notice period', 'quit notice', 'recovery of possession'],
       taskTypes: ['matter_advice', 'document_production', 'general_question'],
       requiredContext: [],
     },
@@ -391,27 +411,254 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     jurisdiction: 'NG',
     product: 'atrium',
     procedure: [
-      '1. Identify the property\'s state first — tenancy law is state-specific; the 36-state list in the property protocol governs which statute and notice period apply.',
-      '2. For notices (quit, rent demand, recovery of premises), call start_drafting with the property address, tenancy start/renewal dates, rent amount and the state\'s statutory notice period.',
-      '3. For compliance questions, name the applicable statute and the notice period it prescribes; if the property\'s state is not confirmed in context, ask for it rather than guessing.',
-      '4. Service-charge questions use the property\'s approved service-charge plan and tenancy-lifecycle dates; never assert a figure the record does not carry.',
-      '5. Remind the user that rent-recovery proceedings require the exact statutory notice and period; offer to create the reminder task before the notice expires.',
+      '1. Establish the property\'s state first — tenancy law is state-specific. Take it from the property record in context; if the property\'s state is not confirmed in context, ask for it rather than guessing.',
+      '2. For every notice-period question, call get_tenancy_notice_period with the property\'s state and the tenancy cycle (the rent payment interval; "at-will" when none is stipulated). Report exactly what the engine returns: the encoded period with its legal source for Lagos; "not encoded — requires verification" for every other state and the FCT.',
+      '3. NEVER state, estimate or manufacture a statutory period or provision the tool did not return. For a not-encoded state, the state\'s Recovery of Premises law must be verified (web research) before any notice is drafted or served — disclose that verification and its result to the user.',
+      '4. For notices (quit, rent demand, 7-day notice, recovery of premises), call start_drafting with the property address, tenancy start/renewal dates and rent amount from the record; use [BRACKETED PLACEHOLDERS] for anything the record does not carry.',
+      '5. Service-charge questions use the property\'s approved service-charge plan and tenancy-lifecycle dates; never assert a figure the record does not carry.',
+      '6. Offer the concrete follow-up: create the reminder task before the notice expires, or open the tenancy record.',
     ].join('\n'),
     references: ['knowledge-reference'],
     templates: ['templates-atrium'],
-    tools: ['start_drafting', 'query_firm_data'],
+    tools: ['start_drafting', 'get_tenancy_notice_period', 'query_firm_data'],
     outputContract: {
-      shape: 'State-scoped tenancy guidance and/or a drafted notice grounded in the tenancy record.',
+      shape: 'State-scoped tenancy guidance quoting the notice engine verbatim, and/or a drafted notice grounded in the tenancy record.',
       qualityProfile: null,
       limitations: [
+        'Notice periods come ONLY from get_tenancy_notice_period: Lagos is the encoded jurisdiction (Tenancy Law of Lagos State 2011); every other state and the FCT return "not encoded — requires verification" and are never filled from memory.',
         'Tenancy statutes are state-specific; the property\'s state must be established before any statutory period is asserted.',
         'Rent/service-charge figures come from the property record, never from memory.',
       ],
       humanReviewRequired: true,
     },
     status: 'tested',
+    version: 2,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 5 rewrote the scope around the get_tenancy_notice_period engine (DEF-004 closed: Lagos encoded, all other states/FCT "not encoded — requires verification"; DEF-003 closed: ARIA-only tool via ASSISTANT_ENGINE_ACCESS).',
+  },
+  // ── Skills Upgrade Phase 4 (founder decision: OPERATIONAL skills) ───────────
+  // Six skills registered as `tested` with real procedures, activation
+  // triggers, task-matching features, context requirements (declared
+  // requiredContext: [] — the chat call site passes contextKeys: [] today, so
+  // a declared requirement would make the skill permanently unactivatable),
+  // eval specs in skillEval.ts and bindings in registry.ts. QC profiles stay
+  // within the six real categories (DEF-002 constraint) or null.
+  {
+    skillKey: 'written_address',
+    name: 'Written Address Drafting',
+    description: 'Nigerian litigation closing addresses: issues for determination, structured argument on the record, verified authorities, honest placeholders.',
+    activation: {
+      triggers: ['written address', 'final written address', 'closing address', 'address in support', 'brief of argument', 'written submission', 'final submissions'],
+      taskTypes: ['document_production'],
+      requiredContext: [],
+    },
+    domain: 'drafting',
+    jurisdiction: 'NG',
+    product: 'vega',
+    procedure: [
+      '1. Confirm the side and posture (claimant/defendant/appellant, trial or appellate) and the issues for determination; ask one clarifying question if the instruction is ambiguous.',
+      '2. Call start_drafting with the court, the parties exactly as they appear in the matter record, the issues and the client\'s position on each issue.',
+      '3. Structure: court caption, party-titled address, issues for determination, argument/submission per issue anchored on the record, conclusion stating the relief sought, counsel sign-off. Court captions belong on this court process only — never on letters, advisories or agreements.',
+      '4. Facts and record references come from the instruction or the matter record; use [BRACKETED PLACEHOLDERS] for anything missing rather than inventing.',
+      '5. Route every case, statute or rule cited through verify_citation; anything unverified or unverifiable carries the [CITATION TO BE VERIFIED] marker and is disclosed as such before filing.',
+      '6. Remind the user the deterministic written_address QC profile runs on the pipeline path and the address needs their review before filing.',
+    ].join('\n'),
+    references: ['knowledge-reference'],
+    templates: ['templates-vega'],
+    tools: ['start_drafting', 'verify_citation'],
+    outputContract: {
+      shape: 'A structured written address: caption, issues for determination, per-issue argument with authorities, relief sought, counsel sign-off.',
+      qualityProfile: 'written_address',
+      limitations: [
+        'Propositions of law not backed by a verified or disclosed authority are counsel\'s submissions, not authority — they are labelled as such.',
+        'No case-law corpus backend is wired: every citation needs manual law-report confirmation before filing, and unverified ones carry the [CITATION TO BE VERIFIED] marker.',
+        'The deterministic written_address QC profile runs on pipeline outputs; live free-prose drafting relies on this protocol.',
+      ],
+      humanReviewRequired: true,
+    },
+    status: 'tested',
     version: 1,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2).',
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as an operational litigation-drafting skill (golden fixtures G8/G13/G23/G24/G25; negative boundary N2/N3).',
+  },
+  {
+    skillKey: 'motions_and_applications',
+    name: 'Motions & Applications Drafting',
+    description: 'Nigerian court applications — originating motion, ex parte, motion on notice, notice of application — with supporting affidavit and honest rules handling.',
+    activation: {
+      triggers: ['motion', 'motion ex parte', 'ex parte', 'motion on notice', 'notice of application', 'originating motion', 'interlocutory application', 'injunction', 'interim injunction', 'interlocutory injunction', 'set aside', 'default judgment', 'extension of time', 'stay of execution', 'application'],
+      taskTypes: ['document_production', 'general_question'],
+      requiredContext: [],
+    },
+    domain: 'drafting',
+    jurisdiction: 'NG',
+    product: 'vega',
+    procedure: [
+      '1. Identify the application type from the instruction (originating motion, motion ex parte, motion on notice, notice of application, interlocutory application) and the relief sought; ask one clarifying question if the type or relief is unclear.',
+      '2. Confirm the applicable rules of court from the matter record or the retrieved Rules & Forms corpus; name the rule with its source or disclose that it must be verified — never quote a rule from memory.',
+      '3. Call start_drafting with the court, parties as recorded, the relief and grounds, and the supporting facts. A motion is a court process: caption, suit number or [SUIT NO: …] placeholder, parties designated, relief/grounds, date, counsel block.',
+      '4. A supporting affidavit travels with the application: sworn facts in the order the client gave them, [BRACKETED PLACEHOLDERS] for gaps; run strip_argumentative_content before presenting the affidavit — argumentative content is a deterministic defect under Evidence Act s.115/119.',
+      '5. Disclose what the filing needs beyond the motion papers (service, consent, fees, further affidavits) as steps to verify against the applicable rules — the engine does not encode every state\'s motion rules.',
+      '6. Remind the user the court_process QC profile runs on the pipeline path and the filed set needs their review.',
+    ].join('\n'),
+    references: ['knowledge-reference'],
+    templates: ['templates-vega'],
+    tools: ['start_drafting', 'strip_argumentative_content'],
+    outputContract: {
+      shape: 'A motion/application pack: the motion paper with caption, parties, relief and grounds, plus a supporting affidavit with a valid jurat.',
+      qualityProfile: 'court_process',
+      limitations: [
+        'Motion rules vary by state and court: only rules retrieved from the corpus or returned by an engine may be quoted with a citation — everything else is named as needing verification.',
+        'The skill never decides that an ex parte order is justified — urgency grounds are counsel\'s call, disclosed as such.',
+        'The deterministic court_process QC profile runs on pipeline outputs; live free-prose drafting relies on this protocol.',
+      ],
+      humanReviewRequired: true,
+    },
+    status: 'tested',
+    version: 1,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the dedicated motions/applications skill; pleading_drafting surrendered the \'motion\' trigger to it (golden fixtures G9/G15/G26/G27/G28; negative boundary N4).',
+  },
+  {
+    skillKey: 'contract_review',
+    name: 'Contract & Agreement Review',
+    description: 'Clause-by-clause commercial, legal, drafting and enforceability risk review for the client\'s side of an agreement, with minimal redlines.',
+    activation: {
+      triggers: ['review this contract', 'review this agreement', 'review this lease', 'review this tenancy agreement', 'clause by clause', 'risks', 'risk', 'enforceability', 'loophole', 'ambiguity'],
+      taskTypes: ['document_analysis', 'general_question'],
+      requiredContext: [],
+    },
+    domain: 'drafting',
+    jurisdiction: 'NG',
+    product: 'all',
+    procedure: [
+      '1. Establish the document\'s type, which party the client is, and what the review is for (signing decision, negotiation, risk audit).',
+      '2. Call analyze_document when a document is attached, then review clause by clause: commercial risk (price, payment, termination, liability caps, indemnities), legal risk (capacity, authority, illegality), drafting risk (ambiguity, conflicting clauses, undefined terms, unbalanced obligations) and enforceability risk (unenforceable terms, missing statutory formalities).',
+      '3. For each finding give: the clause, the risk, why it matters for the client\'s side, and the minimal redline or question that fixes it — severity-ordered.',
+      '4. Facts and figures come from the document and the client\'s instruction only; anything the document does not say is a gap to flag, never an assumption to fill silently.',
+      '5. The review is model-level analysis — it is NOT the deterministic contract QC verdict, and it is not advice that the contract is safe to sign; the client decides with counsel.',
+    ].join('\n'),
+    references: ['knowledge-reference'],
+    templates: [],
+    tools: ['analyze_document'],
+    outputContract: {
+      shape: 'A severity-ordered risk register: clause, risk, impact for the client\'s side, minimal redline or clarifying question.',
+      qualityProfile: 'contract',
+      limitations: [
+        'The review identifies risks; it does not clear the contract for signature and never certifies it risk-free.',
+        'Missing formalities (stamp duty, consent, registration) are flagged for verification against current requirements, not asserted.',
+        'The deterministic contract QC profile runs on pipeline outputs; live reviews rely on this protocol.',
+      ],
+      humanReviewRequired: true,
+    },
+    status: 'tested',
+    version: 1,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational contract/lease risk-review skill for both products (golden fixtures G14/G31/G32/G40; negative boundary N6/N7).',
+  },
+  {
+    skillKey: 'judgment_enforcement',
+    name: 'Judgment Enforcement',
+    description: 'Post-judgment recovery through the encoded enforcement chains — garnishee, writ of fieri facias, committal — plus exact post-judgment interest.',
+    activation: {
+      triggers: ['enforce the judgment', 'enforce judgment', 'enforcement of judgment', 'garnishee', 'garnishee proceedings', 'writ of fifa', 'fieri facias', 'judgment debtor', 'charging order', 'post judgment interest', 'judgment interest', 'recover the judgment', 'execute the judgment', 'sheriff'],
+      taskTypes: ['general_question', 'matter_advice'],
+      requiredContext: [],
+    },
+    domain: 'litigation',
+    jurisdiction: 'NG',
+    product: 'vega',
+    procedure: [
+      '1. Confirm what is being enforced: the judgment sum, the debtor, and what the debtor owns (bank accounts, goods, immovable property, rent receivable) — ask what is known rather than assuming assets.',
+      '2. Call plan_enforcement for the deterministic routes the engine encodes — garnishee (Form 25/26 with the 14-day service gate before the order-absolute hearing), writ of fieri facias (attachment → 14-day sale notice → 21-day absolute-sale window for immovables) and committal (Form 48 → Form 49 with the strict two-clear-days gate) — and quote the returned steps, forms and gates with their citations.',
+      '3. Call compute_post_judgment_interest for interest on the judgment sum; the money comes back in exact kobo and is never estimated.',
+      '4. Routes the engine does not encode — judgment debtor summons, charging order, appointment of a receiver, sequestration — may be NAMED only as candidate routes to research and verify with counsel; never present steps, forms or statutory gates for them beyond what this skill text states.',
+      '5. Never invent a remedy, form number or deadline: if the engine returned no chain for the route the user wants, say so plainly and route the user to verify that route\'s requirements.',
+    ].join('\n'),
+    references: ['knowledge-reference', 'procedures-workflows'],
+    templates: ['templates-vega'],
+    tools: ['plan_enforcement', 'compute_post_judgment_interest'],
+    outputContract: {
+      shape: 'An enforcement route answer: the engine-computed chain steps with forms, dates and statutory gates, plus exact interest where computed.',
+      qualityProfile: null,
+      limitations: [
+        'Only garnishee, writ of fieri facias and committal chains are engine-encoded; every other enforcement route is a named candidate for verification, not a planned chain.',
+        'Interest comes only from compute_post_judgment_interest at the encoded statutory rate; no other rate is asserted.',
+        'Enforcement is court-supervised: the skill never advises seizing property or debiting accounts outside the engine-returned chains.',
+      ],
+      humanReviewRequired: true,
+    },
+    status: 'tested',
+    version: 1,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5).',
+  },
+  {
+    skillKey: 'legal_research',
+    name: 'Legal Research',
+    description: 'Answers Nigerian law research questions, distinguishing verified authorities from unverified suggestions — never fabricating cases, statutes or citations.',
+    activation: {
+      triggers: ['research the law', 'legal research', 'research whether', 'any authority', 'authority on', 'find authority', 'state of the law', 'what does the law say', 'position of the law'],
+      taskTypes: ['general_question'],
+      requiredContext: [],
+    },
+    domain: 'research',
+    jurisdiction: 'NG',
+    product: 'vega',
+    procedure: [
+      '1. Restate the research question as an issue of Nigerian law and the jurisdiction it arises in (federal or the specific state).',
+      '2. Distinguish verified authorities from unverified suggestions in the answer itself: a proposition is stated as verified only when it comes from an encoded engine output, the retrieved Rules & Forms corpus, or a citation verify_citation returns as authority_verified — everything else is an unverified suggestion, labelled as such in the answer.',
+      '3. Route every case citation through verify_citation; mark anything unverified or unverifiable with [CITATION TO BE VERIFIED] and say what must be checked (law report, year, court, page). NEVER fabricate cases, statutes, rules or citations — if no authority surfaces, say that none was found rather than producing one.',
+      '4. Use search_web and fetch_web_page for open research and disclose what the sources are; retrieved firm knowledge outranks open-web material, and its verification status is disclosed either way.',
+      '5. Close with the honest state of the research: what is verified, what is only suggested, and what only a law report (NWLR, All FWLR, LPELR or an approved equivalent) can settle.',
+    ].join('\n'),
+    references: ['knowledge-reference'],
+    templates: [],
+    tools: ['verify_citation', 'search_web', 'fetch_web_page'],
+    outputContract: {
+      shape: 'A research answer that separates verified authorities from unverified suggestions, with the honest gaps named.',
+      qualityProfile: null,
+      limitations: [
+        'No case-law corpus backend is wired: the research cannot confirm a case exists — every citation needs manual law-report confirmation.',
+        'Unverified suggestions are labelled unverified in the answer itself, never presented as settled law.',
+        'The research covers only what the engines, the corpus and open web returned — it is never asserted to be the whole law on the issue.',
+      ],
+      humanReviewRequired: true,
+    },
+    status: 'tested',
+    version: 1,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9).',
+  },
+  {
+    skillKey: 'portfolio_intelligence',
+    name: 'Portfolio Intelligence',
+    description: 'Atrium estate and property intelligence: occupancy, vacant units, expiring leases, service-charge collection, arrears and operational priorities.',
+    activation: {
+      triggers: ['portfolio', 'occupancy', 'vacancy', 'vacant', 'arrears', 'rent roll', 'across my properties', 'properties this week', 'needs attention', 'leases expiring', 'expiring leases', 'voids'],
+      taskTypes: ['portfolio_intelligence', 'general_question'],
+      requiredContext: [],
+    },
+    domain: 'property',
+    jurisdiction: 'NG',
+    product: 'atrium',
+    procedure: [
+      '1. Answer estate and property intelligence questions — occupancy, vacant units, expiring leases, service-charge collection, arrears, operational performance and portfolio insights — from the injected property context; call query_firm_data for anything not already in context.',
+      '2. Name the property, unit, tenant and figure explicitly; never assert a figure the record does not carry, and disclose gaps as gaps.',
+      '3. When the user asks what needs attention, combine arrears, expiring leases, vacant units and overdue maintenance into one prioritised list, naming the property for each item.',
+      '4. Portfolio reviews and investor-facing summaries drafted from this data follow the business-report structure (title, summary, findings, numbered recommendations, next steps); rent and service-charge figures come from the property record, never from memory.',
+      '5. This is Atrium estate/property intelligence: it does not cover law-firm matter management (matters, hearings, billings) — route those questions to the legal-side assistant.',
+    ].join('\n'),
+    references: ['knowledge-reference'],
+    templates: ['templates-atrium'],
+    tools: ['query_firm_data'],
+    outputContract: {
+      shape: 'A grounded property-portfolio answer or prioritised attention list, every figure sourced from the property record.',
+      qualityProfile: null,
+      limitations: [
+        'Answers only from property-record data and tool results; gaps are disclosed, never filled.',
+        'Financial figures are read from the record: no rate, escalation or projection is computed in the answer.',
+        'Bound to estate and property operations — no legal advice on tenancy disputes (that is the tenancy compliance skill\'s scope).',
+      ],
+      humanReviewRequired: false,
+    },
+    status: 'tested',
+    version: 1,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as Atrium estate/property intelligence — occupancy, units, service charges, arrears, operational performance; explicitly NOT law-firm matter management (golden fixtures G21/G22/G35/G36; negative boundary N10/N11/N12).',
   },
 ] as const;
 
@@ -710,8 +957,11 @@ export function inferTaskTypesFromText(text: string): SkillTaskType[] {
 
 // ─── Prompt rendering ────────────────────────────────────────────────────────
 
-/** Hard budget for the always-present catalogue block (prompt-size gate, Phase 3). */
-export const SKILL_CATALOGUE_BUDGET_CHARS = 2600;
+/** Hard budget for the always-present catalogue block (prompt-size gate).
+ *  Skills Upgrade Phase 4 raised it from 2600 → 3600: the six OPERATIONAL
+ *  skills (founder decision) joined the production block — aloa renders at
+ *  ~3.3k chars with all twelve bound skills listed, still one tiny envelope. */
+export const SKILL_CATALOGUE_BUDGET_CHARS = 3600;
 
 function entryOf(spec: SkillSpec | SkillCatalogueEntry): SkillCatalogueEntry {
   const activation = spec.activation as SkillActivation;

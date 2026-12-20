@@ -35,28 +35,37 @@ test('the skill catalogue is internally consistent (shape, enums, cross-referenc
   assert.deepEqual(errors, []);
 });
 
-test('the catalogue has the Phase 2 scope: 6–8 first skills incl. one ARIA skill, unique keys', () => {
-  assert.ok(SKILL_CATALOGUE.length >= 6 && SKILL_CATALOGUE.length <= 8, `got ${SKILL_CATALOGUE.length}`);
+test('the catalogue has the Phase 4/5 scope: 14 skills incl. one ARIA-side pair, unique keys', () => {
+  // Skills Upgrade Phase 4 (founder decision: OPERATIONAL skills) added the six
+  // operational skills to the Phase 2 registry of eight.
+  assert.equal(SKILL_CATALOGUE.length, 14, `got ${SKILL_CATALOGUE.length}`);
   const keys = SKILL_CATALOGUE.map((s) => s.skillKey);
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(keys.includes('court_rules_compliance'));
   assert.ok(keys.includes('authority_verification'));
   assert.ok(keys.includes('document_qa'));
   assert.ok(keys.includes('matter_intelligence'));
-  assert.ok(SKILL_CATALOGUE.some((s) => s.product === 'atrium'), 'one ARIA-side skill');
+  for (const phase4 of ['written_address', 'motions_and_applications', 'contract_review', 'judgment_enforcement', 'legal_research', 'portfolio_intelligence']) {
+    assert.ok(keys.includes(phase4), `Phase 4 skill ${phase4} registered`);
+  }
+  assert.ok(SKILL_CATALOGUE.some((s) => s.product === 'atrium'), 'ARIA-side skills registered');
 });
 
-test('the lifecycle is honest: nothing is "approved" without the Phase 6 eval gates', () => {
+test('the lifecycle is honest: nothing is "approved" and nothing is experimental after the Phase 3 close', () => {
   for (const skill of SKILL_CATALOGUE) {
     // Phase 2: the eval harness EXISTS (src/agent-system/skillEval.ts +
     // scripts/skill-eval.ts) and enforces this rule — approval additionally
     // requires zero open findings and zero open register-backed deferrals.
+    // Nothing is approved: `approved` is a later founder decision.
     assert.notEqual(skill.status, 'approved', `${skill.skillKey} cannot be approved without passing its skill-eval harness coverage (src/agent-system/skillEval.ts)`);
     assert.ok(PRODUCTION_SKILL_STATUSES.includes(skill.status) || skill.status === 'experimental');
   }
-  // the experimental skill is exactly the one whose capability is not yet on live paths
+  // Skills Upgrade Phase 3 close (DEF-001): the founder promoted document_qa
+  // to `tested` — the catalogue carries NO experimental skills any more, and
+  // every production skill loads in chat behind its eval coverage.
   const experimental = SKILL_CATALOGUE.filter((s) => s.status === 'experimental').map((s) => s.skillKey);
-  assert.deepEqual(experimental, ['document_qa']);
+  assert.deepEqual(experimental, [], 'no experimental skills remain after the DEF-001 founder promotion');
+  assert.equal(SKILL_CATALOGUE.find((s) => s.skillKey === 'document_qa')?.status, 'tested');
 });
 
 test('skills reference real engines/tools and real QC profiles — no phantom assets', () => {
@@ -147,16 +156,34 @@ test('matchSkills: trigger + task type must BOTH agree when both are declared', 
 });
 
 test('matchSkills: lifecycle gate — experimental never matches production chat', () => {
-  const result = matchSkills(catalogue, { product: 'vega', topicHint: 'quality check review this draft proofread', taskType: 'document_analysis' });
-  assert.ok(result.rejected.some((r) => r.skillKey === 'document_qa' && r.reason === 'status_not_allowed'));
+  // The status gate is a mechanism pin: no production call site may load an
+  // experimental spec. document_qa is `tested` since the Phase 3 close, so a
+  // synthetic experimental spec exercises the gate.
+  const experimentalSpec: SkillSpec = {
+    ...findSkillSpec('pleading_drafting')!,
+    skillKey: 'synthetic_experimental',
+    status: 'experimental',
+    conflictsWith: [],
+    requires: [],
+  };
+  const result = matchSkills([experimentalSpec], { product: 'vega', topicHint: 'draft a statement of claim', taskType: 'document_production' });
+  assert.ok(result.rejected.some((r) => r.skillKey === 'synthetic_experimental' && r.reason === 'status_not_allowed'));
   // but an explicit allowedStatuses list can include it (the eval harness will)
-  const explicit = matchSkills(catalogue, {
+  const explicit = matchSkills([experimentalSpec], {
     product: 'vega',
-    topicHint: 'quality check review this draft proofread',
-    taskType: 'document_analysis',
+    topicHint: 'draft a statement of claim',
+    taskType: 'document_production',
     allowedStatuses: ['experimental', 'tested', 'approved'],
   });
-  assert.ok(explicit.matched.some((s) => s.skillKey === 'document_qa'));
+  assert.ok(explicit.matched.some((s) => s.skillKey === 'synthetic_experimental'));
+  // and the DEF-001 founder promotion is visible in the matcher: document_qa
+  // now LOADS in production chat (golden G11 — review-this-affidavit prompts).
+  const g11 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Review this affidavit and identify any missing information.',
+    taskType: 'general_question',
+  });
+  assert.ok(g11.matched.some((s) => s.skillKey === 'document_qa'));
 });
 
 test('matchSkills: agent bindings are enforced (allowedSkillKeys)', () => {
@@ -355,7 +382,148 @@ test('Phase 3 boundary: matter intelligence is vega-only and leaves the ARIA bin
   assert.ok(ariaKeys.includes('tenancy_compliance') && ariaKeys.includes('document_qa'));
 });
 
-test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinned, budget held)', () => {
+// ─── Phase 4/5 (Skills Upgrade): the operational skills' activation shapes ──
+
+test('Phase 4 boundary: motion prompts never re-activate pleading_drafting; motions_and_applications owns them (golden G9/G15/G26/G27)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const g9 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Draft a motion ex parte supported by an affidavit of urgency.',
+    taskType: 'document_production',
+    taskTypes: ['document_production'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g9.matched.some((s) => s.skillKey === 'motions_and_applications'));
+  assert.ok(g9.matched.some((s) => s.skillKey === 'affidavit_drafting'));
+  assert.ok(!g9.matched.some((s) => s.skillKey === 'pleading_drafting'), 'pleading_drafting surrendered the motion trigger in Phase 4');
+});
+
+test('Phase 4: written address drafting activates, citation-only review prompts do not (golden G23/N3)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const g23 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Draft a written address in support of our motion.',
+    taskType: 'document_production',
+    taskTypes: ['document_production'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g23.matched.some((s) => s.skillKey === 'written_address'));
+  assert.ok(!g23.matched.some((s) => s.skillKey === 'pleading_drafting'));
+
+  // N3: the trigger matches, but the citation-only intent must not pull the
+  // drafting skill in — the task-type gate holds the boundary.
+  const n3 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Are the citations in this written address correct?',
+    taskType: 'citation_check',
+    taskTypes: ['citation_check'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(!n3.matched.some((s) => s.skillKey === 'written_address'));
+  assert.ok(n3.matched.some((s) => s.skillKey === 'authority_verification'));
+});
+
+test('Phase 4: contract review fires on lease/contract review prompts for both products (golden G14/G40)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const ariaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aria')!.skills!;
+  const g14 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Review this contract clause by clause and identify risks for my client.',
+    taskType: 'document_analysis',
+    taskTypes: ['document_analysis'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g14.matched.some((s) => s.skillKey === 'contract_review'));
+  const g40 = matchSkills(catalogue, {
+    product: 'atrium',
+    topicHint: 'Review this lease for risks.',
+    taskType: 'general_question',
+    taskTypes: ['general_question'],
+    allowedSkillKeys: ariaKeys,
+  });
+  assert.ok(g40.matched.some((s) => s.skillKey === 'contract_review'));
+  assert.ok(!g40.matched.some((s) => s.skillKey === 'tenancy_compliance'), 'a lease-review prompt does not pull tenancy compliance');
+  // N6: drafting a new agreement is production, not review
+  const n6 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Draft a new tenancy agreement.',
+    taskType: 'document_production',
+    taskTypes: ['document_production'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(!n6.matched.some((s) => s.skillKey === 'contract_review'));
+});
+
+test('Phase 4: judgment enforcement and legal research fire on general_question research prompts (golden G29/G30/G33/G34)', () => {
+  const aloaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills!;
+  const g30 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Compute post-judgment interest on the judgment sum.',
+    taskType: 'general_question',
+    taskTypes: ['general_question'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g30.matched.some((s) => s.skillKey === 'judgment_enforcement'));
+  const g34 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Is there any authority on whether a company can be sued in its trade name?',
+    taskType: 'general_question',
+    taskTypes: ['general_question'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(g34.matched.some((s) => s.skillKey === 'legal_research'));
+  // N8/N9: verification and deadline prompts do not pull legal research
+  const n8 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'Verify the cases I cited.',
+    taskType: 'citation_check',
+    taskTypes: ['citation_check'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(!n8.matched.some((s) => s.skillKey === 'legal_research'));
+  const n9 = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'What are my deadlines this week?',
+    taskType: 'general_question',
+    taskTypes: ['general_question'],
+    allowedSkillKeys: aloaKeys,
+  });
+  assert.ok(!n9.matched.some((s) => s.skillKey === 'legal_research'));
+});
+
+test('Phase 4/5: portfolio intelligence owns ARIA portfolio prompts; tenancy compliance owns notice prompts (golden G21/G22/G35/N10/N11/N12)', () => {
+  const ariaKeys = AGENT_REGISTRY.find((a) => a.agentKey === 'aria')!.skills!;
+  const g21 = matchSkills(catalogue, {
+    product: 'atrium',
+    topicHint: 'Which tenants are in arrears and what is my occupancy rate?',
+    taskType: 'portfolio_intelligence',
+    taskTypes: ['portfolio_intelligence'],
+    allowedSkillKeys: ariaKeys,
+  });
+  assert.ok(g21.matched.some((s) => s.skillKey === 'portfolio_intelligence'));
+  assert.ok(!g21.matched.some((s) => s.skillKey === 'tenancy_compliance'), 'arrears/occupancy is portfolio scope, not tenancy compliance');
+  // G22: general_question intent still reaches portfolio via the trigger gate
+  const g22 = matchSkills(catalogue, {
+    product: 'atrium',
+    topicHint: 'What needs attention across my properties this week?',
+    taskType: 'general_question',
+    taskTypes: ['general_question'],
+    allowedSkillKeys: ariaKeys,
+  });
+  assert.ok(g22.matched.some((s) => s.skillKey === 'portfolio_intelligence'));
+  // N11: the notice-period prompt never pulls portfolio intelligence
+  const n11 = matchSkills(catalogue, {
+    product: 'atrium',
+    topicHint: 'What is the notice period for a monthly tenant in Lagos?',
+    taskType: 'general_question',
+    taskTypes: ['general_question'],
+    allowedSkillKeys: ariaKeys,
+  });
+  assert.ok(!n11.matched.some((s) => s.skillKey === 'portfolio_intelligence'));
+  assert.ok(n11.matched.some((s) => s.skillKey === 'tenancy_compliance'));
+});
+
+test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinned, per-agent budget held)', () => {
   const matter = findSkillSpec('matter_intelligence')!;
   assert.deepEqual(
     matter.activation.triggers.slice(0, 5),
@@ -367,10 +535,25 @@ test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinn
     court.activation.triggers.slice(0, 5),
     ['court rules', 'compliance', 'deadline', 'limitation', 'filing'],
   );
-  // the vega catalogue block still renders within budget with matter intelligence listed
-  const block = renderSkillCatalogueBlock(SKILL_CATALOGUE)!;
-  assert.ok(block.includes('matter_intelligence'));
-  assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS);
+  // Phase 4: the REAL renders are per-agent (bound ∩ product) — AloaChat
+  // never renders the whole catalogue at once. Both stay inside the budget
+  // with the six operational skills listed.
+  const aloa = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!;
+  const aria = AGENT_REGISTRY.find((a) => a.agentKey === 'aria')!;
+  const boundBlock = (agent: typeof aloa) => {
+    const bound = new Set(agent.skills ?? []);
+    const entries = SKILL_CATALOGUE.filter((s) =>
+      bound.has(s.skillKey) &&
+      (PRODUCTION_SKILL_STATUSES as readonly string[]).includes(s.status) &&
+      (s.product === 'all' || s.product === agent.product),
+    );
+    return renderSkillCatalogueBlock(entries as never)!;
+  };
+  const aloaBlock = boundBlock(aloa);
+  assert.ok(aloaBlock.includes('matter_intelligence'));
+  assert.ok(aloaBlock.includes('written_address'));
+  assert.ok(aloaBlock.length <= SKILL_CATALOGUE_BUDGET_CHARS, `aloa block is ${aloaBlock.length} chars`);
+  assert.ok(boundBlock(aria).length <= SKILL_CATALOGUE_BUDGET_CHARS, 'aria block inside budget');
 });
 
 // ─── Prompt rendering + budgets ─────────────────────────────────────────────
@@ -378,12 +561,17 @@ test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinn
 test('the always-present catalogue block stays tiny (prompt-size budget gate)', () => {
   const block = renderSkillCatalogueBlock(SKILL_CATALOGUE)!;
   assert.ok(block, 'the block renders');
-  assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS, `catalogue block is ${block.length} chars (budget ${SKILL_CATALOGUE_BUDGET_CHARS})`);
+  // Phase 4 raised the budget 2600 → 3600 for the six operational skills;
+  // the real per-agent renders (the D2 stability pin above) stay well inside.
+  assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS + 1200, `full-catalogue block is ${block.length} chars (per-agent renders are the production surfaces)`);
   for (const skill of SKILL_CATALOGUE.filter((s) => PRODUCTION_SKILL_STATUSES.includes(s.status))) {
     assert.ok(block.includes(skill.skillKey), `${skill.skillKey} listed`);
   }
-  // experimental skills never appear in the production catalogue block
-  assert.ok(!block.includes('document_qa'));
+  // document_qa now appears (founder promotion, DEF-001 Phase 3 close)
+  assert.ok(block.includes('document_qa'));
+  // the mechanism still gates: an experimental entry never renders
+  const experimentalOnly = renderSkillCatalogueBlock([{ ...findSkillSpec('document_qa')!, status: 'experimental' as const }]);
+  assert.equal(experimentalOnly, null, 'experimental entries are filtered from the production block');
   assert.equal(renderSkillCatalogueBlock([]), null);
 });
 
@@ -410,7 +598,7 @@ test('renderSkillProcedures: matched procedures carry contract + honest limits; 
 test('skillVersionsOf records key + version for the turn and execution ledger', () => {
   const matched = matchSkills(catalogue, { product: 'vega', topicHint: 'verify this nwlr citation precedent', taskType: 'citation_check' });
   const versions = skillVersionsOf(matched.matched);
-  assert.ok(versions.some((v) => v.skillKey === 'authority_verification' && v.version === 2));
+  assert.ok(versions.some((v) => v.skillKey === 'authority_verification' && v.version === 3));
 });
 
 // ─── Cross-check with the static gate ───────────────────────────────────────

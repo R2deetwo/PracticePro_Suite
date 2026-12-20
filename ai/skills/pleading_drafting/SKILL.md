@@ -6,9 +6,9 @@ domain: drafting
 jurisdiction: NG
 product: vega
 status: tested
-version: 2
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger.
-triggers: pleading, statement of claim, writ of summons, originating process, motion, court process, counterclaim, petition, statement of defence
+version: 3
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger; Skills Upgrade Phase 4 moved motions/applications to the dedicated motions_and_applications skill (trigger boundary: G9/G15/G26/G27).
+triggers: pleading, statement of claim, writ of summons, originating process, originating summons, counterclaim, petition, statement of defence
 taskTypes: document_production
 requiredContext: 
 references: knowledge-reference
@@ -26,7 +26,7 @@ humanReviewRequired: true
 
 ## Procedure
 
-1. Confirm the pleading type from the user's instruction (statement of claim, writ of summons, motion/notice, counterclaim, reply). If ambiguous, ask one clarifying question before drafting.
+1. Confirm the pleading type from the user's instruction (statement of claim, writ of summons, originating process, counterclaim, statement of defence, reply). Motions and other applications are handled by the motions_and_applications skill. If ambiguous, ask one clarifying question before drafting.
 2. Call start_drafting with a prompt carrying the pleading type, the parties exactly as they appear in the matter record, the court/division, suit number (when it exists), and the reliefs or application sought.
 3. Court captions, suit numbers and filing headings appear ONLY on court processes — never on letters, advisories or agreements.
 4. Facts must come from the user's instruction or the matter record; use [BRACKETED PLACEHOLDERS] for anything missing rather than inventing.

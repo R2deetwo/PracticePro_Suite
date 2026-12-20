@@ -1,15 +1,15 @@
 ---
 skillKey: document_qa
 name: Document Quality Assurance
-description: Category-aware draft review against the deterministic QC rules; experimental until the gate runs on all live paths.
+description: Category-aware draft review against the deterministic QC rules; engine QC on pipeline outputs, model-level best effort on live drafts.
 domain: institutional
 jurisdiction: NG
 product: all
-status: experimental
-version: 1
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2).
-triggers: review this draft, check this draft, quality check, proofread, finalisation gate
-taskTypes: document_analysis, document_production
+status: tested
+version: 2
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the eval spec (DEF-001); Skills Upgrade Phase 3 close — FOUNDER decision promoted experimental → tested (never approved) after the eval battery and fixtures passed; G11 activation phrases added.
+triggers: review this draft, check this draft, quality check, proofread, finalisation gate, review this affidavit, review this document, missing information
+taskTypes: document_analysis, document_production, general_question
 requiredContext: 
 references: evaluation-testing
 templates: 
@@ -18,7 +18,7 @@ requires:
 conflictsWith: 
 outputShape: A severity-ordered defect list with minimal-edit proposals and an explicit scope statement.
 qualityProfile: 
-limitations: Experimental: the deterministic QC gate currently runs only on pipeline outputs (Phase 4 wires the live paths). | Quality scores are only ever quoted from a real evaluation row.
+limitations: Engine scope: the deterministic QC gate currently runs only on the drafting pipeline's outputs — live free-prose review stays a model-level best effort, not the engine's verdict. | Quality scores are only ever quoted from a real evaluation row.
 humanReviewRequired: true
 ---
 
