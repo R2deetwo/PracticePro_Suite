@@ -950,3 +950,25 @@ green · `npm run build` success (28.99 s). New pins: `tests/unit/draftProInTab.
 `modernWorkspaceRender` empty-state contract; `appRegistry` pin updated for the editor→DraftPro mapping.
 
 **STOP (Sentry Phase 2) — Phase 3 awaits founder approval.**
+
+## 2026-12-20 — Engineering backlog recovery audit (read-only, STOP at the register)
+
+Founder approved **Sentry Phase 3** (subscription & entitlements) in this session; the approval is now recorded
+here and in `docs/audits/2026-12-20-backlog-recovery-audit.md`, which carries the consolidated unfinished-work
+register (22 rows: COMPLETE / PARTIALLY COMPLETE / AWAITING FOUNDER APPROVAL / BLOCKED / NOT STARTED / NEEDS
+VERIFICATION), the phase matrix, the approval list, the prioritised roadmap and the execution sequence.
+
+Findings that matter: Skills probe is 31 pass / 23 fail — the fails are the unbuilt Phase 4 skills plus G11
+(DEF-001, founder promotion decision); Phase 4 (six catalogue skills) and Phase 5 (tenancy tool, DEF-003/DEF-004
+HIGH legal risk) are not started and have no recorded authorisation gate. Sentry P0/P1/P2 are complete with
+evidence; P3 is approved and not started; P4 (QR claim, no-self-service copy, S-DEC-9 paywall copy) and P5
+(S-DEC-6 live global webhook fallback at `convex/sentryExternalSync.ts:309`, S-DEC-7 NDPA, S-DEC-5) are gated.
+Interaction/modal audit P0–P3 and Atrium chunks are complete, but no device acceptance was ever recorded and the
+D1–D20 round report was never committed. Atrium rent-optional work is coded but its commit says "NOT promoted —
+owner authorization required"; tenancy duplicate repair is dry-run-only and was never run. DraftPro ribbon is
+complete (do not restart); in-tab/Compare is code-complete with acceptance tests outstanding. Receipt code fixes
+are live but R1–R5 corrections are PROPOSED, not executed. Vite 8 (PR #47) needs compatibility work — do not merge
+blindly. Patch-level Dependabot branches are already lockfile-resolved.
+
+Execution order: R1 Sentry Phase 3 → R2 financial corrections (after approval) → R3 Skills P4 → R4 DraftPro/
+interaction acceptance → R5 Atrium verification → R6 dependency spike → R7 documentation recovery → R8 Sentry P4/P5.
