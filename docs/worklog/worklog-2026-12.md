@@ -1300,3 +1300,13 @@ tiles + More menu, Page Break once, no Page Setup text group), banner removal + 
   Not attempted in this round (owner directive: report only).
 - **Rollback path**: re-run `production-deploy.yml` with any older main sha (always a known-good ancestor); no data
   migrations in this round (schema untouched).
+
+### Promote #2 (2026-12-20) — final round commit (action-bar Print/PDF drawer fix + e2e action-bar/theme pins)
+
+- **Promoted commit**: `c5b94acbfaf93103ebeef862b01fd2b6cdcd84c6` (full sha dispatched verbatim).
+- **Promote run**: 50596323841 — **success**.
+- **Independent verification**: `version.json` sha `c5b94acb…` **healthy** (builtAt 2026-12-20T07:29:53Z);
+  `myFunctions:ping` → `{"ok":true,"serverTime":"2026-12-20T07:31:26.597Z"}`; deployed chunk
+  `assets/WordProcessor-Dxu31FyH.js` carries ALL round fingerprints — `More styles` (×1), banner string ABSENT,
+  `minHeight:61` present / `minHeight:96` ABSENT, passive:false wheel handler present, `slice(0,5)` style split
+  present, "Print Preview" drawer wired from the action bar. Cloudflare mirror unchanged-stale (report-only, above).
