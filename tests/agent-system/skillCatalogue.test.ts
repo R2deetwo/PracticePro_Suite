@@ -35,10 +35,12 @@ test('the skill catalogue is internally consistent (shape, enums, cross-referenc
   assert.deepEqual(errors, []);
 });
 
-test('the catalogue has the Phase 4/5 scope: 14 skills incl. one ARIA-side pair, unique keys', () => {
+test('the catalogue has the Engineering Intelligence scope: 15 skills, unique keys, one internal-visibility entry', () => {
   // Skills Upgrade Phase 4 (founder decision: OPERATIONAL skills) added the six
-  // operational skills to the Phase 2 registry of eight.
-  assert.equal(SKILL_CATALOGUE.length, 14, `got ${SKILL_CATALOGUE.length}`);
+  // operational skills to the Phase 2 registry of eight; Engineering
+  // Intelligence (owner decision, 2026-12-20) adds the FIRST internal-visibility
+  // meta-skill — back-end only, excluded from every user-facing surface.
+  assert.equal(SKILL_CATALOGUE.length, 15, `got ${SKILL_CATALOGUE.length}`);
   const keys = SKILL_CATALOGUE.map((s) => s.skillKey);
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(keys.includes('court_rules_compliance'));
@@ -49,6 +51,11 @@ test('the catalogue has the Phase 4/5 scope: 14 skills incl. one ARIA-side pair,
     assert.ok(keys.includes(phase4), `Phase 4 skill ${phase4} registered`);
   }
   assert.ok(SKILL_CATALOGUE.some((s) => s.product === 'atrium'), 'ARIA-side skills registered');
+  const internal = SKILL_CATALOGUE.filter((s) => s.visibility === 'internal');
+  assert.deepEqual(internal.map((s) => s.skillKey), ['engineering_intelligence'], 'exactly one internal-visibility skill');
+  for (const skill of SKILL_CATALOGUE) {
+    if (skill.skillKey !== 'engineering_intelligence') assert.equal(skill.visibility, undefined, `${skill.skillKey} must stay user-visible (absent visibility)`);
+  }
 });
 
 test('the lifecycle is honest: nothing is "approved" and nothing is experimental after the Phase 3 close', () => {
@@ -92,6 +99,7 @@ test('every catalogue entry has an ai/skills/<key>/SKILL.md that parses back to 
     assert.equal(parsed.description, spec.description);
     assert.equal(parsed.domain, spec.domain);
     assert.equal(parsed.product, spec.product);
+    assert.equal(parsed.visibility, spec.visibility);
     assert.equal(parsed.status, spec.status);
     assert.equal(parsed.version, spec.version);
     assert.equal(parsed.changelog, spec.changelog);
@@ -563,10 +571,13 @@ test('the always-present catalogue block stays tiny (prompt-size budget gate)', 
   assert.ok(block, 'the block renders');
   // Phase 4 raised the budget 2600 → 3600 for the six operational skills;
   // the real per-agent renders (the D2 stability pin above) stay well inside.
+  // Engineering Intelligence (owner decision): internal-visibility skills are
+  // excluded from the block, so the budget did NOT move for this addition.
   assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS + 1200, `full-catalogue block is ${block.length} chars (per-agent renders are the production surfaces)`);
-  for (const skill of SKILL_CATALOGUE.filter((s) => PRODUCTION_SKILL_STATUSES.includes(s.status))) {
+  for (const skill of SKILL_CATALOGUE.filter((s) => PRODUCTION_SKILL_STATUSES.includes(s.status) && s.visibility !== 'internal')) {
     assert.ok(block.includes(skill.skillKey), `${skill.skillKey} listed`);
   }
+  assert.ok(!block.includes('engineering_intelligence'), 'the internal meta-skill NEVER renders in the user catalogue block');
   // document_qa now appears (founder promotion, DEF-001 Phase 3 close)
   assert.ok(block.includes('document_qa'));
   // the mechanism still gates: an experimental entry never renders
@@ -610,4 +621,73 @@ test('schema carries the additive skills table with the tenant-isolation baselin
   const skillsBlock = schema.slice(schema.indexOf('skills: defineTable('), schema.indexOf('skills: defineTable(') + 2200);
   assert.ok(/index\("by_firm", \["firmId"\]\)/.test(skillsBlock), 'skills table has by_firm index');
   assert.ok(/index\("by_firm_status"/.test(skillsBlock), 'skills table has by_firm_status index');
+});
+
+// ─── Engineering Intelligence: internal-visibility gate (owner decision, 2026-12-20) ───
+
+test('EI gate: an ordinary user turn NEVER matches the internal meta-skill, even with the trigger words in the message', () => {
+  // Favourable in every other dimension: production status, product 'all',
+  // bound to ALOA, trigger words AND task type present in the turn — the
+  // visibility gate is the ONLY thing standing between the user and the skill.
+  const result = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'we have a production bug in the sentry portal — refactor it with an implementation plan',
+    taskTypes: ['engineering_task'],
+    allowedSkillKeys: [...(AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills ?? [])],
+  });
+  assert.ok(!result.matched.some((s) => s.skillKey === 'engineering_intelligence'));
+  assert.ok(result.rejected.some((r) => r.skillKey === 'engineering_intelligence' && r.reason === 'internal_only'));
+});
+
+test('EI gate: includeInternal alone is not enough — a trivial chat turn still never activates it', () => {
+  const trivial = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'what does caveat est mean',
+    taskType: 'general_question',
+    allowedSkillKeys: [...(AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills ?? [])],
+    includeInternal: true,
+  });
+  assert.ok(!trivial.matched.some((s) => s.skillKey === 'engineering_intelligence'));
+  assert.ok(trivial.rejected.some((r) => r.skillKey === 'engineering_intelligence' && r.reason === 'no_trigger_match'),
+    'the reject reason is trigger mismatch, not visibility — the authorisation gate opened, the ACTIVATION gate still held');
+});
+
+test('EI gate: an authorised Admin turn on a qualifying engineering task activates it', () => {
+  const admin = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'production bug in the sentry portal — plan the fix with acceptance criteria',
+    taskTypes: ['engineering_task'],
+    allowedSkillKeys: [...(AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills ?? [])],
+    includeInternal: true,
+  });
+  assert.ok(admin.matched.some((s) => s.skillKey === 'engineering_intelligence'));
+});
+
+test('EI gate: app-builder prompt requests route via the app_builder_prompt task type', () => {
+  const inferred = inferTaskTypesFromText('write the app builder prompt for the documents redesign');
+  assert.ok(inferred.includes('app_builder_prompt'), 'the intent signal exists and is last-priority');
+  const admin = matchSkills(catalogue, {
+    product: 'vega',
+    topicHint: 'write the app builder prompt for the documents redesign',
+    taskTypes: inferred,
+    allowedSkillKeys: [...(AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!.skills ?? [])],
+    includeInternal: true,
+  });
+  assert.ok(admin.matched.some((s) => s.skillKey === 'engineering_intelligence'));
+});
+
+test('EI gate: the SKILL.md copy carries visibility: internal and the meta-contract', () => {
+  const md = readFileSync(resolve(repoRoot, 'ai/skills/engineering_intelligence/SKILL.md'), 'utf8');
+  assert.ok(md.includes('visibility: internal'));
+  const parsed = parseSkillMarkdown(md);
+  assert.equal(parsed.visibility, 'internal');
+  assert.ok(parsed.procedure.includes('a deeper version of the task, not a bigger one'));
+  assert.ok(parsed.procedure.includes('Never fabricate file paths, components, tests, dependencies or implementation status'));
+});
+
+test('EI gate: the internal skill is bound ONLY to ALOA (the internal orchestration agent)', () => {
+  for (const agent of AGENT_REGISTRY) {
+    const bound = (agent.skills ?? []).includes('engineering_intelligence');
+    assert.equal(bound, agent.agentKey === 'aloa', `${agent.agentKey} binding of the internal skill is ${bound}`);
+  }
 });

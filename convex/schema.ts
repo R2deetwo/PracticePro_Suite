@@ -5165,6 +5165,7 @@ export default defineSchema({
     requires: v.optional(v.array(v.string())),      // other skillKeys that must co-activate
     conflictsWith: v.optional(v.array(v.string())),  // other skillKeys never co-activated
     status: v.string(),                      // lifecycle: experimental | tested | approved | deprecated
+    visibility: v.optional(v.union(v.literal("user"), v.literal("internal"))), // absent = user; internal = back-end only (Admin activation, never in user catalogues)
     version: v.number(),
     changelog: v.string(),
     createdAt: v.number(),

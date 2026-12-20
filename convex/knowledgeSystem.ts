@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireAdmin } from "./authHelpers";
+import { requireAdmin, isAdminUser } from "./authHelpers";
 import { FOLDER_CLASSES, resolveFolderMetadata, validateItemAgainstFolder, type FolderLike } from "../src/agent-system/folders.ts";
 import { authorityRank, detectConflicts, normaliseJurisdiction } from "../src/agent-system/authority.ts";
 import { renderKnowledgeContext, rankByTopicHint, selectKnowledge } from "../src/agent-system/knowledgeContext.ts";
@@ -506,6 +506,7 @@ function rowToSkillSpec(row: any): SkillSpec {
     requires: row.requires ?? [],
     conflictsWith: row.conflictsWith ?? [],
     status: row.status,
+    ...(row.visibility ? { visibility: row.visibility as SkillSpec["visibility"] } : {}),
     version: row.version ?? 1,
     changelog: row.changelog ?? "",
   };
@@ -572,6 +573,11 @@ export const getSkillContext = query({
     const taskTypes = args.topicHint
       ? inferTaskTypesFromText(args.topicHint)
       : (args.taskType ? [args.taskType] : []);
+    // Engineering Intelligence gate: internal-visibility skills activate ONLY
+    // for Admin callers (the owner). For every ordinary user the matcher
+    // rejects them with 'internal_only' before any trigger is even considered,
+    // so the meta-skill can never leak into a user's turn.
+    const includeInternal = await isAdminUser(ctx, args.userEmail, args.sessionToken);
     const match = matchSkills(specs, {
       product: args.product,
       taskType,
@@ -579,6 +585,7 @@ export const getSkillContext = query({
       topicHint: args.topicHint,
       contextKeys: args.contextKeys ?? [],
       allowedSkillKeys: [...bound],
+      includeInternal,
     });
     if (!match.matched.length) {
       return { matched: [], rejected: match.rejected, procedures: null, references: null, knowledgeItemIds: [], skillVersions: [] };

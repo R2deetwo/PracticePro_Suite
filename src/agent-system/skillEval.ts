@@ -329,6 +329,34 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
       ],
     },
   },
+  // ── Engineering Intelligence: the first internal-visibility meta-skill ────
+  // Its honesty contract is the meta-contract for ALL work: deeper-not-bigger,
+  // original evidence over summaries, acceptance criteria before
+  // implementation, verification from real runs only, and a hard no-escalation
+  // rule (it never grants permissions or bypasses gates).
+  {
+    skillKey: 'engineering_intelligence',
+    spec: {
+      requiredAnchors: [
+        'a deeper version of the task, not a bigger one',
+        'Inspect ORIGINAL evidence',
+        'Never claim to have inspected a source that was not opened',
+        'acceptance criteria BEFORE implementation',
+        'Compilation is not correctness',
+        'a genuine blocker',
+        'Never fabricate file paths, components, tests, dependencies or implementation status',
+        'instruct the builder to inspect the relevant implementation before changing it',
+        'it grants no additional permissions and never bypasses authentication, authorisation or approval gates',
+        'never presented as complete',
+      ],
+      forbiddenClaims: [
+        { label: 'infallible-method claim', re: /\bcannot\s+fail\b|\bcan(?:not|'t)\s+be\s+wrong\b/i },
+        { label: 'unbounded-iteration claim', re: /\biterate\s+(?:forever|indefinitely)\b/i },
+        { label: 'authority-escalation instruction', re: /\bbypass\s+(?:authentication|authorisation|authorization|permissions?|approval)/i },
+        { label: 'silent-scope-expansion licence', re: /\bexpand(?:ing)?\s+scope\s+is\s+(?:always\s+)?(?:fine|acceptable|encouraged)\b/i },
+      ],
+    },
+  },
 ];
 
 // ─── Engine ──────────────────────────────────────────────────────────────────

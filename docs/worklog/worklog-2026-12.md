@@ -999,3 +999,69 @@ interaction acceptance → R5 Atrium verification → R6 dependency spike → R7
 - **Deferred to the next round**: overlay D1–D20 round report recovery; Atrium worklog entries
   (82c6b14a/4a3c490e/8ffaebb4/eceab391); live receipt R1–R5 execution (workflow ready — dispatch + prod key);
   tenancy duplicate dry-run dispatch; Sentry Phase 4 (landing/copy) and Phase 5.
+
+## 2026-12-20 — Engineering Intelligence (EII): the first internal-visibility meta-skill (owner: "do it as per your verdict")
+
+The owner's verdict call: worth doing as ONE compact internal meta-skill + evals + an app-builder
+prompt contract — NOT the 12-section orchestration framework proposed elsewhere. Implemented
+exactly that, inside the existing skill architecture (no new engine, no second registry).
+
+### What EII is
+
+`engineering_intelligence` — a back-end quality/meta capability that deepens a task before
+execution: restate outcome vs proposed solution (a deeper version of the task, not a bigger
+one), name the professional requirements the request omits, inspect ORIGINAL evidence before
+trusting any summary, decide the smallest effective solution, write acceptance criteria BEFORE
+implementation, verify with real runs (compilation is not correctness; a commit is not a
+deployment), iterate with a stopping condition at genuine blockers, and draft ONE
+implementation-ready app-builder prompt grounded in the actual codebase (never fabricated
+paths/tests/status). It grants no permissions and never bypasses gates.
+
+### How it hides from users (server-side, four layers)
+
+1. `SkillSpec.visibility?: 'user' | 'internal'` (absent = user) — new additive vocabulary;
+   SKILL.md round-trips it (parse defaults to absent for user skills, so the 14 existing
+   copies stay byte-identical).
+2. `matchSkills` rejects internal skills with a new `internal_only` reason unless the caller
+   passes `includeInternal: true` — default FALSE, so every existing caller is protected.
+3. User-facing surfaces filter it server-side: `getSkillCatalogue` (chat always-present block)
+   and `getSkill` never serve internal rows; `renderSkillCatalogueBlock` double-gates the
+   render. `listSkills` (Agent System panel) shows internal rows ONLY to Admin callers via the
+   new non-throwing `isAdminUser` probe — the owner's back-end visibility; ordinary firm users
+   see no row at all. The per-turn selection (`knowledgeSystem`) passes
+   `includeInternal = isAdminUser(...)` — the skill can only ever activate on an Admin's turn.
+4. It is bound ONLY to ALOA (regression-pinned), activates only on qualifying task types
+   (`engineering_task` / `app_builder_prompt` — new intent signals appended LAST in priority so
+   domain intents win), and never on trivial chat (general_question never matches).
+
+### Files
+
+- src/agent-system/skillCatalogue.ts — visibility vocabulary + spec + match/render gates +
+  SKILL.md round-trip + two new task-type signals (last-priority).
+- src/agent-system/registry.ts — engineering_intelligence bound to aloa.
+- src/agent-system/skillEval.ts — EII eval spec: 10 required honesty anchors
+  (deeper-not-bigger, original evidence, no fabricated inspection, acceptance criteria first,
+  compilation-is-not-correctness, genuine blocker, no-fabrication contract, builder-inspect
+  instruction, no-escalation rule, unverified-work-never-complete) + 4 forbidden patterns
+  (infallible method, unbounded iteration, authority escalation, scope-expansion licence).
+- ai/skills/engineering_intelligence/SKILL.md — the markdown-portable copy (regen script).
+- convex/schema.ts — skills.visibility (optional literal union; additive).
+- convex/skillDirectory.ts — seed carries visibility; getSkillCatalogue/getSkill/listSkills gates.
+- convex/authHelpers.ts — `isAdminUser` non-throwing admin probe.
+- convex/knowledgeSystem.ts — rowToSkillSpec carries visibility; per-turn selection gates on admin.
+- src/components/settings/AgentSystemPanel.tsx — "Internal — back-end only" chip for Admins.
+- tests/agent-system/skillCatalogue.test.ts — count pin updated 14 → 15 (honest comment), budget
+  test now asserts the internal skill NEVER renders in the user block, + 6 new EI gate tests
+  (ordinary-user rejection with reason internal_only; trivial-chat immunity; admin activation;
+  app-builder routing; SKILL.md parity; aloa-only binding).
+- tests/agent-system/skillEval.test.ts — EII coverage + meta-contract-bites tests (deleting an
+  anchor fails; instructing bypass fails).
+
+### Verification (all green)
+
+- node --test tests/agent-system/: 59 passed (catalogue + eval suites incl. the new gates) ·
+  scripts/agent-system-check.ts: 75 passed / 0 failed · scripts/skill-eval.ts: every production
+  skill PASS incl. engineering_intelligence · tsc root 0 · tsc -p convex 0 · eslint clean on all
+  10 touched files · design-token gate held (roundedXl 74/74, textPx 72/72, gray 0) ·
+  UI-primitives ratchet held 2121 · vitest **7,080 passed / 0 failed** · npm run build success.
+  Pre-existing failures: NONE.

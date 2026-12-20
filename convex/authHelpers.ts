@@ -155,3 +155,23 @@ export async function requireAdmin(
   }
   return auth;
 }
+
+/**
+ * NON-throwing Admin probe — for capability GATING (not access enforcement):
+ * true only when the caller carries a verified Admin session. Used where a
+ * query serves every firm user but some rows (internal-visibility skills)
+ * may only be included for Admins — the unauthorised caller gets a narrower
+ * result, not an error.
+ */
+export async function isAdminUser(
+  ctx: any,
+  userEmail?: string,
+  sessionToken?: string | null
+): Promise<boolean> {
+  try {
+    const auth = await requireFirmUser(ctx, userEmail, sessionToken);
+    return !!auth.firmId && !!auth.user && auth.user.role === "Admin";
+  } catch {
+    return false;
+  }
+}

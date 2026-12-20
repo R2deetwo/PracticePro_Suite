@@ -369,6 +369,9 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                             <p className="text-xs text-muted-foreground">{skill.description}</p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               <Chip tone="neutral">Registered</Chip>
+                              {String((skill as any).visibility ?? '') === 'internal' && (
+                                <Chip tone="warning">Internal — back-end only</Chip>
+                              )}
                               {enabled ? <Chip tone="positive">Enabled</Chip> : <Chip tone="neutral">Disabled</Chip>}
                               <Chip tone={lifecycle === 'experimental' ? 'warning' : lifecycle === 'deprecated' ? 'danger' : 'neutral'}>
                                 {lifecycle || 'status not set'}

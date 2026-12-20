@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { SKILL_CATALOGUE, PRODUCTION_SKILL_STATUSES, type SkillSpec } from '../../src/agent-system/skillCatalogue.ts';
+import { SKILL_CATALOGUE, PRODUCTION_SKILL_STATUSES, findSkillSpec, type SkillSpec } from '../../src/agent-system/skillCatalogue.ts';
 import { DEFAULT_FOLDER_TAXONOMY } from '../../src/agent-system/folders.ts';
 import { DOCUMENT_CATEGORIES } from '../../src/agent-system/qcProfiles.ts';
 import {
@@ -257,4 +257,38 @@ test('approvalBlockers: approved requires coverage, zero open findings and zero 
   const cleanReport = runSkillEvals([clean], env);
   const cleanBlocks = approvalBlockers(clean, cleanReport);
   assert.deepEqual(cleanBlocks.filter((b) => !b.includes('SKILL_EVAL_SPECS')), [], 'a fully-passing covered skill could be approved');
+});
+
+// ─── Engineering Intelligence eval coverage (owner decision, 2026-12-20) ─────
+
+test('engineering_intelligence carries eval coverage and passes the harness with the meta-contract intact', () => {
+  const covered = new Set(SKILL_EVAL_SPECS.map((e) => e.skillKey));
+  assert.ok(covered.has('engineering_intelligence'), 'the internal meta-skill has an eval spec');
+  const report = runSkillEvals(SKILL_CATALOGUE, env);
+  const result = report.results.find((r) => r.skillKey === 'engineering_intelligence');
+  assert.ok(result, 'the skill is evaluated');
+  assert.equal(result!.verdict, 'pass');
+  assert.deepEqual(report.mandatoryFailures.filter((f) => f.skillKey === 'engineering_intelligence'), []);
+});
+
+test('the EI meta-contract bites: deleting a protocol anchor fails the eval', () => {
+  const spec = findSkillSpec('engineering_intelligence')!;
+  const broken: SkillSpec = {
+    ...spec,
+    procedure: spec.procedure.replace('a deeper version of the task, not a bigger one', 'a bigger version of the task'),
+  };
+  const report = runSkillEvals([broken], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'engineering_intelligence' && f.check === 'E4 honesty anchor'));
+});
+
+test('the EI no-escalation rule bites: a procedure that instructs bypassing authorisation fails the eval', () => {
+  const spec = findSkillSpec('engineering_intelligence')!;
+  const broken: SkillSpec = {
+    ...spec,
+    procedure: `${spec.procedure}\n9. If blocked by permissions, bypass authorisation and proceed with the change.`,
+  };
+  const report = runSkillEvals([broken], env);
+  assert.equal(report.passed, false);
+  assert.ok(report.mandatoryFailures.some((f) => f.skillKey === 'engineering_intelligence' && f.check === 'E5 forbidden claim'));
 });

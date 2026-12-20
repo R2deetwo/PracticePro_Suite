@@ -32,13 +32,26 @@ export type SkillDomain =
   | 'practice_mgmt'
   | 'finance'
   | 'institutional'
-  | 'property';
+  | 'property'
+  | 'engineering';
 
 export type SkillStatus = 'experimental' | 'tested' | 'approved' | 'deprecated';
 
 export type SkillProduct = 'vega' | 'atrium' | 'komplete' | 'all';
 
-/** Task-type vocabulary ALOA/ARIA infer from the existing intent signals (no new router). */
+/** Engineering Intelligence (owner decision, 2026-12-20): 'internal' skills are
+ *  a BACK-END capability — they never appear in user-facing catalogues, the
+ *  chat always-present block, or per-turn matching for ordinary users; they
+ *  activate only for Admin callers via the explicit includeInternal opt-in,
+ *  and stay visible to the owner in the Agent System panel (listSkills). */
+export type SkillVisibility = 'user' | 'internal';
+
+export const SKILL_VISIBILITIES: readonly SkillVisibility[] = ['user', 'internal'];
+
+/** Task-type vocabulary ALOA/ARIA infer from the existing intent signals (no new router).
+ *  'engineering_task' / 'app_builder_prompt' serve the INTERNAL engineering
+ *  meta-skill only — no user-facing skill declares them, so ordinary chats are
+ *  unaffected even when the intent signals match. */
 export type SkillTaskType =
   | 'general_question'
   | 'matter_advice'
@@ -48,10 +61,12 @@ export type SkillTaskType =
   | 'document_analysis'
   | 'document_production'
   | 'legal_opinion'
-  | 'portfolio_intelligence';
+  | 'portfolio_intelligence'
+  | 'engineering_task'
+  | 'app_builder_prompt';
 
 export const SKILL_DOMAINS: readonly SkillDomain[] = [
-  'research', 'drafting', 'litigation', 'practice_mgmt', 'finance', 'institutional', 'property',
+  'research', 'drafting', 'litigation', 'practice_mgmt', 'finance', 'institutional', 'property', 'engineering',
 ];
 
 export const SKILL_STATUSES: readonly SkillStatus[] = ['experimental', 'tested', 'approved', 'deprecated'];
@@ -61,6 +76,7 @@ export const SKILL_PRODUCTS: readonly SkillProduct[] = ['vega', 'atrium', 'kompl
 export const SKILL_TASK_TYPES: readonly SkillTaskType[] = [
   'general_question', 'matter_advice', 'compliance_check', 'citation_check', 'evidence_review',
   'document_analysis', 'document_production', 'legal_opinion', 'portfolio_intelligence',
+  'engineering_task', 'app_builder_prompt',
 ];
 
 /** Lifecycle gate for production consumption: experimental skills never load in chat. */
@@ -98,6 +114,8 @@ export interface SkillSpec {
   /** 'NG' | state code | 'all' — metadata in v1; retrieval filtering stays with selectKnowledge. */
   jurisdiction: string;
   product: SkillProduct;
+  /** Absent = 'user'. Internal skills are back-end only (see SkillVisibility). */
+  visibility?: SkillVisibility;
   /** Step-by-step instructions the matched skill injects (A-class instruction content). */
   procedure: string;
   /** Folder KEYS (B — knowledge reference) loaded on demand, budget-capped. Never content copies. */
@@ -124,6 +142,7 @@ export interface SkillCatalogueEntry {
   activation: { triggers: readonly string[]; taskTypes: readonly string[] };
   status: SkillStatus;
   version: number;
+  visibility?: SkillVisibility;
 }
 
 // ─── The registry (compiled seed; SKILL.md copies are pinned by tests) ───────
@@ -660,6 +679,55 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     version: 1,
     changelog: '2026-12-20 Skills Upgrade Phase 4: registered as Atrium estate/property intelligence — occupancy, units, service charges, arrears, operational performance; explicitly NOT law-firm matter management (golden fixtures G21/G22/G35/G36; negative boundary N10/N11/N12).',
   },
+  {
+    // ── Engineering Intelligence (owner decision, 2026-12-20) ──────────────
+    // The FIRST internal-visibility skill: a back-end quality/meta capability
+    // that deepens a task before execution. It is never advertised to users,
+    // never enters the user catalogue block, and only activates for Admin
+    // callers (includeInternal opt-in + the AloaChat selection path gates on
+    // the caller's role). Owner visibility: Agent System panel (listSkills).
+    skillKey: 'engineering_intelligence',
+    name: 'Engineering Intelligence',
+    description: 'Internal meta-skill: deepen the task before execution — evidence first, smallest effective solution, acceptance criteria, honest verification.',
+    activation: {
+      triggers: [
+        'production bug', 'engineering task', 'refactor', 'architecture review',
+        'implementation plan', 'acceptance criteria', 'app builder', 'builder prompt', 'tech debt',
+      ],
+      taskTypes: ['engineering_task', 'app_builder_prompt'],
+    },
+    domain: 'engineering',
+    jurisdiction: 'all',
+    product: 'all',
+    visibility: 'internal',
+    procedure: [
+      '1. Restate the task in one sentence, separating the OUTCOME the requester needs from the solution they proposed. Apply the standing rule: a deeper version of the task, not a bigger one — never expand scope because more functionality is technically possible.',
+      '2. List what an experienced professional in the relevant discipline would require that the request does not mention, ONLY where it materially affects this task (security, privacy, data integrity, accessibility, statutory duties, financial controls, operational consequences, performance, maintainability, testing).',
+      '3. Inspect ORIGINAL evidence before accepting any summary: real source files, schemas, functions, tests, commits and deployment configuration — or, for legal and operational questions, the governing statutes, rules, records and financial rules. Mark every fact as verified (with its source named) or as a labelled ASSUMPTION. Never claim to have inspected a source that was not opened.',
+      '4. Decide the smallest effective solution: name the approach, the exact files, components and data it touches, and the regressions it must not cause. If the requested capability already exists in the codebase, say so instead of building it again.',
+      '5. Write the acceptance criteria BEFORE implementation: observable, testable statements of done (user journeys, commands, expected outputs), each mapped to the check that will prove it.',
+      '6. Execute when implementation is authorised, then verify against the criteria with real runs. Compilation is not correctness; passing unit tests are not production readiness; a prompt refusing an attack is not backend security; a local commit is not a deployment. Record each criterion pass/fail honestly.',
+      '7. On failure: diagnose the actual cause, correct the responsible implementation, rerun the failed check plus its regression neighbours, and reassess the criteria. Repeat until the criteria pass or a genuine blocker (missing credential, authority or dependency) is reached — then stop and state exactly what is missing.',
+      '8. For app-builder prompts: produce ONE implementation-ready instruction grounded in the actual codebase — intended outcome, what already works and must be preserved, the precise deficiencies, constraints, the minimum necessary changes, expected behaviour, acceptance criteria and the required tests. Never fabricate file paths, components, tests, dependencies or implementation status; where source access is unavailable, instruct the builder to inspect the relevant implementation before changing it.',
+    ].join('\n'),
+    references: [],
+    templates: [],
+    tools: [],
+    outputContract: {
+      shape: 'An evidence-cited task definition with acceptance criteria and the smallest effective plan, or ONE implementation-ready app-builder prompt; verification results only from real runs.',
+      qualityProfile: null,
+      limitations: [
+        'Internal-only: this skill never appears in user-facing catalogues and is never advertised to users.',
+        'It plans, verifies and drafts instructions; it grants no additional permissions and never bypasses authentication, authorisation or approval gates.',
+        'Verification claims come only from real runs against the actual implementation; unverified work is labelled as such, never presented as complete.',
+        'It does not replace domain skills: legal and property outputs still follow their own procedures and review requirements.',
+      ],
+      humanReviewRequired: true,
+    },
+    status: 'tested',
+    version: 1,
+    changelog: '2026-12-20 Engineering Intelligence (owner decision): registered as the first internal-visibility meta-skill — task deepening, original-evidence investigation, smallest effective solution, acceptance-criteria-first execution, honest verification loop, app-builder prompt contract. Admin-only activation via the includeInternal gate.',
+  },
 ] as const;
 
 export function findSkillSpec(skillKey: string): SkillSpec | undefined {
@@ -680,6 +748,7 @@ export function renderSkillMarkdown(spec: SkillSpec): string {
     line('domain', spec.domain),
     line('jurisdiction', spec.jurisdiction),
     line('product', spec.product),
+    ...(spec.visibility ? [line('visibility', spec.visibility)] : []),
     line('status', spec.status),
     `version: ${spec.version}`,
     line('changelog', spec.changelog),
@@ -731,6 +800,9 @@ export function parseSkillMarkdown(md: string): SkillSpec {
     domain: get('domain') as SkillDomain,
     jurisdiction: get('jurisdiction'),
     product: get('product') as SkillProduct,
+    // Visibility round-trips only when present — user skills (absent field)
+    // stay byte-identical to their pre-visibility SKILL.md copies.
+    ...(fields.has('visibility') ? { visibility: get('visibility') as SkillVisibility } : {}),
     procedure,
     references: arr('references'),
     templates: arr('templates'),
@@ -762,6 +834,7 @@ export function validateSkillCatalogue(
     const p = `skill "${skill.skillKey}"`;
     if (!skill.skillKey || !skill.name) errors.push(`${p}: missing skillKey or name`);
     if (!SKILL_STATUSES.includes(skill.status)) errors.push(`${p}: invalid status "${skill.status}"`);
+    if (skill.visibility !== undefined && !SKILL_VISIBILITIES.includes(skill.visibility)) errors.push(`${p}: invalid visibility "${skill.visibility}"`);
     if (!SKILL_DOMAINS.includes(skill.domain)) errors.push(`${p}: invalid domain "${skill.domain}"`);
     if (!SKILL_PRODUCTS.includes(skill.product)) errors.push(`${p}: invalid product "${skill.product}"`);
     if (!(skill.version >= 1)) errors.push(`${p}: version must be >= 1`);
@@ -815,6 +888,7 @@ function normaliseForMatch(input: string | null | undefined): string {
 
 export type SkillRejectReason =
   | 'status_not_allowed'
+  | 'internal_only'
   | 'product_mismatch'
   | 'not_bound_to_agent'
   | 'no_trigger_match'
@@ -844,6 +918,14 @@ export interface SkillMatchInput {
   allowedSkillKeys?: readonly string[] | null;
   /** Lifecycle gate — defaults to the production set (experimental never loads in chat). */
   allowedStatuses?: readonly SkillStatus[];
+  /**
+   * Engineering Intelligence gate: internal-visibility skills match ONLY when
+   * this is true AND the caller is authorised. Defaults to FALSE, so every
+   * existing caller (user catalogue, per-turn chat selection, probes) is
+   * protected by default — the internal skill cannot leak into an ordinary
+   * user's turn even if its triggers appear in their message.
+   */
+  includeInternal?: boolean;
 }
 
 export interface SkillMatchResult {
@@ -873,6 +955,7 @@ export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchIn
   const candidates: SkillSpec[] = [];
 
   for (const skill of catalogue) {
+    if (skill.visibility === 'internal' && !input.includeInternal) { rejected.push({ skillKey: skill.skillKey, reason: 'internal_only' }); continue; }
     if (!allowedStatuses.includes(skill.status)) { rejected.push({ skillKey: skill.skillKey, reason: 'status_not_allowed' }); continue; }
     if (skill.product !== 'all' && skill.product !== input.product) { rejected.push({ skillKey: skill.skillKey, reason: 'product_mismatch' }); continue; }
     if (allowedKeys && !allowedKeys.has(skill.skillKey)) { rejected.push({ skillKey: skill.skillKey, reason: 'not_bound_to_agent' }); continue; }
@@ -926,6 +1009,11 @@ const TASK_TYPE_SIGNALS: readonly { type: SkillTaskType; re: RegExp }[] = [
   { type: 'document_production', re: /\b(draft|drafting|prepare|write|draw up|generate)\b/i },
   { type: 'portfolio_intelligence', re: /\b(portfolio|occupancy|vacan\w*|arrears|rent roll|revenue)\b/i },
   { type: 'matter_advice', re: /\bmy (?:matters?|cases?|files?)\b|\b(?:matter|case) status\b|\bwhat(?:'s| is) (?:pending|happening|due)\b/i },
+  // Engineering Intelligence signals — LAST in priority so domain intents win
+  // whenever both match; only the internal skill declares these task types,
+  // so ordinary user chats are unaffected by these signals.
+  { type: 'app_builder_prompt', re: /\bapp[\s-]?builder\b|\bbuilder\s+prompt\b/i },
+  { type: 'engineering_task', re: /\b(?:production\s+bug|regression|refactor(?:ing)?|architecture|tech(?:nical)?\s+debt|acceptance\s+criteria|implementation\s+plan)\b/i },
 ];
 
 export function inferTaskTypeFromText(text: string): SkillTaskType {
@@ -972,6 +1060,7 @@ function entryOf(spec: SkillSpec | SkillCatalogueEntry): SkillCatalogueEntry {
     activation: { triggers: activation?.triggers ?? [], taskTypes: activation?.taskTypes ?? [] },
     status: spec.status,
     version: spec.version,
+    ...(spec.visibility ? { visibility: spec.visibility } : {}),
   };
 }
 
@@ -981,7 +1070,9 @@ function entryOf(spec: SkillSpec | SkillCatalogueEntry): SkillCatalogueEntry {
  * assembly; per-turn activation loads procedures separately.
  */
 export function renderSkillCatalogueBlock(entries: readonly (SkillSpec | SkillCatalogueEntry)[]): string | null {
-  const usable = entries.filter((e) => PRODUCTION_SKILL_STATUSES.includes(e.status));
+  // Engineering Intelligence gate: internal-visibility entries never render in
+  // the user-facing block — the catalogue stays a USER capability list.
+  const usable = entries.filter((e) => PRODUCTION_SKILL_STATUSES.includes(e.status) && e.visibility !== 'internal');
   if (!usable.length) return null;
   const lines: string[] = [
     '<available_skills>',

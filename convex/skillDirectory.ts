@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireAdmin } from "./authHelpers";
+import { requireAdmin, isAdminUser } from "./authHelpers";
 import { SKILL_CATALOGUE, PRODUCTION_SKILL_STATUSES, type SkillSpec } from "../src/agent-system/skillCatalogue.ts";
 import { AGENT_REGISTRY, findAgentSpec } from "../src/agent-system/registry.ts";
 import { SYSTEM_FIRM_ID, requireFirmContext } from "./agentSystemShared";
@@ -45,6 +45,7 @@ function skillRow(spec: SkillSpec, now: number) {
     requires: spec.requires ? [...spec.requires] : undefined,
     conflictsWith: spec.conflictsWith ? [...spec.conflictsWith] : undefined,
     status: spec.status,
+    visibility: spec.visibility,
     version: spec.version,
     changelog: spec.changelog,
     updatedAt: now,
@@ -98,10 +99,14 @@ export const listSkills = query({
   args: { userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { firmId } = await requireFirmContext(ctx, args.sessionToken);
-    const systemSkills = await ctx.db
+    // Engineering Intelligence gate: internal-visibility skills are BACK-END
+    // only — Admins (the owner) see them here with full configuration;
+    // ordinary firm users never see the rows at all, not even their metadata.
+    const admin = await isAdminUser(ctx, args.userEmail, args.sessionToken);
+    const systemSkills = (await ctx.db
       .query("skills")
       .withIndex("by_firm", (q: any) => q.eq("firmId", SYSTEM_FIRM_ID))
-      .collect();
+      .collect()).filter((s: any) => admin || s.visibility !== "internal");
     const firmOverrides = await ctx.db
       .query("skills")
       .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
@@ -128,11 +133,15 @@ export const getSkill = query({
   args: { skillKey: v.string(), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireFirmContext(ctx, args.sessionToken);
-    return await ctx.db
+    const row = await ctx.db
       .query("skills")
       .withIndex("by_skillKey", (q: any) => q.eq("skillKey", args.skillKey))
       .filter((q: any) => q.eq(q.field("firmId"), SYSTEM_FIRM_ID))
       .first();
+    // Internal-visibility skills are back-end only: not served here for any
+    // ordinary caller (the owner reads them via listSkills in the admin panel).
+    if (row && (row as any).visibility === "internal") return null;
+    return row;
   },
 });
 
@@ -296,6 +305,10 @@ export const getSkillCatalogue = query({
       .filter((s) => bound.has(s.skillKey))
       .filter((s) => !disabled.has(s.skillKey))
       .filter((s) => (PRODUCTION_SKILL_STATUSES as readonly string[]).includes(s.status))
+      // Engineering Intelligence gate: internal-visibility skills are back-end
+      // only — they never appear in the user-facing chat catalogue, for ANY
+      // caller (the owner inspects them via listSkills in the admin panel).
+      .filter((s) => (s as any).visibility !== "internal")
       .filter((s) => s.product === "all" || s.product === args.product)
       .map((s) => ({
         skillKey: s.skillKey,
