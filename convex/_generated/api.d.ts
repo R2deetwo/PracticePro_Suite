@@ -128,6 +128,7 @@ import type * as sentryOnboarding from "../sentryOnboarding.js";
 import type * as sentryPlanBilling from "../sentryPlanBilling.js";
 import type * as sentryPortal from "../sentryPortal.js";
 import type * as sentryPortalCore from "../sentryPortalCore.js";
+import type * as sentryPrivacy from "../sentryPrivacy.js";
 import type * as sentryRequests from "../sentryRequests.js";
 import type * as sentryWebhook from "../sentryWebhook.js";
 import type * as serviceChargePlans from "../serviceChargePlans.js";
@@ -286,6 +287,7 @@ declare const fullApi: ApiFromModules<{
   sentryPortal: typeof sentryPortal;
   serviceChargePlans: typeof serviceChargePlans;
   sentryPortalCore: typeof sentryPortalCore;
+  sentryPrivacy: typeof sentryPrivacy;
   sentryRequests: typeof sentryRequests;
   sentryWebhook: typeof sentryWebhook;
   sessions: typeof sessions;

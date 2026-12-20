@@ -3526,6 +3526,10 @@ export default defineSchema({
     // Revocation
     revokedAt: v.optional(v.number()),
     revokedReason: v.optional(v.string()),
+    // PHASE 5 (NDPA 2023): when a subject-level erasure scrubbed this pass.
+    // The operational facts (estate, unit, timestamps, status) survive; the
+    // personal data does not. See convex/sentryPrivacy.ts.
+    subjectErasedAt: v.optional(v.number()),
     // Timestamps
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -3651,6 +3655,7 @@ export default defineSchema({
     decidedBy: v.optional(v.string()), // resident userId snapshot
     rejectReason: v.optional(v.string()),
     tokenId: v.optional(v.id("visitor_tokens")), // minted on approval
+    subjectErasedAt: v.optional(v.number()),  // Phase 5 erasure scrub
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -3696,10 +3701,11 @@ export default defineSchema({
     // customers on the /sentry/sync webhook. Each estate now carries its
     // OWN 256-bit inbound secret (admin-generated via
     // rotateSentrySyncSecret, shown once, rotatable, revocable by
-    // clearing). The global SENTRY_SYNC_WEBHOOK_SECRET stays ONLY as the
-    // legacy fallback for pre-existing integrations. outboundWebhookSecret
-    // signs THIS estate's outbound events when set (else the global secret
-    // if set; unsigned + flagged only when neither exists).
+    // clearing). PHASE 5 (S-DEC-6): the global SENTRY_SYNC_WEBHOOK_SECRET
+    // fallback is RETIRED — it no longer authenticates any door. An estate
+    // without its own secret is refused (inbound 503) or skipped (outbound,
+    // audited). outboundWebhookSecret signs THIS estate's outbound events;
+    // without one the delivery is skipped and audited.
     inboundSyncSecret: v.optional(v.string()),   // 64-hex; plaintext by necessity (HMAC signing key)
     outboundWebhookSecret: v.optional(v.string()),
     // ── GATE LOG RETENTION (2026-12-15, PM/FM cadence brief) ────────────
@@ -3904,6 +3910,32 @@ export default defineSchema({
     receivedAt: v.number(),
   })
     .index("by_estate_event", ["estateId", "eventId"]),
+
+  // ─── SENTRY DATA-SUBJECT REQUESTS (Phase 5, NDPA 2023 posture) ──────────
+  // A NAMED visitor can ask an organisation for a copy of their data or for
+  // its erasure. This table is the REQUEST LEDGER: it proves the request
+  // happened and what was done, WITHOUT keeping the personal data itself —
+  // the subject is referenced by a keyed hash of the normalised contact, so
+  // the ledger cannot be used to reconstruct a person.
+  //   status 'requested' → awaiting an administrator's application
+  //   status 'applied'   → records scrubbed (PII removed, facts retained)
+  //   status 'refused'   → e.g. a statutory retention hold, with the reason
+  sentry_erasure_requests: defineTable({
+    firmId: v.string(),
+    subjectKey: v.string(),           // sha256 of the normalised contact (never the PII)
+    subjectKind: v.optional(v.string()), // 'visitor' (today)
+    status: v.string(),                // 'requested' | 'applied' | 'refused'
+    requestedBy: v.string(),          // administrator user id
+    requestedAt: v.number(),
+    appliedAt: v.optional(v.number()),
+    appliedBy: v.optional(v.string()),
+    recordsScrubbed: v.optional(v.number()),
+    reason: v.optional(v.string()),
+    retentionBasis: v.optional(v.string()), // why a refusal (if any) is lawful
+    source: v.optional(v.string()),   // 'admin' (today; a subject request channel is future work)
+  })
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm_subject", ["firmId", "subjectKey"]),
 
   // ─── TRUST ACCOUNT TRANSACTIONS ────────────────────────────────────────
   // Trust accounting for legal firms that have it enabled. Tracks client

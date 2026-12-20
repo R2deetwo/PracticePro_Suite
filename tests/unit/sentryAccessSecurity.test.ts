@@ -593,16 +593,29 @@ describe('H-4: the sync webhook authenticates ONE estate per request', () => {
     expect(none.status).toBe(400);
   });
 
-  it('the LEGACY global secret still works without the estate header (documented fallback)', async () => {
+  it('PHASE 5 (S-DEC-6): the LEGACY global secret no longer opens the door', async () => {
     const t = baseTables();
     t.tenancies[0].externalUnitId = 'PMS-U-12';
     process.env.SENTRY_SYNC_WEBHOOK_SECRET = 'legacy-global-secret';
     const body = JSON.stringify({ estateId: ESTATE, externalUnitId: 'PMS-U-12', accessStatus: 'active' });
-    const res: any = await h(handleSentrySyncWebhook)(webhookCtx(t), fakeRequest({
+
+    // (a) No estate header → 400: every caller must name its estate.
+    const noHeader: any = await h(handleSentrySyncWebhook)(webhookCtx(t), fakeRequest({
       'x-sentry-sync-signature-256': `sha256=${await sign('legacy-global-secret', body)}`,
+      'x-sentry-sync-timestamp': String(Date.now()),
     }, body));
-    expect(res.status).toBe(200);
-    expect(t.tenancies[0].accessStatus).toBe('active');
+    expect(noHeader.status).toBe(400);
+
+    // (b) Estate named but NOT provisioned: the global secret used to rescue
+    //     this case — Phase 5 retires that path, so it is refused 503 and
+    //     nothing is applied.
+    const unprovisioned: any = await h(handleSentrySyncWebhook)(webhookCtx(t), fakeRequest({
+      'x-sentry-estate': ESTATE,
+      'x-sentry-sync-signature-256': `sha256=${await sign('legacy-global-secret', body)}`,
+      'x-sentry-sync-timestamp': String(Date.now()),
+    }, body));
+    expect(unprovisioned.status).toBe(503);
+    expect(t.tenancies[0].accessStatus).toBeUndefined();
   });
 
   it('the webhook path is rate-limited per estate (30/min)', async () => {

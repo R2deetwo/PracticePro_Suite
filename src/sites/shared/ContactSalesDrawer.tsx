@@ -57,7 +57,7 @@ const PRODUCT_COPY: Record<'vega' | 'atrium' | 'sentry', {
         emailPlaceholder: 'you@company.com',
         orgLabel: 'Organisation / Estate Name',
         messagePlaceholder: "Tell us about your estate or organisation — how many gates or access points you run and roughly how many visitors you process daily...",
-        note: 'Sentry onboarding is contact-led: we review your setup together (a brief call), then activate your gate. No self-service subscription yet — the enquiry below is the fastest path.',
+        note: 'You can run Sentry without us: create a Sentry organisation and your 30-day free trial starts immediately, with your first facility ready in the same session. This enquiry is for a demo, an Enterprise scoping conversation, or help choosing a plan.',
     },
 };
 

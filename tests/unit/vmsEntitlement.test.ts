@@ -134,13 +134,16 @@ describe('VMS / Sentry Pass entitlement gate (source-scanned contract)', () => {
         expect(panel).not.toContain("status === 'included'");
         expect(panel).not.toContain('Included with your');
         expect(panel).not.toContain('no add-on activation needed');
-        // the annual add-on price header + trial CTA survive for everyone
-        expect(panel).toContain('90,000');
+        // the monthly add-on price header + trial CTA survive for everyone
+        expect(panel).toContain('7,500');
         expect(panel).toContain('Start 30-Day Free Trial');
-        // 2026-11-27: approval-required positioning — the request path
-        // renders for workspaces without the founder-approved capability.
-        expect(panel).toContain('Approval Required');
+        // PHASE 4 (S-DEC-9): the approval-required positioning is RETIRED in
+        // favour of self-serve — the trial is the primary action and grants the
+        // capability itself; the founder-reviewed request path stays secondary.
+        expect(panel).not.toContain('Approval Required');
+        expect(panel).not.toContain('Approval required before activation');
         expect(panel).toContain('Request Activation');
+        expect(panel).toContain('Self-serve: start the 30-day free trial');
         // The Komplete variant card is clearly an EXTERNAL add-on, never an
         // included feature.
         const kIdx = subs.indexOf('const VmsKompleteAddonCard');

@@ -1377,7 +1377,9 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
         firmDetails?.id && currentUser?.email ? { firmId: firmDetails.id, userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined) } : 'skip') as any;
     const startTrial = useMutation(api.myFunctions.startVmsAddonTrial);
     const cancelVms = useMutation(api.myFunctions.cancelVmsAddon);
+    const convex = useConvex();
     const [busy, setBusy] = useState(false);
+    const [subscribing, setSubscribing] = useState(false);
 
     if (!firmDetails?.id) return null;
 
@@ -1418,6 +1420,74 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
         navigateTo('securityAccess');
     };
 
+    // PHASE 4 (S-DEC-9): the add-on is SELF-SERVE — the paid path is a
+    // server-verified Paystack purchase at the catalogue price, replacing the
+    // old "email the founder to arrange payment" dead end (audit §5: three
+    // commercial stories on one product). The popup is only a convenience:
+    // purchaseAddonWithPayment verifies the reference with Paystack and the
+    // amount against the CATALOGUE price before any entitlement moves.
+    const handleSubscribe = async () => {
+        if (!currentUser?.email || !firmDetails?.id) return;
+        setSubscribing(true);
+        try {
+            const PAYSTACK_PUBLIC_KEY = (import.meta as any).env?.VITE_PAYSTACK_PUBLIC_KEY || '';
+            const reference = `ADDON-vms-${Date.now()}`;
+            if (!PAYSTACK_PUBLIC_KEY || PAYSTACK_PUBLIC_KEY.startsWith('pk_test_xxx')) {
+                addToast('Online payment is not configured on this deployment. Contact support to arrange payment.', { type: 'warning', duration: 9000 });
+                return;
+            }
+            if (!(window as any).PaystackPop) {
+                const script = document.createElement('script');
+                script.src = 'https://js.paystack.co/v1/inline.js';
+                document.body.appendChild(script);
+                await new Promise<void>((resolve) => {
+                    script.onload = () => resolve();
+                    script.onerror = () => resolve();
+                });
+            }
+            if (!(window as any).PaystackPop) {
+                addToast('Failed to load payment gateway. Please try again.', { type: 'error' });
+                return;
+            }
+            const handler = (window as any).PaystackPop.setup({
+                key: PAYSTACK_PUBLIC_KEY,
+                email: currentUser.email,
+                amount: 7500 * 100,
+                currency: 'NGN',
+                ref: reference,
+                metadata: {
+                    custom_fields: [
+                        { display_name: 'Add-on', variable_name: 'addon', value: 'Sentry Access' },
+                    ],
+                },
+                callback: async (response: any) => {
+                    try {
+                        const result: any = await convex.action(api.myFunctions.purchaseAddonWithPayment, {
+                            addonId: 'vms',
+                            quantity: 1,
+                            paymentReference: response?.reference || reference,
+                            userEmail: currentUser.email,
+                            sessionToken: (bearerToken ?? undefined),
+                        });
+                        if (result?.alreadyActive) {
+                            addToast('Payment verified — Sentry Access is already active on this workspace.', { type: 'success', duration: 6000 });
+                        } else {
+                            addToast('Payment verified — Sentry Access is active for 30 days.', { type: 'success', duration: 6000 });
+                        }
+                    } catch (e: any) {
+                        addToast(e?.message || 'Payment succeeded but activation failed. Contact support with your payment reference.', { type: 'error', duration: 12000 });
+                    }
+                },
+                onClose: () => {
+                    addToast('Payment cancelled.', { type: 'info' });
+                },
+            });
+            handler.openIframe();
+        } finally {
+            setSubscribing(false);
+        }
+    };
+
     const handleCancel = async () => {
         if (!currentUser?.email) return;
         const ok = await confirm({
@@ -1450,8 +1520,8 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                             every plan (Komplete included), never bundled. */}
                         {/* PRICING SURFACE (2026-11-27): approval-required
                             positioning — founder approval gates activation. */}
-                        {!capabilityGranted && (
-                            <span className="text-2xs font-bold bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded uppercase tracking-wider">Approval Required</span>
+                        {!capabilityGranted && !capabilityPending && !capabilityDeclined && (
+                            <span className="text-2xs font-bold bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded uppercase tracking-wider">Trial available</span>
                         )}
                         {capabilityGranted && (
                             <span className="text-2xs font-bold bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded uppercase tracking-wider">Approved</span>
@@ -1474,8 +1544,13 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                     {/* OWNER RULE (2026-11-22): the status==='included' "No add-on
                         fee" header is deleted — every plan sees the add-on price. */}
                     <>
-                        <p className="text-2xs font-bold text-slate-400 uppercase tracking-wider">Annual Add-On</p>
-                        {/* PRICING AUDIT (Aug 2026): Reduced from ₦15,000 to ₦7,500/mo.
+                        <p className="text-2xs font-bold text-slate-400 uppercase tracking-wider">Monthly Add-On</p>
+                        {/* PHASE 4 TRUTH FIX (S-DEC-9): the catalogue bills this
+                            add-on MONTHLY (convex/addonCatalog.ts amount 7500), so the
+                            monthly price is primary. ₦90,000/yr below is the derived
+                            annual EQUIVALENT (₦7,500 × 12) — a framing, not an annual
+                            plan, and no annual discount is claimed.
+                            PRICING AUDIT (Aug 2026): Reduced from ₦15,000 to ₦7,500/mo.
                             Original price was ~3× overpriced vs. competitor benchmarks
                             (₦5K-8K) and delivered only ~₦500/mo marginal cost. New price
                             maintains ~85% margin while aligning with market expectations
@@ -1484,32 +1559,45 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                             2026-11-27: surfaced as ANNUAL billing (₦90,000/yr — the
                             ₦7,500/mo list price × 12), per-estate tier; large/multi-estate
                             portfolios are custom-quoted by the founder. */}
-                        <p className="text-lg font-bold text-slate-900 dark:text-white"><NairaSymbol />90,000<span className="text-xs font-normal text-slate-500">/yr</span></p>
-                        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5">₦7,500/mo equiv · up to 50 units</p>
+                        <p className="text-lg font-bold text-slate-900 dark:text-white"><NairaSymbol />7,500<span className="text-xs font-normal text-slate-500">/mo</span></p>
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5">₦90,000/yr equivalent · up to 50 units</p>
                         <p className="text-2xs text-slate-400 dark:text-zinc-500">Larger estates: custom quote</p>
                     </>
                 </div>
             </div>
 
-            {/* VMS ENTITLEMENT (2026-11-27): the capability layer above billing —
-                a pending/declined request status, or the request CTA when the
-                founder hasn't approved this workspace yet. */}
+            {/* VMS ENTITLEMENT (2026-11-27, updated Phase 4 / S-DEC-9): the
+                capability layer above billing. The stale "approval required —
+                the founder will review your estate" copy is retired: a trial or
+                a purchase grants the capability itself, so the primary action
+                is self-serve. The founder-reviewed request path stays as a
+                secondary option for workspaces that want a guided setup. */}
             {!capabilityGranted && (
                 <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-sm text-slate-600 dark:text-zinc-400">
                         {capabilityPending
-                            ? 'Your activation request is with the founder for review — you\u2019ll be notified once it\u2019s decided.'
+                            ? 'Your activation request is with the founder for review — you\u2019ll be notified once it\u2019s decided. You can also start the free trial below.'
                             : capabilityDeclined
-                                ? 'Your previous activation request was not approved. You can submit a new request if your estate operations change.'
-                                : 'Approval required before activation: request VMS access and the founder will review your estate details.'}
+                                ? 'Your previous activation request was not approved. You can start the 30-day free trial below, or submit a new request if your estate operations change.'
+                                : 'Self-serve: start the 30-day free trial and generate visitor codes immediately — no payment, no approval step. Prefer a guided setup? Request activation instead.'}
                     </p>
-                    <Button
-                        variant="dark"
-                        size="md"
-                        onClick={handleRequestAccess}
-                    >
-                        {capabilityPending ? 'View Request' : 'Request Activation'}
-                    </Button>
+                    <div className="flex gap-2 flex-wrap">
+                        <Button
+                            variant="dark"
+                            size="sm"
+                            onClick={handleStartTrial}
+                            disabled={busy}
+                        >
+                            Start 30-Day Free Trial
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleRequestAccess}
+                        >
+                            {capabilityPending ? 'View Request' : 'Request Activation'}
+                        </Button>
+                    </div>
                 </div>
             )}
 
@@ -1533,10 +1621,11 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                         </p>
                         <div className="flex gap-2">
                             <button
-                                onClick={() => addToast('To subscribe, contact practiceprosystems@gmail.com to arrange payment. The founder will activate the add-on for your firm.', { type: 'info', duration: 7000 })}
-                                className="px-3 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors shadow-sm"
+                                onClick={handleSubscribe}
+                                disabled={subscribing}
+                                className="px-3 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
                             >
-                                Subscribe
+                                {subscribing ? 'Connecting...' : 'Subscribe — ₦7,500/mo'}
                             </button>
                             <button
                                 onClick={handleCancel}
@@ -1568,10 +1657,11 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                             Your VMS add-on has expired. Residents cannot generate new visitor codes.
                         </p>
                         <button
-                            onClick={() => addToast('To re-subscribe, contact practiceprosystems@gmail.com to arrange payment. The founder will reactivate the add-on for your firm.', { type: 'info', duration: 7000 })}
-                            className="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-700 transition-colors flex items-center gap-2 shadow-sm"
+                            onClick={handleSubscribe}
+                            disabled={subscribing}
+                            className="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-bold hover:bg-primary-700 transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50"
                         >
-                            Re-subscribe
+                            {subscribing ? 'Connecting...' : 'Re-subscribe — ₦7,500/mo'}
                         </button>
                     </div>
                 )}

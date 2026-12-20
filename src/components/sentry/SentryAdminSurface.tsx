@@ -12,6 +12,17 @@
  * under SENTRY chrome — the Gatehouse dark header, the product's own mark,
  * the organisation name — with no Atrium nav, no workspace sidebar and no
  * billing/legal surfaces. The panels themselves are REUSED, never copied:
+ *   • SentryPlansPanel (Phase 4) — the SELF-SERVE commercial surface: the
+ *                             current entitlement state, every published tier
+ *                             with its catalogue price, subscribe / paid
+ *                             upgrade / free downgrade, cancel at period end
+ *                             — the in-app answer to the landing page's
+ *                             "start a trial, subscribe in-app" promise
+ *   • SentryPrivacyPanel (Phase 5) — the NDPA-aware subject export/erasure
+ *                             workflow: look a visitor up, request erasure
+ *                             (a HASH in the ledger), apply it (personal data
+ *                             removed, passes revoked, gate-log facts kept) or
+ *                             refuse with a retention hold
  *   • SentryPlanUsagePanel (Phase 3) — the plan & usage surface: the
  *                             organisation's tier, the four usage counters
  *                             vs their caps, the downgrade flags and the
@@ -36,8 +47,8 @@
  * grants access; expiry shows the same honest screens. Server enforcement
  * is unchanged (assertVmsEntitlementCore on every mutation the panels call).
  *
- * PHASE 1 scope note: pricing/plans/tiering are Phase 3 (S-ARCH-2/3) and
- * the landing redesign is Phase 4 — nothing commercial is claimed here.
+ * PHASE 4 note: plans and prices are published and purchasable here — read
+ * from the server-authoritative catalogue, never from a literal.
  */
 import React from 'react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -46,6 +57,8 @@ import { api } from '../../../convex/_generated/api';
 import { SentryMark } from '../marketing/brand/ProductMarks';
 import { VmsAccessGate } from '../SecurityAccessView';
 import { SentryPlanUsagePanel } from './SentryPlanUsagePanel';
+import { SentryPlansPanel } from './SentryPlansPanel';
+import { SentryPrivacyPanel } from './SentryPrivacyPanel';
 import { SentryCsoPanel } from '../settings/SentryCsoPanel';
 import { GatehouseAccountsPanel } from '../settings/GatehouseAccountsPanel';
 import { StaffPassesPanel } from '../settings/StaffPassesPanel';
@@ -55,7 +68,9 @@ import { SentryVisitorAuthorisationPanel } from './SentryVisitorAuthorisationPan
 import { Button } from '../ui';
 
 const SECTIONS = [
-    { id: 'plan', label: 'Plan & usage', panel: <SentryPlanUsagePanel /> },
+    { id: 'plan', label: 'Plans & billing', panel: <SentryPlansPanel /> },
+    { id: 'usage', label: 'Plan & usage', panel: <SentryPlanUsagePanel /> },
+    { id: 'privacy', label: 'Data requests', panel: <SentryPrivacyPanel /> },
     { id: 'facilities', label: 'Facilities & credentials', panel: <SentryCsoPanel /> },
     { id: 'directory', label: 'Hosts — residents & authorised persons', panel: <SentryHostDirectoryPanel /> },
     { id: 'authorisation', label: 'Visitor authorisation & walk-ins', panel: <SentryVisitorAuthorisationPanel /> },

@@ -9,13 +9,18 @@
  * price split: src/constants/tiers.ts / convex/tierLimits.ts /
  * convex/founderMetrics.ts). NO OTHER MODULE may carry a Sentry plan price.
  *
- * PUBLICATION RULE (binding this phase): NOTHING here is published to any
- * public surface — no landing copy, no pricing table, no signup flow. The
- * catalogue is INTERNAL TRUTH ONLY (backend enforcement + the admin usage
- * query). `published: false` is part of every tier definition and tests pin
- * that no public surface repeats these figures (sentryPhase3Tiers.test.ts).
- * Publication is Phase 4 (audit §14-PH4), gated on enforcement + unit
- * economics measurement.
+ * PUBLICATION RULE (Phase 3 → Phase 4): this catalogue is the ONLY home for
+ * a Sentry plan price. From Phase 4 (audit §14-PH4, S-DEC-9) the self-serve
+ * purchasable tiers ARE published — but only by reading THIS module. No other
+ * module may carry a Sentry plan price and no surface may invent a figure
+ * (annual prices do not exist: S-DEC-5 keeps Sentry monthly-only until
+ * measured, so the catalogue publishes no annual number). `published: true`
+ * marks a tier the pricing surface may show; Enterprise is custom-quoted and
+ * stays unpublished. Tests pin both the published set and that every public
+ * price equals the catalogue.
+ * Enforcement remains the publication gate: a tier is published only because
+ * its capacity is backend-enforced (Phase 3, S-ARCH-4) — publication never
+ * outruns enforcement.
  *
  * D im e n s i o n s (the brief's §6A list, founder-ruled as binding):
  *   estates                  — facilities (`properties` rows)
@@ -92,8 +97,8 @@ export interface SentryTierDef {
   billingInterval: 'monthly';
   /** Self-serve purchasable. Enterprise is custom — founder-assigned only. */
   purchasable: boolean;
-  /** Phase 3 publication rule: the catalogue is internal truth only. */
-  published: false;
+  /** Phase 4 publication: may a public pricing surface show this tier? */
+  published: boolean;
   dimensions: SentryTierDimensions;
   flags: SentryTierFlags;
 }
@@ -112,7 +117,7 @@ export const SENTRY_TIERS: Record<SentryTierId, SentryTierDef> = {
     priceNgn: 19500,
     billingInterval: 'monthly',
     purchasable: true,
-    published: false,
+    published: true,
     dimensions: {
       estates: 1,
       gates: 1,
@@ -130,7 +135,7 @@ export const SENTRY_TIERS: Record<SentryTierId, SentryTierDef> = {
     priceNgn: 39500,
     billingInterval: 'monthly',
     purchasable: true,
-    published: false,
+    published: true,
     dimensions: {
       estates: 3,
       gates: 3,
@@ -148,7 +153,7 @@ export const SENTRY_TIERS: Record<SentryTierId, SentryTierDef> = {
     priceNgn: 79500,
     billingInterval: 'monthly',
     purchasable: true,
-    published: false,
+    published: true,
     dimensions: {
       estates: 10,
       gates: 10,
@@ -186,6 +191,10 @@ export const SENTRY_PLAN_NAMES: string[] = Object.values(SENTRY_TIERS).map((t) =
 /** Self-serve purchasable plans (Enterprise is custom — founder-assigned). */
 export const SENTRY_PURCHASABLE_PLAN_NAMES: string[] =
   Object.values(SENTRY_TIERS).filter((t) => t.purchasable).map((t) => t.name);
+
+/** The tiers a public pricing surface may show, in catalogue order. */
+export const SENTRY_PUBLISHED_TIERS: SentryTierDef[] =
+  Object.values(SENTRY_TIERS).filter((t) => t.published);
 
 /** True when the string names a Sentry plan (exact, trimmed). */
 export function isSentryPlanName(plan: string | null | undefined): boolean {

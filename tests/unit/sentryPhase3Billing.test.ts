@@ -301,7 +301,7 @@ describe('S-ARCH-6 — settleSentryPlanPayment: amount-vs-plan + guards + idempo
     expect(t.analytics_events.some((e: any) => e.event === 'SENTRY_PLAN_RENEWED')).toBe(true);
   });
 
-  it('REACTIVATION: a lapsed plan re-purchases from now; a tier change at purchase is refused (use the change control)', async () => {
+  it('REACTIVATION: a lapsed plan re-purchases from now; a DOWNGRADE at purchase is refused (use the free change control), an UPGRADE is a PAID change', async () => {
     const lapsedFirm = planFirm({
       subscriptionPlan: 'Starter',
       subscriptionAddons: { sentryPlan: { plan: 'Starter', status: 'active', startedAt: NOW - 60 * DAY, periodEndsAt: NOW - SENTRY_PLAN_GRACE_MS - DAY } },
@@ -311,16 +311,34 @@ describe('S-ARCH-6 — settleSentryPlanPayment: amount-vs-plan + guards + idempo
     const r: any = await h(settleSentryPlanPayment)(ctx, settleArgs({ paymentReference: 'SENTRYPLAN-Starter-4' }));
     expect(r.periodEndsAt).toBeGreaterThan(NOW + 29 * DAY);
     expect(t.firms[0].subscriptionAddons.sentryPlan.status).toBe('active');
-    // a tier CHANGE at purchase is refused
+
+    // PHASE 5 FINANCIAL INTEGRITY: a LOWER tier must never come through the
+    // payment door — downgrades are free, so there is nothing to collect.
+    const activePro = planFirm({
+      subscriptionPlan: 'Pro',
+      subscriptionAddons: { sentryPlan: { plan: 'Pro', status: 'active', startedAt: NOW - 5 * DAY, periodEndsAt: NOW + 25 * DAY } },
+    });
+    const tDown = baseTables({}, activePro);
+    const { ctx: ctxDown } = makeCtx(tDown);
+    await expect(h(settleSentryPlanPayment)(ctxDown, settleArgs({ plan: 'Starter', paidAmount: SENTRY_TIERS.starter.priceNgn as number, paymentReference: 'SENTRYPLAN-Starter-6' })))
+      .rejects.toThrow(/SENTRY_PLAN_TIER_CHANGE_AT_PURCHASE/);
+    expect(tDown.firms[0].subscriptionPlan).toBe('Pro');
+
+    // A HIGHER tier IS a paid change: the verified charge must cover the
+    // higher catalogue price, and the write records the tier change.
     const activeGrowth = planFirm({
       subscriptionPlan: 'Growth',
       subscriptionAddons: { sentryPlan: { plan: 'Growth', status: 'active', startedAt: NOW - 5 * DAY, periodEndsAt: NOW + 25 * DAY } },
     });
-    const t2 = baseTables({}, activeGrowth);
-    const { ctx: ctx2 } = makeCtx(t2);
-    await expect(h(settleSentryPlanPayment)(ctx2, settleArgs({ plan: 'Pro', paidAmount: SENTRY_TIERS.pro.priceNgn as number, paymentReference: 'SENTRYPLAN-Pro-5' })))
-      .rejects.toThrow(/SENTRY_PLAN_TIER_CHANGE_AT_PURCHASE/);
-    expect(t2.firms[0].subscriptionPlan).toBe('Growth');
+    const tUp = baseTables({}, activeGrowth);
+    const { ctx: ctxUp } = makeCtx(tUp);
+    const before = tUp.firms[0].subscriptionAddons.sentryPlan.periodEndsAt;
+    const up: any = await h(settleSentryPlanPayment)(ctxUp, settleArgs({ plan: 'Pro', paidAmount: SENTRY_TIERS.pro.priceNgn as number, paymentReference: 'SENTRYPLAN-Pro-5' }));
+    expect(up.success).toBe(true);
+    expect(tUp.firms[0].subscriptionPlan).toBe('Pro');
+    expect(tUp.firms[0].subscriptionAddons.sentryPlan.previousPlan).toBe('Growth');
+    expect(tUp.firms[0].subscriptionAddons.sentryPlan.periodEndsAt).toBe(before + 30 * DAY); // paid time kept
+    expect(tUp.analytics_events.some((e: any) => e.event === 'SENTRY_PLAN_UPGRADED')).toBe(true);
   });
 
   it('IDEMPOTENT: the same payment reference settles exactly once (webhook + client race)', async () => {
@@ -669,7 +687,7 @@ describe('Plan lifecycle — changeSentryPlan (prospective downgrade), cancelSen
   const planBlob = (plan: string) => ({ plan, status: 'active', startedAt: NOW - 5 * DAY, periodEndsAt: NOW + 25 * DAY });
   const estate = (i: number) => ({ _id: `prop_${i}`, id: `prop_${i}`, firmId: FIRM, name: `Estate ${i}`, status: 'active', category: 'Estate' });
 
-  it('UPGRADE Growth → Pro: immediate, flags cleared, the billing clock untouched', async () => {
+  it('PHASE 5: the FREE change control refuses an upgrade; the paid door performs it', async () => {
     const firm = planFirm({
       subscriptionPlan: 'Growth',
       subscriptionAddons: {
@@ -679,16 +697,23 @@ describe('Plan lifecycle — changeSentryPlan (prospective downgrade), cancelSen
     const t = baseTables({ properties: [estate(1), estate(2)] }, firm);
     const { ctx } = makeCtx(t);
     const before = t.firms[0].subscriptionAddons.sentryPlan.periodEndsAt;
-    const r: any = await h(changeSentryPlan)(ctx, {
+
+    // (a) the free path may never hand out a higher tier
+    await expect(h(changeSentryPlan)(ctx, {
       firmId: FIRM, plan: 'Pro', userEmail: ADMIN_EMAIL, sessionToken: ADMIN_TOKEN,
-    });
+    })).rejects.toThrow(/SENTRY_PLAN_UPGRADE_REQUIRES_PAYMENT/);
+    expect(t.firms[0].subscriptionPlan).toBe('Growth');
+
+    // (b) the PAID path performs the upgrade: verified amount vs the higher
+    //     catalogue price, previousPlan recorded, flags cleared, paid time kept
+    const r: any = await h(settleSentryPlanPayment)(ctx, settleArgs({
+      plan: 'Pro', paidAmount: SENTRY_TIERS.pro.priceNgn as number, paymentReference: 'SENTRYPLAN-Pro-9',
+    }));
     expect(r.success).toBe(true);
-    expect(r.direction).toBe('upgrade');
-    expect(r.overLimit).toBeNull();
     expect(t.firms[0].subscriptionPlan).toBe('Pro');
     expect(t.firms[0].subscriptionAddons.sentryPlan.previousPlan).toBe('Growth');
     expect(t.firms[0].subscriptionAddons.sentryPlan.overLimit).toBeNull();
-    expect(t.firms[0].subscriptionAddons.sentryPlan.periodEndsAt).toBe(before); // clock untouched
+    expect(t.firms[0].subscriptionAddons.sentryPlan.periodEndsAt).toBe(before + 30 * DAY); // clock kept + 30d
     // nothing was deleted
     expect(t.properties.length).toBe(2);
   });
@@ -773,7 +798,7 @@ describe('Plan lifecycle — changeSentryPlan (prospective downgrade), cancelSen
       firmId: FIRM, userEmail: ADMIN_EMAIL, sessionToken: ADMIN_TOKEN,
     });
     expect(usage.source).toBe('plan');
-    expect(usage.published).toBe(false);                       // internal truth only
+    expect(usage.published).toBe(true);                        // Phase 4: Starter is published
     expect(usage.plan).toBe('Starter');
     expect(usage.tier.name).toBe('Starter');
     expect(usage.usage.estates).toEqual({ used: 3, cap: 1 });

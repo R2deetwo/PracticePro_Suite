@@ -3,14 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import { useSiteChrome } from '../shared/useSiteChrome';
 import { useSiteScroll } from '../shared/useSiteScroll';
 import { useContactSales } from '../shared/useSignupOpener';
+import { useSignupOpener } from '../shared/useSignupOpener';
 import ContactSalesDrawer from '../shared/ContactSalesDrawer';
 import { GateIcon, ArrowLeftIcon, ExternalLinkIcon, ShieldCheckIcon } from '../../constants';
 
 import { SITE_OVERLAY_FOCUS, Z_CLASS } from '../../overlays/constants';
+import { SENTRY_TIERS } from '../../constants/sentryPlans';
+import { formatSentryNgn } from '../../constants/sentryPlans';
 import {
     SentryHowItWorks,
     SentryRealGates,
     SentryRecords,
+    SentryPricing,
+    SentryComparison,
     SentryPaths,
     SentryFaq,
     SentryFinalCTA,
@@ -18,12 +23,16 @@ import {
 
 /**
  * SentrySite — /visitormanagement, the third public product (audit
- * remediation 2026-12-18; owner decisions D-S1, D-S3).
+ * remediation 2026-12-18; owner decisions D-S1, D-S3; COMMERCIAL REDESIGN
+ * Phase 4, 2026-12-20 — S-DEC-9).
  *
  * What this page IS: SENTRY's own commercial landing — standalone visitor
- * management and access control, buyable WITHOUT Atrium via a contact-led
- * enquiry (D-S1: no self-service subscription in this round), with the
- * Atrium add-on path clearly presented as the integration route.
+ * management and access control, SELF-SERVE: a prospect registers, starts the
+ * 30-day trial and stands up a facility without contacting anyone. Plans and
+ * prices are read from the server-authoritative catalogue
+ * (src/constants/sentryPlans.ts → convex/sentryTiers.ts), never hardcoded.
+ * The Atrium add-on path is presented separately, with its own economics
+ * preserved verbatim.
  *
  * What this page is NOT:
  *   - NOT the /sentry route — that stays the live gatehouse/CSO operations
@@ -42,7 +51,8 @@ const SENTRY_NAV_SECTIONS: { label: string; id: string }[] = [
     { label: 'How It Works', id: 'how' },
     { label: 'Offline & Devices', id: 'gates' },
     { label: 'Audit Trail', id: 'records' },
-    { label: 'Pricing & Integration', id: 'paths' },
+    { label: 'Plans', id: 'pricing' },
+    { label: 'Compare', id: 'compare' },
     { label: 'FAQ', id: 'faq' },
 ];
 
@@ -50,7 +60,7 @@ export const SentrySite: React.FC = () => {
     const navigate = useNavigate();
     useSiteChrome('sentry');
     const { scrollRef, activeSection, scrollTo } = useSiteScroll(
-        ['home', 'how', 'gates', 'records', 'paths', 'faq']
+        ['home', 'how', 'gates', 'records', 'pricing', 'compare', 'paths', 'faq']
     );
     const {
         isContactDrawerOpen,
@@ -61,10 +71,13 @@ export const SentrySite: React.FC = () => {
         closeContactSales,
     } = useContactSales();
 
-    // SENTRY has no signup funnel (D-S1: contact-led only) — every primary
-    // CTA on this page opens the product-aware enquiry drawer with
-    // product="sentry", so the enquiry records the product of interest and
-    // routes through the existing sales process.
+    // Phase 4 (S-DEC-9): the standalone product is SELF-SERVE. The primary
+    // CTA opens the Sentry-scoped signup modal — a Sentry organisation is
+    // created with its 30-day trial already active (Phase 1, S-DEC-4), so a
+    // prospect registers → trials → runs a gate without a sales call. The
+    // enquiry drawer stays for the demo route and the Enterprise tier.
+    const openSignup = useSignupOpener('sentry');
+    const trial = () => openSignup();
     const enquire = () => openContactSales('Sentry Landing');
 
     useEffect(() => {
@@ -180,10 +193,10 @@ export const SentrySite: React.FC = () => {
                             </button>
                         ))}
                         <button
-                            onClick={enquire}
+                            onClick={trial}
                             className="ml-2 px-5 py-2 rounded-full text-sm font-bold text-slate-950 bg-white hover:bg-slate-100 transition-all duration-150 active:scale-[0.98]"
                         >
-                            Enquire
+                            Start free trial
                         </button>
                     </nav>
 
@@ -229,8 +242,8 @@ export const SentrySite: React.FC = () => {
                                     {s.label}
                                 </button>
                             ))}
-                            <button onClick={() => handleNavClick(enquire)} className="w-full py-3 mt-2 rounded-lg text-sm font-bold text-slate-950 bg-white hover:bg-slate-100 transition-all">
-                                Enquire about Sentry
+                            <button onClick={() => handleNavClick(trial)} className="w-full py-3 mt-2 rounded-lg text-sm font-bold text-slate-950 bg-white hover:bg-slate-100 transition-all">
+                                Start 30-day free trial
                             </button>
                             <a href="/sentry" className="w-full text-left px-4 py-3 rounded-lg text-sm font-semibold text-slate-400 hover:bg-white/10">
                                 SentryPass Portal — sign in
@@ -272,27 +285,33 @@ export const SentrySite: React.FC = () => {
                                 <span className="text-emerald-400">expected</span>.
                             </h1>
                             <p className="text-lg leading-[1.7] text-slate-300 max-w-xl mb-8">
-                                Visitor pre-authorisation, 6-digit access codes and QR passes,
-                                gatehouse verification, and entry/exit records with a full audit
-                                history — for estates, offices and organisations. Standalone, with
-                                an optional Atrium integration.
+                                Visitor pre-authorisation, 6-digit access codes and 12-character
+                                pass IDs, gatehouse verification, and entry/exit records with a full
+                                audit history — for estates, offices and organisations. Start on a
+                                30-day free trial and subscribe to a plan in-app.
                             </p>
-                            <div className="flex flex-col sm:flex-row gap-4 mb-6">
+                            <div className="flex flex-col sm:flex-row gap-4 mb-4">
                                 <button
-                                    onClick={enquire}
+                                    onClick={trial}
                                     className="px-8 py-4 rounded-full text-base font-bold text-slate-950 bg-white hover:bg-slate-100 transition-all duration-150 active:scale-[0.98]"
                                 >
-                                    Enquire about Sentry
+                                    Start 30-day free trial
                                 </button>
-                                <a
-                                    href="/sentry"
+                                <button
+                                    onClick={() => scrollTo('pricing')}
                                     className="px-8 py-4 rounded-full text-base font-bold border border-white/30 text-white hover:border-white hover:bg-white/10 transition-all duration-150 active:scale-[0.98]"
                                 >
-                                    SentryPass Portal — sign in
-                                </a>
+                                    See plans
+                                </button>
+                                <button
+                                    onClick={enquire}
+                                    className="px-6 py-4 rounded-full text-base font-semibold text-slate-300 hover:text-white transition-colors duration-150"
+                                >
+                                    Book a demo
+                                </button>
                             </div>
                             <p className="text-sm text-slate-400">
-                                Buying is contact-led today: an enquiry, a brief setup review, then your gate is live. Already on Atrium? Add Sentry as an add-on.
+                                No card required for the trial · plans start at {formatSentryNgn(SENTRY_TIERS.starter.priceNgn as number)}/month · already on Atrium? Add Sentry as an add-on.
                             </p>
                         </div>
 
@@ -326,9 +345,11 @@ export const SentrySite: React.FC = () => {
                 <SentryHowItWorks />
                 <SentryRealGates />
                 <SentryRecords />
-                <SentryPaths onEnquire={enquire} />
+                <SentryPricing onTrial={trial} onEnquire={enquire} />
+                <SentryComparison />
+                <SentryPaths onEnquire={enquire} onTrial={trial} />
                 <SentryFaq />
-                <SentryFinalCTA onEnquire={enquire} />
+                <SentryFinalCTA onEnquire={enquire} onTrial={trial} />
             </main>
 
             {/* Footer — the Sentry register with the portal kept distinct
@@ -356,7 +377,8 @@ export const SentrySite: React.FC = () => {
                             <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Product</p>
                             <div className="flex flex-col gap-2.5">
                                 <button onClick={() => scrollTo('how')} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">How It Works</button>
-                                <button onClick={() => scrollTo('paths')} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Pricing &amp; Integration</button>
+                                <button onClick={() => scrollTo('pricing')} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Plans &amp; Pricing</button>
+                                <button onClick={() => scrollTo('compare')} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Compare Plans</button>
                                 <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">SentryPass Portal (sign-in)</a>
                             </div>
                         </div>
@@ -389,20 +411,20 @@ export const SentrySite: React.FC = () => {
                 </div>
             </footer>
 
-            {/* Mobile sticky CTA — enquiry-led, mirroring the product pages. */}
+            {/* Mobile sticky CTA — self-serve trial first, plans second. */}
             <div className={`md:hidden fixed bottom-0 inset-x-0 ${Z_CLASS.shellDock} backdrop-blur-md border-t px-4 py-3 flex gap-2 shadow-[0_-4px_12px_rgba(0,0,0,0.4)] bg-slate-950/95 border-white/10 z-30`}>
                 <button
-                    onClick={enquire}
+                    onClick={trial}
                     className="flex-[1.5] py-3 rounded-lg text-sm font-semibold transition-colors bg-white text-slate-950 hover:bg-slate-100 active:bg-slate-200"
                 >
-                    Enquire about Sentry
+                    Start 30-day free trial
                 </button>
-                <a
-                    href="/sentry"
-                    className="flex-1 py-3 rounded-lg border border-white/20 text-slate-200 text-sm font-semibold flex items-center justify-center"
+                <button
+                    onClick={() => scrollTo('pricing')}
+                    className="flex-1 py-3 rounded-lg border border-white/20 text-slate-200 text-sm font-semibold"
                 >
-                    Portal Sign-In
-                </a>
+                    Plans
+                </button>
             </div>
 
             <ContactSalesDrawer

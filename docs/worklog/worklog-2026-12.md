@@ -1079,3 +1079,37 @@ paths/tests/status). It grants no permissions and never bypasses gates.
   the owner clicks it, the 14 existing skills keep serving and `engineering_intelligence`
   stays dormant (the designed graceful degradation — "empty result → chat degrades to
   today's behaviour"). Re-seeding is idempotent and cannot disturb the existing rows.
+
+## 2026-12-20 — Sentry Phase 4 + Phase 5 delivered (commercial website + final readiness)
+
+- **Phase 4 (S-DEC-9)**: catalogue published — `convex/sentryTiers.ts` `published: boolean`, the three self-serve tiers
+  published, Enterprise custom; new `src/constants/sentryPlans.ts` is the ONLY price funnel (no figure of its own, no
+  annual number — S-DEC-5 pinned). `/visitormanagement` redesigned: hero without the stale QR claim, catalogue-driven
+  pricing cards + comparison table (ui/Table primitives), rewritten two-paths band and FAQ, self-serve CTAs
+  ("Start 30-day free trial" → Sentry signup, trial already active). New `SentryPlansPanel` on `/sentry/admin`
+  ("Plans & billing"): subscribe / paid upgrade / free downgrade / cancel-at-period-end, Paystack inline with
+  server-side verification. Paywall copy retired in `SubscriptionSettings` + `SecurityAccessView`: "Approval Required"
+  → trial-first self-serve, "Request Activation" demoted to the guided-setup path, and the trial/expired "Subscribe"
+  now runs a real purchase instead of an email dead end. Add-on price truth fixed (catalogue bills MONTHLY: primary
+  ₦7,500/mo, ₦90,000/yr is the derived equivalent, not an annual plan).
+- **Phase 5 (S-DEC-6, S-DEC-7)**: global webhook-secret fallback RETIRED — inbound requires the estate header + a
+  provisioned estate secret (400/503 fail-closed), outbound skips + audits `skipped_no_estate_secret`; schema comment
+  updated. Cross-tenant isolation battery (`sentryPhase5Isolation.test.ts`) + a tenancy contract scan over every
+  public Sentry function. Subject-level erasure/export built (`convex/sentryPrivacy.ts` + `sentry_erasure_requests` +
+  `subjectErasedAt`): export, request (SHA-256 of the canonical contact — never the PII), apply (PII removed, passes
+  revoked, gate-log facts kept, audit metadata redacted, hash-guarded against erasing the wrong person), refuse with a
+  recorded retention hold; UI `SentryPrivacyPanel` → "Data requests".
+- **Financial integrity fix (found while wiring the purchase panel)**: `changeSentryPlan` handed out a FREE upgrade —
+  closed. The free control refuses upgrades; the paid door performs them (verified amount vs the higher catalogue
+  price, previousPlan recorded, paid time kept); downgrades stay free via the change control.
+- **Build/routing fix**: `visitormanagement.html` was never a rollup input, so `/visitormanagement.html` never reached
+  `dist/` and the Vercel rewrite could only fall through to the generic SPA shell (Sentry title/OG never served to a
+  crawler). Added as an input; `dist/visitormanagement.html` verified with the Sentry title/OG.
+- **Acceptance (Phase 5)**: Playwright against the BUILT dist (vite preview) at 390×844, 768×1024, 1280×900 — 0 px
+  horizontal overflow on every viewport, 4 pricing headings, "₦19,500 / month" painted, 9 comparison rows, no QR
+  claim, no stale copy, 0 console/page errors, correct title/OG. Script: `scripts/sentry-phase5-responsive.mjs`.
+- **Gates**: vitest **370 files / 7,102 passed / 0 failed / 1 skipped** · tsc app+convex 0 · eslint 0 · ui-primitives
+  ratchet held 2121/2121 · writer allowlists green · test:agent-system 133/133 · eval:skills 10/10 `tested` ·
+  `npm run build` success. Evidence: `docs/audits/2026-12-20-sentry-phase4-5-evidence.md`.
+- **Not changed**: Atrium functionality (add-on economics preserved verbatim); no NDPA certification claim; no annual
+  price; no new auth/billing stack; no QR pass; offline sync-back still unimplemented and unadvertised.

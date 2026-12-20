@@ -316,20 +316,21 @@ describe('Audit remediation Round 2 — SENTRY public product discovery', () => 
         expect(read('vercel.json')).not.toContain('"/sentry"');
     });
 
-    it('the standalone enquiry is contact-led and product-attributed (D-S1)', () => {
-        // No self-service signup on the Sentry page — the enquiry drawer is
-        // the conversion, with product="sentry" attribution.
+    it('the standalone route is SELF-SERVE and product-attributed (Phase 4, S-DEC-9)', () => {
+        // The contact-led-only rule is RETIRED: the primary CTA is now the
+        // Sentry-scoped signup (a Sentry organisation with a live 30-day trial),
+        // and the enquiry drawer stays for the demo route with product="sentry".
         expect(sentrySite).toContain('product="sentry"');
-        expect(sentrySite).toContain('Enquire about Sentry');
-        // No signup funnel may be invoked (the import PATH mentions the
-        // module, so pin on the call form).
-        expect(sentrySite).not.toMatch(/useSignupOpener\(/);
-        expect(sentrySite).not.toContain("openModal('signup'");
-        // The drawer records the product of interest and states the
-        // contact-led process.
+        expect(sentrySite).toMatch(/useSignupOpener\('sentry'\)/);
+        expect(sentrySite).toContain('Start 30-day free trial');
+        // The old contact-led-only CTA is gone from the page.
+        expect(sentrySite).not.toContain('Enquire about Sentry');
+        // The drawer records the product of interest and states the real,
+        // self-serve buying process (the stale "no self-service yet" copy is retired).
         expect(contactDrawer).toContain("productInterest: pc?.productInterest");
         expect(contactDrawer).toContain("productInterest: 'Sentry'");
-        expect(contactDrawer).toContain('Sentry onboarding is contact-led');
+        expect(contactDrawer).toContain('your 30-day free trial starts immediately');
+        expect(contactDrawer).not.toContain('No self-service subscription yet');
     });
 
     it('SENTRY is discoverable from every public navigation (D-S3)', () => {
@@ -348,10 +349,14 @@ describe('Audit remediation Round 2 — SENTRY public product discovery', () => 
     });
 
     it('the Sentry landing page sells the shipped behaviour — no fabrication', () => {
-        // Verified capabilities only.
-        for (const claim of ['6-digit', 'QR pass', 'gatehouse verification', '100', 'audit', 'offline']) {
+        // Verified capabilities only — and NO QR-pass claim: the QR renderer
+        // was removed for privacy (docs/SENTRY_ACCESS.md), so the audit defect
+        // ("hero still claims QR passes") is pinned as FIXED, not as a feature.
+        for (const claim of ['6-digit', '12-character pass ID', 'gatehouse verification', '100', 'audit', 'offline']) {
             expect(sentryLanding.toLowerCase()).toContain(claim.toLowerCase());
         }
+        expect(sentryLanding).not.toMatch(/QR passes|QR pass/);
+        expect(sentrySite).not.toMatch(/QR passes|QR pass/);
         // Honest-exhibit discipline: the gate-log exhibit is a labelled
         // illustration, and no fake capture/app-store claims exist.
         expect(sentryLanding).toContain('illustration');

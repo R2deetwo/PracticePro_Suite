@@ -99,6 +99,9 @@ vi.mock('convex/react', () => ({
     },
     useMutation: () => vi.fn().mockResolvedValue({}),
     useAction: () => vi.fn().mockResolvedValue({}),
+    // Phase 5: the privacy panel runs the on-demand export query through
+    // the Convex client (useConvex), not a subscription hook.
+    useConvex: () => ({ query: vi.fn().mockResolvedValue(null), action: vi.fn().mockResolvedValue({}) }),
 }));
 
 // The four workspace panels are STUBBED here — this test pins the standalone

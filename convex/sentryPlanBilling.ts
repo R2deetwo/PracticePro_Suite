@@ -331,8 +331,11 @@ function settlementRefusal(reason: string, message: string): Error {
  *   2. catalogue + amount-vs-plan — the VERIFIED paid amount must cover the
  *      catalogue monthly price (a forged direct call with a low paidAmount
  *      is refused here, not trusted);
- *   3. purchase guards — no tier change at purchase, no repurchase outside
- *      the renewal window, plan-active firms only renew/reactivate;
+ *   3. purchase guards — no UNPAID tier change at purchase: a higher tier is a
+ *      PAID upgrade (verified amount already checked against the higher
+ *      catalogue price); a lower tier must use changeSentryPlan (free), never
+ *      the payment door; no repurchase outside the renewal window;
+ *      plan-active firms only renew/reactivate;
  *   4. applySentryPlanFirmWrite — the one plan write.
  */
 async function settlePlanPaymentCore(
@@ -392,14 +395,24 @@ async function settlePlanPaymentCore(
 
   // 3. Purchase guards.
   const state = sentryPlanStateOf(firm);
+  let upgradedFrom: string | null = null;
   if (state.activePlan && state.status === 'active' && !state.lapsed) {
     if (state.activePlan !== args.plan) {
-      throw settlementRefusal(
-        'TIER_CHANGE_AT_PURCHASE',
-        `The organisation already holds the ${state.activePlan} plan. Change tiers from your Sentry admin instead of purchasing ${tier.name}.`,
-      );
-    }
-    if (!state.withinRenewalWindow) {
+      // PHASE 5 FINANCIAL INTEGRITY (2026-12-20): a HIGHER tier is a PAID
+      // upgrade — permitted here and only here, because the verified charge
+      // has already been checked against the higher catalogue price above.
+      // A LOWER tier must go through changeSentryPlan (no charge, immediate
+      // prospective restrictions), never through the payment door: a
+      // downgrade has nothing to collect.
+      const upgrading = sentryTierRank(args.plan) > sentryTierRank(state.activePlan);
+      if (!upgrading) {
+        throw settlementRefusal(
+          'TIER_CHANGE_AT_PURCHASE',
+          `The organisation already holds the ${state.activePlan} plan. Downgrades are free — change tiers from your Sentry admin instead of purchasing ${tier.name}.`,
+        );
+      }
+      upgradedFrom = state.activePlan;
+    } else if (!state.withinRenewalWindow) {
       throw settlementRefusal(
         'ALREADY_ACTIVE',
         `The ${args.plan} plan is already active until ${state.periodEndsAt ? new Date(state.periodEndsAt).toISOString().slice(0, 10) : 'further notice'}. Renewals open in the last 7 days of the period.`,
@@ -408,17 +421,19 @@ async function settlePlanPaymentCore(
   }
 
   // 4. The one plan write (renewal when the plan already lived).
-  const isRenewal = !!existing;
+  const isRenewal = !!existing && !upgradedFrom;
   const { blob, periodEndsAt } = await applySentryPlanFirmWrite(ctx, firm, {
     plan: args.plan,
     paymentReference: args.paymentReference,
     renewFrom: Date.now(),
     clearOverLimit: true,
     reason: isRenewal ? 'renewal' : 'purchase',
+    changedFrom: upgradedFrom ?? undefined,
   });
 
-  await auditPlanEvent(ctx, args.firmId, args.userId, isRenewal ? 'SENTRY_PLAN_RENEWED' : 'SENTRY_PLAN_ACTIVATED', {
+  await auditPlanEvent(ctx, args.firmId, args.userId, upgradedFrom ? 'SENTRY_PLAN_UPGRADED' : isRenewal ? 'SENTRY_PLAN_RENEWED' : 'SENTRY_PLAN_ACTIVATED', {
     plan: args.plan,
+    previousPlan: upgradedFrom,
     priceNgn: tier.priceNgn,
     paidAmount: paid,
     paymentReference: args.paymentReference,
@@ -429,9 +444,13 @@ async function settlePlanPaymentCore(
   await notifyAdmin(
     ctx,
     args.firmId,
-    isRenewal ? 'Sentry plan renewed' : 'Sentry plan activated',
-    `Your organisation is on the ${args.plan} plan${periodEndsAt ? ` until ${new Date(periodEndsAt).toISOString().slice(0, 10)}` : ''}.`,
-    'sentry_plan_activated',
+    upgradedFrom
+      ? 'Sentry plan upgraded'
+      : isRenewal ? 'Sentry plan renewed' : 'Sentry plan activated',
+    upgradedFrom
+      ? `Your organisation moved from ${upgradedFrom} to the ${args.plan} plan — the higher limits apply immediately, and the time you had already paid for is kept.`
+      : `Your organisation is on the ${args.plan} plan${periodEndsAt ? ` until ${new Date(periodEndsAt).toISOString().slice(0, 10)}` : ''}.`,
+    upgradedFrom ? 'sentry_plan_upgraded' : 'sentry_plan_activated',
   );
 
   return { success: true, plan: blob.plan, periodEndsAt };
@@ -708,6 +727,17 @@ export const changeSentryPlan = mutation({
       return { success: true, plan: tier.name, changed: false, overLimit: state.overLimit };
     }
 
+    // PHASE 5 FINANCIAL INTEGRITY (2026-12-20): this control is the FREE
+    // path, and a free path may never hand out a higher tier. An upgrade is a
+    // paid change (the verified Paystack charge is checked against the higher
+    // catalogue price in purchaseSentryPlanWithPayment); downgrades stay free
+    // and immediate, with prospective over-limit flags.
+    if (sentryTierRank(tier.name) > sentryTierRank(state.activePlan)) {
+      throw new Error(
+        `SENTRY_PLAN_UPGRADE_REQUIRES_PAYMENT: moving from ${state.activePlan} to ${tier.name} is a paid upgrade. Purchase the ${tier.name} plan from Plans & billing — the server verifies the payment before the higher limits apply.`,
+      );
+    }
+
     // Direction + prospective over-limit flags (never auto-delete anything).
     const direction = sentryTierRank(tier.name) > sentryTierRank(state.activePlan) ? 'upgrade' : 'downgrade';
     const capacity = sentryCapacityFor({ ...firm, subscriptionAddons: { ...(firm.subscriptionAddons as any || {}), sentryPlan: { ...(state.blob || {}), plan: tier.name, status: 'active' } } });
@@ -817,10 +847,11 @@ export const cancelSentryPlan = mutation({
  * query: getSentryPlanUsage — what the organisation consumes vs its tier.
  * Admin session, read-only. Returns the resolved entitlement SOURCE (the
  * S-ARCH-3 precedence: plan > add-on > trial > founder), the tier's
- * dimensions + flags (INTERNAL truth — the `published` flag is false and
- * must stay false), the four usage counters vs their caps (the SAME
- * counters the creation gate enforces), the retention settings vs the tier
- * ceiling, and the downgrade over-limit flags.
+ * dimensions + flags (the `published` flag rides the catalogue — Phase 4
+ * publishes the self-serve tiers, but this panel still renders no prices), the
+ * four usage counters vs their caps (the SAME counters the creation gate
+ * enforces), the retention settings vs the tier ceiling, and the downgrade
+ * over-limit flags.
  */
 export const getSentryPlanUsage = query({
   args: {
@@ -843,7 +874,6 @@ export const getSentryPlanUsage = query({
     }
     const firm: any = await resolveVmsFirm(ctx, args.firmId);
     if (!firm) return { source: 'none' as const, published: false as const };
-
     const now = Date.now();
     const source = resolveVmsEntitlementSource(firm, now);
     const state = sentryPlanStateOf(firm, now);
@@ -875,7 +905,7 @@ export const getSentryPlanUsage = query({
 
     return {
       source,
-      published: false as const,          // the publication rule — internal truth only
+      published: tier ? tier.published : false,   // Phase 4: the catalogue's publication flag
       plan: source === 'plan' ? state.activePlan : null,
       tier: tier
         ? {

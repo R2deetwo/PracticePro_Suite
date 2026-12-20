@@ -236,35 +236,58 @@ describe('S-ARCH-4 completion — the capacity codes resolve from the tier dimen
   });
 });
 
-// ═══ THE PUBLICATION RULE — nothing is published to any public surface ═════
+// ═══ THE PUBLICATION RULE (Phase 4, S-DEC-9) — the catalogue is published,
+// ══════════════════════════════════════════════════════════════════════════
+// ─── and it is the ONLY source of those figures ═══════════════════════════
 
-describe('S-DEC-2 publication rule — the catalogue is INTERNAL truth only', () => {
+describe('S-DEC-2 publication rule (Phase 4) — published from the catalogue only', () => {
   const priceStrings = ['19,500', '39,500', '79,500', '₦19,500', '₦39,500', '₦79,500'];
 
-  it('no public Sentry surface repeats a plan price or a "Sentry <Tier>" plan name', () => {
-    const surfaces = [
-      'src/sites/sentry/index.tsx',
-      'src/sites/sentry/SentryLanding.tsx',
-      'src/sites/sentry/ContactSalesDrawer.tsx',
-      'visitormanagement.html',
-    ];
-    for (const p of surfaces) {
-      let src = '';
-      try { src = read(p); } catch { continue; }
-      for (const price of priceStrings) {
-        expect(src, `${p} must not repeat the plan price ${price}`).not.toContain(price);
+  it('the self-serve tiers are published; Enterprise (custom) is not', () => {
+    for (const tier of Object.values(SENTRY_TIERS)) {
+      expect(tier.published).toBe(tier.purchasable);
+    }
+    expect(SENTRY_TIERS.starter.published).toBe(true);
+    expect(SENTRY_TIERS.growth.published).toBe(true);
+    expect(SENTRY_TIERS.pro.published).toBe(true);
+    expect(SENTRY_TIERS.enterprise.published).toBe(false);
+    // The usage payload carries the catalogue flag rather than a hardcoded false.
+    const usageModule = read('convex/sentryPlanBilling.ts');
+    expect(usageModule).toContain('published: tier ? tier.published : false');
+  });
+
+  /** Source with comments removed — assertions target real copy, not prose. */
+  const stripComments = (src: string) =>
+    src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+  it('the public Sentry surfaces publish EXACTLY the catalogue prices — no annual figure', () => {
+    // The React surfaces must READ the catalogue through the one funnel.
+    for (const p of ['src/sites/sentry/index.tsx', 'src/sites/sentry/SentryLanding.tsx']) {
+      expect(read(p), `${p} must read prices from the catalogue`).toMatch(/constants\/sentryPlans/);
+    }
+    // No surface — including the static HTML shell — may carry a price literal.
+    for (const p of ['src/sites/sentry/index.tsx', 'src/sites/sentry/SentryLanding.tsx', 'visitormanagement.html']) {
+      let raw = '';
+      try { raw = read(p); } catch { continue; }
+      const src = stripComments(raw);
+      for (const price of ['19,500', '39,500', '79,500']) {
+        // A surface may show the catalogue price only via the catalogue import;
+        // a literal copy of the figure is forbidden (single home for a price).
+        expect(src, `${p} must not hardcode ${price}`).not.toContain(price);
       }
+      // S-DEC-5: Sentry is monthly-only — no annual price, no annual discount.
+      expect(src, `${p} must not quote an annual Sentry price`).not.toMatch(/\/\s*year|\/yr\b|per year|annual price/i);
+      // No tier may be advertised as a bundled bundle name.
       for (const tier of ['Sentry Starter', 'Sentry Growth', 'Sentry Pro']) {
         expect(src, `${p} must not advertise "${tier}"`).not.toContain(tier);
       }
     }
   });
 
-  it('the in-app subscription + gate surfaces never sell the standalone tiers', () => {
+  it('the Atrium add-on surfaces never sell the standalone tiers', () => {
     for (const p of [
       'src/components/settings/SubscriptionSettings.tsx',
       'src/components/SecurityAccessView.tsx',
-      'src/components/sentry/SentryAdminSurface.tsx',
     ]) {
       const src = read(p);
       for (const price of priceStrings) {
@@ -273,17 +296,24 @@ describe('S-DEC-2 publication rule — the catalogue is INTERNAL truth only', ()
     }
   });
 
-  it('the catalogue self-declares published: false on every tier', () => {
-    for (const tier of Object.values(SENTRY_TIERS)) {
-      expect(tier.published).toBe(false);
+  it('every Sentry price surface goes through src/constants/sentryPlans (one funnel)', () => {
+    for (const p of [
+      'src/sites/sentry/SentryLanding.tsx',
+      'src/sites/sentry/index.tsx',
+      'src/components/sentry/SentryPlansPanel.tsx',
+    ]) {
+      expect(read(p)).toMatch(/constants\/sentryPlans/);
     }
-    const usageModule = read('convex/sentryPlanBilling.ts');
-    expect(usageModule).toContain("published: false as const");
+    // The funnel itself must not declare a price of its own.
+    const funnel = read('src/constants/sentryPlans.ts');
+    for (const price of priceStrings) {
+      expect(funnel).not.toContain(price);
+    }
+    expect(funnel).not.toContain('7,500'); // the add-on price lives in addonCatalog
   });
 
-  it('no React surface imports the catalogue (backend + admin-query consumption only)', () => {
+  it('the read-only usage panel still reads the usage query, never the raw catalogue', () => {
     const adminPanel = read('src/components/sentry/SentryPlanUsagePanel.tsx');
-    // the panel reads the USAGE QUERY, never the raw catalogue
     expect(adminPanel).toMatch(/api\.sentryPlanBilling\.getSentryPlanUsage/);
     expect(adminPanel).not.toMatch(/from ["'].*convex\/sentryTiers/);
   });

@@ -297,6 +297,13 @@ export default defineConfig(({ mode, command }) => {
           main: path.resolve(__dirname, 'index.html'),
           vega: path.resolve(__dirname, 'vega.html'),
           atrium: path.resolve(__dirname, 'atrium.html'),
+          // PHASE 4/5 (2026-12-20): the Sentry shell must be BUILT, not just
+          // rewritten to. vercel.json maps /visitormanagement →
+          // /visitormanagement.html, but without this input no such file ever
+          // reached dist/ — the route only resolved through the SPA
+          // catch-all, so the Sentry <title>/OG tags the shell carries were
+          // never served to a crawler.
+          sentry: path.resolve(__dirname, 'visitormanagement.html'),
         },
         output: {
           manualChunks(id) {
