@@ -68,4 +68,16 @@ describe('UX-18: Z_TIERS / Z_CLASS z-index governance', () => {
     expect(Z_TIERS.docked).toBeGreaterThan(Z_TIERS.sidePanel);
     expect(Z_TIERS.docked).toBeLessThan(Z_TIERS.modal);
   });
+
+  it('keeps portal-rendered shell popovers above mobile chrome and below docked panels', () => {
+    // The workspace switcher dropdown (owner report 2026-12-20): a
+    // portal-rendered menu must clear every bar it can overlay — the app
+    // header (z-40), the mobile bottom nav (1000), the bulk-action bar
+    // (1100) — yet stay under docked panels (1999) and modals (3000): it
+    // is transient navigation, not a modal surface.
+    expect(Z_TIERS.shellPopover).toBeGreaterThan(Z_TIERS.bulkBar);
+    expect(Z_TIERS.shellPopover).toBeGreaterThan(Z_TIERS.bottomNav);
+    expect(Z_TIERS.shellPopover).toBeLessThan(Z_TIERS.panelVeil);
+    expect(Z_TIERS.shellPopover).toBeLessThan(Z_TIERS.modal);
+  });
 });

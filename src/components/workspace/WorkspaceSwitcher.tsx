@@ -23,11 +23,21 @@
  * aria-expanded/haspopup, Escape to close, click-outside to close, focus
  * restored to the trigger, arrow-key movement through the menu.
  *
+ * Stacking (owner report 2026-12-20, "dropdown appears behind the header"):
+ * the menu renders through createPortal(document.body) on the shellPopover
+ * tier (src/overlays/constants.ts) with measured, viewport-clamped fixed
+ * placement — the same anti-clipping standard as the shared Tooltip. In-flow
+ * absolute positioning painted the menu INSIDE the shell's stacking context
+ * (the Modern icon rail carries backdrop-blur-sm, which forms one), so the
+ * sticky z-40 app header composited above it no matter what z the menu
+ * itself declared. A portal escapes every ancestor stacking context.
+ *
  * Theme: every colour is a theme token (`bg-white dark:bg-zinc-800`,
  * `border-slate-200 dark:border-zinc-700`, …) so the same markup holds in
  * Light, Dark, OLED Black and the custom skins — no theme-specific branch.
  */
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation } from 'convex/react';
 import { ChevronDown } from 'lucide-react';
 import { api } from '../../../convex/_generated/api';
@@ -37,6 +47,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { CheckCircleIcon, ChevronDownIcon, PlusIcon } from '../../constants';
 import { formatFirmLegalName } from '../../utils/professionalIdentity';
+import { Z_TIERS } from '../../overlays/constants';
 
 export type WorkspaceSwitcherVariant = 'classic' | 'rail' | 'mobile';
 
@@ -148,8 +159,15 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
     const onPointer = (e: MouseEvent | TouchEvent) => {
-      if (!rootRef.current || !e.target) return;
-      if (!rootRef.current.contains(e.target as Node)) close();
+      if (!e.target) return;
+      const node = e.target as Node;
+      // The trigger root OR the portaled menu panel: neither is "outside".
+      // The menu no longer lives in the root's DOM subtree — it renders
+      // through a portal to document.body — so the menu panel needs its
+      // own containment check or every click inside it would close it.
+      if (rootRef.current?.contains(node)) return;
+      if (menuRef.current?.contains(node)) return;
+      close();
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onPointer);
@@ -160,6 +178,98 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       document.removeEventListener('touchstart', onPointer);
     };
   }, [open, close]);
+
+  // ── Portal placement (shared Tooltip anti-clipping standard) ──────
+  // Measured before paint (useLayoutEffect), clamped on ALL FOUR sides,
+  // re-clamped while open as the viewport moves. Coordinates are the
+  // menu's top-left corner — no translate transforms, the box sits
+  // exactly where the measurement says it fits.
+  const COLLISION_PADDING = 12;
+  const ANCHOR_GAP = 8;
+  const MENU_WIDTH = 256; // the w-64 the rail/mobile menus always used
+
+  const [coords, setCoords] = useState({ top: 0, left: 0 });
+  const [menuWidth, setMenuWidth] = useState<number>(MENU_WIDTH);
+
+  const place = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const rect = root.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const height = menuRef.current
+      ? menuRef.current.getBoundingClientRect().height
+      : 0;
+
+    // Rail/mobile menus are fixed-width; the Classic menu used to span
+    // the sidebar header (`left-2 right-2`), so it keeps the root width
+    // when that is comfortable (and never narrower than the standard
+    // menu width — the retracted header's 56px would be unusable).
+    const width = variant === 'classic'
+      ? Math.min(Math.max(rect.width, MENU_WIDTH), vw - COLLISION_PADDING * 2)
+      : Math.min(MENU_WIDTH, vw - COLLISION_PADDING * 2);
+    setMenuWidth(width);
+
+    // Preferred side per variant, flipping when the viewport has no room.
+    const maxTop = Math.max(COLLISION_PADDING, vh - COLLISION_PADDING - height);
+    let top: number;
+    if (variant === 'classic') {
+      // Below the sidebar header; flip above when the bottom edge is
+      // closer than the menu is tall.
+      top = rect.bottom + ANCHOR_GAP;
+      if (height > 0 && top + height > vh - COLLISION_PADDING) {
+        top = rect.top - height - ANCHOR_GAP;
+      }
+    } else if (variant === 'mobile') {
+      // Above the app-bar trigger; flip below when there is no headroom.
+      top = rect.top - height - ANCHOR_GAP;
+      if (height > 0 && top < COLLISION_PADDING) {
+        top = rect.bottom + ANCHOR_GAP;
+      }
+    } else {
+      // Rail: fly out beside the monogram, top-aligned with it.
+      top = rect.top;
+    }
+    // Whatever the anchor did, the box never crosses the top/bottom edge.
+    top = Math.min(Math.max(top, COLLISION_PADDING), maxTop);
+
+    let left: number;
+    if (variant === 'rail') {
+      // To the right of the icon rail; flip to the left side when the
+      // viewport is too narrow (windowed desktop, split screens).
+      left = rect.right + ANCHOR_GAP;
+      if (left + width > vw - COLLISION_PADDING) {
+        left = rect.left - width - ANCHOR_GAP;
+      }
+    } else {
+      left = rect.left;
+    }
+    // And never past the left/right edge (portrait phones, tiny windows).
+    const maxLeft = Math.max(COLLISION_PADDING, vw - COLLISION_PADDING - width);
+    left = Math.min(Math.max(left, COLLISION_PADDING), maxLeft);
+
+    setCoords({ top, left });
+  }, [variant]);
+
+  // Post-mount measurement pass: runs BEFORE paint, so the menu lands
+  // measured-and-clamped in one frame. The list's height changes between
+  // loading / empty / populated states — re-place on those too.
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+  }, [open, place, isLoadingWorkspaces, availableWorkspaces.length]);
+
+  // While open, keep the box clamped as the viewport moves/changes.
+  useEffect(() => {
+    if (!open) return;
+    const onMove = () => place();
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => {
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onMove, true);
+    };
+  }, [open, place]);
 
   // ── Keyboard movement inside the menu ────────────────────────────────
   const onMenuKeyDown = (e: React.KeyboardEvent) => {
@@ -295,8 +405,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         )}
       </button>
 
-      {/* ── Workspace menu (shared) ────────────────────────────────── */}
-      {open && !disabled && (
+      {/* ── Workspace menu (shared, portal-rendered — escapes shell stacking contexts) ────────────────────────────────── */}
+      {open && !disabled && createPortal(
         <div
           ref={menuRef}
           id={menuId}
@@ -304,14 +414,15 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
           aria-label="Switch workspace"
           onKeyDown={onMenuKeyDown}
           className={`
-            absolute z-50 overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-xl rounded-lg
+            fixed overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-xl rounded-lg
             animate-in fade-in duration-200
             ${variant === 'classic'
-              ? 'top-full left-2 right-2 mt-1 slide-in-from-top-2'
+              ? 'slide-in-from-top-2'
               : variant === 'mobile'
-                ? 'bottom-full left-0 mb-2 w-64 slide-in-from-bottom-2'
-                : 'left-full top-0 ml-2 w-64 slide-in-from-left-2'}
+                ? 'slide-in-from-bottom-2'
+                : 'slide-in-from-left-2'}
           `}
+          style={{ top: coords.top, left: coords.left, width: menuWidth, zIndex: Z_TIERS.shellPopover }}
         >
           <div className="p-1 space-y-0.5 max-h-[60vh] overflow-y-auto custom-scrollbar">
             <p className="px-3 py-2 text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Switch Workspace</p>
@@ -368,7 +479,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

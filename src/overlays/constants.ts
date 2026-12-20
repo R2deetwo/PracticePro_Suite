@@ -107,6 +107,23 @@ const MOBILE = {
   bulkBar: 1100,
 } as const;
 
+// ── Portal-rendered shell popovers ────────────────────────────────────
+const SHELL_POPOVER = {
+  /** Portal-rendered popover menus launched from the shells' identity
+   *  chrome — the workspace switcher dropdown (Classic sidebar header,
+   *  Modern icon rail, mobile app bar). The menu must overlay every piece
+   *  of page chrome around its anchor (app header z-40, mobile bottom nav
+   *  1000, PWA install card 1090, bulk-action bar 1100), yet stay under
+   *  docked panels / modals / system chrome — it is transient navigation,
+   *  not a modal surface. It renders through createPortal(document.body)
+   *  because the shells' own stacking contexts (backdrop-blur icon rails,
+   *  sticky headers) trap any in-flow z-value beneath the very bars the
+   *  menu has to clear (owner report 2026-12-20: the rail dropdown painted
+   *  under the app header). Above bulkBar — an actively-opened menu is a
+   *  working surface and must never be covered by a passive bar. */
+  shellPopover: 1200,
+} as const;
+
 // ── Docked panels ──────────────────────────────────────────────────────
 const DOCKED = {
   /** Side-panel backdrop (ALOA). */
@@ -210,6 +227,7 @@ export const Z_TIERS = {
   ...LOCAL,
   ...SHELL,
   ...MOBILE,
+  ...SHELL_POPOVER,
   ...DOCKED,
   ...MODAL,
   ...SYSTEM,
@@ -258,6 +276,8 @@ export const Z_CLASS = {
   // working surface.
   installPrompt: 'z-[1090]',
   bulkBar: 'z-[1100]',
+  // Portal-rendered shell popovers (workspace switcher dropdown).
+  shellPopover: 'z-[1200]',
   // DOCKED
   panelVeil: 'z-[1999]',
   sidePanel: 'z-[2000]',

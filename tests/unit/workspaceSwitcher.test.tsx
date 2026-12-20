@@ -18,6 +18,12 @@
  *  5. Escape closes the menu.
  *  6. Server-side: the switching mutation only accepts a workspace the
  *     caller is already entitled to (creator / joined / current).
+ *  7. STACKING (owner report 2026-12-20, "dropdown paints under the app
+ *     header"): the menu renders through a PORTAL to document.body on the
+ *     shellPopover tier — never inside the switcher's own subtree, whose
+ *     shell stacking contexts (backdrop-blur rails, sticky headers) used
+ *     to composite over it; clicks inside the portaled panel do not
+ *     close it; clicks outside do.
  */
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -47,6 +53,7 @@ vi.mock('../../src/contexts/CoreContext', () => ({
 vi.mock('../../src/contexts/ProductContext', () => ({ useProduct: () => ({ isProperty: false, isUnified: false }) }));
 
 import { WorkspaceSwitcher } from '../../src/components/workspace/WorkspaceSwitcher';
+import { Z_TIERS } from '../../src/overlays/constants';
 
 const currentUser = { id: 'user_1', firmId: 'firm_1', email: 'ada@example.ng', name: 'Adaeze Okafor' };
 
@@ -131,6 +138,11 @@ describe('WorkspaceSwitcher — open, list, switch', () => {
         });
     };
 
+    // The menu renders through createPortal(document.body) — it is NEVER
+    // inside the component's own container (that nesting is exactly what
+    // trapped it under the app header before the fix).
+    const menu = () => document.querySelector('[role="menu"]');
+
     it('fetches workspaces with the bearer session and lists the current workspace as Active', async () => {
         mutate.mockResolvedValue({
             availableFirms: [
@@ -148,16 +160,17 @@ describe('WorkspaceSwitcher — open, list, switch', () => {
             userEmail: 'ada@example.ng',
         });
 
-        const menu = container.querySelector('[role="menu"]');
-        expect(menu).not.toBeNull();
-        expect(menu!.textContent).toContain('Switch Workspace');
-        expect(menu!.textContent).toContain('Ade & Partners');
-        expect(menu!.textContent).toContain('Lagos Annex');
-        expect(menu!.textContent).toContain('Active');
-        expect(menu!.textContent).toContain('Connect New Workspace');
+        expect(container.querySelector('[role="menu"]')).toBeNull();
+        const menuEl = menu();
+        expect(menuEl).not.toBeNull();
+        expect(menuEl!.textContent).toContain('Switch Workspace');
+        expect(menuEl!.textContent).toContain('Ade & Partners');
+        expect(menuEl!.textContent).toContain('Lagos Annex');
+        expect(menuEl!.textContent).toContain('Active');
+        expect(menuEl!.textContent).toContain('Connect New Workspace');
 
         // Active item is a checked menuitemradio and disabled (cannot re-select).
-        const active = menu!.querySelector('[aria-checked="true"]') as HTMLButtonElement;
+        const active = menuEl!.querySelector('[aria-checked="true"]') as HTMLButtonElement;
         expect(active).toBeTruthy();
         expect(active.disabled).toBe(true);
     });
@@ -165,8 +178,7 @@ describe('WorkspaceSwitcher — open, list, switch', () => {
     it('shows the empty state when no workspaces come back', async () => {
         mutate.mockResolvedValue({ availableFirms: [] });
         await click(container.querySelector('button')!);
-        expect(container.querySelector('[role="menu"]')!.textContent)
-            .toContain('No other workspaces found.');
+        expect(menu()!.textContent).toContain('No other workspaces found.');
     });
 
     it('switching calls repairAccountConnection with the bearer session and the target id', async () => {
@@ -178,8 +190,8 @@ describe('WorkspaceSwitcher — open, list, switch', () => {
         });
         await click(container.querySelector('button')!);
 
-        const menu = container.querySelector('[role="menu"]')!;
-        const target = Array.from(menu.querySelectorAll('button')).find(
+        const menuEl = menu()!;
+        const target = Array.from(menuEl.querySelectorAll('button')).find(
             (b) => b.textContent?.includes('Lagos Annex')
         )!;
         mutate.mockResolvedValue({ success: true, firmId: 'firm_2' });
@@ -202,8 +214,8 @@ describe('WorkspaceSwitcher — open, list, switch', () => {
         });
         await click(container.querySelector('button')!);
 
-        const menu = container.querySelector('[role="menu"]')!;
-        const target = Array.from(menu.querySelectorAll('button')).find(
+        const menuEl = menu()!;
+        const target = Array.from(menuEl.querySelectorAll('button')).find(
             (b) => b.textContent?.includes('Lagos Annex')
         )!;
         mutate.mockRejectedValue(new Error('Not authorised to switch to that workspace.'));
@@ -218,12 +230,65 @@ describe('WorkspaceSwitcher — open, list, switch', () => {
     it('Escape closes the menu', async () => {
         mutate.mockResolvedValue({ availableFirms: [{ id: 'firm_1', name: 'Ade & Partners', status: 'Linked' }] });
         await click(container.querySelector('button')!);
-        expect(container.querySelector('[role="menu"]')).not.toBeNull();
+        expect(menu()).not.toBeNull();
 
         await act(async () => {
             document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         });
+        expect(menu()).toBeNull();
+    });
+
+    it('renders portaled to document.body on the fixed shellPopover tier — above the app header', async () => {
+        mutate.mockResolvedValue({ availableFirms: [{ id: 'firm_1', name: 'Ade & Partners', status: 'Linked' }] });
+        await click(container.querySelector('button')!);
+
+        const menuEl = menu() as HTMLElement;
+        expect(menuEl).toBeTruthy();
+        // Portaled OUT of the component subtree (the owner-visible bug: an
+        // in-flow menu inherited its shell's stacking context — the Modern
+        // icon rail's backdrop-blur — and painted UNDER the sticky z-40
+        // app header no matter what z it declared).
         expect(container.querySelector('[role="menu"]')).toBeNull();
+        expect(document.body.contains(menuEl)).toBe(true);
+        // Fixed placement on the governed tier (above headers z-40 and the
+        // mobile bottom nav 1000, below docked panels 1999 / modals 3000).
+        // (Position arrives via the `fixed` utility class; the tier and
+        // the measured coordinates are inline styles.)
+        expect(menuEl.classList.contains('fixed')).toBe(true);
+        expect(menuEl.style.zIndex).toBe(String(Z_TIERS.shellPopover));
+        expect(Z_TIERS.shellPopover).toBeGreaterThan(1000);
+        expect(Z_TIERS.shellPopover).toBeLessThan(1999);
+    });
+
+    it('keeps the menu open for pointer events INSIDE the portaled panel', async () => {
+        mutate.mockResolvedValue({
+            availableFirms: [
+                { id: 'firm_1', name: 'Ade & Partners', status: 'Linked', createdAt: 2 },
+                { id: 'firm_2', name: 'Lagos Annex', status: 'Available', createdAt: 1 },
+            ],
+        });
+        await click(container.querySelector('button')!);
+        expect(menu()).not.toBeNull();
+
+        // A mousedown on a row INSIDE the portaled panel must NOT close it
+        // (the panel no longer lives in the root's DOM subtree, so the
+        // outside-click handler needs its own containment check).
+        const row = menu()!.querySelector('[data-ws-item]') as HTMLElement;
+        await act(async () => {
+            row.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+        });
+        expect(menu()).not.toBeNull();
+    });
+
+    it('closes on pointer events OUTSIDE both the trigger and the portaled panel', async () => {
+        mutate.mockResolvedValue({ availableFirms: [{ id: 'firm_1', name: 'Ade & Partners', status: 'Linked' }] });
+        await click(container.querySelector('button')!);
+        expect(menu()).not.toBeNull();
+
+        await act(async () => {
+            document.body.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+        });
+        expect(menu()).toBeNull();
     });
 });
 
