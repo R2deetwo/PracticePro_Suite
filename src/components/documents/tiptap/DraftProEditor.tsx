@@ -2905,8 +2905,12 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             </svg>
                         </button>
                     )}
+                    {/* Print/PDF opens the PREVIEW DRAWER (owner acceptance
+                        row 4: "Print/PDF (opens preview drawer)") — the real
+                        print pipeline stays one click deeper, inside the
+                        drawer's Print / PDF button. */}
                     <button
-                        onClick={handlePrint}
+                        onClick={() => setShowPrintPreview(true)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 text-xs font-bold hover:bg-slate-200 dark:hover:bg-zinc-700 transition-all shadow-sm active:scale-95"
                         title="Print / PDF"
                     >

@@ -677,3 +677,83 @@ async function minimalDocx(): Promise<Buffer> {
   );
   return zip.generateAsync({ type: 'nodebuffer' });
 }
+
+// ─── Action-bar controls (row 4) + theme matrix (row 9) ─────────────────────
+
+test('action bar: Print/PDF opens the preview drawer, QAT Undo/Redo, Save opens the vault save form, dirty Save & Close opens the nav guard', async ({ page }) => {
+  test.setTimeout(150_000);
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+
+  // QAT Undo/Redo: type, undo restores the pre-typing state, redo re-applies.
+  await page.locator(EDITOR).click();
+  await page.keyboard.type('Undo acceptance probe.', { delay: 20 });
+  await expect(page.locator(EDITOR)).toContainText('Undo acceptance probe.');
+  await page.locator('button[title="Undo"]').click();
+  await expect(page.locator(EDITOR)).not.toContainText('Undo acceptance probe.', { timeout: 10000 });
+  await page.locator('button[title="Redo"]').click();
+  await expect(page.locator(EDITOR)).toContainText('Undo acceptance probe.', { timeout: 10000 });
+
+  // Print/PDF opens the preview drawer (the owner row-4 requirement).
+  await page.locator('button[title="Print / PDF"]').click();
+  const drawerTitle = page.getByRole('heading', { name: 'Print Preview' });
+  await expect(drawerTitle).toBeVisible({ timeout: 10000 });
+  // Close the drawer via its header X (in the justify-between header row).
+  await page.evaluate(() => {
+    const h = Array.from(document.querySelectorAll('h3')).find((el) => el.innerText.trim() === 'Print Preview');
+    const header = h?.closest('div.items-center.justify-between');
+    (header?.querySelector('button') as HTMLElement | null)?.click();
+  });
+  await expect(drawerTitle).toBeHidden({ timeout: 10000 });
+
+  // Save opens the VAULT SAVE FORM (it is not a silent commit — V-DOC-4).
+  await page.getByTitle('Save', { exact: true }).click();
+  const saveForm = page.locator('[role="dialog"][aria-modal="true"]').first();
+  await expect(saveForm).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press('Escape');
+  await expect(saveForm).toHaveCount(0, { timeout: 10000 });
+
+  // Save & Close on a DIRTY draft opens the NAV GUARD — the same one-guard
+  // path as Back/Close: [Save as PDF/DOCX/text & Leave] [Leave Without
+  // Saving] [Stay on Page]. Stay vetoes and keeps the editor.
+  await page.getByTitle('Save and close the editor').click();
+  const guard = page.getByRole('heading', { name: 'Unsaved Changes' });
+  await expect(guard).toBeVisible({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Stay on Page' }).click();
+  await expect(guard).toBeHidden({ timeout: 10000 });
+  await expect(page.locator(EDITOR)).toBeVisible();
+});
+
+test('theme matrix: the sheet stays literal white paper in Light and Dark while the desk follows the tokens', async ({ page }) => {
+  test.setTimeout(150_000);
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(SHEET)).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(400);
+
+  const readSurfaces = () => page.evaluate(() => ({
+    sheet: getComputedStyle(document.querySelector('.draftpro-page-sheet') as HTMLElement).backgroundColor,
+    desk: getComputedStyle(document.getElementById('draftpro-scroll-area') as HTMLElement).backgroundColor,
+    dark: document.documentElement.classList.contains('dark'),
+  }));
+
+  const light = await readSurfaces();
+  expect(light.sheet).toBe('rgb(255, 255, 255)'); // literal white paper (test-pinned)
+
+  // The toggle CYCLES (System → Light → Dark) — click until Dark engages.
+  const themeToggle = page.locator('button[aria-label="Theme toggle — long-press for more options"]');
+  for (let i = 0; i < 4; i++) {
+    if (await page.evaluate(() => document.documentElement.classList.contains('dark'))) break;
+    await themeToggle.click();
+    await page.waitForTimeout(400);
+  }
+  const dark = await readSurfaces();
+  expect(dark.dark).toBe(true);
+  expect(dark.sheet).toBe('rgb(255, 255, 255)'); // paper is paper in EVERY theme (Word dark mode)
+  expect(dark.desk).not.toBe(light.desk);        // the desk rides the theme engine
+
+  // Back to light for a clean hand-off.
+  await page.locator('button[aria-label="Theme toggle — long-press for more options"]').click();
+  await page.waitForTimeout(400);
+});

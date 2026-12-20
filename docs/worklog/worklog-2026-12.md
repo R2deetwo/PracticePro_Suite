@@ -1221,7 +1221,10 @@ exporter, review model, tab host, launch paths or comparison engine. HEAD at bra
   fix) is untouched — no banner, no replacement hint strip; a blank open is a normal editor state.
 - **C. Action bar**: `h-12 → h-11` so the bar + slimmed ribbon read as one stack; all controls preserved verbatim
   (Back, editable title, Unsaved badge, QAT Undo/Redo, Print/PDF, Save, Save & Close, Close X — all dirty-guarded
-  through the one `attemptNavigation` path).
+  through the one `attemptNavigation` path). One drift fix against the owner acceptance table (row 4: "Print/PDF
+  (opens preview drawer)"): the action-bar Print/PDF previously bypassed the drawer and ran the iframe print
+  pipeline directly; it now OPENS the preview drawer — the real pipeline stays one click deeper, inside the drawer's
+  own Print / PDF button (the File ribbon's direct Print is unchanged).
 - **D. Balanced gutters**: bottom breathing cut from ≈120px to ≈32px (holder `mb-20`→inline `margin: '0 auto 24px'`
   — the inline shorthand was silently overriding the class margin all along — plus `paddingBottom 40*zoom → 8*zoom`);
   top gap made REAL at 24px: the scale wrapper is absolutely positioned at the padding EDGE, so the holder's `pt-6`
