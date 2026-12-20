@@ -56,6 +56,17 @@ import {
 // SENTRY EXTERNAL SYNC (standalone plan Phase 1): the outbound gate-event
 // webhook payload builder (pure) — dispatched from check-in/check-out.
 import { buildGateEventPayload } from "./sentryExternalSync";
+// S-ARCH-2/3 (Phase 3): the plan catalogue + the plan blob resolver. The
+// entitlement gate gains the PLAN arm (standalone plan outranks the add-on
+// blob, trial and founder-permanent rows) and the tier feature flags
+// (walk-ins, webhooks, retention, reusable-pass policy) enforce here.
+import {
+  sentryPlanStateOf,
+  sentryPlanIsActive,
+  sentryTierForPlan,
+  SENTRY_PLAN_GRACE_MS,
+  type SentryTierDef,
+} from "./sentryTiers";
 
 // ─── ROUND SENTRY 4: passRef (non-guessable pass identifier) ──────────────
 // 12 chars from an ambiguity-free 31-symbol alphabet (no I/L/O/0/1) drawn
@@ -177,7 +188,19 @@ function isLegalOnlyProduct(firm: any): boolean {
  *  (queries cannot patch the trial-expiry transition; the mutation paths
  *  perform it). Throwing surfaces the code to the client, which maps each
  *  prefix to its tailored UI screen (VMS_NOT_AVAILABLE / VMS_NOT_ENABLED /
- *  VMS_ADDON_REQUIRED / VMS_TRIAL_EXPIRED). */
+ *  VMS_ADDON_REQUIRED / VMS_TRIAL_EXPIRED / VMS_SUBSCRIPTION_EXPIRED).
+ *
+ *  S-ARCH-3 PRECEDENCE (Phase 3, founder-ruled): after the product +
+ *  capability layers, the arms resolve IN ORDER —
+ *      standalone plan  >  ₦7,500 add-on blob  >  trial  >  founder-permanent
+ *  An organisation holding an ACTIVE standalone Sentry plan is entitled
+ *  through the PLAN arm and never reaches the add-on/trial arms (its trial
+ *  or superseded add-on blob cannot lapse its access) — and the purchase
+ *  guards in myFunctions/sentryPlanBilling refuse the reverse purchase so
+ *  an Atrium customer is never double-charged. The plan arm's expiry rides
+ *  the SAME lazy-write machinery as the add-on arms: a period that lapsed
+ *  beyond the grace window is flipped to 'expired' in-place (mutations
+ *  only) and refuses with VMS_SUBSCRIPTION_EXPIRED. */
 async function assertVmsEntitlementCore(
   ctx: any,
   firmId: string,
@@ -200,15 +223,60 @@ async function assertVmsEntitlementCore(
     );
   }
 
-  // ─── ADD-ON GATE (owner rule, 2026-11-22) ────────────────────────
+  // 3. PLAN ARM (Phase 3, S-ARCH-3) — the standalone plan outranks every
+  //    billing arm below it. A purchased/founder-assigned Sentry plan (the
+  //    plan blob, or a product-'sentry' subscriptionPlan set by the admin
+  //    machinery) entitles the organisation on its own: the trial blob and
+  //    a superseded add-on are irrelevant while the plan lives. A 'cancelled'
+  //    blob stays entitled until its period lapses (cancel-at-period-end).
+  const planState = sentryPlanStateOf(firm);
+  if (planState.activePlan) {
+    if (planState.status !== 'expired' && planState.status !== 'superseded') {
+      if (planState.permanent) return; // founder/renewal-managed row — no period
+      if (planState.lapsed) {
+        // PLAN EXPIRY — the lazy-write arm (same machinery as the add-on
+        // arms below): mark the blob expired once, then refuse. Renewal is
+        // the purchase path (sentryPlanBilling.purchaseSentryPlanWithPayment);
+        // dunning notices rode the grace window before this point.
+        if (allowWrites && planState.blob) {
+          await ctx.db.patch(firm._id, {
+            subscriptionAddons: {
+              ...(firm.subscriptionAddons as any || {}),
+              sentryPlan: { ...planState.blob, status: 'expired' as const },
+            },
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        throw new Error(
+          "VMS_SUBSCRIPTION_EXPIRED: Your Sentry plan subscription has lapsed. Renew it from your Sentry admin to continue — your estates, hosts and gate history are safe."
+        );
+      }
+      return; // active within its period (grace included)
+    }
+    // expired/superseded blob → fall through to the lower arms
+  }
+
+  // 4. ADD-ON GATE (owner rule, 2026-11-22) ────────────────────────────
   // Sentry Pass (VMS) is ALWAYS a separately-purchased add-on for every
   // plan — Komplete and Enterprise included. The Aug 2026 tier-based
   // bypass ("included at no extra cost on Komplete") is REVERSED by the
   // owner: "the sentry pass should always be an add-on that can be
   // gotten by anybody if they want… it shouldn't come automatically
   // with complete." Every firm passes the same add-on status check.
+  // (A standalone PLAN holder never reaches here — the plan arm above
+  // already returned.)
   const vmsAddon = (firm.subscriptionAddons as any)?.vms;
-  if (!vmsAddon || vmsAddon.status === 'none' || vmsAddon.status === 'expired' || vmsAddon.status === 'suspended') {
+  if (
+    !vmsAddon
+    // Phase 3: a SUPERSEDED blob (the plan migration kept it for history) and
+    // a CANCELLED one are NOT entitlements — a firm whose plan expired cannot
+    // resurrect the entitlement through the preserved add-on row.
+    || vmsAddon.status === 'none'
+    || vmsAddon.status === 'expired'
+    || vmsAddon.status === 'suspended'
+    || vmsAddon.status === 'superseded'
+    || vmsAddon.status === 'cancelled'
+  ) {
     if (!isFounderFirm(firm)) {
       throw new Error("VMS_ADDON_REQUIRED: Your firm does not have an active Visitor Management System add-on. Please ask your firm admin to subscribe in Settings → Subscription → Add-ons.");
     }
@@ -270,6 +338,103 @@ export async function firmHasVmsEntitlementSoft(ctx: any, firmId: string): Promi
   } catch {
     return false;
   }
+}
+
+// ─── S-ARCH-3 (Phase 3): the pure PRECEDENCE RESOLVER ─────────────────────
+/**
+ * Which billing arm entitles this firm RIGHT NOW? Pure over the firm record
+ * — the same order the gate enforces:
+ *     'plan'    — an active standalone Sentry plan (the plan blob, or a
+ *                 product-'sentry' subscriptionPlan the admin machinery set).
+ *                 Lapsed-beyond-grace plans are NOT 'plan' (the gate expires
+ *                 them); the lower arms still resolve.
+ *     'addon'   — the ₦7,500 add-on blob, paid + within its period grace.
+ *     'trial'   — the 30-day add-on trial blob, inside its window.
+ *     'founder' — a founder-permanent row: an active add-on blob WITHOUT a
+ *                 periodEndsAt (legacy/renewal-managed), or the platform
+ *                 founder's own firm with nothing else.
+ *     'none'    — nothing active (expired trial / lapsed add-on / absent).
+ * Exported for the usage-visibility query (getSentryPlanUsage) and tests —
+ * the gate stays the single ENFORCEMENT point; this is its readable mirror.
+ */
+export function resolveVmsEntitlementSource(firm: any, now: number = Date.now()):
+  'plan' | 'addon' | 'trial' | 'founder' | 'none' {
+  if (!firm) return 'none';
+  const planState = sentryPlanStateOf(firm, now);
+  if (
+    planState.activePlan &&
+    planState.status !== 'expired' && planState.status !== 'superseded' &&
+    (planState.permanent || !planState.lapsed)
+  ) {
+    return 'plan';
+  }
+  const vmsAddon = (firm.subscriptionAddons as any)?.vms;
+  if (vmsAddon) {
+    if (vmsAddon.status === 'active') {
+      // A paid row WITH a period rides its grace; a row WITHOUT a period
+      // is the founder-activated/permanent class (the 4th precedence arm).
+      if (typeof vmsAddon.periodEndsAt !== 'number') return 'founder';
+      if (vmsAddon.periodEndsAt >= now - VMS_PERIOD_GRACE_MS) return 'addon';
+      return 'none'; // lapsed beyond grace
+    }
+    if (
+      vmsAddon.status === 'trial' &&
+      typeof vmsAddon.trialEndsAt === 'number' &&
+      vmsAddon.trialEndsAt >= now
+    ) {
+      return 'trial';
+    }
+  }
+  if (isFounderFirm(firm)) return 'founder';
+  return 'none';
+}
+
+// ─── S-ARCH-2 (Phase 3): tier feature enforcement ─────────────────────────
+/**
+ * The tier a firm's LIVE plan resolves to, or null (no plan / non-plan firm —
+ * their behaviour is governed exactly as before this phase; the per-estate
+ * settings and the Phase 2 defaults rule).
+ */
+function liveSentryTier(firm: any): SentryTierDef | null {
+  if (!sentryPlanIsActive(firm)) return null;
+  const state = sentryPlanStateOf(firm);
+  return state.tier ?? sentryTierForPlan(state.activePlan);
+}
+
+/**
+ * Feature-flag enforcement for plan-holding organisations (S-ARCH-2
+ * dimensions made enforceable): 'walkIns' and 'webhooks'. Firms WITHOUT a
+ * live plan return untouched — the pre-plan behaviour (estate policy governs
+ * walk-ins; any entitled estate may configure a webhook) is unchanged, so
+ * nothing regresses for Atrium add-on customers. A plan holder whose tier
+ * lacks the flag is refused with a structured SENTRY_TIER_LIMIT error.
+ */
+export async function assertSentryTierFeature(
+  ctx: any,
+  firmId: string,
+  flag: 'walkIns' | 'webhooks',
+  featureLabel: string,
+): Promise<void> {
+  const firm = await resolveVmsFirm(ctx, firmId);
+  if (!firm) return;
+  const tier = liveSentryTier(firm);
+  if (!tier) return;
+  if (tier.flags[flag]) return;
+  throw new Error(
+    `SENTRY_TIER_LIMIT: ${featureLabel} is not part of the organisation's current Sentry plan (${tier.name}). ` +
+    `Upgrade the plan to switch it on — everything already configured keeps working.`
+  );
+}
+
+/** The tier's MAX gate-log retention (days) for a live plan, or null when the
+ *  firm has no plan (the platform's 30–180 clamp applies unchanged). Used by
+ *  saveSentryEstateSettings to cap the estate's retention window
+ *  prospectively — existing settings are never rewritten. */
+export async function sentryTierRetentionMax(ctx: any, firmId: string): Promise<number | null> {
+  const firm = await resolveVmsFirm(ctx, firmId);
+  if (!firm) return null;
+  const tier = liveSentryTier(firm);
+  return tier ? tier.dimensions.retentionDays : null;
 }
 
 /** Property-scoped variant for the gatehouse endpoints: resolves the
@@ -709,6 +874,21 @@ export interface VisitorPassMintInput {
 async function mintVisitorPass(ctx: any, args: VisitorPassMintInput): Promise<any> {
   const property = args.property;
 
+  // ─── S-ARCH-2 (Phase 3): the plan's reusable-pass policy ──────────
+  // A plan holder on a tier whose reusablePasses policy is 'single' cannot
+  // mint multi-entry passes. Every tier in the catalogue ships 'included'
+  // today, so this arm is dormant-but-tested machinery (enforce only what
+  // the catalogue carries); firms without a live plan are untouched.
+  if (args.reusable === true) {
+    const mintFirm = await resolveVmsFirm(ctx, args.firmId);
+    const tier = mintFirm ? liveSentryTier(mintFirm) : null;
+    if (tier && tier.dimensions.reusablePasses === 'single') {
+      throw new Error(
+        `SENTRY_TIER_LIMIT: multi-entry (reusable) passes are not part of the organisation's current Sentry plan (${tier.name}).`
+      );
+    }
+  }
+
   // Generate unique 6-digit code + non-guessable passRef (ROUND SENTRY 4).
   // passRef collision is a 31^-12 event; we still re-roll once on a hit.
   const tokenCode = await generateUniqueCode(ctx, args.propertyId);
@@ -1107,6 +1287,15 @@ export const recordWalkInVisitor = mutation({
 
     const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
     if (!property?.firmId) throw new Error("Estate not found.");
+
+    // ─── S-ARCH-2 (Phase 3): the tier's walk-in feature flag ──────────
+    // Plan-holding organisations on a tier without the walk-in flag are
+    // refused here (and at the policy switch below); firms without a plan
+    // keep the exact Phase 2 behaviour (the estate policy governs).
+    await assertSentryTierFeature(
+      ctx, String(property.firmId), 'walkIns',
+      'Walk-in recording at the gate',
+    );
 
     // ─── CONFIGURATION — the estate admin opts the estate in.
     const settingsRow = await getSentryEstateSettingsRow(ctx, args.propertyId);

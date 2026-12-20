@@ -412,6 +412,28 @@ export async function handlePaystackWebhookImpl(
       });
     }
 
+    // ─── SENTRY STANDALONE PLAN (Phase 3, S-ARCH-6): plan purchases settle
+    // on their own path. The client generates SENTRYPLAN-{plan}-{epochMs}
+    // references for standalone-plan purchases; the client callback normally
+    // settles them via sentryPlanBilling.purchaseSentryPlanWithPayment, but
+    // the callback can fail after a successful charge — this signature-
+    // verified webhook is the self-healing settlement (same doctrine as the
+    // ADDON- branch above). Idempotent + guarded inside
+    // settleSentryPlanPaymentWebhook (amount-vs-catalogue, repurchase rules).
+    if (typeof reference === 'string' && reference.startsWith('SENTRYPLAN-')) {
+      const settled = await ctx.runMutation(internal.sentryPlanBilling.settleSentryPlanPaymentWebhook, {
+        reference,
+        amount: tx.amount / 100, // kobo → NGN
+        paidAt: tx.paid_at,
+        channel: tx.channel,
+        customerEmail: tx.customer?.email,
+      });
+      return new Response(JSON.stringify({ status: "sentry_plan_settled", ...settled }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     // Update the invoice — this is the ONLY path that sets Paid for Paystack
     await ctx.runMutation(internal.payments.completePaystackPayment, {
       reference,

@@ -51,7 +51,7 @@ import { checkRateLimit } from "./securityHelpers";
 import { randomHex, numericCode } from "./secureRandom";
 import { sha256Hex } from "./sha256";
 import { isCodeExpired, normalizeCode, wrongCodeMessage, CODE_TTL_MS } from "./codeVerification";
-import { assertVmsEntitlement } from "./visitorManagement";
+import { assertVmsEntitlement, assertSentryTierFeature, sentryTierRetentionMax } from "./visitorManagement";
 // Sentry Access (2026-12-20): per-estate integration secrets + outbound
 // webhook SSRF guard (pure helpers — no financial/legal imports).
 import {
@@ -1480,10 +1480,32 @@ export const saveSentryEstateSettings = mutation({
       // admins aim the check-in feed (resident/visitor PII) at localhost,
       // private ranges or cloud metadata endpoints. Full guard at save.
       assertSafeOutboundWebhookUrl(webhookUrl);
+      // S-ARCH-2 (Phase 3): the tier's webhooks flag. Plan-holding
+      // organisations on a tier without the integration flag cannot CONFIGURE
+      // a new outbound webhook (prospective only — an already-configured URL
+      // is never silently rewritten; clearing stays possible). Firms without
+      // a plan are untouched.
+      await assertSentryTierFeature(
+        ctx, args.firmId, 'webhooks',
+        'Outbound gate-event webhooks',
+      );
     }
 
-    const retentionDays = args.logRetentionDays == null ? null :
+    // S-ARCH-2 (Phase 3): the tier's retention ceiling. The platform clamp
+    // (30–180) stays; a live plan caps the window FURTHER, and only for NEW
+    // saves — existing settings rows are never rewritten here (the downgrade
+    // rule: restrictions are prospective, records are never auto-changed).
+    let retentionDays = args.logRetentionDays == null ? null :
       Math.min(180, Math.max(30, Math.round(args.logRetentionDays)));
+    if (retentionDays !== null) {
+      const tierMax = await sentryTierRetentionMax(ctx, args.firmId);
+      if (tierMax !== null && retentionDays > tierMax) {
+        throw new Error(
+          `SENTRY_TIER_LIMIT: the organisation's Sentry plan allows a gate-log retention of up to ${tierMax} days. ` +
+          `Pick ${tierMax} or fewer, or upgrade the plan for a longer window.`
+        );
+      }
+    }
 
     const now = Date.now();
     const estateName = String(property.name || property.address || "estate");
@@ -1565,6 +1587,15 @@ export const setSentryWalkInPolicy = mutation({
     const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
     if (!property || String(property.firmId) !== String(args.firmId)) {
       throw new Error("Estate not found in this firm — pick one of your estates.");
+    }
+
+    // S-ARCH-2 (Phase 3): the tier's walk-in flag — switching a plan-holding
+    // organisation's estate ON needs the flag; switching OFF is always free.
+    if (args.walkInPolicy === "allowed") {
+      await assertSentryTierFeature(
+        ctx, args.firmId, 'walkIns',
+        'Walk-in recording at the gate',
+      );
     }
 
     const now = Date.now();

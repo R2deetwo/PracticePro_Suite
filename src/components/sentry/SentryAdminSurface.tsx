@@ -12,6 +12,12 @@
  * under SENTRY chrome — the Gatehouse dark header, the product's own mark,
  * the organisation name — with no Atrium nav, no workspace sidebar and no
  * billing/legal surfaces. The panels themselves are REUSED, never copied:
+ *   • SentryPlanUsagePanel (Phase 3) — the plan & usage surface: the
+ *                             organisation's tier, the four usage counters
+ *                             vs their caps, the downgrade flags and the
+ *                             retention ceiling — read from the
+ *                             server-authoritative usage query (no prices,
+ *                             the publication rule holds)
  *   • SentryCsoPanel        — estates, CSO assignments, credential rotation,
  *                             estate onboarding (create estate / roster)
  *   • SentryHostDirectoryPanel (Phase 2) — the standalone host / resident /
@@ -39,6 +45,7 @@ import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { SentryMark } from '../marketing/brand/ProductMarks';
 import { VmsAccessGate } from '../SecurityAccessView';
+import { SentryPlanUsagePanel } from './SentryPlanUsagePanel';
 import { SentryCsoPanel } from '../settings/SentryCsoPanel';
 import { GatehouseAccountsPanel } from '../settings/GatehouseAccountsPanel';
 import { StaffPassesPanel } from '../settings/StaffPassesPanel';
@@ -48,6 +55,7 @@ import { SentryVisitorAuthorisationPanel } from './SentryVisitorAuthorisationPan
 import { Button } from '../ui';
 
 const SECTIONS = [
+    { id: 'plan', label: 'Plan & usage', panel: <SentryPlanUsagePanel /> },
     { id: 'facilities', label: 'Facilities & credentials', panel: <SentryCsoPanel /> },
     { id: 'directory', label: 'Hosts — residents & authorised persons', panel: <SentryHostDirectoryPanel /> },
     { id: 'authorisation', label: 'Visitor authorisation & walk-ins', panel: <SentryVisitorAuthorisationPanel /> },

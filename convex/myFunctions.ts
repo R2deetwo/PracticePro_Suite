@@ -55,6 +55,12 @@ import { computeDunningAction, DunningAction } from "./dunning";
 // ROUND D (Wave 2, D2): canonical add-on catalog — the paid activation path
 // validates charged amounts against these server-side prices.
 import { getAddonById, expectedAddonAmount } from "./addonCatalog";
+// S-ARCH-2/3/6 (Phase 3): the standalone Sentry plan — the plan blob
+// resolver (purchase guards) and the ONE shared plan write.
+import { sentryPlanIsActive, sentryPlanStateOf, isSentryPlanName, sentryTierForPlan } from "./sentryTiers";
+import { applySentryPlanFirmWrite } from "./sentryPlanBilling";
+// S-ARCH-6: the plan allow-list (no plan string outside it can activate).
+import { isKnownPlanForProduct } from "./tierLimits";
 // V2 FINANCIAL TRUTH: the invoice money fence — server-side numbering +
 // authoritative tax/total computation for every generic-path invoice write.
 import { applyInvoiceCreateFence, applyInvoiceUpdateFence } from "./invoiceFence";
@@ -10496,6 +10502,22 @@ export const getMyPendingSubscriptionRequest = query({
  * payments.completePaystackPayment) when a subscription payment is confirmed.
  * Also called manually by the founder admin path. This is the ONLY path
  * that should flip firm.subscriptionPlan in response to a payment.
+ *
+ * S-ARCH-6 (Phase 3) — PAYMENT INTEGRITY, closing the audit's §7 residual 2
+ * ("Plan-payment activation is client-trusted"):
+ *   1. PLAN ALLOW-LIST — the plan string must be a KNOWN plan for the firm's
+ *      product (Sentry tiers for product-'sentry' firms; Core/Growth/Pro/
+ *      Enterprise/Komplete otherwise). Any invented string is refused — it
+ *      used to be enough to send plan='Ultra' and get it.
+ *   2. AMOUNT-VS-PLAN — when a verified amount is provided (the webhook
+ *      passes args.amount; internal callers may too), a SENTRY tier's
+ *      payment must cover the catalogue price (sentryTiers.expectedSentry
+ *      PlanAmount). Forged/absent payment state cannot mint a paid tier.
+ *   3. SENTRY PLAN STATE — activating a Sentry tier also writes the plan
+ *      blob (the entitlement truth the gate's PLAN arm reads) through the
+ *      ONE shared write (sentryPlanBilling.applySentryPlanFirmWrite), which
+ *      supersedes any live ₦7,500 add-on/trial blob — never double-charged,
+ *      never double-held (audit §13).
  */
 export const activateFirmSubscription = internalMutation({
   args: {
@@ -10505,28 +10527,120 @@ export const activateFirmSubscription = internalMutation({
     reference: v.optional(v.string()),
     // REVENUE-LEAK FIX (#9): product flip support (Komplete→single-product)
     product: v.optional(v.string()),
+    // S-ARCH-6: the verified payment amount (NGN) + the plan's renewal base,
+    // provided by the settlement paths that HAVE verified a payment.
+    amount: v.optional(v.number()),
+    sentryPermanent: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    return await activateFirmSubscriptionCore(ctx, args);
+  },
+});
+
+/**
+ * activateFirmSubscriptionCore — the plain (non-registered) body of
+ * activateFirmSubscription. Exported so the settlement paths that run in a
+ * db-having context (payments.completePaystackPayment) perform the
+ * activation INLINE in the SAME context instead of hopping through
+ * runMutation — the webhook's validation and the activation it validates
+ * then share one context (and harnesses without a function runner behave
+ * identically to production).
+ */
+export async function activateFirmSubscriptionCore(
+  ctx: any,
+  args: {
+    firmId: string;
+    plan: string;
+    billingInterval?: string;
+    reference?: string;
+    product?: string;
+    amount?: number;
+    sentryPermanent?: boolean;
+  },
+): Promise<{ success: boolean }> {
+  {
     const now = new Date().toISOString();
 
-    await ctx.db.patch(args.firmId as any, {
-      subscriptionPlan: args.plan,
-      ...(args.product ? { product: args.product } : {}),
-      setupFeePaid: true,
-      adminStatus: 'active',
-      trialStartsAt: null,
-      trialEndsAt: null,
-      trialPlan: null,
-      billingInterval: args.billingInterval || 'annual',
-      nextBillingDate: computeNextBillingDate(args.billingInterval || 'annual', now),
-      // R12: confirmed payment resets the dunning lifecycle wholesale —
-      // past-due/grace markers cleared, the firm is current again.
-      dunningStage: null,
-      pastDueAt: null,
-      downgradedAt: null,
-      downgradedFromPlan: null,
-      updatedAt: now,
-    } as any);
+    // ─── S-ARCH-6: the firm decides the allow-list branch ─────────────
+    const firm: any = await ctx.db.get(args.firmId as any).catch(() => null);
+    if (!firm) throw new Error(`activateFirmSubscription: firm ${args.firmId} not found.`);
+    const product = String(firm.product || '').toLowerCase();
+    const plan = String(args.plan || '').trim();
+
+    // 1. PLAN ALLOW-LIST — no invented plan string activates. (Sentry tiers
+    //    for standalone Sentry organisations; the stored plan ids otherwise.
+    //    'Starter' is a SENTRY plan name only — Atrium/Vega store 'Core'.)
+    if (!isKnownPlanForProduct(product, plan)) {
+      throw new Error(
+        `PLAN_NOT_ALLOWED: '${plan}' is not a valid plan for this workspace's product. ` +
+        `The platform's plans are enforced server-side.`
+      );
+    }
+
+    // 2. AMOUNT-VS-PLAN — a Sentry tier's payment must cover its catalogue
+    //    price whenever a verified amount accompanies the activation. The
+    //    webhook path (payments.completePaystackPayment) passes the
+    //    HMAC-verified webhook amount; the founder/manual path may omit it.
+    if (
+      typeof args.amount === 'number' &&
+      product === 'sentry' &&
+      isSentryPlanName(plan)
+    ) {
+      const expected = sentryTierForPlan(plan)?.priceNgn ?? null;
+      if (expected !== null && args.amount + 0.01 < expected) {
+        throw new Error(
+          `PAYMENT_AMOUNT_MISMATCH: verified ₦${args.amount.toLocaleString()} does not cover the ` +
+          `${plan} plan price (₦${expected.toLocaleString()}/month). Activation refused.`
+        );
+      }
+    }
+
+    // 3. SENTRY PLAN STATE — the entitlement blob rides the same write for
+    //    every Sentry-tier activation (webhook, purchase settlement, founder).
+    if (isSentryPlanName(plan) && (product === 'sentry' || !!sentryPlanStateOf(firm).blob)) {
+      await applySentryPlanFirmWrite(ctx, firm, {
+        plan,
+        paymentReference: args.reference ?? null,
+        permanent: args.sentryPermanent === true,
+        renewFrom: Date.now(),
+        clearOverLimit: true,
+        reason: args.sentryPermanent === true ? 'founder' : 'purchase',
+      });
+    }
+
+    // 3b. The firm patch. For a SENTRY-tier activation the shared plan write
+    //     above already landed the whole plan state (subscriptionPlan,
+    //     billingInterval 'monthly', nextBillingDate = the period end, the
+    //     dunning reset, the trial clears and the superseded add-on) — the
+    //     generic patch below must not overwrite the plan's period-end
+    //     billing date with an interval-derived one, so it only tops up the
+    //     setup-fee flag. Non-Sentry plans keep the exact legacy patch.
+    if (isSentryPlanName(plan) && (product === 'sentry' || !!sentryPlanStateOf(firm).blob)) {
+      await ctx.db.patch(args.firmId as any, {
+        setupFeePaid: true,
+        adminStatus: 'active',
+        updatedAt: now,
+      } as any);
+    } else {
+      await ctx.db.patch(args.firmId as any, {
+        subscriptionPlan: args.plan,
+        ...(args.product ? { product: args.product } : {}),
+        setupFeePaid: true,
+        adminStatus: 'active',
+        trialStartsAt: null,
+        trialEndsAt: null,
+        trialPlan: null,
+        billingInterval: args.billingInterval || 'annual',
+        nextBillingDate: computeNextBillingDate(args.billingInterval || 'annual', now),
+        // R12: confirmed payment resets the dunning lifecycle wholesale —
+        // past-due/grace markers cleared, the firm is current again.
+        dunningStage: null,
+        pastDueAt: null,
+        downgradedAt: null,
+        downgradedFromPlan: null,
+        updatedAt: now,
+      } as any);
+    }
 
     // If we have a reference, try to approve the matching subscription request
     if (args.reference) {
@@ -10565,8 +10679,8 @@ export const activateFirmSubscription = internalMutation({
     }
 
     return { success: true };
-  },
-});
+  }
+}
 
 /**
  * expirePendingSubscriptionRequests — internal mutation called by a daily
@@ -11139,6 +11253,32 @@ export const insertPaidAddonActivation = internalMutation({
     const addon = getAddonById(args.addonId);
     if (!addon) throw new Error(`Unknown add-on: ${args.addonId}`);
 
+    // ─── S-ARCH-6 PURCHASE GUARD (Phase 3, "both directions") ───────────
+    // A workspace holding an ACTIVE standalone Sentry plan can NEVER buy the
+    // ₦7,500 vms add-on (audit §13.2) — the settlement refuses before the
+    // catalog row is written. The plan outranks the add-on (S-ARCH-3), so
+    // granting both would double-charge the same entitlement. This is the
+    // DEFENSE-IN-DEPTH choke: the action path (purchaseAddonWithPayment)
+    // refuses earlier, and the webhook path (settleAddonPaymentWebhook)
+    // refuses before reaching here.
+    let vmsFirm: any = null;
+    if (addon.id === 'vms') {
+      vmsFirm = await ctx.db
+        .query("firms")
+        .filter((q: any) => q.eq(q.field("id"), args.firmId))
+        .first();
+      if (!vmsFirm) {
+        try { vmsFirm = await ctx.db.get(args.firmId as any); } catch { /* not a Convex id */ }
+      }
+      if (vmsFirm && sentryPlanIsActive(vmsFirm)) {
+        throw new Error(
+          `SENTRY_PLAN_ACTIVE: This organisation already holds the ${sentryPlanStateOf(vmsFirm).activePlan} standalone Sentry plan, ` +
+          `which includes everything the Sentry Access add-on provides. The add-on purchase was refused — you were not double-enabled. ` +
+          `If you were charged, contact support with your payment reference.`
+        );
+      }
+    }
+
     const now = new Date().toISOString();
     const requestId = await ctx.db.insert("subscriptionAddons", {
       firmId: args.firmId,
@@ -11281,6 +11421,23 @@ export const purchaseAddonWithPayment = action({
       throw new Error(`Unknown add-on: ${args.addonId}`);
     }
 
+    // ─── S-ARCH-6 PRE-CHARGE GUARD (Phase 3): a firm holding an ACTIVE
+    // standalone Sentry plan cannot purchase the vms add-on (audit §13.2 —
+    // the plan outranks the add-on; selling both would double-charge the
+    // same entitlement). Refused before verification/settlement.
+    if (args.addonId === 'vms') {
+      const guard: { sentryPlanActive: boolean; sentryPlan: string | null } =
+        await ctx.runQuery((internal as any).sentryPlanBilling.resolveSentryPlanGuardForSession, {
+          sessionToken: args.sessionToken || '',
+        });
+      if (guard.sentryPlanActive) {
+        throw new Error(
+          `SENTRY_PLAN_ACTIVE: This organisation already holds the ${guard.sentryPlan} standalone Sentry plan, ` +
+          `which includes the Sentry Access add-on — the add-on purchase was refused so you are not double-charged.`
+        );
+      }
+    }
+
     // 3. Server-side Paystack verification of the reference (cast — see above:
     // paystack's webhook handler references this module's settlement
     // mutation, so the typed tree is circular).
@@ -11412,6 +11569,28 @@ export const settleAddonPaymentWebhook = internalMutation({
         context: { reference: args.reference, email },
       });
       return { settled: false, reason: 'unresolvable_buyer' as const };
+    }
+
+    // ─── S-ARCH-6 PURCHASE GUARD (Phase 3): the buyer's firm holding an
+    // ACTIVE standalone Sentry plan refuses the vms add-on settlement
+    // (audit §13.2 — the plan outranks the add-on; never double-enable).
+    // The money trail is logged for founder follow-up; no entitlement lands.
+    if (addonId === 'vms') {
+      const buyerFirm: any = await ctx.db
+        .query("firms")
+        .filter((q: any) => q.eq(q.field("id"), buyer.firmId))
+        .first()
+        .catch(() => null)
+        || await ctx.db.get(buyer.firmId as any).catch(() => null);
+      if (buyerFirm && sentryPlanIsActive(buyerFirm)) {
+        await logError(ctx, {
+          scope: "payment", name: "myFunctions:settleAddonPaymentWebhook:sentryPlanActive",
+          error: new Error(`ADDON vms charge for a firm on a standalone Sentry plan: ${args.reference}`),
+          severity: "warning",
+          context: { reference: args.reference, firmId: buyer.firmId, plan: sentryPlanStateOf(buyerFirm).activePlan },
+        });
+        return { settled: false, reason: 'sentry_plan_active' as const };
+      }
     }
 
     // Amount validation — same rule as the client path: the verified charge
@@ -11693,6 +11872,16 @@ export const startVmsAddonTrial = mutation({
     if (existingVms && existingVms.trialStartsAt) {
       throw new Error("This firm has already used its 30-day VMS trial. Please subscribe to continue.");
     }
+    // ─── S-ARCH-6 PURCHASE GUARD (Phase 3): a firm holding an ACTIVE
+    // standalone Sentry plan cannot start the add-on trial — the plan
+    // already grants the whole capability (S-ARCH-3 precedence), and a
+    // trial blob on top would double-hold the same entitlement.
+    if (sentryPlanIsActive(firm)) {
+      throw new Error(
+        `SENTRY_PLAN_ACTIVE: This organisation already holds the ${sentryPlanStateOf(firm).activePlan} standalone Sentry plan — ` +
+        `the full capability is already active and no add-on trial is needed.`
+      );
+    }
 
     const now = Date.now();
     const TRIAL_DURATION_MS = 30 * 24 * 60 * 60 * 1000;  // 30 days — changed from 14
@@ -11769,6 +11958,73 @@ export const activateVmsAddon = mutation({
     });
 
     return { success: true };
+  },
+});
+
+/**
+ * mutation: activateSentryPlanAsFounder (Phase 3, S-ARCH-2) — the FOUNDER
+ * assigns/changes a standalone Sentry plan directly: any tier including the
+ * custom 'Enterprise' (which is never self-serve purchasable), optionally
+ * PERMANENT (no periodEndsAt — the plan-arm equivalent of the founder-
+ * permanent add-on rows, the 4th precedence class).
+ *
+ * AUTH (D1): session-resolved platform founder ONLY (requirePlatformFounder
+ * — the same gate activateVmsAddon uses). A non-founder calling this
+ * mutation with forged arguments gets nothing — the explicit bypass test
+ * pins it. The write rides the ONE shared plan write
+ * (sentryPlanBilling.applySentryPlanFirmWrite) so the blob, subscriptionPlan,
+ * dunning and the superseded add-on stay coherent with every other path.
+ */
+export const activateSentryPlanAsFounder = mutation({
+  args: {
+    firmId: v.string(),
+    plan: v.string(),
+    sessionToken: v.optional(v.string()),
+    permanent: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const founder = await requirePlatformFounder(ctx, args.sessionToken);
+
+    if (!isSentryPlanName(args.plan)) {
+      throw new Error(`PLAN_NOT_ALLOWED: '${args.plan}' is not a Sentry plan.`);
+    }
+
+    let firm: any = await ctx.db
+      .query("firms")
+      .filter((q: any) => q.eq(q.field("id"), args.firmId))
+      .first();
+    if (!firm) {
+      try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
+    }
+    if (!firm) throw new Error("Firm not found");
+
+    const previous = sentryPlanStateOf(firm).activePlan;
+    const { periodEndsAt } = await applySentryPlanFirmWrite(ctx, firm, {
+      plan: args.plan,
+      permanent: args.permanent === true,
+      renewFrom: Date.now(),
+      clearOverLimit: true,
+      reason: 'founder',
+    });
+
+    try {
+      await ctx.db.insert("analytics_events", {
+        firmId: args.firmId,
+        userId: founder._id,
+        event: 'SENTRY_PLAN_FOUNDER_ACTIVATED',
+        properties: {
+          plan: args.plan,
+          permanent: args.permanent === true,
+          previousPlan: previous ?? null,
+          periodEndsAt,
+          activatedBy: founder.email,
+          timestamp: Date.now(),
+        },
+        timestamp: Date.now(),
+      } as any);
+    } catch { /* best-effort audit */ }
+
+    return { success: true, plan: args.plan, permanent: args.permanent === true, periodEndsAt };
   },
 });
 

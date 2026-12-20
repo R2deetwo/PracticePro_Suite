@@ -217,11 +217,18 @@ describe('S-ARCH-4 — the Sentry capacity table (tierLimits.SENTRY_LIMITS)', ()
   });
 
   it('sentryCapacityForPlan resolves by the SAME plan vocabulary and falls back to the default — never to "unlimited" (a missing key is not a bypass)', () => {
-    for (const plan of ['Core', 'Growth', 'Pro', 'Enterprise', 'Starter', '  ', '', null, undefined, 'Something-New']) {
+    // Phase 3 fills the SENTRY catalogue plan keys; every UNKNOWN plan still
+    // falls back to the default — never to "unlimited" (a missing key is not a bypass).
+    for (const plan of ['Core', '  ', '', null, undefined, 'Something-New']) {
       expect(sentryCapacityForPlan(plan)).toBe(SENTRY_LIMITS.default);
     }
-    // the table is keyed like the other limit tables, so Phase 3 fills plan keys here
-    expect(Object.keys(SENTRY_LIMITS)).toEqual(['default']);
+    for (const plan of ['Starter', 'Growth', 'Pro', 'Enterprise']) {
+      const cap = sentryCapacityForPlan(plan);
+      expect(cap).toBe(SENTRY_LIMITS[plan]);
+      // every dimension is either a positive number or an explicit unlimited (null) — never undefined
+      for (const v of Object.values(cap)) expect(v === null || (typeof v === 'number' && v > 0)).toBe(true);
+    }
+    expect(Object.keys(SENTRY_LIMITS).sort()).toEqual(['Enterprise','Growth','Pro','Starter','default'].sort());
   });
 
   it('isSentryProduct / sentryCapacityFor: only a standalone Sentry organisation reads the table (case-insensitive product, trial-aware plan)', () => {

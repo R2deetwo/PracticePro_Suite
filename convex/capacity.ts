@@ -42,6 +42,13 @@ import {
   sentryCapacityForPlan,
   type SentryCapacity,
 } from "./tierLimits";
+// S-ARCH-2/3 (Phase 3): the plan blob resolves the tier BEFORE the interim
+// effective-plan fallback, and firms holding an active standalone Sentry
+// plan (incl. converted Atrium workspaces) route to the Sentry branch.
+import {
+  sentryActivePlanName,
+  sentryPlanIsActive,
+} from "./sentryTiers";
 
 /** Roles that do NOT consume a staff seat (mirror of FirmSettings' filter). */
 const PORTAL_ROLES = new Set(["Client", "Tenant", "External Counsel", "Pending"]);
@@ -62,10 +69,17 @@ export function isSentryProduct(firm: any): boolean {
   return String(firm?.product ?? "").toLowerCase() === "sentry";
 }
 
-/** The Sentry capacity for a firm record (trial-aware plan), or null when the
- *  firm is not a standalone Sentry organisation. */
+/** The Sentry capacity for a firm record, or null when the firm neither is a
+ *  standalone Sentry organisation nor holds an active standalone Sentry plan.
+ *  Resolution order (S-ARCH-4 completion, Phase 3): an ACTIVE plan blob's
+ *  tier first (the entitlement truth — covers converted Atrium workspaces
+ *  whose product stayed 'atrium'), then the trial-resolved subscriptionPlan
+ *  (covers founder-assigned tiers via activateFirmSubscription), then the
+ *  Phase 2 interim defaults for Core/unassigned organisations. */
 export function sentryCapacityFor(firm: any): SentryCapacity | null {
-  if (!isSentryProduct(firm)) return null;
+  if (!isSentryProduct(firm) && !sentryPlanIsActive(firm)) return null;
+  const activePlan = sentryActivePlanName(firm);
+  if (activePlan) return sentryCapacityForPlan(activePlan);
   return sentryCapacityForPlan(effectiveFirmPlan(firm));
 }
 
@@ -159,10 +173,14 @@ async function resolveFirmLoose(ctx: any, firmId: string): Promise<any | null> {
 }
 
 /**
- * SENTRY (Phase 2): the standalone organisation's creation gate. Same rules
- * as every other branch — creation only, structured CAPACITY_LIMIT[code] error,
- * existing records untouched. `additional` is the number of things the
- * caller is about to create (roster imports create many rows in one call).
+ * SENTRY (Phase 2; extended Phase 3): the standalone organisation's creation
+ * gate. Same rules as every other branch — creation only, structured
+ * CAPACITY_LIMIT[code] error, existing records untouched. `additional` is the
+ * number of things the caller is about to create (roster imports create many
+ * rows in one call). A firm holding an ACTIVE standalone Sentry plan routes
+ * here even when its product stayed 'atrium' (the add-on → plan migration,
+ * audit §13.4): the plan's tier dimensions then govern its Sentry creations
+ * prospectively — existing records are never gated.
  */
 async function assertSentryCreationAllowed(
   ctx: any,
@@ -171,8 +189,9 @@ async function assertSentryCreationAllowed(
   table: string,
   additional: number,
 ): Promise<void> {
-  const plan = effectiveFirmPlan(firm);
-  const limits = sentryCapacityForPlan(plan);
+  // S-ARCH-4 completion (Phase 3): resolve the capacity from the active plan
+  // tier first, falling back to the interim defaults for Core organisations.
+  const limits = sentryCapacityFor(firm) ?? sentryCapacityForPlan(effectiveFirmPlan(firm));
   const grace = trialGraceSuffix(firm, Date.now());
   // The gate counts CREATIONS. `additional` is how many rows the caller is
   // about to create; a roster re-import that matches only existing units
@@ -272,10 +291,11 @@ export function unitLadderFor(firm: any): UnitLadder {
  * in this operation — a roster import of N rows passes N. Existing callers
  * are unchanged (they create one record per call).
  *
- * SENTRY (Phase 2): for firms.product === 'sentry' the four Sentry tables
- * route to assertSentryCreationAllowed (codes ESTATES / GATES /
- * STAFF_ACCOUNTS / UNITS). Non-Sentry firms never reach that branch — the
- * Atrium/Vega/Komplete behaviour below is byte-identical to before.
+ * SENTRY (Phase 2 + 3): for firms.product === 'sentry' — or any firm holding
+ * an ACTIVE standalone Sentry plan blob (the add-on → plan migration, audit
+ * §13.4) — the four Sentry tables route to assertSentryCreationAllowed
+ * (codes ESTATES / GATES / STAFF_ACCOUNTS / UNITS). Other firms never reach
+ * that branch — the Atrium/Vega/Komplete behaviour below is byte-identical.
  */
 export async function assertCreationAllowed(
   ctx: any,
@@ -286,7 +306,7 @@ export async function assertCreationAllowed(
 ): Promise<void> {
   if ((SENTRY_CAPACITY_TABLES as readonly string[]).includes(table)) {
     const sentryFirm = await resolveFirmLoose(ctx, firmId);
-    if (isSentryProduct(sentryFirm)) {
+    if (sentryFirm && (isSentryProduct(sentryFirm) || sentryPlanIsActive(sentryFirm))) {
       await assertSentryCreationAllowed(ctx, sentryFirm, firmId, table, additional);
       return;
     }
@@ -364,4 +384,25 @@ export async function assertCreationAllowed(
     }
     return;
   }
+}
+
+/**
+ * S-ARCH-4 visibility (Phase 3): the four Sentry creation dimensions' CURRENT
+ * counts — the same numbers the creation gate compares against the tier caps.
+ * Read-only; used by sentryPlanBilling.getSentryPlanUsage so the organisation
+ * can see what it consumes vs its plan (audit §14-PH3 "usage visibility").
+ * Exported from the capacity module so the counters can never drift apart
+ * from the gate that enforces them.
+ */
+export async function collectSentryUsageCounts(
+  ctx: any,
+  firmId: string,
+): Promise<{ estates: number; gates: number; staffAccounts: number; units: number }> {
+  const [estates, gates, staffAccounts, units] = await Promise.all([
+    (async () => (await takeByFirm(ctx, "properties", firmId)).length)(),
+    countSentryActiveStations(ctx, firmId),
+    countStaffUsers(ctx, firmId),
+    countSentryActiveUnits(ctx, firmId),
+  ]);
+  return { estates, gates, staffAccounts, units };
 }

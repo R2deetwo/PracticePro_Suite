@@ -9,6 +9,10 @@
  * Both "Core" and "Starter" keys map to the same limits for backward compat.
  */
 
+// One-way import: this module reads the S-ARCH-2 catalogue; sentryTiers.ts
+// imports nothing from here (the catalogue stays dependency-free).
+import { SENTRY_TIERS, type SentryTierDef } from "./sentryTiers";
+
 export const ATRIUM_LIMITS: Record<string, { units: number; tenants: number; whatsapp: number; overageRate?: number; overageStartUnit?: number; forcedUpgradeCap?: number }> = {
   // PRICING AUDIT: whatsapp increased from 100 to 250 for Starter/Core
   Starter:    { units: 10,  tenants: 15,   whatsapp: 999999, overageRate: 2700, overageStartUnit: 11, forcedUpgradeCap: 25 },
@@ -33,27 +37,30 @@ export const VEGA_LIMITS: Record<string, { maxUsers: number | null; maxActiveMat
 
 // ════════════════════════════════════════════════════════════════════════
 // SENTRY CAPACITY (Sentry standalone productisation Phase 2, 2026-12-20 —
-// audit §12 S-ARCH-4 + decision S-DEC-3 "station-count semantics").
+// audit §12 S-ARCH-4 + decision S-DEC-3 "station-count semantics"; per-tier
+// rows wired to the catalogue in Phase 3, S-ARCH-2).
 //
 // Backend-enforced CREATION caps for STANDALONE Sentry organisations only
-// (firms.product === 'sentry'). The choke point is capacity.assertCreationAllowed
-// (the existing capacity gate); the dimensions are the brief's §6A list:
+// (firms.product === 'sentry' OR firms holding an active standalone Sentry
+// plan blob — see sentryPlanIsActive). The choke point is
+// capacity.assertCreationAllowed (the existing capacity gate); the
+// dimensions are the brief's §6A list:
 //   estates       — facilities (`properties` rows)
 //   gates         — gatehouse stations / access points (`gatehouse_accounts`,
 //                   ACTIVE rows — a station IS the gate under S-DEC-3)
-//   staffAccounts — non-portal team seats (`users`)
+//   staffAccounts — non-portal team seats (`users`) — the SUM of the
+//                   catalogue's adminAccounts + securityPersonnelAccounts
+//                   (there are no separate security-personnel records yet;
+//                   audit §2 row 4)
 //   units         — units under management (roster tenancies)
 //
 // PUBLICATION RULE (the repo's own rule, capacity.ts header): publish only
-// what is enforced, enforce only what is published. `units` honours the ONE
-// figure the product has already published — the ₦7,500 add-on's "up to 50
-// units". Every other number here is an UNPUBLISHED enforcement default: no
-// price, tier name or limit is surfaced in any UI or copy until the Phase 3
-// catalogue (S-ARCH-2 / S-DEC-2) owns them. This table is the single place
-// Phase 3 edits — it is keyed by the SAME plan vocabulary the other limit
-// tables use, so the per-plan gate capacity concept already resolves by
-// effective plan (trial-aware via capacity.ts) while every key maps to the
-// same default today.
+// what is enforced, enforce only what is published. `units` on the DEFAULT
+// row honours the ONE figure the product has already published — the
+// ₦7,500 add-on's "up to 50 units". The PER-TIER rows are derived from the
+// server-authoritative catalogue (convex/sentryTiers.ts, S-ARCH-2) — one
+// home for price + limits. NOTHING from that catalogue is published to any
+// public surface in this phase; the numbers here are internal truth only.
 //
 // Atrium / Vega / Komplete firms NEVER read this table — their ladders are
 // the ATRIUM_LIMITS / VEGA_LIMITS / KOMPLETE_LIMITS sets above, untouched.
@@ -64,7 +71,8 @@ export interface SentryCapacity {
   estates: number | null;
   /** Active gatehouse stations — the gates/access points of the plan. */
   gates: number | null;
-  /** Non-portal team accounts (admins, supervisors, CSO staff seats). */
+  /** Non-portal team accounts (admins, supervisors, CSO staff seats) — the
+   *  SUM of the tier's adminAccounts + securityPersonnelAccounts. */
   staffAccounts: number | null;
   /** Units under management across all facilities. */
   units: number | null;
@@ -73,7 +81,9 @@ export interface SentryCapacity {
 /** The one published Sentry figure: the ₦7,500 add-on's "up to 50 units". */
 export const SENTRY_ADDON_UNIT_CAP = 50;
 
-/** Unpublished enforcement defaults — see the publication rule above. */
+/** Unpublished enforcement defaults — the capacity a Sentry organisation
+ *  holds before it buys a plan (Core / signup trial). Unchanged from
+ *  Phase 2; the per-tier rows below come from the catalogue instead. */
 const SENTRY_DEFAULT_CAPACITY: SentryCapacity = {
   estates: 3,
   gates: 4,
@@ -81,9 +91,39 @@ const SENTRY_DEFAULT_CAPACITY: SentryCapacity = {
   units: SENTRY_ADDON_UNIT_CAP,
 };
 
-/** Per-plan Sentry capacity. Phase 3 (S-ARCH-2) fills plan keys here. */
+/**
+ * S-ARCH-2 → S-ARCH-4 wiring: derive the enforceable SentryCapacity from a
+ * catalogue tier's dimensions. The staff-seat cap is the SUM of the tier's
+ * adminAccounts + securityPersonnelAccounts (both pools live in `users` as
+ * non-portal accounts — see sentryTiers.ts). nulls propagate (unlimited).
+ */
+function sentryCapacityFromTier(tier: SentryTierDef): SentryCapacity {
+  const { adminAccounts, securityPersonnelAccounts } = tier.dimensions;
+  const sumSeats =
+    adminAccounts === null || securityPersonnelAccounts === null
+      ? null
+      : adminAccounts + securityPersonnelAccounts;
+  return {
+    estates: tier.dimensions.estates,
+    gates: tier.dimensions.gates,
+    staffAccounts: sumSeats,
+    units: tier.dimensions.units,
+  };
+}
+
+/**
+ * Per-plan Sentry capacity. Phase 3 (S-ARCH-2) filled the plan keys from
+ * the catalogue: a Sentry organisation on 'Starter'/'Growth'/'Pro'/
+ * 'Enterprise' resolves that tier's dimensions; every other plan (Core,
+ * unknown, unlisted) resolves to the default — never to "unlimited" (a
+ * missing key must not become a silent bypass).
+ */
 export const SENTRY_LIMITS: Record<string, SentryCapacity> = {
   default: SENTRY_DEFAULT_CAPACITY,
+  ...Object.values(SENTRY_TIERS).reduce<Record<string, SentryCapacity>>((acc, tier) => {
+    acc[tier.name] = sentryCapacityFromTier(tier);
+    return acc;
+  }, {}),
 };
 
 /**
@@ -94,6 +134,28 @@ export const SENTRY_LIMITS: Record<string, SentryCapacity> = {
 export function sentryCapacityForPlan(plan: string | null | undefined): SentryCapacity {
   const key = (plan || "").trim();
   return SENTRY_LIMITS[key] ?? SENTRY_LIMITS.default;
+}
+
+// ─── S-ARCH-6: THE PLAN ALLOW-LIST (payment integrity) ──────────────────────
+// Before Phase 3, ANY plan string passed request validation and
+// activateFirmSubscription flipped the firm to it — a spoofable/underchargeable
+// hole the audit (§7 residual 2) required closed before a paid tier could ship.
+// The allow-list is the one vocabulary the activation paths trust:
+//   • standalone Sentry organisations (product 'sentry'): the SENTRY_TIERS
+//     catalogue names — 'Starter'/'Growth'/'Pro'/'Enterprise'. NOTE: 'Starter'
+//     is a SENTRY plan name ONLY — Atrium/Vega store their entry plan as
+//     'Core' (the 'Starter' label is display-only per tiers.ts), so 'Starter'
+//     is rejected for every non-Sentry product.
+//   • every other product: the long-standing stored plan ids — Core / Growth /
+//     Pro / Enterprise / Komplete.
+export const CORE_PLAN_NAMES = ['Core', 'Growth', 'Pro', 'Enterprise', 'Komplete'] as const;
+
+export function isKnownPlanForProduct(product: string | null | undefined, plan: string | null | undefined): boolean {
+  const p = String(plan || '').trim();
+  if (!p) return false;
+  const prod = String(product || '').toLowerCase().trim();
+  if (prod === 'sentry') return SENTRY_LIMITS[p] !== undefined && p !== 'default';
+  return (CORE_PLAN_NAMES as readonly string[]).includes(p);
 }
 
 /**

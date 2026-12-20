@@ -24,7 +24,12 @@
 import { internalMutation, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { logError } from "./observability";
-import { internal } from "./_generated/api";
+// S-ARCH-6 (Phase 3): the plan allow-list + the Sentry catalogue price.
+import { isKnownPlanForProduct } from "./tierLimits";
+import { isSentryPlanName, sentryTierForPlan } from "./sentryTiers";
+// S-ARCH-6 (Phase 3): the ONE activation core, run INLINE by the webhook
+// settlement (no runMutation hop — validation and activation share a context).
+import { activateFirmSubscriptionCore } from "./myFunctions";
 
 // ─── PROVIDER SELECTION ─────────────────────────────────────────────────────
 
@@ -184,12 +189,69 @@ export const completePaystackPayment = internalMutation({
       .first();
 
     if (subRequest && subRequest.status === 'pending_review') {
-      // Activate the firm's subscription
-      await ctx.runMutation(internal.myFunctions.activateFirmSubscription, {
+      // ─── S-ARCH-6 (Phase 3): PAYMENT INTEGRITY before any activation ──
+      // The audit's §7 residual 2 ("Plan-payment activation is client-
+      // trusted") closed here: the webhook's HMAC-verified amount must
+      // actually buy the requested plan before the firm is flipped.
+      const targetPlan = String(subRequest.requestedPlan || '').trim();
+      const targetFirm: any = subRequest.firmId
+        ? await ctx.db.get(subRequest.firmId as any).catch(() => null)
+        : null;
+      const targetProduct = String(targetFirm?.product || '').toLowerCase();
+
+      // 1. PLAN ALLOW-LIST — only known plans for the firm's product
+      //    activate (Sentry tiers for standalone Sentry organisations;
+      //    Core/Growth/Pro/Enterprise/Komplete otherwise). A forged
+      //    request row naming an invented plan can no longer mint it.
+      if (!isKnownPlanForProduct(targetProduct, targetPlan)) {
+        await logError(ctx, {
+          scope: "payment", name: "payments:completePaystackPayment:planNotAllowed",
+          error: new Error(`Subscription payment for a non-allow-listed plan: ${targetPlan}`),
+          severity: "error",
+          context: { reference: args.reference, plan: targetPlan, product: targetProduct },
+        });
+        return { success: false, error: "PLAN_NOT_ALLOWED" };
+      }
+
+      // 2. AMOUNT-VS-PLAN — the verified webhook amount must cover what the
+      //    request itself recorded (anti-tamper: a manipulated popup that
+      //    charged less than the row's own amount is refused), and a SENTRY
+      //    tier must additionally cover its catalogue monthly price (there
+      //    are no Sentry discounts — the catalogue is the exact price).
+      const requestedAmount = Number(subRequest.amount) || 0;
+      if (requestedAmount > 0 && args.amount + 0.01 < requestedAmount) {
+        await logError(ctx, {
+          scope: "payment", name: "payments:completePaystackPayment:amountMismatch",
+          error: new Error(`Underpayment for ${args.reference}: paid ₦${args.amount}, request recorded ₦${requestedAmount}`),
+          severity: "error",
+          context: { reference: args.reference, paid: args.amount, requested: requestedAmount, plan: targetPlan },
+        });
+        return { success: false, error: "PAYMENT_AMOUNT_MISMATCH" };
+      }
+      if (targetProduct === 'sentry' && isSentryPlanName(targetPlan)) {
+        const expected = sentryTierForPlan(targetPlan)?.priceNgn ?? null;
+        if (expected !== null && args.amount + 0.01 < expected) {
+          await logError(ctx, {
+            scope: "payment", name: "payments:completePaystackPayment:sentryUnderpaid",
+            error: new Error(`Sentry plan underpayment for ${args.reference}: paid ₦${args.amount}, ${targetPlan} costs ₦${expected}`),
+            severity: "error",
+            context: { reference: args.reference, paid: args.amount, expected, plan: targetPlan },
+          });
+          return { success: false, error: "PAYMENT_AMOUNT_MISMATCH" };
+        }
+      }
+
+      // Activate the firm's subscription INLINE (the validated amount rides
+      // along for the Sentry amount-vs-plan check inside the activation
+      // itself). Direct core call — no runMutation hop: the webhook's
+      // validation and the activation it validates share one context, and
+      // the Sentry tier lands through the ONE shared plan write.
+      await activateFirmSubscriptionCore(ctx, {
         firmId: subRequest.firmId || '',
-        plan: subRequest.requestedPlan || '',
+        plan: targetPlan,
         billingInterval: subRequest.billingInterval || undefined,
         reference: args.reference,
+        amount: args.amount,
       });
 
       // Mark the request as approved (by webhook)
