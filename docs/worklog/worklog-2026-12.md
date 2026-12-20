@@ -1270,3 +1270,30 @@ tiles + More menu, Page Break once, no Page Setup text group), banner removal + 
   1024 via width-constrained auto-fit), gutters measured (top 24, bottom 24+8, sides ≥24 at 1440), Ctrl+wheel zooms
   the document ONLY (tab bar / ribbon / action bar boxes unchanged, document client width unchanged), footer %
   == rendered scale through wheel + shortcut + preset, plain wheel scrolls without zooming.
+
+### Promote (2026-12-20) — DraftPro compaction round live and verified
+
+- **Promoted commit**: `acdd26a03281af1ee0381c036f5a459f91adc173` (full sha dispatched verbatim to
+  `production-deploy.yml`; rebased onto `6b85adb2` before push so the promoted commit is a main ancestor).
+- **Promote run**: 50592807669 — **success**. Jobs: quality gate (convex+app tsc, identity audit,
+  ui-primitives ratchet, unit suite) ✓; Vercel+Convex deploy & live verification ✓; Cloudflare mirror job ✓ with its
+  deploy steps SKIPPED by the workflow's own best-effort gating (see below).
+- **Independent production verification (not trusting the deploy step)**:
+  - `https://practice-pro-vega.vercel.app/version.json` → sha `acdd26a03281af1ee0381c036f5a459f91adc173`, branch
+    main, **status healthy**, builtAt 2026-12-20T06:50:19Z.
+  - `POST myFunctions:ping` on the production Convex deployment (gregarious-malamute-537) →
+    `{"ok":true,"serverTime":"2026-12-20T06:52:14.309Z"}`.
+  - Deployed DraftPro/WordProcessor chunk (`assets/WordProcessor-CHe9-Aw_.js`) carries the round's fingerprints:
+    `More styles` control present (×1), banner string "No drafting instruction was provided" ABSENT,
+    `minHeight:61` present / `minHeight:96` ABSENT, the passive:false wheel handler present, `slice(0,5)` style
+    split present; the shell chunk carries "Discard unsaved changes". The full click-through (DraftPro opens as ONE
+    workspace tab, two-row ribbon on every tab at 1440/1280/1024/834/390, gutters measured, Ctrl+wheel isolation,
+    footer % sync, compare-pane flows, reachable unsaved-changes dialog) passed **12/12 in the dev-gated Playwright
+    suite against the same code** — production's demo-bypass paths do not exist by design, so the browser click-through
+    evidence is the dev-server run of the identical promoted tree.
+- **Cloudflare mirror (known pre-existing issue, REPORT ONLY)**: the mirror still serves a 2026-09-18 build
+  (version.json sha `04d798b36def9e2bb1a0df874d65092b7841dbc3`) and this promote's Cloudflare deploy steps were
+  SKIPPED by the workflow's best-effort gating — the stale-asset condition reported across recent promotes persists.
+  Not attempted in this round (owner directive: report only).
+- **Rollback path**: re-run `production-deploy.yml` with any older main sha (always a known-good ancestor); no data
+  migrations in this round (schema untouched).
