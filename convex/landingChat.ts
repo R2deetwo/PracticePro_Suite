@@ -423,6 +423,15 @@ export const handleLandingChat = httpAction(async (ctx, request) => {
 
   // Per-IP hourly → per-IP daily → global daily. The consumeRateLimit
   // mutation is atomic and logs rate_limit_exceeded events itself.
+  // SECURITY HARDENING (fail-closed): this fence previously failed OPEN —
+  // on an internal rate-limit failure the visitor's request simply
+  // continued, so a broken limiter meant UNLIMITED anonymous Gemini spend
+  // (the endpoint spends real money: env key first, then the operator's
+  // stored key). For an expensive public AI endpoint, an unverifiable
+  // abuse fence must fail CLOSED: the caller is answered 503, which the
+  // panel already treats as its non-AI signal — it falls back to the
+  // bounded local catalogue, so the visitor experience degrades to the
+  // product guide instead of becoming an open tap on the AI budget.
   try {
     const ipKey = callerIp || "unknown-ip";
     const hourOk = await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
@@ -458,8 +467,16 @@ export const handleLandingChat = httpAction(async (ctx, request) => {
       return jsonResponse({ error: "rate_limited", message: "The assistant is taking a short break — try again soon." }, 429, { ...cors, "Retry-After": "3600" });
     }
   } catch {
-    // Rate limiting is a fence, not a load-bearing wall: on an internal
-    // failure, answer the visitor (the global cap is best-effort).
+    // Fail CLOSED (see the rationale above): no verified abuse fence ⇒ no
+    // AI call. Observability is best-effort and must not worsen the failure.
+    try {
+      await ctx.runMutation(internal.securityHelpers.logSecurityEventInternal, {
+        eventType: "landing_rate_limit_enforcement_failure",
+        ip: callerIp || undefined,
+        details: "Rate-limit enforcement could not be verified — request failed closed to the non-AI catalogue.",
+      });
+    } catch { /* observability must never worsen the failure */ }
+    return jsonResponse({ error: "ai_unavailable" }, 503, cors);
   }
 
   // ── Parse + validate the (untrusted) body ───────────────────────────────

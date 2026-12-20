@@ -29,6 +29,8 @@ import { logError } from "./observability";
 import { internal } from "./_generated/api";
 import { requireFirmUser } from "./authHelpers";
 import { randomHex } from "./secureRandom";
+// SECURITY HARDENING: server-side plan price catalogue (money integrity).
+import { resolveExpectedPlanNgn } from "./planCatalog";
 // R12: webhook event coverage — refund events notify the founders too.
 import { notifyFounders } from "./founderNotifications";
 
@@ -79,7 +81,7 @@ export const initiateClientPayment = action({
   },
   handler: async (ctx, args) => {
     // Authenticate the user
-    await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
 
     const secretKey = process.env.PAYSTACK_SECRET_KEY;
     if (!secretKey || process.env.PAYSTACK_ENABLED !== 'true') {
@@ -96,11 +98,91 @@ export const initiateClientPayment = action({
       );
     }
 
+    // ── SECURITY HARDENING (cross-firm isolation + money integrity) ─────────
+    // The authenticated caller's firm is the ONLY firm this payment may
+    // touch. Previously args.firmId/args.invoiceId/args.amount were trusted
+    // verbatim: a tampered client could (a) bind a payment reference onto
+    // ANOTHER firm's invoice or subscription request, and (b) charge an
+    // arbitrary amount (₦1) for a plan the catalogue prices at millions.
+    // Everything chargeable is now resolved server-side; the caller's
+    // `amount` is validated, never charged.
+    if (args.firmId && args.firmId !== auth.firmId) {
+      await logError(ctx, {
+        scope: "payment", name: "paystack:initiateClientPayment:crossFirmBlocked",
+        error: new Error(`Caller firm ${auth.firmId} attempted to initiate a payment bound to firm ${args.firmId}`),
+        severity: "error",
+        context: { requestedFirmId: args.firmId },
+      });
+      throw new Error("Payment does not belong to your workspace.");
+    }
+
+    const context: any = await ctx.runQuery(internal.payments.resolvePaymentContext, {
+      invoiceId: args.invoiceId || undefined,
+      firmId: auth.firmId,
+    });
+
+    // Server-computed charge amount + validated payer email.
+    let chargeAmountNgn: number;
+    const payerEmail = String(args.email || '').toLowerCase().trim();
+    const callerEmail = String(auth.user.email || '').toLowerCase().trim();
+
+    if (args.firmId && args.plan) {
+      // Subscription flow — charge the CATALOGUE price, never args.amount.
+      const catalogueNgn = resolveExpectedPlanNgn(context.firmProduct, args.plan, args.billingInterval || 'annual');
+      if (catalogueNgn === null) {
+        // Unknown plan, custom-quoted Enterprise, or Komplete-on-monthly:
+        // there is no verifiable price, so there is no self-serve charge.
+        throw new Error(
+          "This plan cannot be paid online. Custom-quoted plans are arranged with our team — please use the bank-transfer option."
+        );
+      }
+      chargeAmountNgn = catalogueNgn;
+      if (payerEmail !== callerEmail) {
+        // Receipts for a plan upgrade go to the authenticated buyer only.
+        throw new Error("The payer email must be your signed-in account email for plan payments.");
+      }
+    } else {
+      // Invoice flow — the invoice must EXIST, belong to the caller's firm,
+      // and be unsettled; the charge is the SERVER-computed outstanding.
+      const invoice = context?.invoice ?? null;
+      if (!invoice) {
+        throw new Error("Invoice not found. Refresh the billing page and try again.");
+      }
+      if (String(invoice.firmId || '') !== auth.firmId) {
+        await logError(ctx, {
+          scope: "payment", name: "paystack:initiateClientPayment:invoiceOwnershipDenied",
+          error: new Error(`Caller firm ${auth.firmId} attempted to pay invoice ${args.invoiceId} owned by ${invoice.firmId}`),
+          severity: "error",
+        });
+        throw new Error("Invoice does not belong to your workspace.");
+      }
+      const total = typeof invoice.totalAmount === 'number' ? invoice.totalAmount : 0;
+      const paid = typeof invoice.amountPaid === 'number' ? invoice.amountPaid : 0;
+      const outstanding = Math.max(0, total - paid);
+      if (outstanding <= 0) {
+        throw new Error("This invoice is already fully settled.");
+      }
+      chargeAmountNgn = outstanding;
+      // The payer must be the signed-in user or the invoice's own client.
+      const invoiceClientEmail = String(invoice.clientEmail || '').toLowerCase().trim();
+      if (payerEmail !== callerEmail && (!invoiceClientEmail || payerEmail !== invoiceClientEmail)) {
+        throw new Error("The payer email must be your account email or the invoice client's email.");
+      }
+      if (args.amount + 0.01 < chargeAmountNgn) {
+        // Tampered client requesting to under-pay the real outstanding.
+        await logError(ctx, {
+          scope: "payment", name: "paystack:initiateClientPayment:amountMismatch",
+          error: new Error(`Caller requested ₦${args.amount} against an outstanding ₦${chargeAmountNgn}`),
+          severity: "warning",
+        });
+      }
+    }
+
     // Generate a unique reference
     // SECURITY: crypto-secure reference (was Math.random — predictable PRNG)
     const reference = `PP-${args.invoiceId}-${Date.now()}-${randomHex(8)}`;
 
-    const amountInKobo = Math.round(args.amount * 100);
+    const amountInKobo = Math.round(chargeAmountNgn * 100);
 
     const response = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
@@ -109,18 +191,18 @@ export const initiateClientPayment = action({
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        email: args.email,
+        email: payerEmail,
         amount: amountInKobo,
         reference,
         callback_url: `${siteUrl}/billing`,
         metadata: {
           invoiceId: args.invoiceId,
-          firmId: args.firmId || null,
+          firmId: auth.firmId,
           plan: args.plan || null,
           billingInterval: args.billingInterval || null,
           custom_fields: [
             { display_name: "Invoice ID", variable_name: "invoice_id", value: args.invoiceId },
-            ...(args.firmId ? [{ display_name: "Firm ID", variable_name: "firm_id", value: args.firmId }] : []),
+            { display_name: "Firm ID", variable_name: "firm_id", value: auth.firmId },
             ...(args.plan ? [{ display_name: "Plan", variable_name: "plan", value: args.plan }] : []),
           ],
         },
@@ -142,6 +224,7 @@ export const initiateClientPayment = action({
         invoiceId: args.invoiceId,
         provider: 'paystack',
         providerReference: reference,
+        firmId: auth.firmId,
       });
     } catch (e) {
       // Non-fatal: invoice may not exist for subscription-only flows.
@@ -160,17 +243,18 @@ export const initiateClientPayment = action({
     if (args.firmId && args.plan) {
       try {
         await ctx.runMutation(internal.payments.markSubscriptionRequestReference, {
-          firmId: args.firmId,
+          firmId: auth.firmId,
           plan: args.plan,
           billingInterval: args.billingInterval || 'annual',
           providerReference: reference,
-          amount: args.amount,
+          amount: chargeAmountNgn,
+          callerFirmId: auth.firmId,
         });
       } catch (e) {
         await logError(ctx, {
           scope: "payment", name: "paystack:initiateClientPayment:markSubscriptionReference",
           error: e, severity: "warning",
-          firmId: args.firmId || null,
+          firmId: auth.firmId,
           context: { reference, plan: args.plan, billingInterval: args.billingInterval },
         });
       }
@@ -235,6 +319,10 @@ export const initiatePaystackPayment = internalAction({
       invoiceId: args.invoiceId,
       provider: 'paystack',
       providerReference: args.reference,
+      // internalAction caller — the firmId comes from the trusted internal
+      // flow (this action is not publicly callable; args.firmId is
+      // server-supplied here).
+      firmId: args.firmId,
     });
 
     return {

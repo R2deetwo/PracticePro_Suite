@@ -21,7 +21,7 @@
  * The actual Paystack implementation lives in convex/paystack.ts.
  */
 
-import { internalMutation, internalAction } from "./_generated/server";
+import { internalMutation, internalAction, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { logError } from "./observability";
 // S-ARCH-6 (Phase 3): the plan allow-list + the Sentry catalogue price.
@@ -30,6 +30,61 @@ import { isSentryPlanName, sentryTierForPlan } from "./sentryTiers";
 // S-ARCH-6 (Phase 3): the ONE activation core, run INLINE by the webhook
 // settlement (no runMutation hop — validation and activation share a context).
 import { activateFirmSubscriptionCore } from "./myFunctions";
+// SECURITY HARDENING (money integrity): the server-side plan price catalogue
+// flooring the Core/Growth/Pro/Komplete matrix (Sentry is floored above).
+import { resolveExpectedPlanKobo, type ProductHint } from "./planCatalog";
+
+// ─── SECURITY: settlement-time amount verification ──────────────────────────
+// Tolerance: Paystack occasionally settles fees-adjusted amounts; the add-on
+// path (myFunctions.settleAddonPaymentWebhook) already accepts a 1-kobo
+// slack — mirror that idiom so one rule covers the whole money spine.
+const AMOUNT_SLACK_KOBO = 1;
+
+/**
+ * SECURITY HARDENING (cross-firm isolation): one internal query that hands
+ * the initiate action exactly the facts it is allowed to see about an
+ * invoice + firm — WITHOUT exposing the invoice to the caller.
+ *
+ * `initiateClientPayment` is an ACTION (it fetches Paystack over HTTP) so it
+ * cannot touch ctx.db directly. It previously shipped the caller's amount
+ * and invoiceId straight to Paystack with NO invoice load and NO ownership
+ * check (the doc comment claimed "verifies the invoice belongs to their
+ * firm" — it never did). This query is the missing server-side load.
+ */
+export const resolvePaymentContext = internalQuery({
+  args: {
+    invoiceId: v.optional(v.string()),
+    firmId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    let invoice: {
+      firmId: string | null;
+      status: string | null;
+      totalAmount: number | null;
+      amountPaid: number | null;
+      clientEmail: string | null;
+    } | null = null;
+    if (args.invoiceId) {
+      const inv: any = await ctx.db.get(args.invoiceId as any);
+      if (inv) {
+        const client: any = inv.client ?? null;
+        invoice = {
+          firmId: inv.firmId ?? null,
+          status: inv.status ?? null,
+          totalAmount: typeof inv.total_amount === 'number' ? inv.total_amount : null,
+          amountPaid: typeof inv.amountPaid === 'number' ? inv.amountPaid : null,
+          clientEmail: typeof client?.email === 'string' ? client.email : null,
+        };
+      }
+    }
+    let firmProduct: ProductHint = null;
+    if (args.firmId) {
+      const firm: any = await ctx.db.get(args.firmId as any);
+      firmProduct = (firm?.product as ProductHint) ?? null;
+    }
+    return { invoice, firmProduct };
+  },
+});
 
 // ─── PROVIDER SELECTION ─────────────────────────────────────────────────────
 
@@ -124,8 +179,25 @@ export const markInvoiceProviderReference = internalMutation({
     invoiceId: v.string(),
     provider: v.string(),
     providerReference: v.string(),
+    // SECURITY HARDENING (cross-firm isolation): the authenticated caller's
+    // firm. The patch happens ONLY if the invoice actually belongs to that
+    // firm — previously this internal mutation patched ANY invoice id it
+    // was handed (status rewrite across tenants).
+    firmId: v.string(),
   },
   handler: async (ctx, args) => {
+    const invoice: any = await ctx.db.get(args.invoiceId as any);
+    if (!invoice) {
+      throw new Error("Invoice not found for provider-reference binding.");
+    }
+    if (String(invoice.firmId || '') !== args.firmId) {
+      await ctx.db.insert("securityEvents", {
+        eventType: "payment_reference_binding_denied",
+        details: `markInvoiceProviderReference: invoice ${args.invoiceId} does not belong to caller firm`,
+        timestamp: Date.now(),
+      } as any);
+      throw new Error("Invoice does not belong to the authenticated firm.");
+    }
     const now = new Date().toISOString();
     await ctx.db.patch(args.invoiceId as any, {
       provider: args.provider,
@@ -163,6 +235,37 @@ export const completePaystackPayment = internalMutation({
 
     let invoiceId: any = null;
     if (invoice) {
+      // ── SECURITY HARDENING (money integrity): verify the SETTLED amount ──
+      // The webhook is signature-verified (Paystack really received this
+      // money) but that says nothing about WHETHER IT IS ENOUGH. Before the
+      // check below, a ₦1 charge against any reference flipped a ₦5M
+      // invoice to 'Paid'. Outstanding is computed from the server-side
+      // money truth (total_amount − amountPaid), never from the caller.
+      const total = typeof invoice.total_amount === 'number' ? invoice.total_amount : 0;
+      const paidSoFar = typeof invoice.amountPaid === 'number' ? invoice.amountPaid : 0;
+      const outstandingNgn = Math.max(0, total - paidSoFar);
+      const paidKobo = Math.round(args.amount * 100);
+      const expectedKobo = Math.round(outstandingNgn * 100);
+      if (expectedKobo > 0 && paidKobo + AMOUNT_SLACK_KOBO < expectedKobo) {
+        await logError(ctx, {
+          scope: "payment", name: "payments:completePaystackPayment:underpaid",
+          error: new Error(`Underpayment for ${args.reference}: settled ₦${args.amount}, outstanding ₦${outstandingNgn}`),
+          severity: "error",
+          context: { reference: args.reference, paid: args.amount, outstanding: outstandingNgn },
+        });
+        await ctx.db.insert("securityEvents", {
+          eventType: "payment_amount_mismatch",
+          details: `Webhook settled ₦${args.amount} against an outstanding ₦${outstandingNgn} (invoice ${invoice._id}, ref ${args.reference}) — status NOT flipped to Paid.`,
+          timestamp: Date.now(),
+        } as any);
+        return { success: false, error: "AMOUNT_BELOW_OUTSTANDING" };
+      }
+      // Already-settled guard (webhook redeliveries are common — the
+      // paystackEvents dedupe usually catches these, but the invoice may
+      // also have been marked Paid through the audited manual lifecycle).
+      if (invoice.status === 'Paid') {
+        return { success: true, invoiceId: invoice._id, alreadyPaid: true };
+      }
       // Update invoice — this is the trusted path
       await ctx.db.patch(invoice._id, {
         status: 'Paid',
@@ -241,6 +344,57 @@ export const completePaystackPayment = internalMutation({
         }
       }
 
+      // ── SECURITY HARDENING (money integrity): catalogue-price verification ──
+      // Closes the ₦1 → Enterprise hole for the Core/Growth/Pro/Komplete
+      // matrix: the webhook compares the signature-verified settled amount
+      // against the SERVER-side plan catalogue (convex/planCatalog.ts) before
+      // activation. A founder-set discount (discountedAmount on the pending
+      // row) can only LOWER the expected floor — honoured when present.
+      // Sentry standalone plans are skipped here: the sentryTierForPlan check
+      // above already floors them at the exact catalogue price (no Sentry
+      // discounts exist), and planCatalog deliberately does not price them.
+      if (!(targetProduct === 'sentry' && isSentryPlanName(targetPlan))) {
+        const product = (subRequest.requestedProduct as ProductHint)
+          ?? ((targetFirm?.product as ProductHint) ?? null);
+        const expectedKobo = resolveExpectedPlanKobo(product, subRequest.requestedPlan || '', subRequest.billingInterval);
+        const discounted = typeof subRequest.discountedAmount === 'number' && subRequest.discountedAmount > 0
+          ? subRequest.discountedAmount
+          : null;
+        const floorKobo = discounted !== null ? Math.round(discounted * 100) : expectedKobo;
+        const paidKobo = Math.round(args.amount * 100);
+        if (floorKobo === null) {
+          // No verifiable price (custom-quoted plan / unknown tier): a webhook
+          // must never invent one. Route to founder review instead.
+          await logError(ctx, {
+            scope: "payment", name: "payments:completePaystackPayment:unpricedPlan",
+            error: new Error(`No catalogue price for plan ${subRequest.requestedPlan} (${product ?? 'unknown product'}) on reference ${args.reference}`),
+            severity: "error",
+            context: { reference: args.reference, plan: subRequest.requestedPlan, product: product ?? null },
+          });
+          await ctx.db.patch(subRequest._id, {
+            status: 'refund_review',
+            reviewedAt: new Date().toISOString(),
+            reviewedBy: 'paystack_webhook:unpriced_plan',
+            updatedAt: new Date().toISOString(),
+          } as any);
+          return { success: false, error: "PLAN_NOT_PRICEABLE" };
+        }
+        if (paidKobo + AMOUNT_SLACK_KOBO < floorKobo) {
+          await logError(ctx, {
+            scope: "payment", name: "payments:completePaystackPayment:underpaidSubscription",
+            error: new Error(`Underpaid subscription for ${args.reference}: settled ₦${args.amount}, floor ₦${floorKobo / 100} (${subRequest.requestedPlan})`),
+            severity: "error",
+            context: { reference: args.reference, paid: args.amount, floor: floorKobo / 100, plan: subRequest.requestedPlan },
+          });
+          await ctx.db.insert("securityEvents", {
+            eventType: "payment_amount_mismatch",
+            details: `Webhook settled ₦${args.amount} below the ${subRequest.requestedPlan} floor ₦${floorKobo / 100} (ref ${args.reference}) — subscription NOT activated.`,
+            timestamp: Date.now(),
+          } as any);
+          return { success: false, error: "AMOUNT_BELOW_PLAN_FLOOR" };
+        }
+      }
+
       // Activate the firm's subscription INLINE (the validated amount rides
       // along for the Sentry amount-vs-plan check inside the activation
       // itself). Direct core call — no runMutation hop: the webhook's
@@ -285,8 +439,21 @@ export const markSubscriptionRequestReference = internalMutation({
     billingInterval: v.string(),
     providerReference: v.string(),
     amount: v.number(),
+    // SECURITY HARDENING (cross-firm isolation): the authenticated caller's
+    // firm, asserted equal to args.firmId so a tampered client cannot bind
+    // its payment reference onto ANOTHER firm's pending subscription row
+    // (which would let the webhook activate someone else's plan).
+    callerFirmId: v.string(),
   },
   handler: async (ctx, args) => {
+    if (args.firmId !== args.callerFirmId) {
+      await ctx.db.insert("securityEvents", {
+        eventType: "payment_reference_binding_denied",
+        details: `markSubscriptionRequestReference: caller firm ${args.callerFirmId} attempted to bind a reference onto firm ${args.firmId}`,
+        timestamp: Date.now(),
+      } as any);
+      throw new Error("Subscription request firm does not match the authenticated firm.");
+    }
     const now = new Date();
     const AUTO_REVERT_HOURS = 72;
 

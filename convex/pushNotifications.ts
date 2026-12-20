@@ -57,6 +57,18 @@ export const registerPushToken = mutation({
     // when a firmId is supplied, require it to be the caller's own firm.
     const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userId: args.userId });
     if (args.firmId) assertSameFirm(caller, args.firmId);
+    // SECURITY HARDENING (security programme): bind the token to the SESSION
+    // caller, not to the caller-supplied userId string. resolveCaller ignores
+    // opts.userId (strict identity mode), so args.userId could previously
+    // name ANY account: the FCM token — and every notification dispatched to
+    // it (message previews, payment alerts, endorsements) — would be bound
+    // to a victim while the attacker holds the device. Same ownership rule
+    // as getUserNotifications/markAllNotificationsRead: the record's userId
+    // must be the verified caller (or their legacy id copy).
+    const callerLegacyId = String((caller as any).id || (caller as any).userId || "");
+    if (String(args.userId) !== String(caller._id) && (!callerLegacyId || String(args.userId) !== callerLegacyId)) {
+      throw new Error("Not authorized: push tokens can only be registered for your own account.");
+    }
     const now = Date.now();
 
     // Check if token already exists

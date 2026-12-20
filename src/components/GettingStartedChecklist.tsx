@@ -229,7 +229,7 @@ const GettingStartedChecklist: React.FC = () => {
 
   const checklist = useQuery(
     api.myFunctions.getGettingStartedChecklist,
-    firmId ? { firmId } : 'skip'
+    firmId ? { firmId, sessionToken: bearerToken ?? undefined } : 'skip'
   );
 
   // Celebration machinery refs — declared BEFORE every effect that uses

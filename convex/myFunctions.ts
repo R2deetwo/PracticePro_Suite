@@ -129,6 +129,15 @@ export const sendHeartbeat = mutation({
     if (!auth.firmId || auth.firmId !== args.firmId) {
       throw new Error("Unauthorized. firmId does not match your session.");
     }
+    // SECURITY HARDENING: bind the presence row to the VERIFIED session user.
+    // args.userId/userName were written verbatim — a same-firm caller could
+    // spoof a colleague's presence (or invent one) by naming their id.
+    // The legacy `id` copy is accepted the same way getUserNotifications does.
+    const authLegacyId = String((auth.user as any).id || (auth.user as any).userId || "");
+    if (String(args.userId) !== String(auth.userId) && (!authLegacyId || String(args.userId) !== authLegacyId)) {
+      throw new Error("Unauthorized. Presence can only be sent for your own account.");
+    }
+    const safeUserName = String(auth.user.name || args.userName || "").slice(0, 120);
 
     const existing = await ctx.db
       .query("presence")
@@ -136,9 +145,9 @@ export const sendHeartbeat = mutation({
       .first();
 
     if (existing) {
-      await ctx.db.patch(existing._id, { updatedAt: Date.now(), userName: args.userName, firmId: args.firmId });
+      await ctx.db.patch(existing._id, { updatedAt: Date.now(), userName: safeUserName, firmId: args.firmId });
     } else {
-      await ctx.db.insert("presence", { firmId: args.firmId, userId: args.userId, userName: args.userName, updatedAt: Date.now() });
+      await ctx.db.insert("presence", { firmId: args.firmId, userId: args.userId, userName: safeUserName, updatedAt: Date.now() });
     }
   },
 });
@@ -2126,7 +2135,15 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
       // Resume incomplete registration — patch code, product, and password if provided
       // TASK 54: only write the product when we actually resolved a VALID one —
       // never overwrite (or stringify-undefined) the stored product on resends.
-      const patchFields: Record<string, any> = { verificationCode: code };
+      const patchFields: Record<string, any> = {
+        verificationCode: code,
+        // Security hardening: stamp the mint time — the TTL contract in
+        // codeVerification.isCodeExpired treats missing stamps as expired,
+        // so every mint must stamp. A fresh code also resets the
+        // failed-attempt counter (the old code is dead, not failed).
+        verificationCodeIssuedAt: Date.now(),
+        verificationFailedAttempts: 0,
+      };
       if (selectedProduct) patchFields.product = selectedProduct;
       if (hashedPassword) patchFields.password = hashedPassword;
       await ctx.runMutation(internal.myFunctions.updateUserSecurityFields, {
@@ -2143,6 +2160,8 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
         product: selectedProduct,
         onboardingCompleted: false,
         verificationCode: code,
+        verificationCodeIssuedAt: Date.now(),
+        verificationFailedAttempts: 0,
         isVerified: false,
         avatarUrl: `https://ui-avatars.com/api/?name=${args.fullName}&background=random`
       });
@@ -3276,16 +3295,60 @@ export const getUserApiKey = query({
 export const verifyCode = mutation({
   args: { email: v.string(), code: v.string() },
   handler: async (ctx, args) => {
-    const token = args.email;
+    const token = args.email.toLowerCase().trim();
+    // ── SECURITY HARDENING (security programme — OTP brute-force class) ──
+    // This endpoint previously had NO rate limit, NO attempt cap and NO
+    // code expiry: the 6-digit signup code was brute-forceable (10^6
+    // space, unlimited guesses) and any unverified account could be
+    // verified by an attacker. Three independent fences now hold:
+    //   1. Per-email throttling (20 submissions / hour);
+    //   2. A 5-consecutive-failure deactivation (the code itself is wiped
+    //      — the real user just requests a fresh one);
+    //   3. The 10-minute TTL the verification email already promises
+    //      (codeVerification.isCodeExpired; missing stamps = expired).
+    const allowed = await checkRateLimit(ctx, `verify:code:attempt:${token}`, 20, 60 * 60 * 1000);
+    if (!allowed) {
+      return { success: false, message: "Too many verification attempts. Please try again in an hour or request a fresh code." };
+    }
     // 500-cap audit (2026-09-23): THE signup-verification bug — the old
     // take(500)+find scan returned "User not found" for every account
     // created after the 500th user, so freshly-registered users could not
     // verify their email (reported live: "failed to load after putting in
     // the verification code"). Indexed lookup, no cap.
-    const user = await findUserByTokenUncapped(ctx, token.toLowerCase());
+    const user = await findUserByTokenUncapped(ctx, token);
 
     if (!user) return { success: false, message: "User not found." };
-    if (user.verificationCode !== args.code) return { success: false, message: "Invalid code." };
+    if (user.isVerified) return { success: false, message: "This account is already verified — please sign in." };
+
+    const submitted = normalizeCode(args.code);
+    const stored = user.verificationCode ? String(user.verificationCode).trim() : "";
+    if (!stored) return { success: false, message: "No verification code is pending. Request a fresh one." };
+
+    // TTL — the email says "valid for 10 minutes"; make it true.
+    if (isCodeExpired((user as any).verificationCodeIssuedAt, Date.now())) {
+      return {
+        success: false,
+        message: "This verification code has expired (codes stay valid for 10 minutes). Request a fresh code — it only takes a moment.",
+      };
+    }
+
+    if (!submitted || submitted !== stored) {
+      const attempts = Number((user as any).verificationFailedAttempts || 0) + 1;
+      if (attempts >= 5) {
+        // Deactivate: wipe the code so further guesses are pointless.
+        await ctx.db.patch(user._id, {
+          verificationCode: null,
+          verificationCodeIssuedAt: null,
+          verificationFailedAttempts: attempts,
+        } as any);
+        return {
+          success: false,
+          message: "Too many incorrect attempts — this code has been deactivated for safety. Request a fresh code and use the newest email.",
+        };
+      }
+      await ctx.db.patch(user._id, { verificationFailedAttempts: attempts } as any);
+      return { success: false, message: "Invalid code." };
+    }
 
     // ─── Trigger welcome email on first verification ──────────────────
     // The welcome email is sent ONCE — guarded by the welcomeEmailSent
@@ -3392,6 +3455,19 @@ export const resetPassword = action({
 
     const matchesRecovery = !!activeCode && submittedCode === activeCode;
     const matchesOtp = !!otpCode && submittedCode === otpCode;
+
+    // SECURITY HARDENING (OTP brute-force class): the OTP leg is now bound
+    // by the SAME 10-minute TTL as the recovery leg. Previously only the
+    // recovery code expired — a signup-verification code minted months ago
+    // (verificationCode had no expiry) could reset the password of any
+    // account that had not yet consumed it. Same contract as verifyCode:
+    // a missing issuance stamp (pre-hardening records) counts as expired.
+    if (matchesOtp && !matchesRecovery && isCodeExpired((user as any).verificationCodeIssuedAt, Date.now())) {
+      return {
+        success: false,
+        message: "This verification code has expired (codes stay valid for 10 minutes). Request a fresh code via 'Forgot password?' — it only takes a moment.",
+      };
+    }
 
     if (!matchesRecovery && !matchesOtp) {
       const attempts = Number(user.recoveryFailedAttempts || 0) + 1;
@@ -4893,11 +4969,28 @@ export const recordConsent = mutation({
     ipHint: v.optional(v.string()),  // Optional: browser timezone/locale for geo context
   },
   handler: async (ctx, args) => {
-    const user = await ctx.db.query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", args.email))
-      .first();
-    
-    if (!user) return { success: false };
+    // SECURITY HARDENING: consent is a per-user record — it previously
+    // accepted ANY email with no session and wrote attacker-chosen field
+    // names (consent_${args.consentType} injection). Now: verified session,
+    // self-only, enumerated consent types.
+    const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken });
+    const emailNorm = String(args.email || "").toLowerCase().trim();
+    const callerEmail = String(caller.email || "").toLowerCase().trim();
+    const callerToken = String((caller as any).tokenIdentifier || "").toLowerCase().trim();
+    if (emailNorm !== callerEmail && emailNorm !== callerToken) {
+      throw new Error("Not authorized: consent can only be recorded for your own account.");
+    }
+    const ALLOWED_CONSENT_TYPES = new Set([
+      "ai_processing",
+      "cookies_essential",
+      "cookies_analytics",
+      "data_processing",
+      "marketing_communications",
+    ]);
+    if (!ALLOWED_CONSENT_TYPES.has(String(args.consentType))) {
+      throw new Error("Unknown consent type.");
+    }
+    const user = caller;
 
     // Patch the user's consent record fields for quick access
     const consentField = `consent_${args.consentType}`;
@@ -7502,6 +7595,22 @@ export const getTermsAcceptance = query({
   },
   handler: async (ctx, args) => {
     if (!args.userEmail) return null;
+    // SECURITY HARDENING: the acceptance trail carries name/email/role/
+    // timestamp metadata — it was readable by anyone for ANY email. A
+    // verified session is now required, and a caller may only read their
+    // OWN record (founders excepted — audit/compliance reporting).
+    let caller: any = null;
+    try {
+      caller = await resolveCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    } catch {
+      return null;
+    }
+    const emailNorm = String(args.userEmail).toLowerCase().trim();
+    const isSelf =
+      String(caller?.email || "").toLowerCase().trim() === emailNorm ||
+      String((caller as any)?.tokenIdentifier || "").toLowerCase().trim() === emailNorm;
+    const isFounder = String(caller?.role || "").toLowerCase() === "founder";
+    if (!isSelf && !isFounder) return null;
     const records = await ctx.db
       .query("termsAcceptance")
       .withIndex("by_user_email", (q: any) => q.eq("userEmail", args.userEmail))
@@ -13063,8 +13172,20 @@ export const sendCommunicationSetupReminders = internalMutation({
  * query, so even firms with thousands of records resolve in < 50ms.
  */
 export const getGettingStartedChecklist = query({
-  args: { firmId: v.string() },
+  args: { firmId: v.string(), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    // SECURITY HARDENING (cross-firm isolation): this checklist reveals firm
+    // operational truth (team size, bank-account presence, first matter and
+    // property ids) — it previously answered ANY caller-supplied firmId with
+    // no session at all. The caller must be a verified staff member of that
+    // exact firm; firmId is re-derived from the session, never trusted.
+    let auth: { firmId: string };
+    try {
+      auth = await requireFirmUser(ctx, undefined, args.sessionToken);
+    } catch {
+      return null;
+    }
+    if (!auth.firmId || auth.firmId !== args.firmId) return null;
     const { firmId } = args;
     if (!firmId) return null;
 

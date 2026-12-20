@@ -38,11 +38,18 @@
  * dry-run counts, then re-run with dry_run=false.
  */
 import { v } from "convex/values";
-import { action } from "./_generated/server";
+import { internalAction } from "./_generated/server";
 import { anyApi } from "convex/server";
 import { decodeDataUrl } from "./backfillDocumentFilesInternal";
 
-export const backfillDocumentFiles = action({
+// SECURITY HARDENING (security programme — one-off maintenance class):
+// this was a PUBLIC action. `dryRun` enumerated document ids/titles/names
+// across ALL firms to any anonymous caller, and `dryRun:false` performed
+// unauthenticated cross-firm writes. It is now an INTERNAL action: the only
+// legitimate caller is the operations workflow, which invokes it through
+// `npx convex run` — the Convex CLI runs internal functions in the trusted
+// deployment context. There is no remaining public surface.
+export const backfillDocumentFiles = internalAction({
   args: { dryRun: v.optional(v.boolean()), limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const listing = await ctx.runQuery(

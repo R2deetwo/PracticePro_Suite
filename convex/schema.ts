@@ -194,6 +194,16 @@ export default defineSchema({
     joinedFirmIds: v.optional(v.array(v.string())),
     isVerified: nullableBoolean,
     verificationCode: nullableString,
+    // Security hardening (security programme — OTP brute-force class):
+    // when the current signup-verification code was issued (epoch ms).
+    // Same contract as mfaCodeIssuedAt below: absent on legacy records →
+    // treated as EXPIRED, forcing a fresh code. Enforces the 10-minute
+    // TTL on both the verifyCode path and the resetPassword OTP leg.
+    verificationCodeIssuedAt: nullableNumber,
+    // Consecutive wrong signup-code submissions; at the cap the stored
+    // code is deactivated (user requests a fresh one) — same 5-attempt
+    // contract as recoveryFailedAttempts.
+    verificationFailedAttempts: nullableNumber,
     welcomeEmailSent: nullableBoolean,
     password: nullableString,
     lockedUntil: nullableNumber,

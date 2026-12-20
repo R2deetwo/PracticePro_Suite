@@ -232,7 +232,7 @@ const Dashboard: React.FC = () => {
     const { matterState } = useMatterState();
     const { executionState } = useExecutionState();
     const { financeState } = useFinanceState();
-    const { currentUser } = useAuth();
+    const { currentUser, bearerToken } = useAuth();
     const { navigateTo, openModal, setHighlightTarget } = useUI();
     const { isLegal, isUnified, isProperty, hasPropertyFeatures } = useProduct();
     // Unified (Komplete) dashboard tab switch — Legal Matters vs Real Estate
@@ -341,7 +341,7 @@ const Dashboard: React.FC = () => {
     const checklistFirmId = (coreState?.firmDetails as any)?.id || (currentUser as any)?.firmId || '';
     const setupChecklist = useQuery(
         api.myFunctions.getGettingStartedChecklist,
-        checklistFirmId ? { firmId: checklistFirmId } : 'skip'
+        checklistFirmId ? { firmId: checklistFirmId, sessionToken: bearerToken ?? undefined } : 'skip'
     ) as any;
     const checklistProgress = checklistProgressPct(setupChecklist, isProperty, isUnified);
     const welcomeSuppressedByProgress = (checklistProgress ?? 0) >= 50;

@@ -51,6 +51,12 @@ export const searchStatutes = action({
         limit: v.optional(v.number()),
     },
     handler: async (ctx, args): Promise<any[]> => {
+        // SECURITY HARDENING (abuse/cost): the sessionToken argument was
+        // accepted but never checked — anyone on the internet could run
+        // unbounded vectorSearch compute over the shared corpus. A verified
+        // session (any role) is now required; operator tooling uses the
+        // legal/search.ts ingest-token endpoints instead.
+        await resolveCaller(ctx, { sessionToken: args.sessionToken });
         const results = await ctx.vectorSearch("statutes", "by_embedding", {
             vector: args.query,
             limit: args.limit || 5,

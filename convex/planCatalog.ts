@@ -1,0 +1,98 @@
+/**
+ * SERVER-SIDE PLAN PRICE CATALOGUE — the single money-truth for card payments.
+ *
+ * SECURITY CONTEXT (security-hardening programme, workstream "money integrity"):
+ * before this file existed, the Paystack card path (initiateClientPayment →
+ * subscriptionRequests row → completePaystackPayment webhook →
+ * activateFirmSubscription) trusted the CALLER-SUPPLIED amount end to end.
+ * A tampered client could ask Paystack to charge ₦1 with plan:'Enterprise'
+ * and the signature-verified webhook would still flip the firm's tier,
+ * because NOTHING in the settlement chain knew what a plan actually costs.
+ *
+ * The add-on settlement path (myFunctions.expectedAddonAmount) has had a
+ * server-side catalogue with an underpayment guard since its launch; this
+ * file gives the invoice + subscription paths the same guarantee.
+ *
+ * SOURCES OF TRUTH — the prices below MIRROR the user-facing definitions in
+ * `src/constants/tiers.ts` (Vega: Growth ₦45,000/mo ₦432,000/yr; Pro
+ * ₦80,000/mo ₦768,000/yr — Atrium: Starter ₦49,000/mo ₦490,000/yr; Growth
+ * ₦96,500/mo ₦965,000/yr; Pro ₦210,000/mo ₦2,100,000/yr — Komplete:
+ * ₦2,500,000/yr annual-only). If marketing reprices, BOTH files change in
+ * the same commit; the webhook enforces THIS file, not the frontend.
+ *
+ * MONEY UNITS: every figure is an exact integer in Naira. Comparison
+ * against Paystack happens in KOBO (×100 — exact in float64 for these
+ * magnitudes). No floats, no rounding, no string parsing.
+ */
+
+type PlanPrices = { monthly: number | null; annual: number | null };
+
+// Plan strings are the DB `subscriptionPlan` / `requestedPlan` values
+// (Vega and Atrium share the Core/Growth/Pro ids — the firm's `product`
+// field disambiguates which price matrix applies).
+const VEGA_PLANS: Record<string, PlanPrices> = {
+  Core: { monthly: 0, annual: 0 },
+  Growth: { monthly: 45000, annual: 432000 },
+  Pro: { monthly: 80000, annual: 768000 },
+  // Enterprise is CUSTOM-QUOTED (tiers.ts: monthlyPrice/annualPrice null,
+  // requiresSetupFee). It must never be self-serve payable: there is no
+  // catalogue price a webhook could verify, so both the initiate path and
+  // the webhook reject it and route the buyer to the founder-approved
+  // bank-transfer path instead.
+  Enterprise: { monthly: null, annual: null },
+};
+
+const ATRIUM_PLANS: Record<string, PlanPrices> = {
+  Core: { monthly: 49000, annual: 490000 },
+  Growth: { monthly: 96500, annual: 965000 },
+  Pro: { monthly: 210000, annual: 2100000 },
+};
+
+// Komplete is a single flat-rate tier — ₦2.5M/yr, ANNUAL ONLY (tiers.ts:32).
+const KOMPLETE_PLANS: Record<string, PlanPrices> = {
+  Komplete: { monthly: null, annual: 2500000 },
+};
+
+export type ProductHint = 'legal' | 'property' | 'unified' | 'komplete' | null | undefined;
+
+function matrixFor(product: ProductHint, plan: string): Record<string, PlanPrices> {
+  if (plan === 'Komplete') return KOMPLETE_PLANS;
+  if (product === 'property') return ATRIUM_PLANS;
+  if (product === 'unified' || product === 'komplete') return KOMPLETE_PLANS;
+  return VEGA_PLANS;
+}
+
+/**
+ * Resolve the minimum acceptable settlement amount (in KOBO) for a plan.
+ *
+ * Returns null when the plan/interval combination has NO verifiable price
+ * (unknown plan, unknown product, custom-quoted Enterprise, Komplete on
+ * monthly billing). Callers must treat null as REJECT — never as "any
+ * amount is fine".
+ */
+export function resolveExpectedPlanKobo(
+  product: ProductHint,
+  plan: string,
+  billingInterval: string | null | undefined
+): number | null {
+  const matrix = matrixFor(product, String(plan || ''));
+  const prices = matrix[String(plan || '')];
+  if (!prices) return null;
+  const interval = billingInterval === 'monthly' ? 'monthly' : 'annual';
+  const ngn = prices[interval];
+  if (ngn === null || ngn === undefined || !Number.isInteger(ngn)) return null;
+  return ngn * 100; // kobo — exact integer arithmetic
+}
+
+/**
+ * Naira convenience for the INITIATE path: the amount the client must be
+ * charged, straight from the catalogue. Null ⇒ reject at initiation.
+ */
+export function resolveExpectedPlanNgn(
+  product: ProductHint,
+  plan: string,
+  billingInterval: string | null | undefined
+): number | null {
+  const kobo = resolveExpectedPlanKobo(product, plan, billingInterval);
+  return kobo === null ? null : kobo / 100;
+}

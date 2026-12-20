@@ -148,7 +148,9 @@ const ModalSkeleton: React.FC = () => (
 // mutation) — ported verbatim from the former ModalManager.
 const AIConsentModalWrapper: React.FC<{ modalContext: any; closeModal: () => void }> = ({ modalContext, closeModal }) => {
   const recordConsent = useMutation(api.myFunctions.recordConsent);
-  const { currentUser } = useAuth();
+  // Security hardening: recordConsent is now session-gated server-side —
+  // consent is a per-user compliance record, not an anonymous write.
+  const { currentUser, bearerToken } = useAuth();
 
   const handleAccept = async () => {
     localStorage.setItem('practicepro_ai_consent', 'true');
@@ -157,6 +159,7 @@ const AIConsentModalWrapper: React.FC<{ modalContext: any; closeModal: () => voi
       try {
         await recordConsent({
           email: currentUser.email,
+          sessionToken: bearerToken ?? undefined,
           consentType: 'ai_processing',
           granted: true,
           ipHint: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -175,6 +178,7 @@ const AIConsentModalWrapper: React.FC<{ modalContext: any; closeModal: () => voi
       try {
         await recordConsent({
           email: currentUser.email,
+          sessionToken: bearerToken ?? undefined,
           consentType: 'ai_processing',
           granted: false,
           ipHint: Intl.DateTimeFormat().resolvedOptions().timeZone,

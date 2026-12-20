@@ -1,5 +1,6 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireStaffCaller } from "./callerAuth";
 
 /**
  * checkEmailForPortalConflict — Pre-flight security check
@@ -12,13 +13,28 @@ import { v } from "convex/values";
  * Returns:
  *   { hasConflict: false } — safe to proceed with invitation
  *   { hasConflict: true, role: "Admin", name: "John Doe" } — BLOCK the invitation
+ *
+ * SECURITY HARDENING (staff-directory oracle): this query previously ran
+ * anonymously and answered "is this email a staff member of firm X, what is
+ * their name and role" for ANY caller — a firm-internal directory probe.
+ * It is now an internal pre-flight for the INVITE flow only: the caller
+ * must be a verified staff member of the very firm they are inviting into.
  */
 export const checkEmailForPortalConflict = query({
   args: {
     email: v.string(),
     firmId: v.string(),
+    sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    let caller: any;
+    try {
+      caller = await requireStaffCaller(ctx, { sessionToken: args.sessionToken, firmId: args.firmId });
+    } catch {
+      // Unauthenticated or cross-firm callers learn nothing at all.
+      return { hasConflict: false };
+    }
+
     const email = args.email.toLowerCase().trim();
     if (!email || !args.firmId) return { hasConflict: false };
 
@@ -31,7 +47,11 @@ export const checkEmailForPortalConflict = query({
     );
 
     const ADMIN_ROLES = new Set(["Admin", "Lawyer", "Paralegal", "ExternalCounsel"]);
-    const conflictingUser = matches.find((u: any) => ADMIN_ROLES.has(u.role));
+    // The caller never learns about themselves — inviting yourself to a
+    // portal you already staff is reported as a plain conflict-free no-op.
+    const conflictingUser = matches.find((u: any) =>
+      ADMIN_ROLES.has(u.role) && String(u._id) !== String(caller._id)
+    );
 
     if (conflictingUser) {
       return {

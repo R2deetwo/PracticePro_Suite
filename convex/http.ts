@@ -159,11 +159,58 @@ const handleAiStream = httpAction(async (ctx, request) => {
     //  - no tools → tool-capable turns degraded on the proxy path.
     // The route now forwards all three fields, defaulting safetySettings
     // to BLOCK_NONE (matching the direct path) when the client omits them.
+    // ── SECURITY HARDENING (quota-free relay): per-user rate limit. ────
+    //    Session auth alone still made this an UNBOUNDED relay: any single
+    //    authenticated session could drive unlimited Gemini spend through
+    //    the platform/firm key (the direct path — convex/ai.ts
+    //    generateContent — enforces 30/min + a payload cap; the stream
+    //    proxy had neither). A fixed-window per-user fence now bounds the
+    //    relay at 60 stream requests / minute — generous enough for the
+    //    tool-execution loop (≤ 7 model rounds per user message), tight
+    //    enough to stop quota farming. Enforcement failure fails CLOSED:
+    //    this route spends real money.
+    try {
+      const streamOk = await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
+        key: `ai:stream:user:${String((sessionUser as any)?._id ?? "unknown")}`,
+        maxRequests: 60,
+        windowMs: 60 * 1000,
+      });
+      if (!streamOk) {
+        await ctx.runMutation(internal.securityHelpers.logSecurityEventInternal, {
+          eventType: "rate_limit_exceeded",
+          userId: String((sessionUser as any)?._id ?? ""),
+          details: "Per-user /ai/stream limit exceeded (60/min) — request rejected.",
+        });
+        return new Response(
+          JSON.stringify({ error: "rate_limited", message: "AI requests are arriving too quickly — retry in a moment." }),
+          { status: 429, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Retry-After": "10" } }
+        );
+      }
+    } catch {
+      // The limiter could not be consulted — fail closed on the money path.
+      return new Response(
+        JSON.stringify({ error: "ai_unavailable" }),
+        { status: 503, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }
+      );
+    }
+    // ── SECURITY HARDENING: payload cap (parity with the direct path). ─
+    //    The direct Gemini path caps request bodies (6 MB, convex/ai.ts);
+    //    the proxy read whatever the caller sent. Enforce the same bound
+    //    BEFORE parsing.
+    const rawBody = await request.text();
+    // Exact parity with the direct path's cap (convex/ai.ts: 6,000,000 chars).
+    const MAX_STREAM_BODY_CHARS = 6_000_000;
+    if (rawBody.length > MAX_STREAM_BODY_CHARS) {
+      return new Response(
+        JSON.stringify({ error: "payload_too_large", message: "Request body exceeds the 6 MB limit." }),
+        { status: 413, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }
+      );
+    }
     const {
         model, contents, systemInstruction,
         tools, generationConfig, safetySettings,
         apiKey: providedApiKey,
-    } = await request.json();
+    } = JSON.parse(rawBody);
     // CRO AUDIT FIX (Track D — D5): removed hard-coded fallback Gemini API key.
     // Hard-coding API keys in source is a security issue — anyone with repo
     // access can extract and abuse the key. Now requires one of:

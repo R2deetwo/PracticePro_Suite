@@ -16,7 +16,7 @@ import { mutation, query, internalMutation } from "../_generated/server";
 
 export const log = mutation({
   args: {
-    ingestToken: v.optional(v.string()),
+    ingestToken: v.string(),
     eventType: v.string(),
     actor: v.string(),
     status: v.string(),
@@ -24,14 +24,16 @@ export const log = mutation({
     tokensSpent: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    // Internal callers (Convex actions/crons) pass the env token check
-    // instead of a presented token: they already run trusted. External
-    // callers (the Python ingester) must present the shared secret.
+    // SECURITY HARDENING (auth bypass): the previous guard had TWO holes —
+    // a magic-string bypass (a sentinel value skipped the check) and a
+    // no-token pass-through (omitting ingestToken entirely skipped it too).
+    // Any anonymous caller could therefore forge system_audit_logs rows.
+    // The token is now REQUIRED unconditionally: the operator tooling
+    // presents the shared secret; Convex-internal code uses logInternal
+    // (every in-repo caller already does — verified by scan).
     const envToken = process.env.LEGAL_INGEST_TOKEN;
-    if (args.ingestToken !== undefined && args.ingestToken !== "__internal__") {
-      if (!envToken || args.ingestToken !== envToken) {
-        throw new Error("Unauthorized: invalid ingest token.");
-      }
+    if (!envToken || !args.ingestToken || args.ingestToken !== envToken) {
+      throw new Error("Unauthorized: invalid ingest token.");
     }
     const now = Date.now();
     await ctx.db.insert("system_audit_logs", {

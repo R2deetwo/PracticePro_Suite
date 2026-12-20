@@ -127,6 +127,7 @@ export const InviteForm: React.FC<{
         const conflictCheck = await convex.query(api.portalSecurity.checkEmailForPortalConflict, {
           email: email.trim().toLowerCase(),
           firmId,
+          sessionToken: (bearerToken ?? undefined) || undefined,
         });
         if (conflictCheck.hasConflict) {
           addToast(
