@@ -169,3 +169,23 @@ test('the tenancy tool exists exactly once and the gated legal tools are untouch
     assert.ok(svc.includes(`name: "${tool}"`), `${tool} untouched`);
   }
 });
+
+// ─── DEF-005: the chat executor wiring (orchestrator commit) ─────────────────
+
+test('AloaChat executes get_tenancy_notice_period through the engine — ARIA-only, verbatim result', () => {
+  const chat = readFileSync(resolve(repoRoot, 'src/components/aloa/AloaChat.tsx'), 'utf8');
+  assert.ok(chat.includes("name === 'get_tenancy_notice_period'"), 'the executor case exists in the tool dispatch chain');
+  assert.ok(chat.includes('getTenancyNoticePeriod'), 'the executor imports and calls the tenancy engine');
+  assert.ok(chat.includes("import { getTenancyNoticePeriod, type TenancyPeriod } from '../../utils/tenancyNoticePeriods';"), 'the engine import mirrors the legal-engine import pattern');
+  // Defence in depth mirroring the legal-engine cases: ALOA surfaces refuse.
+  assert.ok(chat.includes("if (!isAtrium) { toolOutput = { error: 'Tenancy notice tools are ARIA-only.' }; }"), 'the ARIA-only guard mirrors the legal-engine guard style');
+  // The result rides VERBATIM — the refusal shape (not_encoded / days null /
+  // legalSource null) reaches the model unchanged; nothing is unwrapped,
+  // re-shaped or softened.
+  assert.ok(chat.includes('toolOutput = getTenancyNoticePeriod('), 'the engine result is returned verbatim as toolOutput');
+  assert.ok(chat.includes("toolOutput.status === 'encoded'"), 'the feedback branches on the honest encoded/not_encoded status');
+  // The case sits in the dispatch chain BEFORE the generic modal mapper.
+  const executor = chat.indexOf("name === 'get_tenancy_notice_period'");
+  const mapper = chat.indexOf('const mappedAction = mapToolToModal');
+  assert.ok(executor > -1 && mapper > -1 && executor < mapper, 'the executor case precedes the generic mapper fall-through');
+});

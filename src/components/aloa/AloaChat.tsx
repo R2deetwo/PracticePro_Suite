@@ -63,6 +63,7 @@ import { computeFrepTimeline } from '../../legal/frep';
 import { computeGarnisheePlan, computeFifaPlan, computeCommittalPlan, computePostJudgmentInterest } from '../../legal/enforcement';
 import { stripArgumentativeContent } from '../../legal/affidavits';
 import { checkLawyerFilingCompliance } from '../../legal/ethics';
+import { getTenancyNoticePeriod, type TenancyPeriod } from '../../utils/tenancyNoticePeriods';
 import { verifyCitation } from '../../legal/citations/verificationHarness';
 import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioContext';
 import { JurisdictionCard } from './JurisdictionCard';
@@ -1470,6 +1471,37 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         } catch (err: any) {
                             toolOutput = { error: err?.message || 'The filing-readiness check failed.' };
                             feedbackMessage = 'I could not run the filing-readiness gate — say so and ask for the lawyer\'s records.';
+                        }
+                    }
+                } else if (name === 'get_tenancy_notice_period') {
+                    // Skills Upgrade Phase 5 / DEF-005: the ARIA-only tenancy
+                    // engine executor (orchestrator commit, per the register).
+                    // The declaration is gated ARIA-side by
+                    // ASSISTANT_ENGINE_ACCESS — ALOA never receives it — and
+                    // the guard mirrors the legal-engine cases' defence in
+                    // depth. The engine result is returned VERBATIM: for a
+                    // state outside the encoded corpus the result IS the
+                    // refusal note ('not encoded — requires verification',
+                    // days: null, legalSource: null), which the skill text
+                    // tells the model to relay honestly — no period is ever
+                    // filled in from memory.
+                    if (!isAtrium) { toolOutput = { error: 'Tenancy notice tools are ARIA-only.' }; }
+                    else {
+                        try {
+                            const period = String(args.tenancyPeriod || '') as TenancyPeriod;
+                            if (!(period === 'weekly' || period === 'monthly' || period === 'quarterly' || period === 'yearly' || period === 'at-will')) {
+                                throw new Error("The tenancy period must be one of: weekly, monthly, quarterly, yearly, at-will.");
+                            }
+                            if (!String(args.state || '').trim()) {
+                                throw new Error('The state is required — read it from the property record or ask the user rather than guessing.');
+                            }
+                            toolOutput = getTenancyNoticePeriod(String(args.state), period);
+                            feedbackMessage = toolOutput.status === 'encoded'
+                                ? 'Notice period read from the encoded statute — reported with its legal source.'
+                                : 'That jurisdiction is not encoded — the statutory notice period must be verified before any notice is drafted or served.';
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'The tenancy notice lookup failed.' };
+                            feedbackMessage = `I could not read the notice period: ${err?.message || 'the inputs were incomplete.'} Ask for the state and the rent cycle.`;
                         }
                     }
                 } else {
